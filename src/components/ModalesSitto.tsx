@@ -118,39 +118,48 @@ export function ModalNuevaTarea({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#0E1210]/60 flex items-center justify-center p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-[#0E1210]/60 flex items-end sm:items-center justify-center p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="modal-legajo-title"
+      onClick={onClose}
     >
-      <div className="rounded-[16px] bg-white max-w-lg w-full p-6 shadow-pop space-y-4 my-6 animate-fade-up border border-[#E4E2DD]">
-        <div className="flex items-center justify-between gap-3 border-b border-[#E4E2DD] pb-3">
+      <div
+        className="w-full sm:max-w-lg max-h-[88dvh] sm:max-h-[90vh] rounded-t-[20px] sm:rounded-[16px] bg-white shadow-pop flex flex-col overflow-hidden animate-fade-up border border-[#E4E2DD]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="shrink-0 px-5 pt-4 pb-3.5 border-b border-[#E4E2DD] flex items-center justify-between gap-3 bg-white">
           <div>
-            <span className="eyebrow text-[#6E8B14]">NUEVA TAREA</span>
             <h2
               id="modal-legajo-title"
-              className="text-[20px] sm:text-[22px] font-bold text-tinta mt-1 tracking-tight"
+              className="text-[19px] sm:text-[22px] font-bold text-tinta tracking-tight"
             >
-              Crear nueva tarea
+              Nueva tarea
             </h2>
+            <p className="text-[12px] text-stone-600 mt-0.5">
+              Asigná remitos, legajos de recepción o picking al equipo.
+            </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Cerrar"
-            className="w-9 h-9 rounded-[8px] bg-[#EFECE6] hover:bg-[#E4E2DD] text-stone-600 hover:text-tinta flex items-center justify-center cursor-pointer"
+            className="w-9 h-9 rounded-[8px] bg-[#EFECE6] hover:bg-[#E4E2DD] text-stone-600 hover:text-tinta flex items-center justify-center cursor-pointer shrink-0"
           >
             <SittoIcon name="cerrar" className="w-4 h-4" />
           </button>
         </div>
 
-        {error && (
-          <div className="p-3.5 rounded-[10px] bg-[#FEE4E2] border border-[#FDA29B] text-[#B42318] text-[13px] font-semibold">
-            {error}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-4 text-[13px]">
+        <form
+          id="form-nueva-tarea"
+          onSubmit={handleSubmit}
+          className="flex-1 overflow-y-auto overscroll-contain px-5 py-4 space-y-4 text-[13px]"
+        >
+          {error && (
+            <div className="p-3.5 rounded-[10px] bg-[#FEE4E2] border border-[#FDA29B] text-[#B42318] text-[13px] font-semibold">
+              {error}
+            </div>
+          )}
           {/* Cuenta / Cliente */}
           <div>
             <span className="block text-[11px] font-semibold text-stone-600 mb-1.5">
@@ -251,7 +260,7 @@ export function ModalNuevaTarea({
                 >
                   Número o código de pallet
                 </label>
-                <span className="text-[10px] text-stone-500 font-mono">
+                <span className="text-[10px] text-stone-500 font-sans">
                   Sugerencias:
                 </span>
               </div>
@@ -262,7 +271,7 @@ export function ModalNuevaTarea({
                     key={pal}
                     type="button"
                     onClick={() => setNroPallet(pal)}
-                    className={`px-2 py-0.5 rounded-[5px] font-mono text-[11px] font-semibold border transition-colors cursor-pointer ${
+                    className={`px-2 py-0.5 rounded-[5px] font-sans tabular-nums text-[11px] font-semibold border transition-colors cursor-pointer ${
                       nroPallet === pal
                         ? 'bg-[#0E1210] text-white border-[#0E1210]'
                         : 'bg-white text-tinta border-[#E4E2DD] hover:bg-[#EFECE6]'
@@ -286,7 +295,7 @@ export function ModalNuevaTarea({
                 value={nroPallet}
                 onChange={(e) => setNroPallet(e.target.value.toUpperCase())}
                 placeholder="ROCH0126"
-                className="w-full min-h-[40px] px-3 rounded-[8px] bg-white border border-[#E4E2DD] hover:border-[#CFCBC2] font-mono text-[14px] font-bold text-tinta focus:outline-none focus:border-[#6E8B14]"
+                className="w-full min-h-[40px] px-3 rounded-[8px] bg-white border border-[#E4E2DD] hover:border-[#CFCBC2] font-sans tabular-nums text-[14px] font-bold text-tinta focus:outline-none focus:border-[#6E8B14]"
               />
             </div>
 
@@ -342,7 +351,7 @@ export function ModalNuevaTarea({
                     key={ub}
                     type="button"
                     onClick={() => setUbicacion(ub)}
-                    className={`px-2.5 py-1 rounded-[6px] font-mono text-[11px] font-bold border transition-colors cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-[6px] font-sans tabular-nums text-[11px] font-bold border transition-colors cursor-pointer ${
                       ubicacion === ub
                         ? 'bg-[#0E1210] text-white border-[#0E1210]'
                         : 'bg-white text-tinta border-[#E4E2DD] hover:border-[#CFCBC2]'
@@ -359,7 +368,7 @@ export function ModalNuevaTarea({
                   id="select-ubicacion-wms"
                   value={ubicacion}
                   onChange={(e) => setUbicacion(e.target.value)}
-                  className="appearance-none w-full min-h-[38px] pl-3 pr-8 rounded-[8px] bg-white border border-[#E4E2DD] hover:border-[#CFCBC2] font-mono text-[12px] font-bold text-tinta cursor-pointer focus:outline-none focus:border-[#6E8B14]"
+                  className="appearance-none w-full min-h-[38px] pl-3 pr-8 rounded-[8px] bg-white border border-[#E4E2DD] hover:border-[#CFCBC2] font-sans tabular-nums text-[12px] font-bold text-tinta cursor-pointer focus:outline-none focus:border-[#6E8B14]"
                 >
                   <optgroup label="Almacén Seco (AMU)">
                     {UBICACIONES_AFUERA_AMU.map((ub) => (
@@ -378,7 +387,7 @@ export function ModalNuevaTarea({
                 </select>
                 <SittoIcon
                   name="abajo"
-                  className="w-3.5 h-3.5 text-stone-500 absolute right-2.5 pointer-events-none"
+                  className="w-3.5 h-3.5 text-stone-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"
                 />
               </div>
 
@@ -402,7 +411,7 @@ export function ModalNuevaTarea({
                       />
                       <span className="truncate">{info.detalleParidad}</span>
                     </div>
-                    <span className="font-mono text-[10px] uppercase font-bold shrink-0">
+                    <span className="font-sans text-[10px] uppercase font-bold shrink-0">
                       {info.etiquetaSector}
                     </span>
                   </div>
@@ -434,7 +443,7 @@ export function ModalNuevaTarea({
                 </select>
                 <SittoIcon
                   name="abajo"
-                  className="w-3.5 h-3.5 text-stone-500 absolute right-3 pointer-events-none"
+                  className="w-3.5 h-3.5 text-stone-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"
                 />
               </div>
             </div>
@@ -461,7 +470,7 @@ export function ModalNuevaTarea({
                 </select>
                 <SittoIcon
                   name="abajo"
-                  className="w-3.5 h-3.5 text-stone-500 absolute right-3 pointer-events-none"
+                  className="w-3.5 h-3.5 text-stone-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"
                 />
               </div>
             </div>
@@ -493,22 +502,24 @@ export function ModalNuevaTarea({
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-[#E4E2DD]">
-            <button
-              type="button"
-              onClick={onClose}
-              className="min-h-[42px] px-5 rounded-[10px] bg-[#EFECE6] hover:bg-[#E4E2DD] text-[13px] font-semibold text-tinta cursor-pointer"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              className="min-h-[42px] px-6 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[13px] font-semibold cursor-pointer"
-            >
-              Crear y asignar tarea
-            </button>
-          </div>
         </form>
+
+        <div className="shrink-0 px-5 py-3.5 border-t border-[#E4E2DD] bg-white flex items-center justify-end gap-2.5 safe-bottom">
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[42px] px-5 rounded-[10px] bg-[#EFECE6] hover:bg-[#E4E2DD] text-[13px] font-semibold text-tinta cursor-pointer"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            form="form-nueva-tarea"
+            className="min-h-[42px] px-6 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[13px] font-semibold cursor-pointer"
+          >
+            Crear y asignar tarea
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -537,13 +548,15 @@ export function ModalNube({
       <div className="rounded-[16px] bg-white max-w-md w-full p-6 shadow-pop space-y-4 animate-fade-up border border-[#E4E2DD]">
         <div className="flex items-center justify-between gap-3 border-b border-[#E4E2DD] pb-3">
           <div>
-            <span className="eyebrow text-[#6E8B14]">ARCHIVOS COMPARTIDOS</span>
             <h2
               id="modal-nube-title"
-              className="text-[20px] font-bold text-tinta mt-1"
+              className="text-[20px] font-bold text-tinta"
             >
               Documentos en la nube
             </h2>
+            <p className="text-[12px] text-stone-600 mt-0.5">
+              Planillas y carpetas compartidas de trabajo.
+            </p>
           </div>
           <button
             type="button"
@@ -637,13 +650,15 @@ export function ModalReporteOsvaldo({
           <div className="flex items-center gap-2.5">
             <SittoCelda tone="oliva" className="w-6 h-6 rounded-[6px]" />
             <div>
-              <span className="eyebrow text-[#6E8B14]">REPORTE DIARIO</span>
               <h2
                 id="modal-osvaldo-title"
-                className="text-[20px] font-bold text-tinta mt-0.5"
+                className="text-[20px] font-bold text-tinta"
               >
                 Reporte para jefatura y supervisión
               </h2>
+              <p className="text-[12px] text-stone-600 mt-0.5">
+                Resumen ejecutivo del turno para WhatsApp o email.
+              </p>
             </div>
           </div>
           <button

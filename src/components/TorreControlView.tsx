@@ -162,7 +162,7 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
     return (
       <article
         key={t.id}
-        className={`rounded-[12px] p-4 space-y-3 transition-colors ${
+        className={`rounded-[14px] p-4 sm:p-5 space-y-3.5 transition-colors overflow-hidden ${
           esBloqueada
             ? 'bg-white border-2 border-vino shadow-2xs'
             : 'bg-white border border-[#E4E2DD] hover:border-[#CFCBC2] shadow-2xs'
@@ -176,20 +176,28 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
             </h4>
           </div>
 
-          {/* Solo mostramos telemetría temporal o alerta, sin repetir el estado que ya indica la columna */}
+          {/* Solo mostramos telemetría temporal o alerta, con alto contraste y sin repetir el estado que ya indica la columna */}
           {esBloqueada ? (
             <span className="px-2 py-0.5 rounded-[5px] text-[10px] font-bold tabular-nums shrink-0 bg-[#0E1210] text-[#FF5C5C] border border-[#7A1C1C]">
-              Demora {minutosBloqueoActivo(t)}m
+              Necesita ayuda ({minutosBloqueoActivo(t)} min)
             </span>
           ) : esEnAcopio ? (
             <span className="px-2 py-0.5 rounded-[5px] text-[10px] font-semibold tabular-nums shrink-0 bg-[#EFECE6] text-stone-700 border border-[#E4E2DD]">
               Acopio
             </span>
           ) : t.estado === 'EN_EJECUCION' ? (
-            <span className="px-2 py-0.5 rounded-[5px] text-[10px] font-semibold tabular-nums shrink-0 bg-[#EFECE6] text-stone-700 border border-[#E4E2DD]">
-              {mins}m
+            <span className="px-2 py-0.5 rounded-[5px] text-[10px] font-bold tabular-nums shrink-0 bg-[#0E1210] text-[#B4D927] border border-[#1F2421]">
+              En curso ({mins} min)
             </span>
-          ) : null}
+          ) : esCompletada ? (
+            <span className="px-2 py-0.5 rounded-[5px] text-[10px] font-bold tabular-nums shrink-0 bg-[#0E1210] text-[#B4D927] border border-[#1F2421]">
+              Terminada
+            </span>
+          ) : (
+            <span className="px-2 py-0.5 rounded-[5px] text-[10px] font-semibold tabular-nums shrink-0 bg-[#EFECE6] text-stone-700 border border-[#E4E2DD]">
+              Por iniciar
+            </span>
+          )}
         </div>
 
         {/* Proceso y Descripción */}
@@ -225,33 +233,36 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
           </span>
         </div>
 
-        {/* Si tiene un problema o desvío, mostrar aviso de ayuda con 1-Tap Auto-Destrabe */}
+        {/* Si tiene un problema o desvío, mostrar aviso de ayuda con 1-Tap Auto-Destrabe optimizado */}
         {esBloqueada && (
-          <div className="p-3.5 rounded-[12px] bg-[#FEF3F2] border border-[#FDA29B] space-y-2.5 shadow-2xs">
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[6px] bg-[#FEE4E2] border border-[#FDA29B] text-[#B42318] text-[11px] font-bold">
-                <SittoIcon name="alerta" className="w-3.5 h-3.5 text-[#B42318] shrink-0" />
-                <span>
+          <div className="p-3 rounded-[12px] bg-[#FEF3F2] border border-[#FDA29B] space-y-2.5 shadow-2xs overflow-hidden">
+            <div className="flex items-start justify-between gap-1.5 min-w-0">
+              <div className="flex items-start gap-1.5 text-[#B42318] text-[11px] font-bold min-w-0 flex-1">
+                <SittoIcon name="alerta" className="w-3.5 h-3.5 text-[#B42318] shrink-0 mt-0.5" />
+                <span className="leading-snug break-words">
                   {t.motivoBloqueo
                     ? MOTIVOS[t.motivoBloqueo].etiqueta
                     : 'Bloqueo Reportado'}
                 </span>
-              </span>
-              <span className="text-[10px] font-bold text-[#B42318] uppercase tracking-wider">
-                1-Tap Auto-Destrabe
+              </div>
+              <span className="text-[9px] font-bold text-[#B42318] uppercase tracking-wider px-1.5 py-0.5 rounded-[4px] bg-[#FEE4E2] border border-[#FDA29B] shrink-0 whitespace-nowrap self-start">
+                1-Tap Destrabe
               </span>
             </div>
 
-            <p className="text-[12px] text-tinta font-medium leading-snug">
-              {t.detalleBloqueo || 'Revisar diferencias de mercadería física vs. papel.'}
-            </p>
+            {/* Mensaje de observación con contenedor blanco para máxima legibilidad y contraste */}
+            <div className="bg-white rounded-[8px] p-2.5 border border-[#FDA29B]/70 border-l-[3px] border-l-[#B42318] shadow-2xs">
+              <p className="text-[12px] font-medium text-tinta leading-relaxed">
+                {t.detalleBloqueo || 'Revisar diferencias de mercadería física vs. papel.'}
+              </p>
+            </div>
 
             {/* Chips de resolución operativa preestablecida (Poka-Yoke de supervisión) */}
-            <div className="space-y-1 pt-1">
-              <span className="text-[10px] font-semibold text-stone-500 block">
+            <div className="space-y-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-stone-500 block">
                 Solución rápida recomendada:
               </span>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="space-y-1">
                 {(
                   SUGERENCIAS_DESTRABE[t.motivoBloqueo || 'CONSULTA_LIDER'] ||
                   SUGERENCIAS_DESTRABE.CONSULTA_LIDER
@@ -260,37 +271,40 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
                     key={sug}
                     type="button"
                     onClick={() => destrabarTarea(t.id, sug)}
-                    className="px-2.5 py-1 rounded-[6px] bg-white hover:bg-[#FEE4E2] border border-[#FDA29B] text-[11px] font-semibold text-[#B42318] transition-colors cursor-pointer text-left shadow-2xs inline-flex items-center gap-1"
+                    className="w-full text-left px-2.5 py-1.5 rounded-[6px] bg-white hover:bg-[#FEE4E2] border border-[#FDA29B] text-[11px] font-semibold text-[#B42318] transition-colors cursor-pointer flex items-center justify-between gap-1.5 shadow-2xs group"
                   >
-                    <span>✓ {sug}</span>
+                    <span className="truncate">✓ {sug}</span>
+                    <span className="text-[9.5px] opacity-75 group-hover:opacity-100 font-bold shrink-0">Aplicar</span>
                   </button>
                 ))}
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 pt-1">
-              <input
-                type="text"
-                value={notaDestrabe[t.id] ?? ''}
-                onChange={(e) =>
-                  setNotaDestrabe((p) => ({ ...p, [t.id]: e.target.value }))
-                }
-                placeholder="O escribir indicación personalizada..."
-                className="flex-1 min-h-[34px] px-2.5 rounded-[6px] bg-white border border-[#E4E2DD] text-[11px] text-tinta placeholder:text-stone-400 focus:outline-none focus:border-[#B42318]"
-              />
-              <button
-                type="button"
-                onClick={() =>
-                  destrabarTarea(
-                    t.id,
-                    notaDestrabe[t.id] || 'Revisado y resuelto por supervisión'
-                  )
-                }
-                className="min-h-[34px] px-3 rounded-[6px] bg-[#B42318] hover:bg-[#911d13] text-white text-[11px] font-bold cursor-pointer inline-flex items-center justify-center gap-1.5 transition-colors shrink-0 shadow-2xs"
-              >
-                <SittoIcon name="confirmar" className="w-3 h-3" />
-                <span>Destrabar</span>
-              </button>
+            <div className="pt-0.5">
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={notaDestrabe[t.id] ?? ''}
+                  onChange={(e) =>
+                    setNotaDestrabe((p) => ({ ...p, [t.id]: e.target.value }))
+                  }
+                  placeholder="Indicación personalizada..."
+                  className="min-w-0 flex-1 min-h-[32px] px-2.5 rounded-[6px] bg-white border border-[#E4E2DD] text-[11px] text-tinta placeholder:text-stone-400 focus:outline-none focus:border-[#B42318]"
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    destrabarTarea(
+                      t.id,
+                      notaDestrabe[t.id] || 'Revisado y resuelto por supervisión'
+                    )
+                  }
+                  className="min-h-[32px] px-2.5 rounded-[6px] bg-[#B42318] hover:bg-[#911d13] text-white text-[11px] font-bold cursor-pointer inline-flex items-center justify-center gap-1 transition-colors shrink-0 shadow-2xs whitespace-nowrap"
+                >
+                  <SittoIcon name="confirmar" className="w-3 h-3 text-white" />
+                  <span>Destrabar</span>
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -396,12 +410,12 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {/* ====================================================================
           CABECERA DE ESPACIO DE TRABAJO (SaaS Moderno: Título + CTA Directo)
          ==================================================================== */}
-      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-3.5 pb-0.5">
-        <div className="space-y-1">
+      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-1">
+        <div className="space-y-1.5">
           <h1 className="text-[24px] sm:text-[28px] font-bold text-tinta tracking-[-0.03em] leading-tight">
             Tablero de Tareas y Equipo
           </h1>
@@ -425,12 +439,12 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
       {/* ====================================================================
           FILA SUPERIOR BENTO GRID: 3 MÓDULOS DE ALTA DENSIDAD OPERATIVA
          ==================================================================== */}
-      <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-12 gap-3.5">
+      <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-12 gap-4 sm:gap-5">
         {/* Celda Bento 1: Hero Oscuro de Avance del Turno (#0E1210 Stone 950) (5 columnas) */}
-        <div className="md:col-span-2 xl:col-span-5 rounded-card bg-[#0E1210] text-white border border-[#1F2421] p-4 sm:p-5 flex flex-col justify-between gap-4 shadow-2xs">
+        <div className="md:col-span-2 xl:col-span-5 rounded-card bg-[#0E1210] text-white border border-[#1F2421] p-5 sm:p-6 flex flex-col justify-between gap-4 shadow-2xs">
           <div className="flex items-center justify-between gap-2">
             <span className="eyebrow text-[#B4D927]">AVANCE DE TAREAS</span>
-            <span className="px-2 py-0.5 rounded-[5px] bg-[#1F2421] border border-[#353734] text-[10px] sm:text-[11px] font-mono font-semibold text-stone-300 tabular-nums whitespace-nowrap shrink-0">
+            <span className="px-2 py-0.5 rounded-[5px] bg-[#1F2421] border border-[#353734] text-[10px] sm:text-[11px] font-sans font-semibold text-stone-300 tabular-nums whitespace-nowrap shrink-0">
               {totalCompletadas} de {totalDia} terminadas
             </span>
           </div>
@@ -577,7 +591,7 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
                   <span className="truncate">Requiere atención de supervisión</span>
                 </div>
                 <span
-                  className={`px-1.5 py-0.5 rounded-[5px] text-[10px] font-mono shrink-0 ${
+                  className={`px-1.5 py-0.5 rounded-[5px] text-[10px] font-sans font-bold tabular-nums shrink-0 ${
                     filtroSoloBloqueadas
                       ? 'bg-white text-[#B42318]'
                       : 'bg-white/80 text-[#B42318]'
@@ -765,20 +779,20 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
       )}
 
       {/* ====================================================================
-          VISTA 1: TABLERO DE TAREAS BENTO (4 COLUMNAS SÓLIDAS STONE 100)
+          VISTA 1: TABLERO DE TAREAS BENTO (4 COLUMNAS SÓLIDAS STONE 100 CON MÁS AIRE)
          ==================================================================== */}
       {subVista === 'TABLERO_TAREAS' && (
-        <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5 items-start">
+        <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 xl:gap-5 items-start">
           {/* Columna 1: POR HACER */}
-          <div className="rounded-card bg-[#EFECE6] border border-[#E4E2DD] p-3.5 space-y-3">
+          <div className="rounded-card bg-[#EFECE6] border border-[#E4E2DD] p-4 sm:p-4.5 space-y-3.5">
             <div className="flex items-center justify-between px-1">
               <h2 className="eyebrow text-stone-700 font-bold tracking-wider">POR HACER</h2>
-              <span className="px-2 py-0.5 rounded-[5px] bg-white border border-[#E4E2DD] text-[11px] font-bold text-tinta tabular-nums">
+              <span className="px-2 py-0.5 rounded-[5px] bg-white border border-[#E4E2DD] text-stone-900 font-bold text-[11px] tabular-nums shadow-2xs">
                 {colPorIniciar.length}
               </span>
             </div>
 
-            <div className="space-y-2.5">
+            <div className="space-y-3.5">
               {colPorIniciar.length === 0 ? (
                 <div className="rounded-[12px] bg-white border border-[#E4E2DD] p-6 text-center">
                   <p className="text-[12px] text-stone-500">
@@ -792,15 +806,15 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
           </div>
 
           {/* Columna 2: EN CURSO AHORA */}
-          <div className="rounded-card bg-[#EFECE6] border border-[#E4E2DD] p-3.5 space-y-3">
+          <div className="rounded-card bg-[#EFECE6] border border-[#E4E2DD] p-4 sm:p-4.5 space-y-3.5">
             <div className="flex items-center justify-between px-1">
               <h2 className="eyebrow text-[#243016] font-bold tracking-wider">EN CURSO</h2>
-              <span className="px-2 py-0.5 rounded-[5px] bg-[#0E1210] text-[#B4D927] border border-[#353734] text-[11px] font-bold tabular-nums">
+              <span className="px-2 py-0.5 rounded-[5px] bg-[#0E1210] border border-[#1F2421] text-white font-bold text-[11px] tabular-nums shadow-2xs">
                 {colEnCurso.length}
               </span>
             </div>
 
-            <div className="space-y-2.5">
+            <div className="space-y-3.5">
               {colEnCurso.length === 0 ? (
                 <div className="rounded-[12px] bg-white border border-[#E4E2DD] p-6 text-center">
                   <p className="text-[12px] text-stone-500">
@@ -814,15 +828,15 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
           </div>
 
           {/* Columna 3: EN ESPERA O CON AVISO */}
-          <div className="rounded-card bg-[#EFECE6] border border-[#E4E2DD] p-3.5 space-y-3">
+          <div className="rounded-card bg-[#EFECE6] border border-[#E4E2DD] p-4 sm:p-4.5 space-y-3.5">
             <div className="flex items-center justify-between px-1">
               <h2 className="eyebrow text-[#7A1C1C] font-bold tracking-wider">EN ESPERA O CON AVISO</h2>
-              <span className="px-2 py-0.5 rounded-[5px] bg-[#0E1210] text-[#FF5C5C] border border-[#7A1C1C] text-[11px] font-bold tabular-nums">
+              <span className="px-2 py-0.5 rounded-[5px] bg-[#0E1210] border border-[#7A1C1C] text-[#FF5C5C] font-bold text-[11px] tabular-nums shadow-2xs">
                 {colAcopioYAviso.length}
               </span>
             </div>
 
-            <div className="space-y-2.5">
+            <div className="space-y-3.5">
               {colAcopioYAviso.length === 0 ? (
                 <div className="rounded-[12px] bg-white border border-[#E4E2DD] p-6 text-center">
                   <p className="text-[12px] text-stone-500">
@@ -836,15 +850,15 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
           </div>
 
           {/* Columna 4: COMPLETADAS */}
-          <div className="rounded-card bg-[#EFECE6] border border-[#E4E2DD] p-3.5 space-y-3">
+          <div className="rounded-card bg-[#EFECE6] border border-[#E4E2DD] p-4 sm:p-4.5 space-y-3.5">
             <div className="flex items-center justify-between px-1">
               <h2 className="eyebrow text-[#1F5C3B] font-bold tracking-wider">TERMINADAS</h2>
-              <span className="px-2 py-0.5 rounded-[5px] bg-[#0E1210] text-[#4ADE80] border border-[#1F5C3B] text-[11px] font-bold tabular-nums">
+              <span className="px-2 py-0.5 rounded-[5px] bg-[#0E1210] border border-[#1F2421] text-[#B4D927] font-bold text-[11px] tabular-nums shadow-2xs">
                 {colCompletadas.length}
               </span>
             </div>
 
-            <div className="space-y-2.5">
+            <div className="space-y-3.5">
               {colCompletadas.length === 0 ? (
                 <div className="rounded-[12px] bg-white border border-[#E4E2DD] p-6 text-center">
                   <p className="text-[12px] text-stone-500">
@@ -928,12 +942,12 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
           <section className="card p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <span className="eyebrow text-stone-500 block">
-                  ESTADO DEL EQUIPO Y LUGARES
-                </span>
-                <h2 className="text-[18px] font-bold text-tinta mt-1">
-                  {operadoresActivosCount} con tarea en mano — {operadoresLibresCount} listos para asignar
+                <h2 className="text-[18px] font-bold text-tinta">
+                  {operadoresActivosCount} trabajando en piso — {operadoresLibresCount} listos para asignar
                 </h2>
+                <p className="text-[12px] text-stone-600 mt-0.5">
+                  Estado en tiempo real de los operadores y sus sectores asignados.
+                </p>
               </div>
               {zonaSeleccionada !== 'TODAS' && (
                 <button
@@ -1026,22 +1040,28 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
                         )}
                       </div>
 
-                      {/* Cambiar de sector o abrir su vista (Ajustado para nunca desbordar la card) */}
+                      {/* Cambiar de sector o abrir su vista (Con flecha SVG fija a la derecha y sin desfase) */}
                       <div className="flex items-center justify-between gap-2 pt-1 min-w-0">
-                        <select
-                          aria-label={`Sector de ${op.nombre}`}
-                          value={op.zonaActual}
-                          onChange={(e) =>
-                            cambiarZonaOperador(op.id, e.target.value as ZonaId)
-                          }
-                          className="min-w-0 flex-1 min-h-[34px] px-2.5 rounded-[8px] bg-white border border-[#E4E2DD] text-[12px] font-semibold text-tinta cursor-pointer truncate"
-                        >
-                          {ORDEN_ZONAS.map((zId) => (
-                            <option key={zId} value={zId}>
-                              {ZONAS[zId].nombre}
-                            </option>
-                          ))}
-                        </select>
+                        <div className="relative min-w-0 flex-1 flex items-center">
+                          <select
+                            aria-label={`Sector de ${op.nombre}`}
+                            value={op.zonaActual}
+                            onChange={(e) =>
+                              cambiarZonaOperador(op.id, e.target.value as ZonaId)
+                            }
+                            className="appearance-none w-full min-h-[34px] pl-2.5 pr-7 rounded-[8px] bg-white border border-[#E4E2DD] text-[12px] font-semibold text-tinta cursor-pointer truncate focus:outline-none focus:border-[#6E8B14]"
+                          >
+                            {ORDEN_ZONAS.map((zId) => (
+                              <option key={zId} value={zId}>
+                                {ZONAS[zId].nombre}
+                              </option>
+                            ))}
+                          </select>
+                          <SittoIcon
+                            name="abajo"
+                            className="w-3.5 h-3.5 text-stone-500 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none"
+                          />
+                        </div>
 
                         <button
                           type="button"

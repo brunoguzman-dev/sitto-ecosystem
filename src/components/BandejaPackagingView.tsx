@@ -47,26 +47,17 @@ export function BandejaPackagingView() {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {/* ====================================================================
           CABECERA BENTO + SELECTOR DE VISTAS SEPARADAS (PLANO RACKS vs TAREAS)
          ==================================================================== */}
-      <section className="card p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] bg-[#0E1210] text-white text-[11px] font-semibold">
-              <SittoCelda tone="oliva" className="w-2.5 h-2.5 rounded-[2px]" />
-              <span>LUGARES Y GUARDADO</span>
-            </span>
-            <span className="px-2 py-0.5 rounded-[5px] bg-[#ECF4CE] text-[#243016] text-[11px] font-semibold">
-              Almacén Seco y Cámara de Frío
-            </span>
-          </div>
+      <section className="card p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="space-y-1">
           <h1 className="text-[22px] sm:text-[26px] font-bold text-tinta tracking-[-0.03em] leading-tight">
             Lugares y Guardado de Mercadería
           </h1>
-          <p className="text-[12px] text-stone-600 font-normal">
-            Consultá el mapa de estanterías y las tareas de guardado pendientes.
+          <p className="text-[12px] sm:text-[13px] text-stone-600 font-normal">
+            Consultá el mapa de estanterías y las tareas de guardado pendientes en Almacén Seco y Cámara de Frío.
           </p>
         </div>
 
@@ -117,7 +108,7 @@ export function BandejaPackagingView() {
             <span className="sm:hidden">Guardado</span>
             <span className="hidden sm:inline">Tareas de Guardado</span>
             <span
-              className={`px-1.5 py-0.2 rounded-[5px] text-[10px] sm:text-[11px] font-mono font-bold ${
+              className={`px-1.5 py-0.2 rounded-[5px] text-[10px] sm:text-[11px] font-sans tabular-nums font-bold ${
                 subVista === 'TAREAS_UBICACION'
                   ? 'bg-[#1F2421] text-[#B4D927]'
                   : 'bg-white border border-[#E4E2DD] text-tinta'
@@ -192,7 +183,7 @@ export function BandejaPackagingView() {
                               </span>
                             )}
                             <span className="text-[11px] text-stone-500 font-medium">
-                              {ZONAS[t.zona].corto} — {mins}m
+                              {ZONAS[t.zona].corto} — {mins} min
                             </span>
                           </div>
 
@@ -206,7 +197,7 @@ export function BandejaPackagingView() {
 
                         <div className="text-right px-3 py-1.5 rounded-[8px] bg-[#EFECE6] border border-[#E4E2DD]">
                           <span className="eyebrow text-stone-500 block">BULTOS</span>
-                          <span className="font-mono text-[15px] font-bold text-tinta">
+                          <span className="font-sans tabular-nums text-[15px] font-bold text-tinta">
                             {t.checksFisicos.cantidadCajasBultos ?? 1} cajas
                           </span>
                         </div>

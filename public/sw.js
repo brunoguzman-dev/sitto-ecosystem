@@ -1,7 +1,11 @@
-const CACHE_NAME = 'sitto-ops-cache-v1';
+const CACHE_NAME = 'sitto-ops-cache-v2';
 const OFFLINE_URLS = [
   '/',
   '/manifest.json',
+  '/icons/icon-192x192.png',
+  '/icons/icon-512x512.png',
+  '/icons/icon-maskable-512x512.png',
+  '/icons/apple-touch-icon.png',
   '/brand/sitto-logotipo-tinta.svg',
   '/brand/sitto-celda-oliva.svg',
   '/brand/sitto-celda-papel.svg',
@@ -33,10 +37,11 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
 
-  // Solo peticiones GET
+  // Solo peticiones GET del mismo origen
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
 
   // Manejo de navegación (HTML): Network first, fallback to cache
   if (req.mode === 'navigate') {
@@ -58,11 +63,13 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Manejo de assets estáticos (_next, brand, svgs): Stale-while-revalidate / Cache first
+  // Manejo de assets estáticos (_next, brand, icons, svgs, pngs): Cache first, fallback to network
   if (
     url.pathname.startsWith('/_next/static/') ||
     url.pathname.startsWith('/brand/') ||
+    url.pathname.startsWith('/icons/') ||
     url.pathname.endsWith('.svg') ||
+    url.pathname.endsWith('.png') ||
     url.pathname.endsWith('.css') ||
     url.pathname.endsWith('.js')
   ) {

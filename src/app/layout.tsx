@@ -3,14 +3,27 @@ import './globals.css';
 import { PwaRegistrar } from '@/components/PwaRegistrar';
 
 export const metadata: Metadata = {
+  applicationName: 'Sitto Ops',
   title: 'Sitto Ops — Roche Diagnostics | ATL Logística',
   description:
-    'Sitto Ops — Módulo de Orquestación de Equipos, Zonas y Tareas Logísticas en tiempo real con modo guantes y operación offline.',
+    'Sitto Ops — Aplicación operativa descargable para Celulares, Tablets y Computadoras. Orquestación de Equipos, Zonas y Tareas Logísticas en tiempo real.',
   manifest: '/manifest.json',
+  icons: {
+    icon: [
+      { url: '/icons/icon-192x192.png', sizes: '192x192', type: 'image/png' },
+      { url: '/icons/icon-512x512.png', sizes: '512x512', type: 'image/png' },
+    ],
+    apple: [
+      { url: '/icons/apple-touch-icon.png', sizes: '180x180', type: 'image/png' },
+    ],
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
     title: 'Sitto Ops',
+  },
+  formatDetection: {
+    telephone: false,
   },
 };
 

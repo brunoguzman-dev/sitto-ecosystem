@@ -1,24 +1,79 @@
 {
+  "id": "/",
   "name": "Sitto Ops — ATL Logística / Roche Diagnostics",
   "short_name": "Sitto Ops",
-  "description": "Módulo de Orquestación de Equipos, Zonas y Tareas Logísticas en Tiempo Real",
+  "description": "Plataforma operativa descargable para Celulares, Tablets y Computadoras. Orquestación de Equipos, Zonas y Tareas Logísticas en Tiempo Real.",
+  "lang": "es-PY",
+  "dir": "ltr",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "background_color": "#FBF9F5",
   "theme_color": "#0E1210",
-  "orientation": "portrait-primary",
+  "orientation": "any",
+  "categories": ["business", "productivity", "utilities"],
+  "prefer_related_applications": false,
   "icons": [
     {
-      "src": "/brand/sitto-celda-oliva.svg",
+      "src": "/icons/icon-192x192.png",
       "sizes": "192x192",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "type": "image/png",
+      "purpose": "any"
     },
     {
-      "src": "/brand/sitto-celda-tinta.svg",
+      "src": "/icons/icon-512x512.png",
       "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icons/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/brand/sitto-celda-oliva.svg",
+      "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Torre de Control (Supervisión)",
+      "short_name": "Torre Control",
+      "description": "Abrir tablero de supervisión para Manila y Liz",
+      "url": "/?vista=TORRE",
+      "icons": [{ "src": "/icons/icon-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Terminal de Piso (Operador)",
+      "short_name": "Terminal Piso",
+      "description": "Abrir terminal 1-Tap modo guantes para piso y cámara fría",
+      "url": "/?vista=PISO",
+      "icons": [{ "src": "/icons/icon-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Packaging y Ubicación WMS",
+      "short_name": "Packaging",
+      "description": "Abrir bandeja de palletizado y plano interactivo de racks",
+      "url": "/?vista=PACKAGING",
+      "icons": [{ "src": "/icons/icon-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Datos y Telemetría",
+      "short_name": "Telemetría",
+      "description": "Abrir métricas ejecutivas y bitácora de turno",
+      "url": "/?vista=DATOS",
+      "icons": [{ "src": "/icons/icon-192x192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]
 }

@@ -5,6 +5,7 @@ import { useSittoOpsStore, VistaSitto } from '@/store/useSittoOpsStore';
 import { SittoLogo } from '@/components/brand/SittoLogo';
 import { SittoIcon, IconName } from '@/components/brand/SittoIcon';
 import { DestinatarioNotificacion } from '@/types/sitto-ops';
+import { abrirInstaladorApp } from '@/components/PwaRegistrar';
 
 interface SidebarSittoProps {
   onOpenNuevaTarea?: () => void;
@@ -104,12 +105,15 @@ export function SidebarSitto({
     sublabel: string;
     icono: IconName;
     badge?: number;
+    badgeVariant?: 'neutral' | 'alerta';
   }[] = [
     {
       id: 'TORRE',
       label: 'Tablero y Tareas',
       sublabel: 'Control de equipo',
       icono: 'encuentro',
+      badge: bloqueadasCount > 0 ? bloqueadasCount : undefined,
+      badgeVariant: 'alerta',
     },
     {
       id: 'PISO',
@@ -123,6 +127,7 @@ export function SidebarSitto({
       sublabel: 'Mapa y estanterías',
       icono: 'ubicacion',
       badge: palletizadoCount > 0 ? palletizadoCount : undefined,
+      badgeVariant: 'neutral',
     },
     {
       id: 'DATOS',
@@ -201,8 +206,10 @@ export function SidebarSitto({
 
                     {item.badge !== undefined && (
                       <span
-                        className={`px-1.5 py-0.5 rounded-[5px] text-[10px] font-bold tabular-nums shrink-0 ${
-                          active
+                        className={`w-5 h-5 rounded-[5px] text-[10px] font-bold tabular-nums flex items-center justify-center shrink-0 ${
+                          item.badgeVariant === 'alerta'
+                            ? 'bg-[#8C2435] text-white shadow-2xs'
+                            : active
                             ? 'bg-[#1F2421] text-stone-200 border border-[#353734]'
                             : 'bg-[#EFECE6] text-stone-700 border border-[#E4E2DD]'
                         }`}
@@ -272,6 +279,22 @@ export function SidebarSitto({
                 {estaEnLinea ? 'Conectado' : 'Sin conexión'}
               </span>
             </button>
+
+            {/* Botón Descargar App (Celulares, Tablets y PC/Notebooks) */}
+            <button
+              type="button"
+              onClick={abrirInstaladorApp}
+              className="w-full flex items-center justify-between px-2.5 py-2 rounded-[10px] text-[12px] bg-[#F7FAEB] text-[#243016] border border-[#D8E99D] hover:bg-[#ECF4CE] transition-colors cursor-pointer"
+              title="Descargar e instalar Sitto Ops en Celular, Tablet o Computadora"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <SittoIcon name="rapido" className="w-3.5 h-3.5 text-[#6E8B14] shrink-0" />
+                <span className="font-bold truncate">Descargar App</span>
+              </div>
+              <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded-[4px] bg-white text-[#6E8B14] border border-[#D8E99D] shrink-0">
+                PC · Móvil
+              </span>
+            </button>
           </div>
         </div>
 
@@ -332,12 +355,12 @@ export function SidebarSitto({
           >
             <div className="flex items-center justify-between border-b border-[#E4E2DD] pb-3">
               <div>
-                <span className="eyebrow text-[#6E8B14] block">
-                  USUARIOS Y ROLES
-                </span>
-                <h3 className="text-[18px] font-bold text-tinta mt-1">
+                <h3 className="text-[18px] font-bold text-tinta">
                   Cambiar de usuario
                 </h3>
+                <p className="text-[12px] text-stone-600 mt-0.5">
+                  Supervisión WMS y operarios de piso ATL.
+                </p>
               </div>
               <button
                 type="button"
@@ -451,40 +474,55 @@ export function SidebarSitto({
       )}
 
       {/* =====================================================================
-          DRAWER LATERAL DERECHO: CENTRO DE AVISOS EN VIVO (Z-INDEX 50)
+          DRAWER LATERAL DERECHO: CENTRO DE AVISOS EN VIVO (OPTIMIZADO PARA ESCRITORIO)
          ===================================================================== */}
       {drawerNotifAbierto && (
         <div
-          className="fixed inset-0 z-50 bg-[#0E1210]/60 flex justify-end animate-fade-up"
+          className="fixed inset-0 z-50 bg-[#0E1210]/60 backdrop-blur-xs flex justify-end animate-fade-up"
           onClick={() => setDrawerNotifAbierto(false)}
         >
           <div
-            className="w-full max-w-md h-full bg-white shadow-pop border-l border-[#E4E2DD] p-5 space-y-4 flex flex-col justify-between"
+            className="w-full sm:max-w-md lg:max-w-lg xl:max-w-xl h-full bg-white shadow-pop border-l border-[#E4E2DD] p-5 sm:p-6 space-y-4 flex flex-col justify-between"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Header del Drawer */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between border-b border-[#E4E2DD] pb-3">
-                <div>
-                  <span className="eyebrow text-[#6E8B14] block">COMUNICACIÓN INTERNA</span>
-                  <h3 className="text-[16px] font-bold text-tinta mt-1">
-                    Avisos del equipo ({noLeidas.length} sin leer)
+            {/* Header del Drawer con jerarquía SaaS limpia */}
+            <div className="space-y-3.5">
+              <div className="flex items-start justify-between border-b border-[#E4E2DD] pb-3.5 gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="eyebrow text-stone-500 block">
+                      CENTRO DE AVISOS Y DESVÍOS
+                    </span>
+                    {noLeidas.length > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-[#FEE4E2] border border-[#FDA29B] text-[#B42318] text-[10px] font-bold tabular-nums">
+                        {noLeidas.length} sin leer
+                      </span>
+                    )}
+                  </div>
+                  <h3 className="text-[18px] sm:text-[20px] font-bold text-tinta tracking-tight">
+                    Avisos del equipo en vivo
                   </h3>
+                  <p className="text-[12px] text-stone-600">
+                    Desvíos, autorizaciones y comunicación inmediata entre piso y supervisión.
+                  </p>
                 </div>
-                <div className="flex items-center gap-2">
+
+                <div className="flex items-center gap-2 shrink-0">
                   {noLeidas.length > 0 && (
                     <button
                       type="button"
                       onClick={marcarTodasNotificacionesLeidas}
-                      className="text-[11px] font-semibold text-[#556D10] hover:underline cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] bg-[#EFECE6] hover:bg-[#E4E2DD] text-[11px] font-semibold text-stone-700 hover:text-tinta cursor-pointer transition-colors"
+                      title="Marcar todas las notificaciones como leídas"
                     >
-                      Marcar leídos
+                      <SittoIcon name="confirmar" className="w-3 h-3 text-[#6E8B14]" />
+                      <span>Marcar leídos</span>
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={() => setDrawerNotifAbierto(false)}
-                    className="w-8 h-8 rounded-[8px] bg-[#EFECE6] hover:bg-[#E4E2DD] flex items-center justify-center text-stone-600 hover:text-tinta cursor-pointer"
+                    className="w-8 h-8 rounded-[8px] bg-[#EFECE6] hover:bg-[#E4E2DD] flex items-center justify-center text-stone-600 hover:text-tinta cursor-pointer transition-colors"
                     aria-label="Cerrar panel de avisos"
                   >
                     <SittoIcon name="cerrar" className="w-4 h-4" />
@@ -492,74 +530,118 @@ export function SidebarSitto({
                 </div>
               </div>
 
-              {/* Filtro rápido por destinatario */}
+              {/* Filtro rápido por destinatario con conteos individuales */}
               <div className="grid grid-cols-4 gap-1 bg-[#EFECE6] p-1 rounded-[10px] border border-[#E4E2DD]">
                 {(
                   [
-                    { id: 'TODAS', label: 'Todos' },
-                    { id: 'SUPERVISION', label: 'Supervisión' },
-                    { id: 'PISO', label: 'Operadores' },
-                    { id: 'UBICACION', label: 'Guardado' },
-                  ] as { id: DestinatarioNotificacion | 'TODAS'; label: string }[]
-                ).map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => setFiltroNotif(f.id)}
-                    className={`py-1.5 rounded-[7px] text-[11px] font-semibold transition-colors cursor-pointer ${
-                      filtroNotif === f.id
-                        ? 'bg-[#0E1210] text-white'
-                        : 'text-stone-600 hover:text-tinta'
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
+                    {
+                      id: 'TODAS',
+                      label: 'Todos',
+                      count: notificaciones.length,
+                    },
+                    {
+                      id: 'SUPERVISION',
+                      label: 'Supervisión',
+                      count: notificaciones.filter((n) => n.destinatario === 'SUPERVISION').length,
+                    },
+                    {
+                      id: 'PISO',
+                      label: 'Operadores',
+                      count: notificaciones.filter((n) => n.destinatario === 'PISO').length,
+                    },
+                    {
+                      id: 'UBICACION',
+                      label: 'Guardado',
+                      count: notificaciones.filter((n) => n.destinatario === 'UBICACION').length,
+                    },
+                  ] as { id: DestinatarioNotificacion | 'TODAS'; label: string; count: number }[]
+                ).map((f) => {
+                  const active = filtroNotif === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setFiltroNotif(f.id)}
+                      className={`py-1.5 px-2 rounded-[7px] text-[11px] font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1.5 truncate ${
+                        active
+                          ? 'bg-[#0E1210] text-white shadow-2xs'
+                          : 'text-stone-600 hover:text-tinta hover:bg-stone-200/50'
+                      }`}
+                    >
+                      <span>{f.label}</span>
+                      <span
+                        className={`text-[9.5px] font-bold tabular-nums px-1.5 py-0.2 rounded-[4px] ${
+                          active
+                            ? 'bg-[#1F2421] text-stone-200'
+                            : 'bg-white text-stone-600 border border-[#E4E2DD]'
+                        }`}
+                      >
+                        {f.count}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
             {/* Lista scrollable de notificaciones en bloques diferenciados y priorizados */}
-            <div className="flex-1 overflow-y-auto pr-1 space-y-3">
+            <div className="flex-1 overflow-y-auto pr-1 space-y-3.5">
               {notificacionesFiltradas.length === 0 ? (
-                <p className="py-12 text-center text-[13px] text-stone-500">
-                  Sin avisos en esta categoría.
-                </p>
+                <div className="py-16 text-center space-y-2">
+                  <div className="w-10 h-10 rounded-[10px] bg-[#EFECE6] flex items-center justify-center mx-auto text-stone-500">
+                    <SittoIcon name="confirmar" className="w-5 h-5 text-[#6E8B14]" />
+                  </div>
+                  <p className="text-[13px] font-semibold text-tinta">
+                    Sin avisos en esta categoría
+                  </p>
+                  <p className="text-[11px] text-stone-500">
+                    Todas las incidencias fueron resueltas o no hay desvíos activos.
+                  </p>
+                </div>
               ) : (
                 notificacionesFiltradas.map((n) => {
                   const esVino = n.nivel === 'CRITICA_VINO';
                   const esOliva = n.nivel === 'OPERATIVA_OLIVA';
+
                   return (
-                    <div
+                    <article
                       key={n.id}
-                      className={`rounded-[12px] p-3.5 space-y-2.5 border transition-colors ${
+                      className={`rounded-[14px] p-4 sm:p-4.5 space-y-3 transition-colors border shadow-2xs ${
                         n.leida
-                          ? 'bg-[#EFECE6]/70 border-[#E4E2DD] text-stone-500'
+                          ? 'bg-[#F6F5F0] border-[#E4E2DD] opacity-80'
                           : esVino
-                          ? 'bg-[#FFF5F5] border-[#FDA29B] border-l-4 border-l-vino shadow-2xs'
+                          ? 'bg-[#FFF5F5] border-[#FDA29B] border-l-[5px] border-l-[#B42318]'
                           : esOliva
-                          ? 'bg-white border-[#E4E2DD] border-l-4 border-l-[#6E8B14] shadow-2xs'
-                          : 'bg-[#F6F5F0] border-[#E4E2DD]'
+                          ? 'bg-[#F7FAEB] border-[#D8E99D] border-l-[5px] border-l-[#6E8B14]'
+                          : 'bg-white border-[#E4E2DD] border-l-[5px] border-l-[#353734]'
                       }`}
                     >
+                      {/* Cabecera del aviso */}
                       <div className="flex items-center justify-between gap-2">
                         <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] text-[10px] font-bold uppercase tracking-wider ${
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[6px] text-[10.5px] font-bold uppercase tracking-wider ${
                             n.leida
-                              ? 'bg-white text-stone-500 border border-[#E4E2DD]'
+                              ? 'bg-white text-stone-600 border border-[#E4E2DD]'
                               : esVino
-                              ? 'bg-vino text-white'
+                              ? 'bg-[#B42318] text-white shadow-2xs'
                               : esOliva
-                              ? 'bg-[#ECF4CE] text-[#243016] border border-[#D8E99D]'
-                              : 'bg-white text-stone-700 border border-[#E4E2DD]'
+                              ? 'bg-[#ECF4CE] text-[#243016] border border-[#8FB31A]'
+                              : 'bg-[#EFECE6] text-stone-700 border border-[#E4E2DD]'
                           }`}
                         >
-                          {esVino
-                            ? 'Prioridad Alta'
-                            : esOliva
-                            ? 'Operación Activa'
-                            : 'Aviso General'}
+                          <SittoIcon
+                            name={esVino ? 'alerta' : esOliva ? 'confirmar' : 'foco'}
+                            className="w-3 h-3"
+                          />
+                          <span>
+                            {esVino
+                              ? 'Desvío / Prioridad Alta'
+                              : esOliva
+                              ? 'Respuesta de Supervisión'
+                              : 'Aviso General'}
+                          </span>
                         </span>
-                        <span className="text-[11px] text-stone-500 font-sans font-medium tabular-nums">
+                        <span className="text-[11px] font-sans font-medium text-stone-500 shrink-0 tabular-nums">
                           {new Date(n.ts).toLocaleTimeString([], {
                             hour: '2-digit',
                             minute: '2-digit',
@@ -567,28 +649,48 @@ export function SidebarSitto({
                         </span>
                       </div>
 
-                      <div>
-                        <p
-                          className={`text-[13.5px] font-bold leading-snug ${
-                            n.leida ? 'text-stone-600' : 'text-tinta'
+                      {/* Título y Mensaje */}
+                      <div className="space-y-1.5">
+                        <h4
+                          className={`text-[15px] font-bold leading-snug tracking-tight ${
+                            n.leida ? 'text-stone-700' : 'text-tinta'
                           }`}
                         >
                           {n.titulo}
-                        </p>
-                        <p className="text-[12px] text-stone-600 leading-relaxed mt-1">
-                          {n.mensaje}
-                        </p>
+                        </h4>
+
+                        {/* Si es respuesta de supervisión, bloque destacado para máxima legibilidad */}
+                        {esOliva ? (
+                          <div className="bg-white rounded-[10px] p-3.5 border border-[#D8E99D] mt-2 space-y-1 shadow-2xs">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-[#6E8B14] block">
+                              Indicación Oficial de Supervisión
+                            </span>
+                            <p className="text-[13px] sm:text-[14px] font-semibold text-tinta leading-relaxed">
+                              &ldquo;{n.mensaje}&rdquo;
+                            </p>
+                          </div>
+                        ) : (
+                          <p className="text-[13px] text-stone-700 leading-relaxed font-normal">
+                            {n.mensaje}
+                          </p>
+                        )}
                       </div>
 
-                      <div className="flex items-center justify-between gap-2 pt-1">
-                        <div className="flex items-center gap-1.5 flex-wrap">
+                      {/* Referencias operativas (Pallet + Ubicación) + CTA de acción directa */}
+                      <div className="flex items-center justify-between gap-2.5 pt-2 border-t border-[#E4E2DD]/70">
+                        <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                          {n.codigoDocumento && (
+                            <span className="px-2 py-0.5 rounded-[5px] bg-[#EFECE6] text-stone-700 border border-[#E4E2DD] font-sans tabular-nums text-[10.5px] font-bold">
+                              {n.codigoDocumento}
+                            </span>
+                          )}
                           {n.nroPallet && (
-                            <span className="px-2 py-0.5 rounded-[5px] bg-[#0E1210] text-white font-sans tabular-nums text-[10px] font-bold">
+                            <span className="px-2 py-0.5 rounded-[5px] bg-[#0E1210] text-white font-sans tabular-nums text-[10.5px] font-bold">
                               {n.nroPallet}
                             </span>
                           )}
                           {n.ubicacionWMS && (
-                            <span className="px-2 py-0.5 rounded-[5px] bg-[#ECF4CE] text-[#243016] border border-[#D8E99D] font-sans tabular-nums text-[10px] font-bold">
+                            <span className="px-2 py-0.5 rounded-[5px] bg-[#ECF4CE] text-[#243016] border border-[#D8E99D] font-sans tabular-nums text-[10.5px] font-bold">
                               {n.ubicacionWMS}
                             </span>
                           )}
@@ -597,19 +699,21 @@ export function SidebarSitto({
                         <button
                           type="button"
                           onClick={() => {
+                            marcarNotificacionLeida(n.id);
                             navegarDesdeNotificacion(n);
                             setDrawerNotifAbierto(false);
                           }}
-                          className={`px-3 py-1.5 rounded-[7px] text-[11px] font-semibold text-white cursor-pointer shrink-0 transition-colors ${
+                          className={`min-h-[34px] px-3.5 py-1.5 rounded-[8px] text-[11.5px] font-bold cursor-pointer transition-colors shrink-0 inline-flex items-center justify-center gap-1.5 shadow-2xs whitespace-nowrap ${
                             esVino
-                              ? 'bg-vino hover:bg-[#0E1210]'
-                              : 'bg-[#6E8B14] hover:bg-[#556D10]'
+                              ? 'bg-[#B42318] hover:bg-[#911d13] text-white'
+                              : 'bg-[#6E8B14] hover:bg-[#556D10] text-white'
                           }`}
                         >
-                          {n.accionEtiqueta}
+                          <span>{n.accionEtiqueta}</span>
+                          <span>&rarr;</span>
                         </button>
                       </div>
-                    </div>
+                    </article>
                   );
                 })
               )}
@@ -617,13 +721,19 @@ export function SidebarSitto({
 
             {/* Footer del drawer */}
             <div className="pt-3 border-t border-[#E4E2DD] flex items-center justify-between text-[11px] text-stone-500">
-              <span>Notificaciones sincronizadas</span>
+              <span className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-[#1F7A4C]" />
+                <span>Notificaciones sincronizadas</span>
+              </span>
               <button
                 type="button"
                 onClick={() => setDrawerNotifAbierto(false)}
-                className="font-semibold text-stone-700 hover:underline cursor-pointer"
+                className="font-semibold text-stone-700 hover:text-tinta hover:underline cursor-pointer flex items-center gap-1"
               >
-                Cerrar panel
+                <span>Cerrar panel</span>
+                <kbd className="px-1.5 py-0.5 rounded-[4px] bg-[#EFECE6] border border-[#E4E2DD] text-[10px] text-stone-600 font-sans">
+                  Esc
+                </kbd>
               </button>
             </div>
           </div>
