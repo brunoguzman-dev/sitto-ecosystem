@@ -8,6 +8,11 @@ import { ZONAS } from '@/data/sitto-catalog';
 import { tareaActivaDeOperador } from '@/lib/ops-logic';
 import { DestinatarioNotificacion } from '@/types/sitto-ops';
 import { abrirInstaladorApp } from '@/components/PwaRegistrar';
+import {
+  obtenerEstadoPermisoNotificacion,
+  solicitarPermisoNotificacion,
+  EstadoPermisoNotificacion,
+} from '@/lib/dispositivo-notificaciones';
 
 interface HeaderSittoProps {
   onOpenNuevaTarea: () => void;
@@ -35,6 +40,7 @@ export function HeaderSitto({
     marcarTodasNotificacionesLeidas,
     cerrarToast,
     navegarDesdeNotificacion,
+    dispararNotificacionPrueba,
     adelantarReloj,
     resetearDemo,
   } = useSittoOpsStore();
@@ -44,7 +50,20 @@ export function HeaderSitto({
   const [filtroNotif, setFiltroNotif] = useState<DestinatarioNotificacion | 'TODAS'>('TODAS');
   const [redNavegador, setRedNavegador] = useState(true);
   const [simularCámaraSinSeñal, setSimularCámaraSinSeñal] = useState(false);
+  const [permisoNotif, setPermisoNotif] = useState<EstadoPermisoNotificacion>('default');
   const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setPermisoNotif(obtenerEstadoPermisoNotificacion());
+  }, []);
+
+  const handleActivarNotificaciones = async () => {
+    const ok = await solicitarPermisoNotificacion();
+    setPermisoNotif(obtenerEstadoPermisoNotificacion());
+    if (ok) {
+      await dispararNotificacionPrueba();
+    }
+  };
 
   useEffect(() => {
     setRedNavegador(navigator.onLine);
@@ -392,6 +411,38 @@ export function HeaderSitto({
                   <SittoIcon name="cerrar" className="w-4 h-4" />
                 </button>
               </div>
+            </div>
+
+            {/* Banner de Integración con Notificaciones del Dispositivo (OS / Celular / PC) */}
+            <div className="my-2.5 p-2.5 rounded-[10px] bg-[#F7FAEB] border border-[#D8E99D] flex items-center justify-between gap-2.5 text-[12px] shadow-2xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <SittoIcon name="alerta" className="w-4 h-4 text-[#6E8B14] shrink-0" />
+                <div className="min-w-0">
+                  <span className="font-bold text-[#243016] block leading-tight">
+                    {permisoNotif === 'granted'
+                      ? 'Avisos en tu dispositivo activos'
+                      : permisoNotif === 'denied'
+                      ? 'Avisos en dispositivo bloqueados'
+                      : 'Avisos al celular o computadora'}
+                  </span>
+                  <span className="text-[10.5px] text-stone-600 truncate block mt-0.5">
+                    {permisoNotif === 'granted'
+                      ? 'Recibirás respuestas de supervisión y desvíos en el panel del sistema'
+                      : permisoNotif === 'denied'
+                      ? 'Permitilas desde el candado de la barra del navegador'
+                      : 'Te avisará con sonido y vibración ante respuestas y asignaciones'}
+                  </span>
+                </div>
+              </div>
+              {permisoNotif !== 'denied' && (
+                <button
+                  type="button"
+                  onClick={handleActivarNotificaciones}
+                  className="px-2.5 py-1 rounded-[6px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[11px] font-bold shrink-0 cursor-pointer transition-colors shadow-2xs"
+                >
+                  {permisoNotif === 'granted' ? 'Probar' : 'Activar'}
+                </button>
+              )}
             </div>
 
             {/* Segmented Control por Destinatario */}

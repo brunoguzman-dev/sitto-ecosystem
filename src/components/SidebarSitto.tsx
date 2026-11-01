@@ -6,6 +6,11 @@ import { SittoLogo } from '@/components/brand/SittoLogo';
 import { SittoIcon, IconName } from '@/components/brand/SittoIcon';
 import { DestinatarioNotificacion } from '@/types/sitto-ops';
 import { abrirInstaladorApp } from '@/components/PwaRegistrar';
+import {
+  obtenerEstadoPermisoNotificacion,
+  solicitarPermisoNotificacion,
+  EstadoPermisoNotificacion,
+} from '@/lib/dispositivo-notificaciones';
 
 interface SidebarSittoProps {
   onOpenNuevaTarea?: () => void;
@@ -31,6 +36,7 @@ export function SidebarSitto({
     marcarNotificacionLeida,
     marcarTodasNotificacionesLeidas,
     navegarDesdeNotificacion,
+    dispararNotificacionPrueba,
     resetearDemo,
   } = useSittoOpsStore();
 
@@ -38,6 +44,19 @@ export function SidebarSitto({
   const [drawerNotifAbierto, setDrawerNotifAbierto] = useState(false);
   const [filtroNotif, setFiltroNotif] = useState<DestinatarioNotificacion | 'TODAS'>('TODAS');
   const [redNavegador, setRedNavegador] = useState(true);
+  const [permisoNotif, setPermisoNotif] = useState<EstadoPermisoNotificacion>('default');
+
+  useEffect(() => {
+    setPermisoNotif(obtenerEstadoPermisoNotificacion());
+  }, []);
+
+  const handleActivarNotificaciones = async () => {
+    const concedido = await solicitarPermisoNotificacion();
+    setPermisoNotif(obtenerEstadoPermisoNotificacion());
+    if (concedido) {
+      await dispararNotificacionPrueba();
+    }
+  };
   const [simularCámaraSinSeñal, setSimularCámaraSinSeñal] = useState(false);
 
   useEffect(() => {
@@ -277,6 +296,39 @@ export function SidebarSitto({
                 }`}
               >
                 {estaEnLinea ? 'Conectado' : 'Sin conexión'}
+              </span>
+            </button>
+
+            {/* Notificaciones del Dispositivo (Celular / PC / Tablet) */}
+            <button
+              type="button"
+              onClick={handleActivarNotificaciones}
+              className="w-full flex items-center justify-between px-2.5 py-2 rounded-[10px] text-[12px] bg-white text-stone-700 border border-transparent hover:text-tinta hover:bg-[#EFECE6] hover:border-[#E4E2DD] transition-colors cursor-pointer group"
+              title="Recibir avisos de supervisión y tareas en el panel de notificaciones del dispositivo"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <SittoIcon
+                  name="alerta"
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    permisoNotif === 'granted' ? 'text-[#6E8B14]' : 'text-stone-500 group-hover:text-tinta'
+                  }`}
+                />
+                <span className="font-medium truncate">Avisos del cel/PC</span>
+              </div>
+              <span
+                className={`text-[10px] font-bold px-2 py-0.5 rounded-[5px] tabular-nums shrink-0 ${
+                  permisoNotif === 'granted'
+                    ? 'bg-[#ECF4CE] text-[#243016] border border-[#D8E99D]'
+                    : permisoNotif === 'denied'
+                    ? 'bg-[#FEF3F2] text-[#B42318] border border-[#FDA29B]'
+                    : 'bg-[#EFECE6] text-stone-700 border border-[#E4E2DD]'
+                }`}
+              >
+                {permisoNotif === 'granted'
+                  ? 'Activas'
+                  : permisoNotif === 'denied'
+                  ? 'Bloqueadas'
+                  : 'Activar'}
               </span>
             </button>
 

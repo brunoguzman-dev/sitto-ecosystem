@@ -20,6 +20,7 @@ import {
   sincronizarEquiposConTareas,
   validarCierreTarea,
 } from '@/lib/ops-logic';
+import { dispararNotificacionDispositivo } from '@/lib/dispositivo-notificaciones';
 
 export type VistaSitto = 'TORRE' | 'PISO' | 'PACKAGING' | 'DATOS';
 
@@ -93,6 +94,7 @@ interface SittoOpsStore {
   completarTarea: (tareaId: string, actorId?: string) => { ok: boolean; error?: string };
   adelantarReloj: (minutos?: number) => void;
   resetearDemo: () => void;
+  dispararNotificacionPrueba: () => Promise<boolean>;
 }
 
 function hhmm(ts = Date.now()) {
@@ -189,6 +191,8 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
           accionEtiqueta: 'Ver equipo',
           leida: false,
         };
+
+        dispararNotificacionDispositivo(notif);
 
         set({
           miembros: state.miembros.map((m) =>
@@ -297,6 +301,8 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
           leida: false,
         };
 
+        dispararNotificacionDispositivo(notif);
+
         set({
           tareas: nuevasTareas,
           miembros: miembrosActualizados,
@@ -373,6 +379,8 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
           accionEtiqueta: 'Ver tarea activa',
           leida: false,
         };
+
+        dispararNotificacionDispositivo(notif);
 
         set({
           tareas: nuevasTareas,
@@ -483,6 +491,8 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
           leida: false,
         };
 
+        dispararNotificacionDispositivo(notif);
+
         set({
           tareas: nuevasTareas,
           miembros: miembrosActualizados,
@@ -554,6 +564,8 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
           accionEtiqueta: 'Seguir etapa en móvil',
           leida: false,
         };
+
+        dispararNotificacionDispositivo(notif);
 
         set({
           tareas: nuevasTareas,
@@ -662,8 +674,8 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
           id: `notif-${now}`,
           ts: now,
           nivel: 'CRITICA_VINO',
-          titulo: `Alerta en ${tarea.codigoDocumentoFisico} (${opNombre})`,
-          mensaje: `${MOTIVOS[motivo].etiqueta}: ${detalleTexto}`,
+          titulo: `🚨 Requiere atención de supervisión · ${tarea.codigoDocumentoFisico}`,
+          mensaje: `${MOTIVOS[motivo].etiqueta}: ${detalleTexto} (Reportado por ${opNombre})`,
           codigoDocumento: tarea.codigoDocumentoFisico,
           nroPallet: tarea.checksFisicos.nroPalletAsignado,
           ubicacionWMS: tarea.checksFisicos.ubicacionAsignada,
@@ -674,6 +686,8 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
           accionEtiqueta: 'Resolver en Supervisión',
           leida: false,
         };
+
+        dispararNotificacionDispositivo(notif);
 
         set({
           tareas: nuevasTareas,
@@ -733,10 +747,10 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
           id: `notif-${now}`,
           ts: now,
           nivel: 'OPERATIVA_OLIVA',
-          titulo: `${tarea.codigoDocumentoFisico} destrabado por ${liderNombre}`,
+          titulo: `✅ Respuesta de supervisión · ${tarea.codigoDocumentoFisico}`,
           mensaje:
             nota?.trim() ||
-            'Ajuste confirmado en WMS. El equipo puede continuar la tarea.',
+            `Ajuste confirmado por ${liderNombre}. El equipo puede continuar la tarea en el piso.`,
           codigoDocumento: tarea.codigoDocumentoFisico,
           nroPallet: tarea.checksFisicos.nroPalletAsignado,
           ubicacionWMS: tarea.checksFisicos.ubicacionAsignada,
@@ -747,6 +761,8 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
           accionEtiqueta: 'Continuar en móvil',
           leida: false,
         };
+
+        dispararNotificacionDispositivo(notif);
 
         set({
           tareas: nuevasTareas,
@@ -829,6 +845,8 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
           leida: false,
         };
 
+        dispararNotificacionDispositivo(notif);
+
         set({
           tareas: nuevasTareas,
           miembros: miembrosActualizados,
@@ -896,6 +914,8 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
           leida: false,
         };
 
+        dispararNotificacionDispositivo(notif);
+
         set({
           tareas: nuevasTareas,
           miembros: miembrosActualizados,
@@ -962,6 +982,8 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
           accionEtiqueta: 'Ver en tablero',
           leida: false,
         };
+
+        dispararNotificacionDispositivo(notif);
 
         set({
           tareas: nuevasTareas,
@@ -1048,6 +1070,8 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
           leida: false,
         };
 
+        dispararNotificacionDispositivo(notif);
+
         set({
           tareas: nuevasTareas,
           miembros: miembrosActualizados,
@@ -1075,6 +1099,27 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
             hastaTs: b.hastaTs ? b.hastaTs - delta : undefined,
           })),
         });
+      },
+
+      dispararNotificacionPrueba: async () => {
+        const now = Date.now();
+        const notifPrueba: NotificacionOperativa = {
+          id: `test-${now}`,
+          ts: now,
+          nivel: 'OPERATIVA_OLIVA',
+          titulo: 'Sitto Ops • Aviso de Dispositivo',
+          mensaje: '¡Panel activo! Recibirás avisos de supervisión, designación de tareas y desvíos aquí.',
+          destinatario: 'TODOS',
+          vistaDestino: get().vista,
+          accionEtiqueta: 'Entendido',
+          leida: false,
+        };
+        const ok = await dispararNotificacionDispositivo(notifPrueba);
+        set((state) => ({
+          notificaciones: [notifPrueba, ...state.notificaciones].slice(0, 40),
+          toastActivo: notifPrueba,
+        }));
+        return ok;
       },
 
       resetearDemo: () => {
