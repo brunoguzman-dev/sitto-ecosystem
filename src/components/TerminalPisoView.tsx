@@ -19,6 +19,10 @@ import {
   tareaActivaDeOperador,
   validarCierreTarea,
 } from '@/lib/ops-logic';
+import {
+  confirmarAccionPiso,
+  interpretarCodigoBarra,
+} from '@/lib/operativa-feedback';
 import { MotivoBloqueo, ZonaId } from '@/types/sitto-ops';
 import { PlanoAlmacenView } from '@/components/PlanoAlmacenView';
 
@@ -88,11 +92,13 @@ export function TerminalPisoView() {
     if (!activa) return;
     const res = completarTarea(activa.id, operador.id);
     if (!res.ok) {
+      confirmarAccionPiso('error');
       setFeedbackError(
         res.error || 'Revisá los 2 pasos antes de confirmar la hoja.'
       );
       return;
     }
+    confirmarAccionPiso('exito');
     setFeedbackError(null);
     mostrarExito(
       `${activa.codigoDocumentoFisico} completado. Podés tomar tu próxima tarea.`
@@ -102,18 +108,21 @@ export function TerminalPisoView() {
   const handleAvanzarEtapa = () => {
     if (!activa) return;
     if (!activa.checksFisicos.papelVerificado) {
+      confirmarAccionPiso('error');
       setFeedbackError(
         'Primero tocá el Paso 1 para confirmar que tenés la hoja física en mano.'
       );
       return;
     }
     if ((activa.checksFisicos.cantidadCajasBultos ?? 0) <= 0) {
+      confirmarAccionPiso('error');
       setFeedbackError(
         'Indicá la cantidad de bultos verificados (Caja 1/N) antes de avanzar.'
       );
       return;
     }
     const transicion = siguienteEtapaOperativa(activa.tipo);
+    confirmarAccionPiso('exito');
     setFeedbackError(null);
     avanzarEtapaTarea(activa.id, operador.id);
     if (transicion) {
@@ -126,17 +135,20 @@ export function TerminalPisoView() {
   const handleGuardarEnAcopio = (tareaId: string, clienteNombre: string) => {
     if (!activa) return;
     if (!activa.checksFisicos.papelVerificado) {
+      confirmarAccionPiso('error');
       setFeedbackError(
         'Confirmá primero que tenés la hoja física en mano (Paso 1).'
       );
       return;
     }
     if ((activa.checksFisicos.cantidadCajasBultos ?? 0) <= 0) {
+      confirmarAccionPiso('error');
       setFeedbackError(
         'Indicá la cantidad de bultos empaquetados antes de guardar en acopio.'
       );
       return;
     }
+    confirmarAccionPiso('exito');
     setFeedbackError(null);
     guardarEnAcopio(tareaId, `Pulmón Despacho - ${clienteNombre}`, operador.id);
     mostrarExito(
@@ -145,6 +157,7 @@ export function TerminalPisoView() {
   };
 
   const handleLiberarAcopio = (tareaId: string) => {
+    confirmarAccionPiso('exito');
     setFeedbackError(null);
     liberarDespachoAcopio(tareaId, operador.id);
     mostrarExito(`✓ Pedido entregado a transportista con remito firmado.`);
@@ -164,6 +177,7 @@ export function TerminalPisoView() {
   const handleEnviarBloqueo = (e: React.FormEvent) => {
     e.preventDefault();
     if (!activa) return;
+    confirmarAccionPiso('bloqueo');
     const notaFoto = fotoAdjunta ? ' [Foto adjunta enviada]' : '';
     reportarBloqueo(
       activa.id,
@@ -175,6 +189,59 @@ export function TerminalPisoView() {
     setFotoAdjunta(null);
     setSheetBloqueo(false);
   };
+
+  // Listener global de escáner de código de barras (HID Zebra / Honeywell / pistola láser)
+  React.useEffect(() => {
+    let buffer = '';
+    let lastKeyTime = Date.now();
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const targetTag = (e.target as HTMLElement)?.tagName?.toLowerCase();
+      if (targetTag === 'input' || targetTag === 'textarea') return;
+
+      const currentTime = Date.now();
+      const diff = currentTime - lastKeyTime;
+      lastKeyTime = currentTime;
+
+      if (e.key === 'Enter') {
+        if (buffer.length >= 3) {
+          const resultado = interpretarCodigoBarra(buffer);
+          if (resultado.tipo === 'PALLET' && activa) {
+            actualizarChecks(activa.id, { nroPalletAsignado: resultado.valorNormalizado }, operador.id);
+            confirmarAccionPiso('exito');
+            mostrarExito(`🏷️ Pallet escaneado: ${resultado.valorNormalizado}`);
+          } else if ((resultado.tipo === 'UBICACION_AMU' || resultado.tipo === 'UBICACION_PKC') && activa) {
+            actualizarChecks(activa.id, { ubicacionAsignada: resultado.valorNormalizado }, operador.id);
+            confirmarAccionPiso('exito');
+            mostrarExito(`📍 Posición WMS escaneada: ${resultado.valorNormalizado}`);
+          } else if (resultado.tipo === 'LEGAJO') {
+            const tareaEncontrada = tareas.find(
+              (t) => t.codigoDocumentoFisico.toUpperCase().includes(resultado.valorNormalizado)
+            );
+            if (tareaEncontrada && tareaEncontrada.estado === 'PENDIENTE') {
+              iniciarTarea(tareaEncontrada.id, operador.id);
+              confirmarAccionPiso('exito');
+              mostrarExito(`⚡ Tarea tomada por escáner: ${tareaEncontrada.codigoDocumentoFisico}`);
+            }
+          }
+        }
+        buffer = '';
+        return;
+      }
+
+      // Si pasaron más de 85ms entre caracteres, se descarta el buffer previo (evita tipeo manual lento)
+      if (diff > 85) {
+        buffer = '';
+      }
+
+      if (e.key.length === 1) {
+        buffer += e.key;
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activa, operador.id, tareas, actualizarChecks, iniciarTarea]);
 
   const totalPasos = 2;
   const pasosListos = activa
@@ -516,6 +583,7 @@ export function TerminalPisoView() {
                 <button
                   type="button"
                   onClick={() => {
+                    confirmarAccionPiso('click');
                     actualizarChecks(
                       activa.id,
                       { papelVerificado: !activa.checksFisicos.papelVerificado },
@@ -582,7 +650,8 @@ export function TerminalPisoView() {
                   <div className="flex items-center justify-between gap-3 bg-white p-2 rounded-[12px] border border-[#E4E2DD]">
                     <button
                       type="button"
-                      onClick={() =>
+                      onClick={() => {
+                        confirmarAccionPiso('click');
                         actualizarChecks(
                           activa.id,
                           {
@@ -592,8 +661,8 @@ export function TerminalPisoView() {
                             ),
                           },
                           operador.id
-                        )
-                      }
+                        );
+                      }}
                       aria-label="Restar 1 bulto"
                       className="w-12 h-12 rounded-[10px] bg-[#EFECE6] hover:bg-stone-200 text-tinta border border-[#E4E2DD] text-[22px] font-normal flex items-center justify-center cursor-pointer transition-colors"
                     >
@@ -612,6 +681,7 @@ export function TerminalPisoView() {
                     <button
                       type="button"
                       onClick={() => {
+                        confirmarAccionPiso('click');
                         actualizarChecks(
                           activa.id,
                           {
@@ -637,6 +707,7 @@ export function TerminalPisoView() {
                           key={n}
                           type="button"
                           onClick={() => {
+                            confirmarAccionPiso('click');
                             actualizarChecks(
                               activa.id,
                               { cantidadCajasBultos: n },
