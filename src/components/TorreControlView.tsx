@@ -23,6 +23,29 @@ interface TorreControlViewProps {
   onOpenNuevaTarea: () => void;
 }
 
+const SUGERENCIAS_DESTRABE: Record<string, string[]> = {
+  FALTA_SENSOR: [
+    'Sensor de contingencia #042 asignado',
+    'Despacho autorizado con termo-registrador externo',
+  ],
+  DIFERENCIA_FISICA_PAPEL: [
+    'Proceder con conteo físico y asentar en remito',
+    'Conteo presencial validado por Liz',
+  ],
+  ESPERANDO_PACKAGING: [
+    'Prioridad alta asignada en cola de rotulado',
+    'Pase directo a pulmón de despacho',
+  ],
+  FALTA_CAJA_INSUMO: [
+    'Tomar caja de estantería de reserva',
+    'Reponer insumo desde depósito central',
+  ],
+  CONSULTA_LIDER: [
+    'Aprobado según protocolo estándar Roche',
+    'Consultado y validado con Manila',
+  ],
+};
+
 type SubVistaSupervision = 'TABLERO_TAREAS' | 'EQUIPO_ZONAS' | 'PLANO_GUIA';
 
 type FiltroProceso =
@@ -51,6 +74,7 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
   const [filtroProceso, setFiltroProceso] = useState<FiltroProceso>('TODAS');
   const [zonaSeleccionada, setZonaSeleccionada] = useState<ZonaId | 'TODAS'>('TODAS');
   const [busqueda, setBusqueda] = useState('');
+  const [filtroSoloBloqueadas, setFiltroSoloBloqueadas] = useState(false);
   const [reasignandoId, setReasignandoId] = useState<string | null>(null);
   const [notaDestrabe, setNotaDestrabe] = useState<Record<string, string>>({});
 
@@ -59,6 +83,10 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
 
   // Filtrado limpio por proceso y búsqueda
   const tareasFiltradas = tareas.filter((t) => {
+    if (filtroSoloBloqueadas && t.estado !== 'BLOQUEADA') {
+      return false;
+    }
+
     if (filtroProceso === 'RECEPCION') {
       if (t.tipo !== 'INBOUND_RECEPCION' && t.tipo !== 'SEPARACION_LEGAJO')
         return false;
@@ -197,29 +225,58 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
           </span>
         </div>
 
-        {/* Si tiene un problema o desvío, mostrar aviso de ayuda */}
+        {/* Si tiene un problema o desvío, mostrar aviso de ayuda con 1-Tap Auto-Destrabe */}
         {esBloqueada && (
-          <div className="p-3 rounded-[10px] bg-[#0E1210] border border-[#7A1C1C] space-y-2.5 shadow-2xs">
-            <p className="text-[11px] text-[#FF5C5C] font-bold leading-snug flex items-center gap-1.5">
-              <SittoIcon name="alerta" className="w-3.5 h-3.5 text-[#FF5C5C] shrink-0" />
-              <span>
-                {t.motivoBloqueo
-                  ? MOTIVOS[t.motivoBloqueo].etiqueta
-                  : 'Consulta en el lugar'}
+          <div className="p-3.5 rounded-[12px] bg-[#FEF3F2] border border-[#FDA29B] space-y-2.5 shadow-2xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[6px] bg-[#FEE4E2] border border-[#FDA29B] text-[#B42318] text-[11px] font-bold">
+                <SittoIcon name="alerta" className="w-3.5 h-3.5 text-[#B42318] shrink-0" />
+                <span>
+                  {t.motivoBloqueo
+                    ? MOTIVOS[t.motivoBloqueo].etiqueta
+                    : 'Bloqueo Reportado'}
+                </span>
               </span>
-            </p>
-            <p className="text-[12px] text-stone-200 leading-snug">
+              <span className="text-[10px] font-bold text-[#B42318] uppercase tracking-wider">
+                1-Tap Auto-Destrabe
+              </span>
+            </div>
+
+            <p className="text-[12px] text-tinta font-medium leading-snug">
               {t.detalleBloqueo || 'Revisar diferencias de mercadería física vs. papel.'}
             </p>
-            <div className="flex flex-col gap-1.5 pt-1">
+
+            {/* Chips de resolución operativa preestablecida (Poka-Yoke de supervisión) */}
+            <div className="space-y-1 pt-1">
+              <span className="text-[10px] font-semibold text-stone-500 block">
+                Solución rápida recomendada:
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  SUGERENCIAS_DESTRABE[t.motivoBloqueo || 'CONSULTA_LIDER'] ||
+                  SUGERENCIAS_DESTRABE.CONSULTA_LIDER
+                ).map((sug) => (
+                  <button
+                    key={sug}
+                    type="button"
+                    onClick={() => destrabarTarea(t.id, sug)}
+                    className="px-2.5 py-1 rounded-[6px] bg-white hover:bg-[#FEE4E2] border border-[#FDA29B] text-[11px] font-semibold text-[#B42318] transition-colors cursor-pointer text-left shadow-2xs inline-flex items-center gap-1"
+                  >
+                    <span>✓ {sug}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 pt-1">
               <input
                 type="text"
                 value={notaDestrabe[t.id] ?? ''}
                 onChange={(e) =>
                   setNotaDestrabe((p) => ({ ...p, [t.id]: e.target.value }))
                 }
-                placeholder="Escribí una indicación o solución..."
-                className="w-full min-h-[34px] px-2.5 rounded-[6px] bg-[#1F2421] border border-[#353734] text-[11px] text-white placeholder:text-stone-400 focus:outline-none focus:border-[#FF5C5C]"
+                placeholder="O escribir indicación personalizada..."
+                className="flex-1 min-h-[34px] px-2.5 rounded-[6px] bg-white border border-[#E4E2DD] text-[11px] text-tinta placeholder:text-stone-400 focus:outline-none focus:border-[#B42318]"
               />
               <button
                 type="button"
@@ -229,10 +286,10 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
                     notaDestrabe[t.id] || 'Revisado y resuelto por supervisión'
                   )
                 }
-                className="w-full min-h-[34px] px-3 rounded-[6px] bg-[#7A1C1C] hover:bg-[#992222] text-white text-[11px] font-bold cursor-pointer inline-flex items-center justify-center gap-1.5 transition-colors"
+                className="min-h-[34px] px-3 rounded-[6px] bg-[#B42318] hover:bg-[#911d13] text-white text-[11px] font-bold cursor-pointer inline-flex items-center justify-center gap-1.5 transition-colors shrink-0 shadow-2xs"
               >
                 <SittoIcon name="confirmar" className="w-3 h-3" />
-                <span>Resolver y destrabar</span>
+                <span>Destrabar</span>
               </button>
             </div>
           </div>
@@ -497,10 +554,40 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
 
           <div className="pt-2 border-t border-[#E4E2DD]">
             {tareas.some((t) => t.estado === 'BLOQUEADA') ? (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-[#FEE4E2] border border-[#FDA29B] text-[#B42318] text-[12px] font-bold shadow-2xs">
-                <SittoIcon name="alerta" className="w-3.5 h-3.5 text-[#B42318] shrink-0" />
-                <span>Requiere atención de supervisión</span>
-              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setFiltroSoloBloqueadas((prev) => !prev);
+                  setSubVista('TABLERO_TAREAS');
+                }}
+                className={`w-full inline-flex items-center justify-between gap-1.5 px-3 py-1.5 rounded-[10px] border text-[12px] font-bold shadow-2xs transition-colors cursor-pointer ${
+                  filtroSoloBloqueadas
+                    ? 'bg-[#B42318] border-[#B42318] text-white'
+                    : 'bg-[#FEE4E2] border-[#FDA29B] text-[#B42318] hover:bg-[#FECDCA]'
+                }`}
+                title="Hacé clic para filtrar solo tareas que requieren atención"
+              >
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <SittoIcon
+                    name="alerta"
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      filtroSoloBloqueadas ? 'text-white' : 'text-[#B42318]'
+                    }`}
+                  />
+                  <span className="truncate">Requiere atención de supervisión</span>
+                </div>
+                <span
+                  className={`px-1.5 py-0.5 rounded-[5px] text-[10px] font-mono shrink-0 ${
+                    filtroSoloBloqueadas
+                      ? 'bg-white text-[#B42318]'
+                      : 'bg-white/80 text-[#B42318]'
+                  }`}
+                >
+                  {filtroSoloBloqueadas
+                    ? 'Activo'
+                    : `${tareas.filter((t) => t.estado === 'BLOQUEADA').length}`}
+                </span>
+              </button>
             ) : (
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-[#ECF4CE] border border-[#D8E99D] text-[#243016] text-[12px] font-bold shadow-2xs">
                 <SittoIcon name="confirmar" className="w-3.5 h-3.5 text-[#243016] shrink-0" />
@@ -656,6 +743,25 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
             />
           </div>
         </section>
+      )}
+
+      {/* Banner de Enfoque Rápido: Solo Bloqueadas */}
+      {subVista === 'TABLERO_TAREAS' && filtroSoloBloqueadas && (
+        <div className="rounded-[12px] bg-[#FEF3F2] border border-[#FDA29B] p-3 px-4 flex items-center justify-between gap-3 text-[#B42318] shadow-2xs animate-fade-up">
+          <div className="flex items-center gap-2.5">
+            <span className="w-2 h-2 rounded-full bg-[#B42318] shrink-0" />
+            <span className="text-[13px] font-bold">
+              Filtrando {tareas.filter((t) => t.estado === 'BLOQUEADA').length} tarea(s) que requieren atención de supervisión
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setFiltroSoloBloqueadas(false)}
+            className="px-2.5 py-1 rounded-[6px] bg-white border border-[#FDA29B] text-[11px] font-bold text-[#B42318] hover:bg-[#FEE4E2] cursor-pointer transition-colors shadow-2xs"
+          >
+            Quitar filtro y ver todas
+          </button>
+        </div>
       )}
 
       {/* ====================================================================

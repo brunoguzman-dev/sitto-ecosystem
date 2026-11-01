@@ -518,8 +518,8 @@ export function SidebarSitto({
               </div>
             </div>
 
-            {/* Lista scrollable de notificaciones */}
-            <div className="flex-1 overflow-y-auto divide-y divide-[#E4E2DD] pr-1 space-y-1">
+            {/* Lista scrollable de notificaciones en bloques diferenciados y priorizados */}
+            <div className="flex-1 overflow-y-auto pr-1 space-y-3">
               {notificacionesFiltradas.length === 0 ? (
                 <p className="py-12 text-center text-[13px] text-stone-500">
                   Sin avisos en esta categoría.
@@ -527,43 +527,80 @@ export function SidebarSitto({
               ) : (
                 notificacionesFiltradas.map((n) => {
                   const esVino = n.nivel === 'CRITICA_VINO';
+                  const esOliva = n.nivel === 'OPERATIVA_OLIVA';
                   return (
                     <div
                       key={n.id}
-                      className={`py-3 space-y-1.5 ${
-                        n.leida ? 'bg-white text-stone-500' : 'bg-white'
+                      className={`rounded-[12px] p-3.5 space-y-2.5 border transition-colors ${
+                        n.leida
+                          ? 'bg-[#EFECE6]/70 border-[#E4E2DD] text-stone-500'
+                          : esVino
+                          ? 'bg-[#FFF5F5] border-[#FDA29B] border-l-4 border-l-vino shadow-2xs'
+                          : esOliva
+                          ? 'bg-white border-[#E4E2DD] border-l-4 border-l-[#6E8B14] shadow-2xs'
+                          : 'bg-[#F6F5F0] border-[#E4E2DD]'
                       }`}
                     >
-                      <div className="flex items-center justify-between text-[11px]">
+                      <div className="flex items-center justify-between gap-2">
                         <span
-                          className={`font-bold ${
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] text-[10px] font-bold uppercase tracking-wider ${
                             n.leida
-                              ? 'text-stone-500'
+                              ? 'bg-white text-stone-500 border border-[#E4E2DD]'
                               : esVino
-                              ? 'text-vino'
-                              : 'text-[#556D10]'
+                              ? 'bg-vino text-white'
+                              : esOliva
+                              ? 'bg-[#ECF4CE] text-[#243016] border border-[#D8E99D]'
+                              : 'bg-white text-stone-700 border border-[#E4E2DD]'
                           }`}
                         >
-                          {n.titulo}
+                          {esVino
+                            ? 'Prioridad Alta'
+                            : esOliva
+                            ? 'Operación Activa'
+                            : 'Aviso General'}
                         </span>
-                        <span className="text-stone-500 font-mono tabular-nums">
+                        <span className="text-[11px] text-stone-500 font-sans font-medium tabular-nums">
                           {new Date(n.ts).toLocaleTimeString([], {
                             hour: '2-digit',
                             minute: '2-digit',
                           })}
                         </span>
                       </div>
-                      <p className="text-[12px] text-stone-700 leading-snug">
-                        {n.mensaje}
-                      </p>
-                      <div className="flex justify-end pt-1">
+
+                      <div>
+                        <p
+                          className={`text-[13.5px] font-bold leading-snug ${
+                            n.leida ? 'text-stone-600' : 'text-tinta'
+                          }`}
+                        >
+                          {n.titulo}
+                        </p>
+                        <p className="text-[12px] text-stone-600 leading-relaxed mt-1">
+                          {n.mensaje}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {n.nroPallet && (
+                            <span className="px-2 py-0.5 rounded-[5px] bg-[#0E1210] text-white font-sans tabular-nums text-[10px] font-bold">
+                              {n.nroPallet}
+                            </span>
+                          )}
+                          {n.ubicacionWMS && (
+                            <span className="px-2 py-0.5 rounded-[5px] bg-[#ECF4CE] text-[#243016] border border-[#D8E99D] font-sans tabular-nums text-[10px] font-bold">
+                              {n.ubicacionWMS}
+                            </span>
+                          )}
+                        </div>
+
                         <button
                           type="button"
                           onClick={() => {
                             navegarDesdeNotificacion(n);
                             setDrawerNotifAbierto(false);
                           }}
-                          className={`px-3 py-1 rounded-[6px] text-[11px] font-semibold text-white cursor-pointer ${
+                          className={`px-3 py-1.5 rounded-[7px] text-[11px] font-semibold text-white cursor-pointer shrink-0 transition-colors ${
                             esVino
                               ? 'bg-vino hover:bg-[#0E1210]'
                               : 'bg-[#6E8B14] hover:bg-[#556D10]'

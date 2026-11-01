@@ -14,7 +14,11 @@ import {
   UBICACIONES_CAMARA_PKC,
   ZONAS,
 } from '@/data/sitto-catalog';
-import { calcularTelemetria, generarPalletRoche } from '@/lib/ops-logic';
+import {
+  calcularTelemetria,
+  generarPalletRoche,
+  analizarUbicacionWMS,
+} from '@/lib/ops-logic';
 import { PrioridadTarea, TipoOperacion, ZonaId } from '@/types/sitto-ops';
 
 // ============================================================================
@@ -84,6 +88,12 @@ export function ModalNuevaTarea({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const infoUbi = analizarUbicacionWMS(ubicacion);
+    if (!infoUbi.paridadValida) {
+      setError(`Error de ubicación WMS: ${infoUbi.detalleParidad}`);
+      return;
+    }
+
     const res = crearTarea({
       codigoDocumentoFisico: codigo,
       cliente,
@@ -371,6 +381,33 @@ export function ModalNuevaTarea({
                   className="w-3.5 h-3.5 text-stone-500 absolute right-2.5 pointer-events-none"
                 />
               </div>
+
+              {/* Validación activa de paridad WMS (Poka-Yoke) */}
+              {(() => {
+                const info = analizarUbicacionWMS(ubicacion);
+                return (
+                  <div
+                    className={`p-2 rounded-[8px] border text-[11px] font-semibold flex items-center justify-between gap-2 transition-colors ${
+                      info.paridadValida
+                        ? 'bg-[#F7FAEB] border-[#D8E99D] text-[#243016]'
+                        : 'bg-[#FEF3F2] border-[#FDA29B] text-[#B42318]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <SittoIcon
+                        name={info.paridadValida ? 'confirmar' : 'alerta'}
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          info.paridadValida ? 'text-[#6E8B14]' : 'text-[#B42318]'
+                        }`}
+                      />
+                      <span className="truncate">{info.detalleParidad}</span>
+                    </div>
+                    <span className="font-mono text-[10px] uppercase font-bold shrink-0">
+                      {info.etiquetaSector}
+                    </span>
+                  </div>
+                );
+              })()}
             </div>
           </div>
 

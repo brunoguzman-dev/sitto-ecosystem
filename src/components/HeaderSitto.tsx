@@ -357,8 +357,8 @@ export function HeaderSitto({
                       })}
                     </div>
 
-                    {/* Lista de notificaciones con acción en 1 toque */}
-                    <div className="max-h-[60vh] sm:max-h-[340px] overflow-y-auto divide-y divide-[#E4E2DD] pr-0.5">
+                    {/* Lista de notificaciones en bloques diferenciados y priorizados */}
+                    <div className="max-h-[60vh] sm:max-h-[380px] overflow-y-auto space-y-2.5 pr-0.5">
                       {notificacionesFiltradas.length === 0 ? (
                         <p className="py-6 text-center text-[13px] text-stone-500">
                           Sin avisos en esta categoría.
@@ -370,47 +370,61 @@ export function HeaderSitto({
                           return (
                             <div
                               key={n.id}
-                              className="py-3 first:pt-1 last:pb-1 space-y-2 bg-white"
+                              className={`rounded-[12px] p-3.5 space-y-2 border transition-colors ${
+                                n.leida
+                                  ? 'bg-[#EFECE6]/70 border-[#E4E2DD] text-stone-500'
+                                  : esVino
+                                  ? 'bg-[#FFF5F5] border-[#FDA29B] border-l-4 border-l-vino shadow-2xs'
+                                  : esOliva
+                                  ? 'bg-white border-[#E4E2DD] border-l-4 border-l-[#6E8B14] shadow-2xs'
+                                  : 'bg-[#F6F5F0] border-[#E4E2DD]'
+                              }`}
                             >
-                              <div className="flex items-start justify-between gap-2">
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span
-                                    className={`w-2 h-2 rounded-full shrink-0 ${
-                                      n.leida
-                                        ? 'bg-stone-300'
-                                        : esVino
-                                        ? 'bg-vino'
-                                        : esOliva
-                                        ? 'bg-[#6E8B14]'
-                                        : 'bg-[#0E1210]'
-                                    }`}
-                                  />
-                                  <span
-                                    className={`text-[13px] font-semibold ${
-                                      n.leida ? 'text-stone-500' : 'text-tinta'
-                                    }`}
-                                  >
-                                    {n.titulo}
-                                  </span>
-                                </div>
-                                <span className="text-[11px] font-mono text-stone-500 shrink-0 tabular-nums">
+                              <div className="flex items-center justify-between gap-2">
+                                <span
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] text-[10px] font-bold uppercase tracking-wider ${
+                                    n.leida
+                                      ? 'bg-white text-stone-500 border border-[#E4E2DD]'
+                                      : esVino
+                                      ? 'bg-vino text-white'
+                                      : esOliva
+                                      ? 'bg-[#ECF4CE] text-[#243016] border border-[#D8E99D]'
+                                      : 'bg-white text-stone-700 border border-[#E4E2DD]'
+                                  }`}
+                                >
+                                  {esVino
+                                    ? 'Prioridad Alta'
+                                    : esOliva
+                                    ? 'Operación Activa'
+                                    : 'Aviso General'}
+                                </span>
+                                <span className="text-[11px] font-sans font-medium text-stone-500 shrink-0 tabular-nums">
                                   {haceMinutos(n.ts)}
                                 </span>
                               </div>
 
-                              <p className="text-[12px] text-stone-600 leading-snug">
-                                {n.mensaje}
-                              </p>
+                              <div>
+                                <p
+                                  className={`text-[13.5px] font-bold leading-snug ${
+                                    n.leida ? 'text-stone-600' : 'text-tinta'
+                                  }`}
+                                >
+                                  {n.titulo}
+                                </p>
+                                <p className="text-[12px] text-stone-600 leading-relaxed mt-0.5">
+                                  {n.mensaje}
+                                </p>
+                              </div>
 
-                              <div className="flex items-center justify-between gap-2 pt-0.5">
+                              <div className="flex items-center justify-between gap-2 pt-1">
                                 <div className="flex items-center gap-1.5 flex-wrap">
                                   {n.nroPallet && (
-                                    <span className="px-2 py-0.5 rounded-[5px] bg-[#0E1210] text-white font-mono text-[10px] font-semibold">
+                                    <span className="px-2 py-0.5 rounded-[5px] bg-[#0E1210] text-white font-sans tabular-nums text-[10px] font-bold">
                                       {n.nroPallet}
                                     </span>
                                   )}
                                   {n.ubicacionWMS && (
-                                    <span className="px-2 py-0.5 rounded-[5px] bg-[#ECF4CE] text-[#243016] font-mono text-[10px] font-semibold">
+                                    <span className="px-2 py-0.5 rounded-[5px] bg-[#ECF4CE] text-[#243016] border border-[#D8E99D] font-sans tabular-nums text-[10px] font-bold">
                                       {n.ubicacionWMS}
                                     </span>
                                   )}
@@ -422,7 +436,7 @@ export function HeaderSitto({
                                     navegarDesdeNotificacion(n);
                                     setNotifAbierto(false);
                                   }}
-                                  className={`px-2.5 py-1 rounded-[6px] text-[11px] font-semibold cursor-pointer transition-colors shrink-0 ${
+                                  className={`px-3 py-1.5 rounded-[7px] text-[11px] font-semibold cursor-pointer transition-colors shrink-0 ${
                                     esVino
                                       ? 'bg-vino text-white hover:bg-[#0E1210]'
                                       : 'bg-[#6E8B14] text-white hover:bg-[#556D10]'
@@ -698,12 +712,12 @@ export function HeaderSitto({
           <div className="flex items-center justify-between gap-2 pt-1">
             <div className="flex items-center gap-1.5 flex-wrap">
               {toastActivo.nroPallet && (
-                <span className="px-2 py-0.5 rounded-[5px] bg-[#1F2421] border border-[#353734] font-mono text-[11px] text-white font-semibold">
+                <span className="px-2 py-0.5 rounded-[5px] bg-[#1F2421] border border-[#353734] font-sans tabular-nums text-[11px] text-white font-semibold">
                   {toastActivo.nroPallet}
                 </span>
               )}
               {toastActivo.ubicacionWMS && (
-                <span className="px-2 py-0.5 rounded-[5px] bg-[#ECF4CE] font-mono text-[11px] text-[#243016] font-bold">
+                <span className="px-2 py-0.5 rounded-[5px] bg-[#ECF4CE] font-sans tabular-nums text-[11px] text-[#243016] font-bold">
                   {toastActivo.ubicacionWMS}
                 </span>
               )}
