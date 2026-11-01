@@ -3,6 +3,7 @@ import React from 'react';
 interface SittoLogoProps {
   variant?: 'color' | 'tinta' | 'inverso';
   className?: string;
+  style?: React.CSSProperties;
 }
 
 const PATH_CELDA_TT =
@@ -15,8 +16,13 @@ const PATH_SITTO_WORDMARK =
  * Imagotipo horizontal oficial de Sitto 2.0 (Normativa PDF MAN-01-BRANDSYSTEM_REV2.0)
  * - Sobre fondo claro: Isotipo tt en Cypress Forest (#243016) + wordmark en Obsidian Slate (#0E1210)
  * - Sobre fondo oscuro/institucional: Isotipo tt en Electric Moss (#6E8B14) + wordmark en Blanco (#FFFFFF)
+ * Defensas integradas: fallback HTML width/height y max-width inline para evitar FOUC/SVG explosion.
  */
-export function SittoLogo({ variant = 'color', className = 'h-6 w-auto' }: SittoLogoProps) {
+export function SittoLogo({
+  variant = 'color',
+  className = 'h-6 w-auto',
+  style,
+}: SittoLogoProps) {
   const boxFill =
     variant === 'color'
       ? '#243016'
@@ -33,9 +39,17 @@ export function SittoLogo({ variant = 'color', className = 'h-6 w-auto' }: Sitto
     <svg
       xmlns="http://www.w3.org/2000/svg"
       viewBox="0 0 2809.50 727.00"
+      width="112"
+      height="29"
       role="img"
       aria-label="Sitto"
       className={`block shrink-0 aspect-[2809.5/727] ${className}`}
+      style={{
+        maxWidth: '100%',
+        height: 'auto',
+        display: 'block',
+        ...style,
+      }}
     >
       <rect x="0" y="0" width="714" height="714" fill={boxFill} />
       <path d={PATH_CELDA_TT} fill={ttFill} />
@@ -46,13 +60,16 @@ export function SittoLogo({ variant = 'color', className = 'h-6 w-auto' }: Sitto
 
 /**
  * Isotipo oficial "La Celda" (tt) de Sitto 2.0
+ * Defensas integradas: fallback HTML width/height y inline styles defensivos.
  */
 export function SittoCelda({
   tone = 'oliva',
   className = 'w-5 h-5',
+  style,
 }: {
   tone?: 'oliva' | 'tinta' | 'papel' | 'monte' | 'lime';
   className?: string;
+  style?: React.CSSProperties;
 }) {
   const bg =
     tone === 'tinta'
@@ -70,8 +87,16 @@ export function SittoCelda({
     <svg
       xmlns="http://www.w3.org/2000/svg"
       viewBox="0 0 714 714"
+      width="24"
+      height="24"
       aria-hidden="true"
       className={`block shrink-0 ${className}`}
+      style={{
+        maxWidth: '100%',
+        maxHeight: '100%',
+        display: 'block',
+        ...style,
+      }}
     >
       <rect x="0" y="0" width="714" height="714" fill={bg} />
       <path d={PATH_CELDA_TT} fill={fg} />

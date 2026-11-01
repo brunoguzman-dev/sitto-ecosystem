@@ -29,6 +29,7 @@ export function abrirInstaladorApp() {
 export function PwaRegistrar() {
   const { setVista } = useSittoOpsStore();
 
+  const [mounted, setMounted] = useState(false);
   const [offline, setOffline] = useState(false);
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
@@ -44,6 +45,7 @@ export function PwaRegistrar() {
   const [enlaceCopiado, setEnlaceCopiado] = useState<string | null>(null);
 
   useEffect(() => {
+    setMounted(true);
     if (typeof window === 'undefined') return;
 
     // 1. Detectar si ya corre instalada en modo standalone (App nativa)
@@ -170,6 +172,8 @@ export function PwaRegistrar() {
     setTimeout(() => setEnlaceCopiado(null), 2500);
   };
 
+  if (!mounted) return null;
+
   return (
     <>
       {/* 1. Píldora flotante en móvil/tablet para invitar a descargar la app si aún no está instalada */}
@@ -180,7 +184,11 @@ export function PwaRegistrar() {
             onClick={() => setModalAbierto(true)}
             className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer flex-1"
           >
-            <SittoCelda tone="oliva" className="w-6 h-6 rounded-[6px] shrink-0" />
+            <SittoCelda
+              tone="oliva"
+              className="w-6 h-6 rounded-[6px] shrink-0"
+              style={{ width: '24px', height: '24px' }}
+            />
             <div className="min-w-0 leading-tight">
               <span className="text-[12px] font-bold text-white block truncate">
                 Descargar Sitto Ops en este equipo

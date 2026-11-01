@@ -40,13 +40,20 @@ interface SittoIconProps {
   name: IconName;
   className?: string;
   title?: string;
+  style?: React.CSSProperties;
 }
 
 /**
  * Sistema de iconografía geométrica oficial Sitto (stroke 1.5px, miter, currentColor).
  * Basado directamente en /02-Branding/Iconos/*.svg
+ * Con defensas anti-FOUC de fallback width/height.
  */
-export function SittoIcon({ name, className = 'w-5 h-5', title }: SittoIconProps) {
+export function SittoIcon({
+  name,
+  className = 'w-5 h-5',
+  title,
+  style,
+}: SittoIconProps) {
   const common = {
     fill: 'none',
     stroke: 'currentColor',
@@ -60,9 +67,18 @@ export function SittoIcon({ name, className = 'w-5 h-5', title }: SittoIconProps
     <svg
       xmlns="http://www.w3.org/2000/svg"
       viewBox="0 0 24 24"
+      width="20"
+      height="20"
       className={className}
       aria-hidden={title ? undefined : true}
       role={title ? 'img' : undefined}
+      style={{
+        maxWidth: '100%',
+        maxHeight: '100%',
+        display: 'inline-block',
+        verticalAlign: 'middle',
+        ...style,
+      }}
     >
       {title && <title>{title}</title>}
       {name === 'afluencia' && (

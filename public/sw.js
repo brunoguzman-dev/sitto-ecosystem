@@ -43,6 +43,15 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
+  // Ignorar peticiones de desarrollo HMR / Webpack / Hot-updates
+  if (
+    url.pathname.includes('webpack') ||
+    url.pathname.includes('hot-update') ||
+    url.pathname.startsWith('/_next/webpack-hmr')
+  ) {
+    return;
+  }
+
   // Manejo de navegación (HTML): Network first, fallback to cache
   if (req.mode === 'navigate') {
     event.respondWith(

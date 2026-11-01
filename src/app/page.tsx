@@ -45,11 +45,57 @@ export default function SittoOpsApp() {
 
   if (!mounted) {
     return (
-      <div className="min-h-screen bg-papel flex items-center justify-center p-6">
-        <div className="card p-6 text-center space-y-3 max-w-xs w-full">
-          <SittoLogo variant="color" className="h-7 w-auto mx-auto" />
-          <p className="text-[13px] font-medium text-stone-600">
-            Cargando Sitto...
+      <div
+        style={{
+          minHeight: '100vh',
+          backgroundColor: '#F6F5F0',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '24px',
+          fontFamily:
+            '-apple-system, BlinkMacSystemFont, "Plus Jakarta Sans", "Helvetica Neue", Arial, sans-serif',
+        }}
+        className="min-h-screen bg-papel flex items-center justify-center p-6"
+      >
+        <div
+          style={{
+            maxWidth: '320px',
+            width: '100%',
+            backgroundColor: '#FFFFFF',
+            border: '1px solid #E4E2DD',
+            borderRadius: '16px',
+            padding: '28px 24px',
+            textAlign: 'center',
+            boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
+          }}
+          className="card p-6 text-center space-y-3 max-w-xs w-full"
+        >
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'center',
+              marginBottom: '14px',
+            }}
+          >
+            <SittoLogo
+              variant="color"
+              className="h-7 w-auto mx-auto"
+              style={{ height: '28px', width: 'auto', maxHeight: '28px' }}
+            />
+          </div>
+          <p
+            style={{
+              fontSize: '13px',
+              fontWeight: 500,
+              color: '#57534E',
+              margin: 0,
+              fontFamily: 'inherit',
+              letterSpacing: '-0.01em',
+            }}
+            className="text-[13px] font-medium text-stone-600"
+          >
+            Cargando Sitto Ops...
           </p>
         </div>
       </div>
