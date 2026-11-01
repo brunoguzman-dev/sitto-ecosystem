@@ -1,0 +1,78 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+    font-family: -apple-system, BlinkMacSystemFont, "Plus Jakarta Sans", "Helvetica Neue", Arial, sans-serif;
+  }
+  body {
+    @apply bg-papel text-tinta antialiased font-normal selection:bg-oliva selection:text-white;
+    font-family: -apple-system, BlinkMacSystemFont, "Plus Jakarta Sans", "Helvetica Neue", Arial, sans-serif;
+    font-feature-settings: "tnum" 1, "cv01" 1;
+    letter-spacing: -0.012em;
+    width: 100%;
+    min-height: 100vh;
+  }
+  h1, h2, h3, h4 {
+    letter-spacing: -0.025em;
+    color: #0E1210;
+  }
+  :focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 4px #6E8B14;
+  }
+  button:focus:not(:focus-visible),
+  input:focus:not(:focus-visible),
+  select:focus:not(:focus-visible) {
+    outline: none;
+    box-shadow: none;
+  }
+}
+
+@layer components {
+  /* Rótulo Neo-Swiss Bento UI: peso 600, tracking preciso en escala Stone */
+  .eyebrow {
+    @apply text-[10px] font-semibold uppercase tracking-[0.14em] leading-none text-stone-500;
+  }
+  /* Celda Bento Corporativa Sitto 2.0: fondo blanco puro, borde neutro #E4E2DD */
+  .card {
+    @apply rounded-card border border-[#E4E2DD] bg-white shadow-2xs;
+  }
+  .bento-cell {
+    @apply rounded-card border border-[#E4E2DD] bg-white p-4 sm:p-5 flex flex-col justify-between transition-colors shadow-2xs;
+  }
+  .code-pill {
+    @apply font-mono text-[12px] font-bold tracking-tight px-2.5 py-1 rounded-[6px] tabular-nums;
+  }
+  .swiss-kpi {
+    @apply text-[32px] sm:text-[38px] font-bold tracking-[-0.035em] leading-none tabular-nums text-tinta;
+  }
+}
+
+@layer utilities {
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .safe-top {
+    padding-top: max(0.5rem, env(safe-area-inset-top));
+  }
+  .safe-bottom {
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

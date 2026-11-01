@@ -1,0 +1,1154 @@
+'use client';
+
+import React, { useState, useRef } from 'react';
+import { SittoIcon } from '@/components/brand/SittoIcon';
+import { SittoCelda } from '@/components/brand/SittoLogo';
+import { useSittoOpsStore } from '@/store/useSittoOpsStore';
+import {
+  MOTIVOS,
+  ORDEN_MOTIVOS,
+  ORDEN_ZONAS,
+  TIPOS,
+  ZONAS,
+} from '@/data/sitto-catalog';
+import {
+  determinarAccionesDinamicas,
+  minutosBloqueoActivo,
+  minutosTarea,
+  siguienteEtapaOperativa,
+  tareaActivaDeOperador,
+  validarCierreTarea,
+} from '@/lib/ops-logic';
+import { MotivoBloqueo, ZonaId } from '@/types/sitto-ops';
+import { PlanoAlmacenView } from '@/components/PlanoAlmacenView';
+
+type SubVistaOperador = 'PROGRESO' | 'PENDIENTES' | 'PLANO_GUIA';
+
+export function TerminalPisoView() {
+  const {
+    operadorId,
+    setOperador,
+    miembros,
+    tareas,
+    notificaciones,
+    marcarNotificacionLeida,
+    cambiarZonaOperador,
+    iniciarTarea,
+    actualizarChecks,
+    avanzarEtapaTarea,
+    reportarBloqueo,
+    destrabarTarea,
+    guardarEnAcopio,
+    liberarDespachoAcopio,
+    completarTarea,
+  } = useSittoOpsStore();
+
+  const [subVista, setSubVista] = useState<SubVistaOperador>('PROGRESO');
+  const [sheetBloqueo, setSheetBloqueo] = useState(false);
+  const [motivoSel, setMotivoSel] = useState<MotivoBloqueo>(
+    'DIFERENCIA_FISICA_PAPEL'
+  );
+  const [detalleBloqueo, setDetalleBloqueo] = useState('');
+  const [fotoAdjunta, setFotoAdjunta] = useState<string | null>(null);
+  const [feedbackError, setFeedbackError] = useState<string | null>(null);
+  const [feedbackExito, setFeedbackExito] = useState<string | null>(null);
+
+  const camaraInputRef = useRef<HTMLInputElement>(null);
+  const archivoInputRef = useRef<HTMLInputElement>(null);
+
+  const operadores = miembros.filter((m) => m.rol === 'OPERADOR_ROCHE');
+  const operador =
+    operadores.find((o) => o.id === operadorId) ?? operadores[0];
+
+  const activa = tareaActivaDeOperador(operador.id, tareas);
+
+  // Tareas que le faltan (por iniciar) y completadas por este operador
+  const pendientes = tareas.filter(
+    (t) =>
+      t.estado === 'PENDIENTE' &&
+      (t.asignadoAIds.includes(operador.id) ||
+        t.asignadoAIds.length === 0 ||
+        t.zona === operador.zonaActual)
+  );
+
+  const completadasHoy = tareas.filter(
+    (t) => t.estado === 'COMPLETADA' && t.asignadoAIds.includes(operador.id)
+  );
+
+  const enAcopio = tareas.filter((t) => t.estado === 'EN_ACOPIO');
+
+  const validacion = activa ? validarCierreTarea(activa) : null;
+
+  const mostrarExito = (msg: string) => {
+    setFeedbackExito(msg);
+    setTimeout(() => setFeedbackExito(null), 3200);
+  };
+
+  const handleCompletar = () => {
+    if (!activa) return;
+    const res = completarTarea(activa.id, operador.id);
+    if (!res.ok) {
+      setFeedbackError(
+        res.error || 'Revisá los 2 pasos antes de confirmar la hoja.'
+      );
+      return;
+    }
+    setFeedbackError(null);
+    mostrarExito(
+      `${activa.codigoDocumentoFisico} completado. Podés tomar tu próxima tarea.`
+    );
+  };
+
+  const handleAvanzarEtapa = () => {
+    if (!activa) return;
+    if (!activa.checksFisicos.papelVerificado) {
+      setFeedbackError(
+        'Primero tocá el Paso 1 para confirmar que tenés la hoja física en mano.'
+      );
+      return;
+    }
+    if ((activa.checksFisicos.cantidadCajasBultos ?? 0) <= 0) {
+      setFeedbackError(
+        'Indicá la cantidad de bultos verificados (Caja 1/N) antes de avanzar.'
+      );
+      return;
+    }
+    const transicion = siguienteEtapaOperativa(activa.tipo);
+    setFeedbackError(null);
+    avanzarEtapaTarea(activa.id, operador.id);
+    if (transicion) {
+      mostrarExito(
+        `${activa.codigoDocumentoFisico} avanzó a ${TIPOS[transicion.siguienteTipo].corto}.`
+      );
+    }
+  };
+
+  const handleGuardarEnAcopio = (tareaId: string, clienteNombre: string) => {
+    if (!activa) return;
+    if (!activa.checksFisicos.papelVerificado) {
+      setFeedbackError(
+        'Confirmá primero que tenés la hoja física en mano (Paso 1).'
+      );
+      return;
+    }
+    if ((activa.checksFisicos.cantidadCajasBultos ?? 0) <= 0) {
+      setFeedbackError(
+        'Indicá la cantidad de bultos empaquetados antes de guardar en acopio.'
+      );
+      return;
+    }
+    setFeedbackError(null);
+    guardarEnAcopio(tareaId, `Pulmón Despacho - ${clienteNombre}`, operador.id);
+    mostrarExito(
+      `✓ ${activa.codigoDocumentoFisico} guardado en acopio para ${clienteNombre}. Puesto liberado para próxima tarea.`
+    );
+  };
+
+  const handleLiberarAcopio = (tareaId: string) => {
+    setFeedbackError(null);
+    liberarDespachoAcopio(tareaId, operador.id);
+    mostrarExito(`✓ Pedido entregado a transportista con remito firmado.`);
+  };
+
+  const handleFotoSeleccionada = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        setFotoAdjunta(ev.target?.result as string);
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const handleEnviarBloqueo = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activa) return;
+    const notaFoto = fotoAdjunta ? ' [Foto adjunta enviada]' : '';
+    reportarBloqueo(
+      activa.id,
+      motivoSel,
+      (detalleBloqueo.trim() || MOTIVOS[motivoSel].ayuda) + notaFoto,
+      operador.id
+    );
+    setDetalleBloqueo('');
+    setFotoAdjunta(null);
+    setSheetBloqueo(false);
+  };
+
+  const totalPasos = 2;
+  const pasosListos = activa
+    ? (activa.checksFisicos.papelVerificado ? 1 : 0) +
+      ((activa.checksFisicos.cantidadCajasBultos ?? 0) > 0 ? 1 : 0)
+    : 0;
+  const pctPasos = Math.round((pasosListos / totalPasos) * 100);
+
+  const avisoSupervisionOperador = notificaciones.find(
+    (n) => n.operadorDestinoId === operador.id && !n.leida
+  );
+
+  return (
+    <div className="max-w-2xl mx-auto space-y-4">
+      {/* Notificación Prioritaria de Supervisión para el Operador */}
+      {avisoSupervisionOperador && (
+        <div className="rounded-[14px] bg-[#243016] text-white p-3.5 sm:p-4 flex items-center justify-between gap-3 shadow-sm border border-[#3B4D1F] animate-fade-up">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#B4D927] shrink-0" />
+            <div className="min-w-0">
+              <span className="text-[11px] font-bold text-[#B4D927] uppercase tracking-wider block">
+                Supervisión respondió a tu reporte
+              </span>
+              <p className="text-[13px] sm:text-[14px] font-medium leading-snug truncate">
+                {avisoSupervisionOperador.mensaje}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => marcarNotificacionLeida(avisoSupervisionOperador.id)}
+            className="px-3.5 py-1.5 rounded-[8px] bg-white text-tinta text-[12px] font-bold hover:bg-[#ECF4CE] transition-colors cursor-pointer shrink-0"
+          >
+            Entendido
+          </button>
+        </div>
+      )}
+
+      {/* ====================================================================
+          1. CABECERA DEL OPERADOR Y NAVEGACIÓN DE SUB-VISTAS ENFOCADAS
+         ==================================================================== */}
+      <section className="card p-4 space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-[10px] bg-[#0E1210] text-white flex items-center justify-center text-[13px] font-bold shrink-0">
+              {operador.iniciales}
+            </div>
+            <div className="min-w-0">
+              <span className="eyebrow text-stone-500 block">
+                ESPACIO DE TRABAJO PERSONAL
+              </span>
+              <h1 className="text-[20px] sm:text-[22px] font-bold text-tinta tracking-tight truncate">
+                {operador.nombre}
+              </h1>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <div className="relative inline-flex items-center">
+              <select
+                aria-label="Cambiar operador"
+                value={operador.id}
+                onChange={(e) => {
+                  setOperador(e.target.value);
+                  setFeedbackError(null);
+                }}
+                className="appearance-none min-h-[38px] pl-3 pr-8 rounded-[8px] bg-[#EFECE6] hover:bg-[#F7FAEB] border border-[#E4E2DD] hover:border-[#CFCBC2] text-[12px] font-semibold text-tinta cursor-pointer transition-colors focus:outline-none focus:border-[#6E8B14]"
+              >
+                {operadores.map((op) => (
+                  <option key={op.id} value={op.id}>
+                    Soy {op.nombre}
+                  </option>
+                ))}
+              </select>
+              <SittoIcon
+                name="abajo"
+                className="w-3.5 h-3.5 text-stone-500 absolute right-2.5 pointer-events-none"
+              />
+            </div>
+
+            <div className="relative inline-flex items-center">
+              <select
+                aria-label="Cambiar zona donde estoy"
+                value={operador.zonaActual}
+                onChange={(e) =>
+                  cambiarZonaOperador(operador.id, e.target.value as ZonaId)
+                }
+                className="appearance-none min-h-[38px] pl-3 pr-8 rounded-[8px] bg-[#EFECE6] hover:bg-[#F7FAEB] border border-[#E4E2DD] hover:border-[#CFCBC2] text-tinta text-[12px] font-semibold cursor-pointer transition-colors focus:outline-none focus:border-[#6E8B14]"
+              >
+                {ORDEN_ZONAS.map((zId) => (
+                  <option key={zId} value={zId}>
+                    {ZONAS[zId].corto}
+                  </option>
+                ))}
+              </select>
+              <SittoIcon
+                name="abajo"
+                className="w-3.5 h-3.5 text-stone-500 absolute right-2.5 pointer-events-none"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Selector de Vistas Separadas (El usuario se concentra en 1 sola cosa a la vez) */}
+        <div className="grid grid-cols-3 gap-1 bg-[#EFECE6] p-1 rounded-[10px] border border-[#E4E2DD]">
+          <button
+            type="button"
+            onClick={() => setSubVista('PROGRESO')}
+            className={`min-h-[40px] px-2 py-1.5 rounded-[7px] text-[12px] transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
+              subVista === 'PROGRESO'
+                ? 'bg-[#0E1210] text-white font-semibold shadow-2xs'
+                : 'text-stone-600 hover:text-tinta font-medium'
+            }`}
+          >
+            <span>En curso</span>
+            {activa && (
+              <span className="w-2 h-2 rounded-full bg-[#B4D927] shrink-0" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSubVista('PENDIENTES')}
+            className={`min-h-[40px] px-2 py-1.5 rounded-[7px] text-[12px] transition-colors cursor-pointer flex items-center justify-center gap-1.5 tabular-nums ${
+              subVista === 'PENDIENTES'
+                ? 'bg-[#0E1210] text-white font-semibold shadow-2xs'
+                : 'text-stone-600 hover:text-tinta font-medium'
+            }`}
+          >
+            <span>Qué me falta</span>
+            <span
+              className={`px-1.5 py-0.2 rounded-[5px] text-[11px] font-bold ${
+                subVista === 'PENDIENTES'
+                  ? 'bg-[#6E8B14] text-white'
+                  : 'bg-white border border-[#E4E2DD] text-stone-700'
+              }`}
+            >
+              {pendientes.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSubVista('PLANO_GUIA')}
+            className={`min-h-[40px] px-2 py-1.5 rounded-[7px] text-[12px] transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
+              subVista === 'PLANO_GUIA'
+                ? 'bg-[#0E1210] text-white font-semibold shadow-2xs'
+                : 'text-stone-600 hover:text-tinta font-medium'
+            }`}
+          >
+            <span>Plano Racks</span>
+          </button>
+        </div>
+      </section>
+
+      {/* Avisos de estado */}
+      {feedbackExito && (
+        <div className="rounded-card bg-[#243016] text-white p-4 flex items-center gap-3 border border-[#3B4D1F]">
+          <div className="w-8 h-8 rounded-[8px] bg-[#6E8B14] flex items-center justify-center shrink-0">
+            <SittoIcon name="confirmar" className="w-4 h-4 text-white" />
+          </div>
+          <p className="text-[13px] font-medium leading-snug">{feedbackExito}</p>
+        </div>
+      )}
+
+      {feedbackError && (
+        <div className="rounded-card bg-[#FEE4E2] border border-[#FDA29B] p-4 text-[#B42318] text-[13px] font-semibold flex items-center justify-between gap-2">
+          <span>{feedbackError}</span>
+          <button
+            type="button"
+            onClick={() => setFeedbackError(null)}
+            className="p-1.5 rounded-[6px] bg-white border border-[#FDA29B] text-[#B42318] cursor-pointer"
+          >
+            <SittoIcon name="cerrar" className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* ====================================================================
+          VISTA 1: EN CURSO (SOLO ACTUALIZAR EL PROGRESO DE LA TAREA ACTIVA)
+         ==================================================================== */}
+      {subVista === 'PROGRESO' && (
+        <>
+          {activa ? (
+            <div className="space-y-4">
+              {/* Tarjeta Hero Sólida del Documento Activo (#0E1210 Stone 950) */}
+              <section
+                className={`rounded-[16px] p-4 sm:p-5 space-y-3.5 border ${
+                  activa.estado === 'BLOQUEADA'
+                    ? 'bg-vino text-white border-[#FDA29B]'
+                    : 'bg-[#0E1210] text-white border-[#1F2421]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <div className="w-7 h-7 rounded-[7px] bg-[#243016] border border-[#3B4D1F] flex items-center justify-center shrink-0">
+                      <SittoIcon
+                        name={TIPOS[activa.tipo].icono}
+                        className="w-4 h-4 text-[#B4D927]"
+                      />
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="eyebrow text-stone-300">
+                        ETAPA {TIPOS[activa.tipo].etapaNumero}
+                      </span>
+                      <span className="text-stone-500 text-[10px]">/</span>
+                      <span className="eyebrow text-[#B4D927] font-bold">
+                        {TIPOS[activa.tipo].corto.toUpperCase()}
+                      </span>
+                    </div>
+                  </div>
+
+                  <span className="px-2.5 py-1 rounded-[7px] bg-[#1F2421] border border-[#353734] text-[12px] font-semibold text-stone-300 tabular-nums">
+                    {activa.estado === 'BLOQUEADA'
+                      ? `En espera: ${minutosBloqueoActivo(activa)}m`
+                      : `Activo: ${minutosTarea(activa)}m`}
+                  </span>
+                </div>
+
+                {/* Sub-tarjeta Blanca: Solo el documento y su descripción clara */}
+                <div className="rounded-[12px] bg-white text-tinta p-4 space-y-3 border border-[#E4E2DD]">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <SittoCelda
+                        tone="monte"
+                        className="w-6 h-6 rounded-[5px] shrink-0"
+                      />
+                      <h2 className="text-[20px] sm:text-[22px] font-bold tracking-tight text-tinta">
+                        {activa.codigoDocumentoFisico}
+                      </h2>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-[6px] bg-[#EFECE6] border border-[#E4E2DD] text-[11px] font-semibold text-stone-700">
+                      {activa.cliente || 'Roche Diagnostics'}
+                    </span>
+                  </div>
+
+                  <p className="text-[13px] sm:text-[14px] font-normal text-tinta leading-snug">
+                    {activa.titulo}
+                  </p>
+
+                  {/* 2 Cajas de Datos WMS (Pallet ROCHXXXX + Ubicación) */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                    <div className="p-3 rounded-[10px] bg-[#EFECE6] border border-[#E4E2DD] space-y-0.5">
+                      <span className="text-[11px] text-stone-500 font-semibold block">
+                        Pallet asignado
+                      </span>
+                      <span className="font-mono text-[15px] sm:text-[16px] font-bold text-tinta block tracking-tight">
+                        {activa.checksFisicos.nroPalletAsignado || 'ROCH0118'}
+                      </span>
+                    </div>
+
+                    <div className="p-3 rounded-[10px] bg-[#F7FAEB] border border-[#D8E99D] space-y-0.5">
+                      <span className="text-[11px] text-[#243016] font-semibold block">
+                        {activa.checksFisicos.ubicacionAsignada?.startsWith('PKC')
+                          ? 'Cámara Frío (Par)'
+                          : 'Almacén Seco (Impar)'}
+                      </span>
+                      <span className="font-mono text-[15px] sm:text-[16px] font-bold text-tinta block tracking-tight">
+                        {activa.checksFisicos.ubicacionAsignada || 'AMU-003-011-003'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Respuesta Oficial de Supervisión (Visible, Legible y Sólida) */}
+                {activa.notasLiderazgo && (
+                  <div className="rounded-[12px] bg-[#ECF4CE] border border-[#8FB31A] p-4 space-y-2 text-tinta">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="w-5 h-5 rounded-[5px] bg-[#6E8B14] text-white flex items-center justify-center shrink-0">
+                          <SittoIcon name="confirmar" className="w-3 h-3" />
+                        </span>
+                        <span className="text-[11px] font-bold text-[#243016] uppercase tracking-wider">
+                          Respuesta de supervisión (Manila / Liz)
+                        </span>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-[5px] bg-white border border-[#D8E99D] text-[#243016] text-[11px] font-bold">
+                        Confirmado
+                      </span>
+                    </div>
+                    <div className="bg-white rounded-[8px] p-3 border border-[#D8E99D]">
+                      <p className="text-[15px] sm:text-[16px] font-bold text-tinta leading-snug">
+                        &ldquo;{activa.notasLiderazgo}&rdquo;
+                      </p>
+                    </div>
+                    <p className="text-[11px] text-stone-700 font-medium">
+                      Podés continuar con la tarea aplicando esta indicación en piso.
+                    </p>
+                  </div>
+                )}
+
+                {activa.estado === 'BLOQUEADA' && (
+                  <div className="rounded-[12px] bg-[#FEE4E2] border border-[#FDA29B] text-tinta p-3.5 space-y-2.5">
+                    <p className="text-[13px] font-bold text-[#B42318]">
+                      Aviso enviado a supervisión:{' '}
+                      {activa.motivoBloqueo
+                        ? MOTIVOS[activa.motivoBloqueo].etiqueta
+                        : 'Diferencia'}
+                    </p>
+                    <p className="text-[12px] text-stone-700 font-normal">
+                      {activa.detalleBloqueo}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        destrabarTarea(
+                          activa.id,
+                          'Resuelto y verificado en piso con supervisión'
+                        )
+                      }
+                      className="w-full min-h-[42px] rounded-[9px] bg-[#0E1210] text-white text-[13px] font-semibold cursor-pointer"
+                    >
+                      Ya lo resolvimos, continuar tarea
+                    </button>
+                  </div>
+                )}
+              </section>
+
+              {/* Verificación Rápida Limpia (Solo los 2 pasos físicos esenciales) */}
+              <section className="card p-4 sm:p-5 space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <span className="eyebrow text-stone-500">
+                      ACTUALIZAR PROGRESO
+                    </span>
+                    <h3 className="text-[18px] font-bold text-tinta mt-1">
+                      Completá estos 2 pasos
+                    </h3>
+                  </div>
+
+                  <div className="w-11 h-11 rounded-[10px] bg-[#ECF4CE] border border-[#D8E99D] flex items-center justify-center shrink-0 tabular-nums">
+                    <span className="text-[13px] font-bold text-[#243016]">
+                      {pasosListos}/2
+                    </span>
+                  </div>
+                </div>
+
+                {/* PASO 1: CONFIRMAR HOJA IMPRESA EN MANO */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    actualizarChecks(
+                      activa.id,
+                      { papelVerificado: !activa.checksFisicos.papelVerificado },
+                      operador.id
+                    );
+                    setFeedbackError(null);
+                  }}
+                  className={`w-full p-4 rounded-[12px] border text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                    activa.checksFisicos.papelVerificado
+                      ? 'bg-[#F7FAEB] border-[#6E8B14] text-tinta'
+                      : 'bg-[#EFECE6] border-[#E4E2DD] text-tinta hover:border-[#CFCBC2]'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <div
+                      className={`w-7 h-7 rounded-[7px] flex items-center justify-center shrink-0 ${
+                        activa.checksFisicos.papelVerificado
+                          ? 'bg-[#6E8B14] text-white font-bold'
+                          : 'bg-white border border-[#E4E2DD] text-transparent'
+                      }`}
+                    >
+                      <SittoIcon name="confirmar" className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <p className="text-[15px] font-semibold text-tinta">
+                        1. Tengo la hoja impresa en mano
+                      </p>
+                      <p className="text-[12px] text-stone-600 font-normal">
+                        Punteando a bolígrafo sobre {activa.codigoDocumentoFisico}
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={`px-3 py-1 rounded-[6px] text-[11px] font-bold shrink-0 ${
+                      activa.checksFisicos.papelVerificado
+                        ? 'bg-[#6E8B14] text-white'
+                        : 'bg-white text-stone-700 border border-[#E4E2DD]'
+                    }`}
+                  >
+                    {activa.checksFisicos.papelVerificado ? 'Listo' : 'Tocar'}
+                  </span>
+                </button>
+
+                {/* PASO 2: CANTIDAD DE BULTOS / PAQUETES (CAJA 1/N) */}
+                <div className="p-4 rounded-[12px] bg-[#EFECE6] border border-[#E4E2DD] space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <p className="text-[15px] font-semibold text-tinta">
+                        2. Cantidad de bultos (Caja 1/N)
+                      </p>
+                      <p className="text-[12px] text-stone-600 font-normal">
+                        Verificá el rótulo de cada paquete físico
+                      </p>
+                    </div>
+                    {(activa.checksFisicos.cantidadCajasBultos ?? 0) > 0 && (
+                      <span className="px-2.5 py-1 rounded-[6px] bg-white border border-[#E4E2DD] text-tinta text-[12px] font-semibold tabular-nums">
+                        Caja 1/{activa.checksFisicos.cantidadCajasBultos} a{' '}
+                        {activa.checksFisicos.cantidadCajasBultos}/
+                        {activa.checksFisicos.cantidadCajasBultos}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3 bg-white p-2 rounded-[12px] border border-[#E4E2DD]">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        actualizarChecks(
+                          activa.id,
+                          {
+                            cantidadCajasBultos: Math.max(
+                              0,
+                              (activa.checksFisicos.cantidadCajasBultos ?? 0) - 1
+                            ),
+                          },
+                          operador.id
+                        )
+                      }
+                      aria-label="Restar 1 bulto"
+                      className="w-12 h-12 rounded-[10px] bg-[#EFECE6] hover:bg-stone-200 text-tinta border border-[#E4E2DD] text-[22px] font-normal flex items-center justify-center cursor-pointer transition-colors"
+                    >
+                      −
+                    </button>
+
+                    <div className="text-center tabular-nums">
+                      <span className="text-[30px] font-bold text-tinta leading-none block">
+                        {activa.checksFisicos.cantidadCajasBultos ?? 0}
+                      </span>
+                      <span className="text-[11px] font-medium text-stone-500">
+                        bultos verificados
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        actualizarChecks(
+                          activa.id,
+                          {
+                            cantidadCajasBultos:
+                              (activa.checksFisicos.cantidadCajasBultos ?? 0) + 1,
+                          },
+                          operador.id
+                        );
+                        setFeedbackError(null);
+                      }}
+                      aria-label="Sumar 1 bulto"
+                      className="w-12 h-12 rounded-[10px] bg-oliva hover:bg-[#556D10] text-white text-[24px] font-bold flex items-center justify-center cursor-pointer shadow-sm transition-colors"
+                    >
+                      +
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {[1, 4, 6, 10, 12, 18, 24].map((n) => {
+                      const sel = activa.checksFisicos.cantidadCajasBultos === n;
+                      return (
+                        <button
+                          key={n}
+                          type="button"
+                          onClick={() => {
+                            actualizarChecks(
+                              activa.id,
+                              { cantidadCajasBultos: n },
+                              operador.id
+                            );
+                            setFeedbackError(null);
+                          }}
+                          className={`min-h-[36px] px-3 py-1.5 rounded-[8px] text-[12px] font-semibold transition-colors cursor-pointer tabular-nums ${
+                            sel
+                              ? 'bg-tinta text-white'
+                              : 'bg-white border border-[#E4E2DD] text-tinta hover:bg-stone-50'
+                          }`}
+                        >
+                          {n === 1 ? '1/1' : `${n} bultos`}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Asignación de Pallet y Ubicación WMS con opción rápida de cambiar */}
+                <div className="p-3.5 rounded-[12px] bg-[#EFECE6] border border-[#E4E2DD] flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <span className="text-[11px] text-stone-500 font-semibold block leading-none mb-1">
+                      Pallet y ubicación WMS asignados
+                    </span>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-mono text-[14px] font-bold text-tinta">
+                        {activa.checksFisicos.nroPalletAsignado || 'ROCH0118'}
+                      </span>
+                      <span className="text-stone-400 font-medium">/</span>
+                      <span className="font-mono text-[14px] font-bold text-tinta">
+                        {activa.checksFisicos.ubicacionAsignada || 'AMU-003-011-003'}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-[5px] text-[10px] font-semibold tracking-wide uppercase bg-white border border-[#E4E2DD] text-stone-700">
+                        {activa.checksFisicos.ubicacionAsignada?.startsWith('PKC')
+                          ? 'Cámara Frío (Par)'
+                          : 'Almacén Seco (Impar)'}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSubVista('PLANO_GUIA')}
+                    className="min-h-[32px] px-3 py-1 rounded-[7px] bg-white border border-[#E4E2DD] hover:border-stone-400 text-tinta text-[12px] font-semibold transition-colors cursor-pointer shrink-0 inline-flex items-center gap-1.5 shadow-2xs"
+                  >
+                    <span>Cambiar</span>
+                    <SittoIcon name="abajo" className="w-3 h-3 text-stone-500" />
+                  </button>
+                </div>
+
+                {/* Barra de progreso limpia */}
+                <div className="space-y-1">
+                  <div className="flex justify-between text-[12px] tabular-nums">
+                    <span className="text-stone-600 font-medium">
+                      Pasos verificados
+                    </span>
+                    <span className="font-bold text-[#243016]">
+                      {pasosListos} de 2 ({pctPasos}%)
+                    </span>
+                  </div>
+                  <div className="h-2 rounded-full bg-[#EFECE6] overflow-hidden">
+                    <div
+                      className="h-full bg-oliva rounded-full transition-all"
+                      style={{ width: `${pctPasos}%` }}
+                    />
+                  </div>
+                </div>
+              </section>
+
+              {/* Botones Dinámicos de Resolución (Bioanálisis / Acopio / Legajo / Picking) */}
+              <section className="space-y-2.5">
+                {determinarAccionesDinamicas(activa).map((accion) => {
+                  const onClick = () => {
+                    if (accion.tipoAccion === 'ACOPIO') {
+                      handleGuardarEnAcopio(
+                        activa.id,
+                        activa.cliente || 'Bioanálisis'
+                      );
+                    } else if (accion.tipoAccion === 'LIBERAR') {
+                      handleLiberarAcopio(activa.id);
+                    } else if (accion.tipoAccion === 'AVANZAR') {
+                      handleAvanzarEtapa();
+                    } else {
+                      handleCompletar();
+                    }
+                  };
+
+                  const esPrimario = accion.tono === 'oliva';
+
+                  return (
+                    <button
+                      key={accion.id}
+                      type="button"
+                      onClick={onClick}
+                      className={`w-full min-h-[52px] rounded-[12px] text-[15px] sm:text-[16px] font-bold flex flex-col items-center justify-center p-3 transition-colors cursor-pointer ${
+                        esPrimario
+                          ? 'bg-[#6E8B14] hover:bg-[#556D10] text-white'
+                          : validacion?.listo
+                          ? 'bg-[#0E1210] hover:bg-[#243016] text-white font-semibold'
+                          : 'bg-white border border-[#E4E2DD] text-stone-700 hover:bg-[#F7FAEB]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <SittoIcon
+                          name={accion.icono}
+                          className={`w-4 h-4 shrink-0 ${
+                            esPrimario ? 'text-white' : 'text-current'
+                          }`}
+                        />
+                        <span>{accion.etiqueta}</span>
+                      </div>
+                      {accion.subtitulo && (
+                        <span
+                          className={`text-[11px] font-normal mt-0.5 ${
+                            esPrimario
+                              ? 'text-[#ECF4CE]'
+                              : validacion?.listo
+                              ? 'text-stone-300'
+                              : 'text-stone-500'
+                          }`}
+                        >
+                          {accion.subtitulo}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+
+                <button
+                  type="button"
+                  onClick={() => setSheetBloqueo(true)}
+                  className="w-full min-h-[48px] rounded-[12px] bg-white border-[1.5px] border-[#FDA29B] text-[#B42318] hover:bg-[#FEE4E2] text-[13px] sm:text-[14px] font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer px-4 shadow-2xs"
+                >
+                  <span className="w-5 h-5 rounded-full bg-[#B42318] text-white flex items-center justify-center text-[11px] font-bold shrink-0">
+                    !
+                  </span>
+                  <span>Sobra o falta mercadería — Avisar a Manila o Liz</span>
+                </button>
+              </section>
+            </div>
+          ) : (
+            <section className="rounded-card bg-[#243016] text-white p-6 text-center space-y-3 border border-[#3B4D1F]">
+              <div className="w-12 h-12 rounded-[12px] bg-[#6E8B14] mx-auto flex items-center justify-center">
+                <SittoIcon name="confirmar" className="w-6 h-6 text-white" />
+              </div>
+              <h2 className="text-[22px] font-bold">Sin tarea en curso</h2>
+              <p className="text-[13px] text-stone-300 font-normal max-w-sm mx-auto">
+                Pasá a la pestaña de tareas pendientes para elegir el próximo documento.
+              </p>
+              <button
+                type="button"
+                onClick={() => setSubVista('PENDIENTES')}
+                className="min-h-[44px] px-5 rounded-[10px] bg-white text-tinta text-[13px] font-semibold cursor-pointer"
+              >
+                Ver qué tareas me faltan ({pendientes.length})
+              </button>
+            </section>
+          )}
+        </>
+      )}
+
+      {/* ====================================================================
+          VISTA 2: QUÉ ME FALTA (LISTA DE PENDIENTES Y COMPLETADAS HOY)
+         ==================================================================== */}
+      {subVista === 'PENDIENTES' && (
+        <div className="space-y-4">
+          <section className="card p-4 sm:p-5 space-y-3.5">
+            <div className="flex items-center justify-between">
+              <div>
+                <span className="eyebrow text-stone-500 block">
+                  COLA DE TRABAJO
+                </span>
+                <h2 className="text-[18px] font-bold text-tinta mt-1">
+                  Tareas por iniciar ({pendientes.length})
+                </h2>
+              </div>
+              <span className="px-2.5 py-1 rounded-[6px] bg-[#ECF4CE] text-[#243016] text-[11px] font-semibold">
+                1 toque para iniciar
+              </span>
+            </div>
+
+            {pendientes.length === 0 ? (
+              <div className="rounded-[12px] bg-[#EFECE6] border border-[#E4E2DD] p-6 text-center">
+                <p className="text-[13px] text-stone-500 font-normal">
+                  No tenés tareas pendientes por iniciar en este momento.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {pendientes.map((t) => (
+                  <div
+                    key={t.id}
+                    className="p-4 rounded-[12px] bg-[#EFECE6] border border-[#E4E2DD] flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h4 className="text-[14px] font-bold text-tinta">
+                          {t.codigoDocumentoFisico}
+                        </h4>
+                        <span className="px-2 py-0.5 rounded-[5px] bg-white border border-[#E4E2DD] text-[11px] font-semibold text-tinta">
+                          {TIPOS[t.tipo].corto}
+                        </span>
+                        {t.cliente && (
+                          <span className="text-[11px] text-stone-500 font-medium">
+                            ({t.cliente})
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[13px] font-normal text-tinta truncate">
+                        {t.titulo}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        iniciarTarea(t.id, operador.id);
+                        setSubVista('PROGRESO');
+                      }}
+                      className="min-h-[40px] px-4 rounded-[9px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12px] font-semibold shrink-0 cursor-pointer transition-colors"
+                    >
+                      Iniciar tarea
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Entregas en Acopio de Despacho (ej. Bioanálisis en espera de chofer) */}
+          {enAcopio.length > 0 && (
+            <section className="card p-4 sm:p-5 space-y-3 border border-[#D8E99D] bg-[#F7FAEB]">
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="eyebrow text-[#556D10] block">
+                    PULMÓN DE DESPACHO
+                  </span>
+                  <h3 className="text-[16px] font-bold text-tinta mt-1">
+                    Entregas en acopio para retiro ({enAcopio.length})
+                  </h3>
+                </div>
+                <span className="px-2 py-0.5 rounded-[5px] bg-[#ECF4CE] text-[#243016] text-[11px] font-semibold">
+                  Esperando chofer
+                </span>
+              </div>
+
+              <div className="space-y-2">
+                {enAcopio.map((t) => (
+                  <div
+                    key={t.id}
+                    className="p-3.5 rounded-[12px] bg-white border border-[#E4E2DD] flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="w-2 h-2 rounded-full bg-[#6E8B14] shrink-0" />
+                        <h4 className="text-[14px] font-bold text-tinta">
+                          {t.codigoDocumentoFisico}
+                        </h4>
+                        <span className="px-2 py-0.5 rounded-[5px] bg-[#EFECE6] text-[11px] font-semibold text-stone-700">
+                          {t.cliente || 'Bioanálisis'}
+                        </span>
+                      </div>
+                      <p className="text-[12px] text-stone-600 mt-0.5 truncate">
+                        {t.destinoAcopio || 'Pulmón Despacho'} — {t.checksFisicos.cantidadCajasBultos || 1} bultos listos
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleLiberarAcopio(t.id)}
+                      className="min-h-[36px] px-3.5 py-1.5 rounded-[8px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12px] font-semibold shrink-0 flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <SittoIcon name="camion" className="w-3.5 h-3.5 text-white" />
+                      <span>Despachar</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          <section className="card p-4 sm:p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="eyebrow text-stone-500">
+                COMPLETADAS POR MÍ HOY ({completadasHoy.length})
+              </span>
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1F7A4C]">
+                <SittoIcon name="confirmar" className="w-3 h-3" />
+                <span>Cerradas con firma</span>
+              </span>
+            </div>
+
+            {completadasHoy.length === 0 ? (
+              <p className="text-[13px] text-stone-500 py-3 font-normal">
+                Aún no cerraste documentos en este turno.
+              </p>
+            ) : (
+              <div className="divide-y divide-[#E4E2DD]">
+                {completadasHoy.map((t) => (
+                  <div
+                    key={t.id}
+                    className="py-3 first:pt-1 last:pb-1 flex items-center justify-between gap-2"
+                  >
+                    <div>
+                      <p className="text-[14px] font-semibold text-tinta">
+                        {t.codigoDocumentoFisico} —{' '}
+                        <span className="font-normal text-stone-600">
+                          {TIPOS[t.tipo].corto}
+                        </span>
+                      </p>
+                      <p className="text-[12px] text-stone-500">
+                        {t.checksFisicos.cantidadCajasBultos || 1} bultos verificados
+                      </p>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-[6px] bg-[#E9F5EE] border border-[#A6DEC0] text-[#1F7A4C] text-[11px] font-semibold">
+                      Completada
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* ====================================================================
+          VISTA 3: GUÍA VISUAL DE RACKS Y UBICACIONES (PLANO INTERACTIVO)
+         ==================================================================== */}
+      {subVista === 'PLANO_GUIA' && (
+        <PlanoAlmacenView
+          ubicacionInicial={
+            activa?.checksFisicos.ubicacionAsignada || 'AMU-001-021-003'
+          }
+          compacto
+        />
+      )}
+
+      {/* ====================================================================
+          MODAL / SHEET PARA AVISAR DIFERENCIA A MANILA Y LIZ
+         ==================================================================== */}
+      {sheetBloqueo && activa && (
+        <div
+          className="fixed inset-0 z-50 bg-[#0E1210]/60 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <form
+            onSubmit={handleEnviarBloqueo}
+            className="w-full max-w-md rounded-t-[20px] sm:rounded-[16px] bg-white border border-[#E4E2DD] p-5 space-y-4 shadow-pop animate-sheet-up safe-bottom"
+          >
+            <div className="flex items-center justify-between border-b border-[#E4E2DD] pb-3">
+              <div>
+                <span className="eyebrow text-vino">
+                  COMUNICAR A LIZ Y MANILA (WMS)
+                </span>
+                <h3 className="text-[18px] sm:text-[20px] font-bold text-tinta mt-1">
+                  ¿Qué ocurrió con {activa.codigoDocumentoFisico}?
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSheetBloqueo(false)}
+                className="w-8 h-8 rounded-[8px] bg-[#EFECE6] hover:bg-[#E4E2DD] flex items-center justify-center text-stone-600 hover:text-tinta cursor-pointer"
+              >
+                <SittoIcon name="cerrar" className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              {ORDEN_MOTIVOS.map((mKey) => {
+                const m = MOTIVOS[mKey];
+                const sel = motivoSel === mKey;
+                return (
+                  <button
+                    key={mKey}
+                    type="button"
+                    onClick={() => setMotivoSel(mKey)}
+                    className={`w-full p-3.5 rounded-[12px] border text-left flex items-start gap-3 transition-colors cursor-pointer ${
+                      sel
+                        ? 'bg-vino text-white border-vino'
+                        : 'bg-[#EFECE6] text-tinta border-[#E4E2DD] hover:border-[#CFCBC2]'
+                    }`}
+                  >
+                    <SittoIcon
+                      name={m.icono}
+                      className={`w-5 h-5 shrink-0 mt-0.5 ${
+                        sel ? 'text-white' : 'text-vino'
+                      }`}
+                    />
+                    <div>
+                      <p className="text-[14px] font-semibold">{m.etiqueta}</p>
+                      <p
+                        className={`text-[12px] font-normal ${
+                          sel ? 'text-[#FEE4E2]' : 'text-stone-600'
+                        }`}
+                      >
+                        {m.ayuda}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div>
+              <label
+                htmlFor="input-detalle-diferencia"
+                className="block text-[12px] font-semibold text-stone-600 mb-1"
+              >
+                Detalle rápido (ej. Figuraban 12 cajas, llegaron 11)
+              </label>
+              <input
+                id="input-detalle-diferencia"
+                type="text"
+                value={detalleBloqueo}
+                onChange={(e) => setDetalleBloqueo(e.target.value)}
+                placeholder="Escribir nota opcional para Manila o Liz..."
+                className="w-full min-h-[44px] px-3.5 rounded-[10px] bg-[#EFECE6] focus:bg-white border border-[#E4E2DD] text-[14px] text-tinta font-normal"
+              />
+            </div>
+
+            {/* Adjuntar foto de evidencia: Cámara o Galería */}
+            <div className="space-y-1.5 pt-0.5">
+              <span className="block text-[12px] font-semibold text-stone-600">
+                Evidencia fotográfica (Cámara o Galería)
+              </span>
+
+              <input
+                ref={camaraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={handleFotoSeleccionada}
+                className="hidden"
+                id="input-camara-piso"
+              />
+              <input
+                ref={archivoInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleFotoSeleccionada}
+                className="hidden"
+                id="input-archivo-piso"
+              />
+
+              {!fotoAdjunta ? (
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => camaraInputRef.current?.click()}
+                    className="min-h-[44px] px-3 py-2 rounded-[10px] bg-[#EFECE6] hover:bg-[#F7FAEB] border border-[#E4E2DD] hover:border-[#CFCBC2] text-[12px] font-semibold text-tinta flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                  >
+                    <SittoIcon name="foco" className="w-4 h-4 text-[#6E8B14]" />
+                    <span>Tomar con cámara</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => archivoInputRef.current?.click()}
+                    className="min-h-[44px] px-3 py-2 rounded-[10px] bg-[#EFECE6] hover:bg-[#F7FAEB] border border-[#E4E2DD] hover:border-[#CFCBC2] text-[12px] font-semibold text-tinta flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                  >
+                    <SittoIcon name="consumo" className="w-4 h-4 text-[#6E8B14]" />
+                    <span>Galería o archivo</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="p-3 rounded-[12px] bg-[#ECF4CE] border border-[#8FB31A] flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <img
+                      src={fotoAdjunta}
+                      alt="Evidencia fotográfica adjunta"
+                      className="w-12 h-12 rounded-[8px] object-cover border border-[#D8E99D] shrink-0 bg-white"
+                    />
+                    <div className="min-w-0">
+                      <span className="text-[12px] font-bold text-tinta block truncate">
+                        Foto de evidencia adjunta
+                      </span>
+                      <span className="text-[10px] text-[#243016] font-semibold block">
+                        Se enviará a Liz y Manila en WMS
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setFotoAdjunta(null)}
+                    className="px-2.5 py-1 rounded-[6px] bg-white border border-[#FDA29B] text-[#B42318] text-[11px] font-bold hover:bg-vino hover:text-white transition-colors cursor-pointer shrink-0"
+                  >
+                    Quitar
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setSheetBloqueo(false)}
+                className="min-h-[48px] rounded-[10px] bg-[#EFECE6] hover:bg-[#E4E2DD] text-tinta text-[14px] font-semibold cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="min-h-[48px] rounded-[10px] bg-vino hover:bg-[#0E1210] text-white text-[14px] font-semibold cursor-pointer"
+              >
+                Enviar aviso ahora
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
