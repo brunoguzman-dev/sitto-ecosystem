@@ -198,10 +198,10 @@ export function HeaderSitto({
       )}
 
       {/* Header exclusivo para tablet (768px-1023px). En móviles (<768px) no hay NAV superior; en Desktop (>=1024px) se usa el Sidebar izquierdo */}
-      <header className="hidden md:flex lg:hidden sticky top-0 z-30 bg-white border-b border-[#E4E2DD]">
-        <div className="max-w-[1400px] mx-auto px-4 sm:px-5 h-14 w-full flex items-center justify-between gap-3">
+      <header className="hidden md:flex lg:hidden sticky top-0 z-30 bg-white/95 backdrop-blur-xs border-b border-[#E4E2DD]">
+        <div className="w-full px-3 sm:px-5 h-14 flex items-center justify-between gap-2 overflow-hidden">
           {/* 1. Izquierda: Logo oficial en tablet */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -209,17 +209,17 @@ export function HeaderSitto({
                 setNotifAbierto(false);
                 setMenuAbierto(false);
               }}
-              className="flex items-center gap-1.5 cursor-pointer focus:outline-none shrink-0 py-1"
+              className="flex items-center cursor-pointer focus:outline-none shrink-0 py-1"
               title="Ir al Tablero Principal Sitto"
             >
-              <SittoLogo variant="color" className="h-[25px] w-auto" />
+              <SittoLogo variant="color" className="h-6 w-auto" />
             </button>
           </div>
 
           {/* 2. Centro: Navegación de Vistas en Tablet */}
           <nav
             aria-label="Navegación tablet"
-            className="flex items-center bg-[#EFECE6] p-1 rounded-[10px] border border-[#E4E2DD] shrink-0"
+            className="flex items-center bg-[#EFECE6] p-0.5 sm:p-1 rounded-[10px] border border-[#E4E2DD] shrink-0 overflow-x-auto no-scrollbar max-w-[420px]"
           >
             {tabs.map((tab) => {
               const active = vista === tab.id;
@@ -233,7 +233,7 @@ export function HeaderSitto({
                     setMenuAbierto(false);
                   }}
                   aria-current={active ? 'page' : undefined}
-                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-[8px] text-[12px] whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  className={`flex items-center gap-1 px-2 py-1 rounded-[7px] text-[11px] whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                     active
                       ? 'bg-[#0E1210] text-white font-semibold shadow-2xs'
                       : 'text-stone-600 hover:text-tinta hover:bg-[#EFECE6] font-medium'
@@ -248,7 +248,7 @@ export function HeaderSitto({
                   <span>{tab.mobileLabel}</span>
                   {tab.badge !== undefined && (
                     <span
-                      className={`px-1.5 py-0.5 rounded-[5px] text-[10px] font-bold leading-tight tabular-nums ${
+                      className={`px-1 py-0.2 rounded-[4px] text-[9.5px] font-bold leading-tight tabular-nums ${
                         active
                           ? 'bg-[#1F2421] text-stone-200 border border-[#353734]'
                           : 'bg-[#EFECE6] text-stone-700 border border-[#E4E2DD]'
@@ -263,21 +263,22 @@ export function HeaderSitto({
           </nav>
 
           {/* 3. Derecha: Descargar App + Conexión + Avisos + Perfil en Tablet */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={abrirInstaladorApp}
-              className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[8px] bg-[#F7FAEB] hover:bg-[#ECF4CE] text-[#243016] border border-[#D8E99D] text-[11px] font-bold transition-colors cursor-pointer shrink-0"
-              title="Descargar e instalar Sitto Ops en esta tablet o celular"
+              className="min-h-[32px] inline-flex items-center gap-1 px-2 py-1 rounded-[7px] bg-[#F7FAEB] hover:bg-[#ECF4CE] text-[#243016] border border-[#D8E99D] text-[11px] font-bold transition-colors cursor-pointer shrink-0"
+              title="Descargar e instalar Sitto en este equipo"
             >
               <SittoIcon name="rapido" className="w-3.5 h-3.5 text-[#6E8B14]" />
-              <span>Descargar App</span>
+              <span className="hidden xl:inline">Descargar App</span>
+              <span className="inline xl:hidden">App</span>
             </button>
 
             <button
               type="button"
               onClick={() => setSimularCámaraSinSeñal(!simularCámaraSinSeñal)}
-              className={`min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[8px] border text-[11px] font-semibold transition-colors cursor-pointer shrink-0 ${
+              className={`min-h-[32px] inline-flex items-center gap-1.5 px-2 py-1 rounded-[7px] border text-[11px] font-semibold transition-colors cursor-pointer shrink-0 ${
                 estaEnLinea
                   ? 'bg-[#EFECE6] hover:bg-[#E4E2DD] text-stone-700 border-[#E4E2DD]'
                   : 'bg-[#0E1210] text-[#FF5C5C] border-[#7A1C1C] font-bold'
@@ -289,7 +290,7 @@ export function HeaderSitto({
                   estaEnLinea ? 'bg-[#6E8B14]' : 'bg-[#FF5C5C]'
                 }`}
               />
-              <span>{estaEnLinea ? 'En línea' : 'Sin red'}</span>
+              <span className="hidden xl:inline">{estaEnLinea ? 'En línea' : 'Sin red'}</span>
             </button>
 
             {/* Botón Avisos Tablet */}
@@ -301,7 +302,7 @@ export function HeaderSitto({
               }}
               aria-expanded={notifAbierto}
               aria-label="Avisos del equipo"
-              className={`min-h-[36px] relative flex items-center gap-1.5 px-2.5 py-1 rounded-[8px] border text-[12px] transition-colors cursor-pointer ${
+              className={`min-h-[32px] relative flex items-center gap-1 px-2 py-1 rounded-[7px] border text-[11px] transition-colors cursor-pointer shrink-0 ${
                 notifAbierto
                   ? 'bg-[#0E1210] text-white border-[#0E1210] font-semibold'
                   : 'bg-white text-tinta border-[#E4E2DD] hover:border-[#CFCBC2] hover:bg-[#EFECE6] font-medium'
@@ -317,10 +318,10 @@ export function HeaderSitto({
                     : 'text-stone-600'
                 }`}
               />
-              <span className="font-semibold">Avisos</span>
+              <span className="hidden xl:inline font-semibold">Avisos</span>
               {noLeidas.length > 0 && (
                 <span
-                  className={`px-1.5 py-0.5 rounded-[5px] text-[10px] font-bold leading-tight tabular-nums ${
+                  className={`px-1.5 py-0.5 rounded-[5px] text-[9.5px] font-bold leading-tight tabular-nums ${
                     hayCriticaNoLeida
                       ? 'bg-[#B42318] text-white'
                       : 'bg-[#0E1210] text-stone-200 border border-[#353734]'
@@ -339,20 +340,15 @@ export function HeaderSitto({
                 setNotifAbierto(false);
               }}
               aria-expanded={menuAbierto}
-              className="min-h-[36px] flex items-center gap-2 p-1 pl-1.5 pr-2.5 rounded-[8px] border border-[#E4E2DD] hover:border-[#CFCBC2] bg-[#EFECE6] hover:bg-[#E4E2DD] transition-colors cursor-pointer shrink-0"
+              className="min-h-[32px] flex items-center gap-1.5 p-1 px-1.5 rounded-[7px] border border-[#E4E2DD] hover:border-[#CFCBC2] bg-[#EFECE6] hover:bg-[#E4E2DD] transition-colors cursor-pointer shrink-0"
               title="Cambiar de usuario"
             >
-              <div className="w-6 h-6 rounded-[5px] bg-[#0E1210] text-white flex items-center justify-center text-[10px] font-bold shrink-0">
+              <div className="w-5 h-5 rounded-[4px] bg-[#0E1210] text-white flex items-center justify-center text-[9px] font-bold shrink-0">
                 {actorActual.iniciales}
               </div>
-              <div className="text-left leading-none">
-                <span className="text-[12px] font-semibold text-tinta block whitespace-nowrap">
-                  {actorActual.nombre}
-                </span>
-                <span className="text-[10px] text-stone-600 font-medium mt-0.5 block whitespace-nowrap">
-                  {rolEtiquetaCorta}
-                </span>
-              </div>
+              <span className="text-[11px] font-semibold text-tinta hidden xl:inline whitespace-nowrap">
+                {actorActual.nombre}
+              </span>
             </button>
           </div>
         </div>

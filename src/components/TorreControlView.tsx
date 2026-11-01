@@ -236,23 +236,26 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
         {/* Si tiene un problema o desvío, mostrar aviso de ayuda con 1-Tap Auto-Destrabe optimizado */}
         {esBloqueada && (
           <div className="p-3 rounded-[12px] bg-[#FEF3F2] border border-[#FDA29B] space-y-2.5 shadow-2xs overflow-hidden">
-            <div className="flex items-start justify-between gap-1.5 min-w-0">
-              <div className="flex items-start gap-1.5 text-[#B42318] text-[11px] font-bold min-w-0 flex-1">
-                <SittoIcon name="alerta" className="w-3.5 h-3.5 text-[#B42318] shrink-0 mt-0.5" />
-                <span className="leading-snug break-words">
+            <div className="flex items-center justify-between gap-1.5 pb-1 border-b border-[#FDA29B]/40 min-w-0">
+              <div className="flex items-center gap-1.5 text-[#B42318] text-[11px] font-bold min-w-0 flex-1">
+                <SittoIcon name="alerta" className="w-3.5 h-3.5 text-[#B42318] shrink-0" />
+                <span
+                  className="truncate"
+                  title={t.motivoBloqueo ? MOTIVOS[t.motivoBloqueo].etiqueta : 'Bloqueo Reportado'}
+                >
                   {t.motivoBloqueo
                     ? MOTIVOS[t.motivoBloqueo].etiqueta
                     : 'Bloqueo Reportado'}
                 </span>
               </div>
-              <span className="text-[9px] font-bold text-[#B42318] uppercase tracking-wider px-1.5 py-0.5 rounded-[4px] bg-[#FEE4E2] border border-[#FDA29B] shrink-0 whitespace-nowrap self-start">
-                1-Tap Destrabe
+              <span className="text-[9px] font-bold text-[#B42318] uppercase tracking-wider px-1.5 py-0.5 rounded-[4px] bg-[#FEE4E2] border border-[#FDA29B] shrink-0 whitespace-nowrap">
+                1-Tap
               </span>
             </div>
 
             {/* Mensaje de observación con contenedor blanco para máxima legibilidad y contraste */}
             <div className="bg-white rounded-[8px] p-2.5 border border-[#FDA29B]/70 border-l-[3px] border-l-[#B42318] shadow-2xs">
-              <p className="text-[12px] font-medium text-tinta leading-relaxed">
+              <p className="text-[12px] font-medium text-tinta leading-relaxed break-words">
                 {t.detalleBloqueo || 'Revisar diferencias de mercadería física vs. papel.'}
               </p>
             </div>
@@ -262,7 +265,7 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
               <span className="text-[10px] font-bold uppercase tracking-wider text-stone-500 block">
                 Solución rápida recomendada:
               </span>
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 {(
                   SUGERENCIAS_DESTRABE[t.motivoBloqueo || 'CONSULTA_LIDER'] ||
                   SUGERENCIAS_DESTRABE.CONSULTA_LIDER
@@ -271,24 +274,27 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
                     key={sug}
                     type="button"
                     onClick={() => destrabarTarea(t.id, sug)}
-                    className="w-full text-left px-2.5 py-1.5 rounded-[6px] bg-white hover:bg-[#FEE4E2] border border-[#FDA29B] text-[11px] font-semibold text-[#B42318] transition-colors cursor-pointer flex items-center justify-between gap-1.5 shadow-2xs group"
+                    className="w-full text-left px-2.5 py-1.5 rounded-[6px] bg-white hover:bg-[#FEE4E2] border border-[#FDA29B] text-[11px] font-semibold text-[#B42318] transition-colors cursor-pointer flex items-start gap-1.5 shadow-2xs group leading-tight"
+                    title={`Aplicar: ${sug}`}
                   >
-                    <span className="truncate">✓ {sug}</span>
-                    <span className="text-[9.5px] opacity-75 group-hover:opacity-100 font-bold shrink-0">Aplicar</span>
+                    <span className="text-[#B42318] font-bold shrink-0 mt-0.5">✓</span>
+                    <span className="break-words line-clamp-2 text-stone-800 group-hover:text-[#B42318] flex-1">
+                      {sug}
+                    </span>
                   </button>
                 ))}
               </div>
             </div>
 
             <div className="pt-0.5">
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5">
                 <input
                   type="text"
                   value={notaDestrabe[t.id] ?? ''}
                   onChange={(e) =>
                     setNotaDestrabe((p) => ({ ...p, [t.id]: e.target.value }))
                   }
-                  placeholder="Indicación personalizada..."
+                  placeholder="Escribir indicación..."
                   className="min-w-0 flex-1 min-h-[32px] px-2.5 rounded-[6px] bg-white border border-[#E4E2DD] text-[11px] text-tinta placeholder:text-stone-400 focus:outline-none focus:border-[#B42318]"
                 />
                 <button
@@ -299,7 +305,7 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
                       notaDestrabe[t.id] || 'Revisado y resuelto por supervisión'
                     )
                   }
-                  className="min-h-[32px] px-2.5 rounded-[6px] bg-[#B42318] hover:bg-[#911d13] text-white text-[11px] font-bold cursor-pointer inline-flex items-center justify-center gap-1 transition-colors shrink-0 shadow-2xs whitespace-nowrap"
+                  className="min-h-[32px] px-3 rounded-[6px] bg-[#B42318] hover:bg-[#911d13] text-white text-[11px] font-bold cursor-pointer inline-flex items-center justify-center gap-1 transition-colors shrink-0 shadow-2xs whitespace-nowrap"
                 >
                   <SittoIcon name="confirmar" className="w-3 h-3 text-white" />
                   <span>Destrabar</span>

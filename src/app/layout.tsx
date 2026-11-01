@@ -3,10 +3,10 @@ import './globals.css';
 import { PwaRegistrar } from '@/components/PwaRegistrar';
 
 export const metadata: Metadata = {
-  applicationName: 'Sitto Ops',
-  title: 'Sitto Ops — Roche Diagnostics | ATL Logística',
+  applicationName: 'Sitto',
+  title: 'Sitto — Roche Diagnostics | ATL Logística',
   description:
-    'Sitto Ops — Aplicación operativa descargable para Celulares, Tablets y Computadoras. Orquestación de Equipos, Zonas y Tareas Logísticas en tiempo real.',
+    'Sitto — Aplicación operativa descargable para Celulares, Tablets y Computadoras. Orquestación de Equipos, Zonas y Tareas Logísticas en tiempo real.',
   manifest: '/manifest.json',
   icons: {
     icon: [
@@ -20,7 +20,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
-    title: 'Sitto Ops',
+    title: 'Sitto',
   },
   formatDetection: {
     telephone: false,
@@ -42,6 +42,23 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="es">
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `
+              window.__sittoInstallPrompt = null;
+              window.addEventListener('beforeinstallprompt', function(e) {
+                e.preventDefault();
+                window.__sittoInstallPrompt = e;
+                window.dispatchEvent(new CustomEvent('sitto:install-ready'));
+              });
+              window.addEventListener('appinstalled', function() {
+                window.__sittoInstallPrompt = null;
+              });
+            `,
+          }}
+        />
+      </head>
       <body className="min-h-screen bg-papel text-tinta selection:bg-oliva selection:text-white">
         {children}
         <PwaRegistrar />

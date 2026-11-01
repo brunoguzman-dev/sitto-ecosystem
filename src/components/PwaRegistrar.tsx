@@ -97,17 +97,27 @@ export function PwaRegistrar() {
         });
     }
 
-    // 4. Capturar evento nativo de instalación (Chrome, Edge, Android, Desktop)
+    // 4. Capturar evento nativo de instalación desde window.__sittoInstallPrompt o evento
+    if (typeof window !== 'undefined' && (window as any).__sittoInstallPrompt) {
+      setDeferredPrompt((window as any).__sittoInstallPrompt);
+    }
+
     const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
       setDeferredPrompt(e as BeforeInstallPromptEvent);
+    };
+
+    const handleInstallReady = () => {
+      if (typeof window !== 'undefined' && (window as any).__sittoInstallPrompt) {
+        setDeferredPrompt((window as any).__sittoInstallPrompt);
+      }
     };
 
     const handleAppInstalled = () => {
       setInstalada(true);
       setDeferredPrompt(null);
       setMensajeInstalacion(
-        '¡Aplicación Sitto Ops instalada con éxito en tu dispositivo!'
+        '¡Aplicación Sitto instalada con éxito en tu dispositivo!'
       );
     };
 
@@ -116,7 +126,14 @@ export function PwaRegistrar() {
       setMensajeInstalacion(null);
     };
 
+    try {
+      if (localStorage.getItem('sitto-pwa-dismissed') === 'true') {
+        setBannerCerrado(true);
+      }
+    } catch {}
+
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    window.addEventListener('sitto:install-ready', handleInstallReady);
     window.addEventListener('appinstalled', handleAppInstalled);
     window.addEventListener('sitto:open-install', handleOpenModal);
 
@@ -178,20 +195,20 @@ export function PwaRegistrar() {
     <>
       {/* 1. Píldora flotante en móvil/tablet para invitar a descargar la app si aún no está instalada */}
       {!instalada && !bannerCerrado && !offline && (
-        <div className="md:hidden fixed bottom-16 inset-x-3 z-30 rounded-[12px] bg-[#0E1210] text-white border border-[#243016] p-2.5 px-3 shadow-lg flex items-center justify-between gap-2 animate-fade-up">
+        <div className="md:hidden fixed bottom-[76px] inset-x-3 z-30 rounded-[12px] bg-[#0E1210] text-white border border-[#243016] p-2.5 px-3 shadow-lg flex items-center justify-between gap-2 animate-fade-up">
           <button
             type="button"
             onClick={() => setModalAbierto(true)}
             className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer flex-1"
           >
             <SittoCelda
-              tone="oliva"
-              className="w-6 h-6 rounded-[6px] shrink-0"
+              tone="tinta"
+              className="w-6 h-6 rounded-[6px] shrink-0 border border-stone-800"
               style={{ width: '24px', height: '24px' }}
             />
             <div className="min-w-0 leading-tight">
               <span className="text-[12px] font-bold text-white block truncate">
-                Descargar Sitto Ops en este equipo
+                Descargar Sitto en este equipo
               </span>
               <span className="text-[10px] text-[#B4D927] font-medium block truncate">
                 Funciona sin internet en Cámara de Frío
@@ -215,7 +232,12 @@ export function PwaRegistrar() {
             </button>
             <button
               type="button"
-              onClick={() => setBannerCerrado(true)}
+              onClick={() => {
+                setBannerCerrado(true);
+                try {
+                  localStorage.setItem('sitto-pwa-dismissed', 'true');
+                } catch {}
+              }}
               aria-label="Cerrar sugerencia de descarga"
               className="p-1 text-stone-400 hover:text-white cursor-pointer"
             >
@@ -229,7 +251,7 @@ export function PwaRegistrar() {
       {offline && (
         <aside
           aria-label="Estado de conexión en almacén"
-          className="fixed bottom-16 md:bottom-4 left-1/2 -translate-x-1/2 z-40 max-w-md w-[92%] sm:w-auto px-4 py-2.5 rounded-[12px] bg-[#0E1210] border border-[#243016] text-white shadow-xl flex items-center justify-between gap-3 animate-fade-up"
+          className="fixed bottom-[76px] md:bottom-4 left-1/2 -translate-x-1/2 z-40 max-w-md w-[92%] sm:w-auto px-4 py-2.5 rounded-[12px] bg-[#0E1210] border border-[#243016] text-white shadow-xl flex items-center justify-between gap-3 animate-fade-up"
         >
           <div className="flex items-center gap-2.5">
             <span className="w-2.5 h-2.5 rounded-full bg-[#B4D927] animate-pulse shrink-0" />
@@ -263,8 +285,9 @@ export function PwaRegistrar() {
             <div className="flex items-start justify-between gap-3 border-b border-[#E4E2DD] pb-4">
               <div className="flex items-center gap-3">
                 <SittoCelda
-                  tone="oliva"
-                  className="w-10 h-10 rounded-[10px] shrink-0 shadow-2xs"
+                  tone="tinta"
+                  className="w-10 h-10 rounded-[10px] shrink-0 shadow-2xs border border-[#E4E2DD]"
+                  style={{ width: '40px', height: '40px' }}
                 />
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
@@ -281,7 +304,7 @@ export function PwaRegistrar() {
                     id="modal-pwa-install-title"
                     className="text-[19px] sm:text-[21px] font-bold text-tinta tracking-tight mt-0.5"
                   >
-                    Descargar Sitto Ops en tu dispositivo
+                    Descargar Sitto en tu dispositivo
                   </h2>
                 </div>
               </div>
@@ -516,7 +539,7 @@ export function PwaRegistrar() {
                   <div className="p-3.5 rounded-[12px] bg-[#F7FAEB] border border-[#D8E99D] space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="text-[12px] font-bold text-[#243016]">
-                        Windows / Mac (Chrome o Edge)
+                        Brave / Chrome / Edge (Mac o Windows)
                       </span>
                       <span className="px-2 py-0.5 rounded-[5px] bg-white text-[#6E8B14] text-[10px] font-bold border border-[#D8E99D]">
                         1-Clic
@@ -526,13 +549,17 @@ export function PwaRegistrar() {
                       <li>
                         Hacé clic en{' '}
                         <strong className="text-tinta">Descargar e Instalar</strong>{' '}
-                        arriba, o en el ícono de monitor con flecha{' '}
-                        <strong className="font-mono text-tinta">(⬇)</strong> a la derecha
-                        de la barra de direcciones URL.
+                        arriba.
                       </li>
                       <li>
-                        Se abrirá como ventana propia y quedará fijada en tu Barra de
-                        Tareas o Dock.
+                        O en el ícono de monitor/descarga{' '}
+                        <strong className="font-mono text-tinta">(⬇)</strong> a la derecha
+                        de la barra de URL o menú de Brave ➜{' '}
+                        <strong className="text-tinta">Instalar Sitto</strong>.
+                      </li>
+                      <li>
+                        Se abrirá como ventana independiente y quedará anclada en tu Barra de
+                        Tareas o Dock con el ícono negro oficial.
                       </li>
                     </ol>
                   </div>
@@ -556,7 +583,10 @@ export function PwaRegistrar() {
                         <strong className="text-tinta">
                           &ldquo;Agregar al Dock...&rdquo;
                         </strong>{' '}
-                        para ejecutarla como aplicación de escritorio.
+                        (Add to Dock).
+                      </li>
+                      <li>
+                        Quedará guardada como aplicación nativa Sitto con su ícono oficial en el Dock.
                       </li>
                     </ol>
                   </div>

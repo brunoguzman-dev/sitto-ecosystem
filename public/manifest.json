@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Sitto Ops — ATL Logística / Roche Diagnostics",
-  "short_name": "Sitto Ops",
+  "name": "Sitto",
+  "short_name": "Sitto",
   "description": "Plataforma operativa descargable para Celulares, Tablets y Computadoras. Orquestación de Equipos, Zonas y Tareas Logísticas en Tiempo Real.",
   "lang": "es-PY",
   "dir": "ltr",
@@ -9,7 +9,7 @@
   "scope": "/",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
-  "background_color": "#FBF9F5",
+  "background_color": "#0E1210",
   "theme_color": "#0E1210",
   "orientation": "any",
   "categories": ["business", "productivity", "utilities"],
@@ -37,12 +37,6 @@
       "src": "/icons/apple-touch-icon.png",
       "sizes": "180x180",
       "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/brand/sitto-celda-oliva.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
       "purpose": "any"
     }
   ],
