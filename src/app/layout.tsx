@@ -1,10 +1,17 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
+import { PwaRegistrar } from '@/components/PwaRegistrar';
 
 export const metadata: Metadata = {
-  title: 'Sitto Ops | Orquestación Roche Diagnostics (ATL Logística Paraguay)',
+  title: 'Sitto Ops — Roche Diagnostics | ATL Logística',
   description:
-    'Papel en mano, radar en pantalla. Orquestación de equipos, zonas físicas y legajos en tiempo real.',
+    'Sitto Ops — Módulo de Orquestación de Equipos, Zonas y Tareas Logísticas en tiempo real con modo guantes y operación offline.',
+  manifest: '/manifest.json',
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'black-translucent',
+    title: 'Sitto Ops',
+  },
 };
 
 export const viewport: Viewport = {
@@ -24,6 +31,7 @@ export default function RootLayout({
     <html lang="es">
       <body className="min-h-screen bg-papel text-tinta selection:bg-oliva selection:text-white">
         {children}
+        <PwaRegistrar />
       </body>
     </html>
   );

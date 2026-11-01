@@ -93,10 +93,10 @@ export function SidebarSitto({
 
   const rolEtiquetaCorta =
     actorActual.rol === 'LIDER_EQUIPO'
-      ? 'Supervisión WMS'
+      ? 'Supervisión'
       : actorActual.rol === 'COLIDER_PISO'
-      ? 'Líder Piso'
-      : 'Piso 1-Tap';
+      ? 'Coordinación'
+      : 'Operador';
 
   const menuItems: {
     id: VistaSitto;
@@ -104,34 +104,30 @@ export function SidebarSitto({
     sublabel: string;
     icono: IconName;
     badge?: number;
-    badgeTone?: 'vino' | 'oliva';
   }[] = [
     {
       id: 'TORRE',
-      label: 'Tablero y Equipo',
-      sublabel: 'Supervisión WMS',
+      label: 'Tablero y Tareas',
+      sublabel: 'Control de equipo',
       icono: 'encuentro',
-      badge: bloqueadasCount > 0 ? bloqueadasCount : undefined,
-      badgeTone: 'vino',
     },
     {
       id: 'PISO',
-      label: 'Mi Tarea en Piso',
-      sublabel: 'Piso 1-Tap',
+      label: 'Mis Tareas',
+      sublabel: 'Para el trabajador',
       icono: 'foco',
     },
     {
       id: 'PACKAGING',
-      label: 'Plano y Guardado',
-      sublabel: 'Racks y Ubicaciones',
+      label: 'Lugares y Guardado',
+      sublabel: 'Mapa y estanterías',
       icono: 'ubicacion',
       badge: palletizadoCount > 0 ? palletizadoCount : undefined,
-      badgeTone: 'oliva',
     },
     {
       id: 'DATOS',
-      label: 'Rendimiento',
-      sublabel: 'Telemetría y Turno',
+      label: 'Presupuesto y Resultados',
+      sublabel: 'Horas y metas del día',
       icono: 'afluencia',
     },
   ];
@@ -150,7 +146,7 @@ export function SidebarSitto({
         {/* BLOQUE SUPERIOR: Marca + Menú + Sistema */}
         <div className="space-y-4">
           {/* 1. Logotipo oficial Sitto Web */}
-          <div>
+          <div className="pb-1">
             <button
               type="button"
               onClick={() => setVista('TORRE')}
@@ -159,25 +155,12 @@ export function SidebarSitto({
             >
               <SittoLogo variant="color" className="h-7 w-auto" />
             </button>
-
-            {/* Celda Bento de Cuenta Activa */}
-            <div className="mt-3 px-2.5 py-2 rounded-[10px] bg-[#EFECE6] border border-[#E4E2DD] flex items-center justify-between">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-2 h-2 rounded-full bg-[#6E8B14] shrink-0" />
-                <span className="text-[11px] font-semibold text-tinta truncate">
-                  Roche Diagnostics
-                </span>
-              </div>
-              <span className="font-mono text-[9px] font-bold text-stone-700 bg-white px-1.5 py-0.5 rounded-[5px] border border-[#E4E2DD] shrink-0">
-                ATL WMS
-              </span>
-            </div>
           </div>
 
           {/* 2. Menú de Vistas (Bento SaaS Layout) */}
           <div className="space-y-1.5">
             <span className="eyebrow text-stone-500 px-2 block">
-              MENÚ OPERATIVO
+              MENÚ PRINCIPAL
             </span>
 
             <nav className="space-y-1">
@@ -191,7 +174,7 @@ export function SidebarSitto({
                     className={`w-full flex items-center justify-between px-2.5 py-2 rounded-[10px] text-[12px] transition-colors cursor-pointer text-left group border ${
                       active
                         ? 'bg-[#0E1210] text-white border-[#0E1210] font-semibold shadow-2xs'
-                        : 'bg-white text-stone-700 border-transparent hover:text-tinta hover:bg-[#F7FAEB] hover:border-[#D8E99D] font-medium'
+                        : 'bg-white text-stone-700 border-transparent hover:text-tinta hover:bg-[#EFECE6] hover:border-[#E4E2DD] font-medium'
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -199,7 +182,7 @@ export function SidebarSitto({
                         className={`w-6 h-6 rounded-[6px] flex items-center justify-center shrink-0 transition-colors ${
                           active
                             ? 'bg-[#1F2421] text-[#B4D927]'
-                            : 'bg-[#EFECE6] text-stone-600 group-hover:bg-[#ECF4CE] group-hover:text-[#243016]'
+                            : 'bg-[#EFECE6] text-stone-600 group-hover:bg-[#E4E2DD] group-hover:text-tinta'
                         }`}
                       >
                         <SittoIcon name={item.icono} className="w-3.5 h-3.5" />
@@ -218,12 +201,10 @@ export function SidebarSitto({
 
                     {item.badge !== undefined && (
                       <span
-                        className={`px-1.5 py-0.5 rounded-[6px] text-[10px] font-bold tabular-nums shrink-0 ${
-                          item.badgeTone === 'vino'
-                            ? 'bg-vino text-white'
-                            : active
-                            ? 'bg-[#6E8B14] text-white'
-                            : 'bg-[#ECF4CE] text-[#243016]'
+                        className={`px-1.5 py-0.5 rounded-[5px] text-[10px] font-bold tabular-nums shrink-0 ${
+                          active
+                            ? 'bg-[#1F2421] text-stone-200 border border-[#353734]'
+                            : 'bg-[#EFECE6] text-stone-700 border border-[#E4E2DD]'
                         }`}
                       >
                         {item.badge}
@@ -238,32 +219,34 @@ export function SidebarSitto({
           {/* 3. Control y Estado del Sistema */}
           <div className="space-y-1.5 pt-3 border-t border-[#E4E2DD]">
             <span className="eyebrow text-stone-500 px-2 block">
-              CONTROL Y SISTEMA
+              AVISOS Y ESTADO
             </span>
 
-            {/* Avisos del Turno */}
+            {/* Avisos del Equipo */}
             <button
               type="button"
               onClick={() => setDrawerNotifAbierto(true)}
               className={`w-full flex items-center justify-between px-2.5 py-2 rounded-[10px] text-[12px] transition-colors cursor-pointer text-left group border ${
                 drawerNotifAbierto
                   ? 'bg-[#0E1210] text-white border-[#0E1210] font-semibold shadow-2xs'
-                  : 'bg-white text-stone-700 border-transparent hover:text-tinta hover:bg-[#F7FAEB] hover:border-[#D8E99D] font-medium'
+                  : 'bg-white text-stone-700 border-transparent hover:text-tinta hover:bg-[#EFECE6] hover:border-[#E4E2DD] font-medium'
               }`}
             >
               <div className="flex items-center gap-2">
                 <SittoIcon
                   name="alerta"
                   className={`w-3.5 h-3.5 ${
-                    hayCriticaNoLeida ? 'text-vino' : 'text-stone-500 group-hover:text-[#6E8B14]'
+                    hayCriticaNoLeida ? 'text-[#B42318]' : 'text-stone-500 group-hover:text-tinta'
                   }`}
                 />
-                <span className="font-semibold">Avisos del Turno</span>
+                <span className="font-semibold">Avisos del equipo</span>
               </div>
               {noLeidas.length > 0 && (
                 <span
-                  className={`px-1.5 py-0.5 rounded-[6px] text-[10px] font-bold tabular-nums ${
-                    hayCriticaNoLeida ? 'bg-vino text-white' : 'bg-[#6E8B14] text-white'
+                  className={`px-1.5 py-0.5 rounded-[5px] text-[10px] font-bold tabular-nums ${
+                    hayCriticaNoLeida
+                      ? 'bg-[#0E1210] text-[#FF5C5C] border border-[#7A1C1C]'
+                      : 'bg-[#0E1210] text-stone-200 border border-[#353734]'
                   }`}
                 >
                   {noLeidas.length}
@@ -271,52 +254,45 @@ export function SidebarSitto({
               )}
             </button>
 
-            {/* Toggle de Modo Cámara sin señal */}
+            {/* Estado de conexión */}
             <button
               type="button"
               onClick={() => setSimularCámaraSinSeñal(!simularCámaraSinSeñal)}
-              className="w-full flex items-center justify-between px-2.5 py-2 rounded-[10px] text-[12px] bg-white text-stone-700 border border-transparent hover:text-tinta hover:bg-[#F7FAEB] hover:border-[#D8E99D] transition-colors cursor-pointer"
-              title="Alternar señal (Modo Cámara PKC)"
+              className="w-full flex items-center justify-between px-2.5 py-2 rounded-[10px] text-[12px] bg-white text-stone-700 border border-transparent hover:text-tinta hover:bg-[#EFECE6] hover:border-[#E4E2DD] transition-colors cursor-pointer"
+              title="Tocar para probar modo sin conexión (los cambios se guardan siempre)"
             >
-              <div className="flex items-center gap-2">
-                <span
-                  className={`w-2 h-2 rounded-full shrink-0 ${
-                    estaEnLinea ? 'bg-[#1F7A4C]' : 'bg-vino'
-                  }`}
-                />
-                <span className="font-medium">Conexión de Red</span>
-              </div>
+              <span className="font-medium">Conexión</span>
               <span
-                className={`text-[11px] font-semibold px-1.5 py-0.5 rounded-[5px] ${
+                className={`text-[10px] font-bold px-2 py-0.5 rounded-[5px] tabular-nums ${
                   estaEnLinea
-                    ? 'bg-[#E9F5EE] text-[#1F7A4C]'
-                    : 'bg-[#FEE4E2] text-[#B42318]'
+                    ? 'bg-[#EFECE6] text-stone-700 border border-[#E4E2DD]'
+                    : 'bg-[#0E1210] text-[#FF5C5C] border border-[#7A1C1C]'
                 }`}
               >
-                {estaEnLinea ? 'En línea' : 'Sin señal'}
+                {estaEnLinea ? 'Conectado' : 'Sin conexión'}
               </span>
             </button>
           </div>
         </div>
 
-        {/* BLOQUE INFERIOR: Botón de Acción WMS + Tarjeta de Perfil */}
+        {/* BLOQUE INFERIOR: Botón de Acción + Tarjeta de Perfil */}
         <div className="space-y-2.5 pt-3 border-t border-[#E4E2DD]">
           <button
             type="button"
             onClick={onOpenNuevaTarea}
             className="w-full min-h-[40px] px-3.5 py-2 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12px] font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-2xs"
-            title="Cargar nuevo documento impreso WMS"
+            title="Crear o asignar una nueva tarea"
           >
             <SittoIcon name="mas" className="w-3.5 h-3.5 shrink-0" />
-            <span>Nuevo documento WMS</span>
+            <span>Nueva tarea</span>
           </button>
 
           {/* Tarjeta de Usuario Actual: Abre el Modal de Selección */}
           <button
             type="button"
             onClick={() => setModalRolAbierto(true)}
-            className="w-full p-2.5 rounded-[10px] border border-[#E4E2DD] hover:border-[#CFCBC2] hover:bg-[#F7FAEB] flex items-center justify-between transition-colors cursor-pointer text-left group bg-[#EFECE6]"
-            title="Cambiar persona o puesto activo"
+            className="w-full p-2.5 rounded-[10px] border border-[#E4E2DD] hover:border-[#CFCBC2] hover:bg-[#E4E2DD] flex items-center justify-between transition-colors cursor-pointer text-left group bg-[#EFECE6]"
+            title="Cambiar de usuario"
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-7 h-7 rounded-[7px] bg-[#0E1210] text-white flex items-center justify-center text-[10px] font-bold shrink-0">
@@ -333,6 +309,12 @@ export function SidebarSitto({
             </div>
             <SittoIcon name="abajo" className="w-3.5 h-3.5 text-stone-500 group-hover:text-tinta transition-colors shrink-0" />
           </button>
+
+          {/* Pie de página con detalles de cuenta */}
+          <div className="pt-1 px-1 flex items-center justify-between text-[11px] text-stone-500 font-medium">
+            <span className="truncate">Sitto SaaS</span>
+            <span className="text-[10px] text-stone-500 shrink-0">Equipos & Tareas</span>
+          </div>
         </div>
       </aside>
 
@@ -351,26 +333,26 @@ export function SidebarSitto({
             <div className="flex items-center justify-between border-b border-[#E4E2DD] pb-3">
               <div>
                 <span className="eyebrow text-[#6E8B14] block">
-                  SELECTOR DE PUESTO Y ROL
+                  USUARIOS Y ROLES
                 </span>
                 <h3 className="text-[18px] font-bold text-tinta mt-1">
-                  Cambiar Persona o Terminal
+                  Cambiar de usuario
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setModalRolAbierto(false)}
                 className="w-8 h-8 rounded-[8px] bg-[#EFECE6] hover:bg-[#E4E2DD] flex items-center justify-center text-stone-600 hover:text-tinta cursor-pointer"
-                aria-label="Cerrar selector de puesto"
+                aria-label="Cerrar selector de usuario"
               >
                 <SittoIcon name="cerrar" className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Sección Supervisión y WMS (Superficie Sitto Stone 950 #0E1210 con celdas sólidas #1F2421) */}
+            {/* Sección Supervisión y Coordinación */}
             <div className="rounded-[12px] bg-[#0E1210] text-white p-4 space-y-3 border border-[#1F2421]">
               <span className="eyebrow text-[#B4D927] block">
-                SUPERVISIÓN Y WMS
+                SUPERVISIÓN Y COORDINACIÓN
               </span>
               <div className="grid grid-cols-2 gap-2.5">
                 {lideres.map((sup) => {
@@ -397,7 +379,7 @@ export function SidebarSitto({
                           sel ? 'text-[#ECF4CE]' : 'text-stone-300'
                         }`}
                       >
-                        {sup.rol === 'LIDER_EQUIPO' ? 'WMS Central' : 'Líder Piso'}
+                        {sup.rol === 'LIDER_EQUIPO' ? 'Supervisora' : 'Coordinadora'}
                       </span>
                     </button>
                   );
@@ -408,7 +390,7 @@ export function SidebarSitto({
             {/* Sección Operarios en Piso */}
             <div className="space-y-2.5">
               <span className="eyebrow text-stone-500 block px-0.5">
-                OPERARIOS EN PISO (TERMINAL 1-TAP)
+                OPERADORES DEL EQUIPO
               </span>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-64 overflow-y-auto pr-1">
                 {operadores.map((op) => {
@@ -423,19 +405,23 @@ export function SidebarSitto({
                       }}
                       className={`p-2.5 rounded-[10px] text-left border transition-colors cursor-pointer ${
                         sel
-                          ? 'bg-[#ECF4CE] border-[#6E8B14] text-tinta font-semibold'
-                          : 'bg-[#EFECE6] border-[#E4E2DD] hover:bg-[#F7FAEB] hover:border-[#CFCBC2] text-tinta'
+                          ? 'bg-[#0E1210] text-white border-[#0E1210] font-semibold'
+                          : 'bg-[#EFECE6] border-[#E4E2DD] hover:bg-[#E4E2DD] hover:border-[#CFCBC2] text-tinta'
                       }`}
                     >
                       <div className="flex items-center gap-1.5 mb-1">
-                        <span className="w-5 h-5 rounded-[5px] bg-[#0E1210] text-white text-[9px] font-bold flex items-center justify-center shrink-0">
+                        <span
+                          className={`w-5 h-5 rounded-[5px] text-[9px] font-bold flex items-center justify-center shrink-0 ${
+                            sel ? 'bg-[#1F2421] text-[#B4D927]' : 'bg-[#0E1210] text-white'
+                          }`}
+                        >
                           {op.iniciales}
                         </span>
-                        <span className="text-[12px] font-semibold block leading-tight truncate">
+                        <span className={`text-[12px] font-semibold block leading-tight truncate ${sel ? 'text-white' : 'text-tinta'}`}>
                           {op.nombre}
                         </span>
                       </div>
-                      <span className="text-[10px] text-stone-600 block truncate">
+                      <span className={`text-[10px] block truncate ${sel ? 'text-stone-300' : 'text-stone-600'}`}>
                         {op.puesto}
                       </span>
                     </button>
@@ -454,10 +440,10 @@ export function SidebarSitto({
                 }}
                 className="text-vino hover:underline cursor-pointer font-semibold"
               >
-                Reiniciar datos demo del turno
+                Restablecer datos de prueba
               </button>
-              <span className="text-stone-500 font-mono text-[11px]">
-                Sitto Ops v2.0 | ATL
+              <span className="text-stone-500 text-[11px]">
+                Sitto SaaS
               </span>
             </div>
           </div>
@@ -480,9 +466,9 @@ export function SidebarSitto({
             <div className="space-y-3">
               <div className="flex items-center justify-between border-b border-[#E4E2DD] pb-3">
                 <div>
-                  <span className="eyebrow text-[#6E8B14] block">AVISOS EN VIVO</span>
+                  <span className="eyebrow text-[#6E8B14] block">COMUNICACIÓN INTERNA</span>
                   <h3 className="text-[16px] font-bold text-tinta mt-1">
-                    Centro de Notificaciones ({noLeidas.length} nuevas)
+                    Avisos del equipo ({noLeidas.length} sin leer)
                   </h3>
                 </div>
                 <div className="flex items-center gap-2">
@@ -492,14 +478,14 @@ export function SidebarSitto({
                       onClick={marcarTodasNotificacionesLeidas}
                       className="text-[11px] font-semibold text-[#556D10] hover:underline cursor-pointer"
                     >
-                      Marcar leídas
+                      Marcar leídos
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={() => setDrawerNotifAbierto(false)}
                     className="w-8 h-8 rounded-[8px] bg-[#EFECE6] hover:bg-[#E4E2DD] flex items-center justify-center text-stone-600 hover:text-tinta cursor-pointer"
-                    aria-label="Cerrar panel de notificaciones"
+                    aria-label="Cerrar panel de avisos"
                   >
                     <SittoIcon name="cerrar" className="w-4 h-4" />
                   </button>
@@ -510,10 +496,10 @@ export function SidebarSitto({
               <div className="grid grid-cols-4 gap-1 bg-[#EFECE6] p-1 rounded-[10px] border border-[#E4E2DD]">
                 {(
                   [
-                    { id: 'TODAS', label: 'Todas' },
-                    { id: 'SUPERVISION', label: 'WMS' },
-                    { id: 'PISO', label: 'Piso' },
-                    { id: 'UBICACION', label: 'Racks' },
+                    { id: 'TODAS', label: 'Todos' },
+                    { id: 'SUPERVISION', label: 'Supervisión' },
+                    { id: 'PISO', label: 'Operadores' },
+                    { id: 'UBICACION', label: 'Guardado' },
                   ] as { id: DestinatarioNotificacion | 'TODAS'; label: string }[]
                 ).map((f) => (
                   <button

@@ -17,7 +17,11 @@
   }
   h1, h2, h3, h4 {
     letter-spacing: -0.025em;
-    color: #0E1210;
+    color: inherit;
+  }
+  code, kbd, samp, pre {
+    font-family: -apple-system, BlinkMacSystemFont, "Plus Jakarta Sans", "Helvetica Neue", Arial, sans-serif;
+    font-variant-numeric: tabular-nums;
   }
   :focus-visible {
     outline: none;
@@ -41,13 +45,13 @@
     @apply rounded-card border border-[#E4E2DD] bg-white shadow-2xs;
   }
   .bento-cell {
-    @apply rounded-card border border-[#E4E2DD] bg-white p-4 sm:p-5 flex flex-col justify-between transition-colors shadow-2xs;
+    @apply rounded-card border border-[#E4E2DD] bg-white p-3.5 sm:p-5 flex flex-col justify-between transition-colors shadow-2xs;
   }
   .code-pill {
-    @apply font-mono text-[12px] font-bold tracking-tight px-2.5 py-1 rounded-[6px] tabular-nums;
+    @apply font-sans text-[12px] font-bold tracking-tight px-2.5 py-1 rounded-[6px] tabular-nums;
   }
   .swiss-kpi {
-    @apply text-[32px] sm:text-[38px] font-bold tracking-[-0.035em] leading-none tabular-nums text-tinta;
+    @apply text-[24px] sm:text-[38px] font-bold tracking-[-0.035em] leading-none tabular-nums text-tinta;
   }
 }
 

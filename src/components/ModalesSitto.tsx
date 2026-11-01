@@ -116,12 +116,12 @@ export function ModalNuevaTarea({
       <div className="rounded-[16px] bg-white max-w-lg w-full p-6 shadow-pop space-y-4 my-6 animate-fade-up border border-[#E4E2DD]">
         <div className="flex items-center justify-between gap-3 border-b border-[#E4E2DD] pb-3">
           <div>
-            <span className="eyebrow text-[#6E8B14]">DOCUMENTO IMPRESO DESDE WMS</span>
+            <span className="eyebrow text-[#6E8B14]">NUEVA TAREA</span>
             <h2
               id="modal-legajo-title"
               className="text-[20px] sm:text-[22px] font-bold text-tinta mt-1 tracking-tight"
             >
-              Cargar Remito o Packing List
+              Crear nueva tarea
             </h2>
           </div>
           <button
@@ -144,7 +144,7 @@ export function ModalNuevaTarea({
           {/* Cuenta / Cliente */}
           <div>
             <span className="block text-[11px] font-semibold text-stone-600 mb-1.5">
-              Cuenta / Cliente
+              ¿Para qué cliente es?
             </span>
             <div className="grid grid-cols-2 gap-2">
               {['Roche Diagnostics', 'Cuenta ATL Farma'].map((c) => {
@@ -157,7 +157,7 @@ export function ModalNuevaTarea({
                     className={`min-h-[40px] px-3 rounded-[9px] text-[13px] font-semibold transition-colors cursor-pointer border ${
                       sel
                         ? 'bg-[#0E1210] text-white border-[#0E1210]'
-                        : 'bg-[#EFECE6] text-stone-700 border-[#E4E2DD] hover:bg-[#F7FAEB]'
+                        : 'bg-[#EFECE6] text-stone-700 border-[#E4E2DD] hover:bg-[#E4E2DD]'
                     }`}
                   >
                     {c}
@@ -174,10 +174,10 @@ export function ModalNuevaTarea({
                 htmlFor="input-doc-fisico"
                 className="block text-[11px] font-semibold text-stone-600"
               >
-                Documento impreso (Transcribir desde papel físico)
+                Número de remito, pedido o documento
               </label>
               <span className="text-[10px] text-stone-500 font-medium">
-                Elegí el tipo de planilla:
+                Tipo de comprobante:
               </span>
             </div>
 
@@ -193,7 +193,7 @@ export function ModalNuevaTarea({
                   key={p.label}
                   type="button"
                   onClick={() => aplicarPrefijoDoc(p.prefix)}
-                  className="px-2.5 py-1 rounded-[6px] bg-[#EFECE6] hover:bg-[#ECF4CE] border border-[#E4E2DD] text-[11px] font-semibold text-tinta transition-colors cursor-pointer"
+                  className="px-2.5 py-1 rounded-[6px] bg-[#EFECE6] hover:bg-[#E4E2DD] border border-[#E4E2DD] text-[11px] font-semibold text-tinta transition-colors cursor-pointer"
                 >
                   {p.label}
                 </button>
@@ -224,7 +224,7 @@ export function ModalNuevaTarea({
                   className="w-full min-h-[42px] px-3.5 rounded-[10px] bg-white border border-[#E4E2DD] hover:border-[#CFCBC2] text-[15px] font-bold text-tinta focus:outline-none focus:border-[#6E8B14]"
                 />
                 <span className="text-[10px] text-stone-500 block mt-0.5">
-                  Total de bultos (Caja 1/N)
+                  Cantidad de bultos o cajas
                 </span>
               </div>
             </div>
@@ -239,10 +239,10 @@ export function ModalNuevaTarea({
                   htmlFor="input-pallet-roch"
                   className="block text-[11px] font-semibold text-tinta"
                 >
-                  Pallet (Formato ROCHXXXX)
+                  Número o código de pallet
                 </label>
                 <span className="text-[10px] text-stone-500 font-mono">
-                  Sugerencias rápidas:
+                  Sugerencias:
                 </span>
               </div>
 
@@ -255,7 +255,7 @@ export function ModalNuevaTarea({
                     className={`px-2 py-0.5 rounded-[5px] font-mono text-[11px] font-semibold border transition-colors cursor-pointer ${
                       nroPallet === pal
                         ? 'bg-[#0E1210] text-white border-[#0E1210]'
-                        : 'bg-white text-tinta border-[#E4E2DD] hover:bg-[#F7FAEB]'
+                        : 'bg-white text-tinta border-[#E4E2DD] hover:bg-[#EFECE6]'
                     }`}
                   >
                     {pal}
@@ -266,7 +266,7 @@ export function ModalNuevaTarea({
                   onClick={() => setNroPallet(generarPalletRoche())}
                   className="px-2.5 py-0.5 rounded-[5px] bg-[#6E8B14] text-white text-[11px] font-semibold hover:bg-[#556D10] transition-colors cursor-pointer shrink-0"
                 >
-                  + Nuevo auto
+                  + Generar código
                 </button>
               </div>
 
@@ -280,14 +280,14 @@ export function ModalNuevaTarea({
               />
             </div>
 
-            {/* Ubicación WMS (Afuera AMU Impar vs Adentro PKC Par) */}
+            {/* Ubicación (Afuera AMU Impar vs Adentro PKC Par) */}
             <div className="pt-2 border-t border-[#E4E2DD] space-y-2">
               <div className="flex items-center justify-between">
                 <span className="block text-[11px] font-semibold text-tinta">
-                  Ubicación física en Almacén
+                  Lugar de guardado
                 </span>
                 <span className="text-[10px] text-stone-600 font-medium">
-                  {sectorUbi === 'AMU' ? 'Lado Impar (Seco)' : 'Lado Par (Cámara 2°C–8°C)'}
+                  {sectorUbi === 'AMU' ? 'Almacén Seco' : 'Cámara de Frío (2° a 8°C)'}
                 </span>
               </div>
 
@@ -306,7 +306,7 @@ export function ModalNuevaTarea({
                   }`}
                 >
                   <SittoIcon name="caja" className="w-3.5 h-3.5" />
-                  <span>Afuera (AMU Impar)</span>
+                  <span>Almacén Seco</span>
                 </button>
                 <button
                   type="button"
@@ -321,7 +321,7 @@ export function ModalNuevaTarea({
                   }`}
                 >
                   <SittoIcon name="clima" className="w-3.5 h-3.5" />
-                  <span>Cámara (PKC Par)</span>
+                  <span>Cámara de Frío</span>
                 </button>
               </div>
 
@@ -351,17 +351,17 @@ export function ModalNuevaTarea({
                   onChange={(e) => setUbicacion(e.target.value)}
                   className="appearance-none w-full min-h-[38px] pl-3 pr-8 rounded-[8px] bg-white border border-[#E4E2DD] hover:border-[#CFCBC2] font-mono text-[12px] font-bold text-tinta cursor-pointer focus:outline-none focus:border-[#6E8B14]"
                 >
-                  <optgroup label="Afuera (Almacén Seco - AMU Impar)">
+                  <optgroup label="Almacén Seco (AMU)">
                     {UBICACIONES_AFUERA_AMU.map((ub) => (
                       <option key={ub} value={ub}>
-                        {ub} (Impar)
+                        {ub} (Almacén Seco)
                       </option>
                     ))}
                   </optgroup>
-                  <optgroup label="Adentro (Cámara Frío - PKC Par)">
+                  <optgroup label="Cámara de Frío (PKC 2°C a 8°C)">
                     {UBICACIONES_CAMARA_PKC.map((ub) => (
                       <option key={ub} value={ub}>
-                        {ub} (Par)
+                        {ub} (Cámara Frío)
                       </option>
                     ))}
                   </optgroup>
@@ -380,7 +380,7 @@ export function ModalNuevaTarea({
                 htmlFor="select-tipo"
                 className="block text-[11px] font-semibold text-stone-600 mb-1"
               >
-                Proceso / Tarea
+                ¿Qué hay que hacer?
               </label>
               <div className="relative inline-flex items-center w-full">
                 <select
@@ -407,7 +407,7 @@ export function ModalNuevaTarea({
                 htmlFor="select-zona"
                 className="block text-[11px] font-semibold text-stone-600 mb-1"
               >
-                Zona física asignada
+                ¿En qué sector se realiza?
               </label>
               <div className="relative inline-flex items-center w-full">
                 <select
@@ -430,10 +430,10 @@ export function ModalNuevaTarea({
             </div>
           </div>
 
-          {/* Operadores asignados (Supervisado por Manila/Liz) */}
+          {/* Operadores asignados */}
           <div>
             <span className="block text-[11px] font-semibold text-stone-600 mb-1.5">
-              Operador(es) asignado(s) por Manila / Liz
+              ¿A quién se lo asignamos?
             </span>
             <div className="flex flex-wrap gap-1.5">
               {operadores.map((op) => {
@@ -446,7 +446,7 @@ export function ModalNuevaTarea({
                     className={`min-h-[36px] px-3 rounded-[8px] text-[12px] font-semibold transition-colors cursor-pointer border ${
                       sel
                         ? 'bg-[#0E1210] text-white border-[#0E1210]'
-                        : 'bg-[#EFECE6] text-stone-700 border-[#E4E2DD] hover:bg-[#F7FAEB]'
+                        : 'bg-[#EFECE6] text-stone-700 border-[#E4E2DD] hover:bg-[#E4E2DD]'
                     }`}
                   >
                     {op.nombre}
@@ -468,7 +468,7 @@ export function ModalNuevaTarea({
               type="submit"
               className="min-h-[42px] px-6 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[13px] font-semibold cursor-pointer"
             >
-              Asignar documento al equipo
+              Crear y asignar tarea
             </button>
           </div>
         </form>
@@ -500,12 +500,12 @@ export function ModalNube({
       <div className="rounded-[16px] bg-white max-w-md w-full p-6 shadow-pop space-y-4 animate-fade-up border border-[#E4E2DD]">
         <div className="flex items-center justify-between gap-3 border-b border-[#E4E2DD] pb-3">
           <div>
-            <span className="eyebrow text-[#6E8B14]">ARQUITECTURA ZERO-COPY</span>
+            <span className="eyebrow text-[#6E8B14]">ARCHIVOS COMPARTIDOS</span>
             <h2
               id="modal-nube-title"
               className="text-[20px] font-bold text-tinta mt-1"
             >
-              Planillas en OneDrive y Drive
+              Documentos en la nube
             </h2>
           </div>
           <button
@@ -519,7 +519,7 @@ export function ModalNube({
         </div>
 
         <p className="text-[13px] text-stone-600 leading-relaxed font-normal">
-          Sitto Ops no copia ni almacena documentos confidenciales: vincula las carpetas oficiales por referencia.
+          Accedé directamente a las planillas y carpetas oficiales de trabajo de tu equipo.
         </p>
 
         <div className="divide-y divide-[#E4E2DD]">
@@ -529,7 +529,7 @@ export function ModalNube({
               href={r.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="py-3.5 flex items-center justify-between gap-3 hover:bg-[#F7FAEB] px-2 rounded-[8px] transition-colors"
+              className="py-3.5 flex items-center justify-between gap-3 hover:bg-[#EFECE6] px-2 rounded-[8px] transition-colors"
             >
               <div>
                 <p className="text-[14px] font-semibold text-tinta">{r.titulo}</p>
@@ -550,7 +550,7 @@ export function ModalNube({
 }
 
 // ============================================================================
-// 3. MODAL: RESUMEN EJECUTIVO PARA OSVALDO (JEFATURA DE OPERACIONES)
+// 3. MODAL: RESUMEN EJECUTIVO PARA JEFATURA DE OPERACIONES
 // ============================================================================
 
 export function ModalReporteOsvaldo({
@@ -573,13 +573,13 @@ export function ModalReporteOsvaldo({
   const bloq = tareas.filter((t) => t.estado === 'BLOQUEADA').length;
 
   const resumen = [
-    `RESUMEN EJECUTIVO SITTO OPS — OPERACIÓN ROCHE & CUENTAS ATL`,
-    `Para: Osvaldo (Jefatura de Operaciones) — Emitido por: Manila / Liz`,
+    `REPORTE DIARIO DE OPERACIONES — SITTO`,
     `Fecha: ${metricas.fechaTurno}`,
-    `— Documentos completados con hoja firmada: ${metricas.totalTareasCompletadas}`,
-    `— En piso ahora: ${enPiso} — Pallets ROCHXXXX por ubicar: ${enPack} — Ajustes WMS pendientes: ${bloq}`,
-    `— Nomenclatura activa: Afuera AMU (Impar) — Cámara PKC (Par) — Pallets ROCHXXXX`,
-    `— Cumplimiento operativo del turno: ${metricas.tasaCumplimientoCadenaFrio}%`,
+    `— Tareas terminadas y firmadas: ${metricas.totalTareasCompletadas}`,
+    `— Tareas en curso: ${enPiso}`,
+    `— Pallets por guardar: ${enPack}`,
+    `— Avisos o desvíos resueltos: ${bloq}`,
+    `— Porcentaje de cumplimiento del día: ${metricas.tasaCumplimientoCadenaFrio}%`,
   ].join('\n');
 
   const copiar = () => {
@@ -600,12 +600,12 @@ export function ModalReporteOsvaldo({
           <div className="flex items-center gap-2.5">
             <SittoCelda tone="oliva" className="w-6 h-6 rounded-[6px]" />
             <div>
-              <span className="eyebrow text-[#6E8B14]">SÍNTESIS PARA JEFATURA</span>
+              <span className="eyebrow text-[#6E8B14]">REPORTE DIARIO</span>
               <h2
                 id="modal-osvaldo-title"
                 className="text-[20px] font-bold text-tinta mt-0.5"
               >
-                Reporte del turno (Osvaldo)
+                Reporte para jefatura y supervisión
               </h2>
             </div>
           </div>
@@ -628,7 +628,7 @@ export function ModalReporteOsvaldo({
           onClick={copiar}
           className="w-full min-h-[46px] rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[14px] font-semibold cursor-pointer"
         >
-          {copiado ? 'Reporte copiado al portapapeles' : 'Copiar resumen ejecutivo'}
+          {copiado ? '¡Copiado con éxito!' : 'Copiar reporte para WhatsApp o Email'}
         </button>
       </div>
     </div>

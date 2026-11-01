@@ -14,7 +14,24 @@ const config: Config = {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['"Helvetica Neue"', "Helvetica", "Arial", "sans-serif"],
+        sans: [
+          '-apple-system',
+          'BlinkMacSystemFont',
+          '"Plus Jakarta Sans"',
+          '"Helvetica Neue"',
+          'Helvetica',
+          'Arial',
+          'sans-serif',
+        ],
+        mono: [
+          '-apple-system',
+          'BlinkMacSystemFont',
+          '"Plus Jakarta Sans"',
+          '"Helvetica Neue"',
+          'Helvetica',
+          'Arial',
+          'sans-serif',
+        ],
       },
       colors: {
         // Sitto 2.0 Core Tokens (Manual de Identidad de Marca MAN-01-BRANDSYSTEM_REV2.0)

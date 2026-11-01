@@ -49,7 +49,7 @@ export default function SittoOpsApp() {
         <div className="card p-6 text-center space-y-3 max-w-xs w-full">
           <SittoLogo variant="color" className="h-7 w-auto mx-auto" />
           <p className="text-[13px] font-medium text-stone-600">
-            Cargando plataforma operativa...
+            Cargando Sitto...
           </p>
         </div>
       </div>
@@ -73,8 +73,8 @@ export default function SittoOpsApp() {
           onOpenReporteOsvaldo={() => setModalOsvaldo(true)}
         />
 
-        {/* 3. CONTENIDO PRINCIPAL ADAPTABLE (Aprovecha todo el ancho de monitores grandes) */}
-        <main className="flex-1 max-w-[1400px] w-full min-w-0 mx-auto px-3.5 sm:px-6 lg:px-8 xl:px-10 pt-4 sm:pt-6 pb-24 lg:pb-12">
+        {/* 3. CONTENIDO PRINCIPAL ADAPTABLE (Aprovecha todo el ancho de monitores grandes con más aire) */}
+        <main className="flex-1 max-w-[1440px] w-full min-w-0 mx-auto px-4 sm:px-6 lg:px-9 xl:px-12 pt-5 sm:pt-7 pb-28 lg:pb-14">
           {vista === 'TORRE' && (
             <TorreControlView
               onOpenNuevaTarea={() => setModalNuevaTarea(true)}

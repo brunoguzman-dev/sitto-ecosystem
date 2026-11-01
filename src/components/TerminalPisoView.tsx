@@ -213,7 +213,7 @@ export function TerminalPisoView() {
           } else if ((resultado.tipo === 'UBICACION_AMU' || resultado.tipo === 'UBICACION_PKC') && activa) {
             actualizarChecks(activa.id, { ubicacionAsignada: resultado.valorNormalizado }, operador.id);
             confirmarAccionPiso('exito');
-            mostrarExito(`📍 Posición WMS escaneada: ${resultado.valorNormalizado}`);
+            mostrarExito(`📍 Ubicación escaneada: ${resultado.valorNormalizado}`);
           } else if (resultado.tipo === 'LEGAJO') {
             const tareaEncontrada = tareas.find(
               (t) => t.codigoDocumentoFisico.toUpperCase().includes(resultado.valorNormalizado)
@@ -258,14 +258,14 @@ export function TerminalPisoView() {
     <div className="max-w-2xl mx-auto space-y-4">
       {/* Notificación Prioritaria de Supervisión para el Operador */}
       {avisoSupervisionOperador && (
-        <div className="rounded-[14px] bg-[#243016] text-white p-3.5 sm:p-4 flex items-center justify-between gap-3 shadow-sm border border-[#3B4D1F] animate-fade-up">
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#B4D927] shrink-0" />
+        <div className="rounded-[14px] bg-[#243016] text-white p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm border border-[#3B4D1F] animate-fade-up">
+          <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+            <SittoIcon name="confirmar" className="w-4 h-4 text-[#B4D927] shrink-0 mt-0.5 sm:mt-0" />
             <div className="min-w-0">
               <span className="text-[11px] font-bold text-[#B4D927] uppercase tracking-wider block">
                 Supervisión respondió a tu reporte
               </span>
-              <p className="text-[13px] sm:text-[14px] font-medium leading-snug truncate">
+              <p className="text-[13px] sm:text-[14px] font-medium leading-snug mt-0.5">
                 {avisoSupervisionOperador.mensaje}
               </p>
             </div>
@@ -273,7 +273,7 @@ export function TerminalPisoView() {
           <button
             type="button"
             onClick={() => marcarNotificacionLeida(avisoSupervisionOperador.id)}
-            className="px-3.5 py-1.5 rounded-[8px] bg-white text-tinta text-[12px] font-bold hover:bg-[#ECF4CE] transition-colors cursor-pointer shrink-0"
+            className="w-full sm:w-auto px-3.5 py-2 sm:py-1.5 rounded-[8px] bg-white text-tinta text-[12px] font-bold hover:bg-[#EFECE6] border border-[#E4E2DD] transition-colors cursor-pointer shrink-0 text-center"
           >
             Entendido
           </button>
@@ -283,15 +283,15 @@ export function TerminalPisoView() {
       {/* ====================================================================
           1. CABECERA DEL OPERADOR Y NAVEGACIÓN DE SUB-VISTAS ENFOCADAS
          ==================================================================== */}
-      <section className="card p-4 space-y-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <section className="card p-3.5 sm:p-4 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-[10px] bg-[#0E1210] text-white flex items-center justify-center text-[13px] font-bold shrink-0">
               {operador.iniciales}
             </div>
             <div className="min-w-0">
               <span className="eyebrow text-stone-500 block">
-                ESPACIO DE TRABAJO PERSONAL
+                MI PUESTO DE TRABAJO
               </span>
               <h1 className="text-[20px] sm:text-[22px] font-bold text-tinta tracking-tight truncate">
                 {operador.nombre}
@@ -299,8 +299,8 @@ export function TerminalPisoView() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="relative inline-flex items-center">
+          <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
+            <div className="relative flex items-center w-full sm:w-auto">
               <select
                 aria-label="Cambiar operador"
                 value={operador.id}
@@ -308,7 +308,7 @@ export function TerminalPisoView() {
                   setOperador(e.target.value);
                   setFeedbackError(null);
                 }}
-                className="appearance-none min-h-[38px] pl-3 pr-8 rounded-[8px] bg-[#EFECE6] hover:bg-[#F7FAEB] border border-[#E4E2DD] hover:border-[#CFCBC2] text-[12px] font-semibold text-tinta cursor-pointer transition-colors focus:outline-none focus:border-[#6E8B14]"
+                className="w-full appearance-none min-h-[38px] pl-3 pr-8 rounded-[8px] bg-[#EFECE6] hover:bg-[#E4E2DD] border border-[#E4E2DD] hover:border-[#CFCBC2] text-[12px] font-semibold text-tinta cursor-pointer transition-colors focus:outline-none focus:border-[#6E8B14] truncate"
               >
                 {operadores.map((op) => (
                   <option key={op.id} value={op.id}>
@@ -322,14 +322,14 @@ export function TerminalPisoView() {
               />
             </div>
 
-            <div className="relative inline-flex items-center">
+            <div className="relative flex items-center w-full sm:w-auto">
               <select
                 aria-label="Cambiar zona donde estoy"
                 value={operador.zonaActual}
                 onChange={(e) =>
                   cambiarZonaOperador(operador.id, e.target.value as ZonaId)
                 }
-                className="appearance-none min-h-[38px] pl-3 pr-8 rounded-[8px] bg-[#EFECE6] hover:bg-[#F7FAEB] border border-[#E4E2DD] hover:border-[#CFCBC2] text-tinta text-[12px] font-semibold cursor-pointer transition-colors focus:outline-none focus:border-[#6E8B14]"
+                className="w-full appearance-none min-h-[38px] pl-3 pr-8 rounded-[8px] bg-[#EFECE6] hover:bg-[#E4E2DD] border border-[#E4E2DD] hover:border-[#CFCBC2] text-tinta text-[12px] font-semibold cursor-pointer transition-colors focus:outline-none focus:border-[#6E8B14] truncate"
               >
                 {ORDEN_ZONAS.map((zId) => (
                   <option key={zId} value={zId}>
@@ -350,7 +350,7 @@ export function TerminalPisoView() {
           <button
             type="button"
             onClick={() => setSubVista('PROGRESO')}
-            className={`min-h-[40px] px-2 py-1.5 rounded-[7px] text-[12px] transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
+            className={`min-h-[38px] px-1.5 sm:px-2 py-1.5 rounded-[7px] text-[11px] sm:text-[12px] whitespace-nowrap transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
               subVista === 'PROGRESO'
                 ? 'bg-[#0E1210] text-white font-semibold shadow-2xs'
                 : 'text-stone-600 hover:text-tinta font-medium'
@@ -358,22 +358,31 @@ export function TerminalPisoView() {
           >
             <span>En curso</span>
             {activa && (
-              <span className="w-2 h-2 rounded-full bg-[#B4D927] shrink-0" />
+              <span
+                className={`px-1.5 py-0.2 rounded-[4px] text-[10px] font-bold tabular-nums ${
+                  subVista === 'PROGRESO'
+                    ? 'bg-[#1F2421] text-[#B4D927]'
+                    : 'bg-[#EFECE6] text-stone-700'
+                }`}
+              >
+                1
+              </span>
             )}
           </button>
 
           <button
             type="button"
             onClick={() => setSubVista('PENDIENTES')}
-            className={`min-h-[40px] px-2 py-1.5 rounded-[7px] text-[12px] transition-colors cursor-pointer flex items-center justify-center gap-1.5 tabular-nums ${
+            className={`min-h-[38px] px-1.5 sm:px-2 py-1.5 rounded-[7px] text-[11px] sm:text-[12px] whitespace-nowrap transition-colors cursor-pointer flex items-center justify-center gap-1.5 tabular-nums ${
               subVista === 'PENDIENTES'
                 ? 'bg-[#0E1210] text-white font-semibold shadow-2xs'
                 : 'text-stone-600 hover:text-tinta font-medium'
             }`}
           >
-            <span>Qué me falta</span>
+            <span className="sm:hidden">Pendientes</span>
+            <span className="hidden sm:inline">Qué me falta</span>
             <span
-              className={`px-1.5 py-0.2 rounded-[5px] text-[11px] font-bold ${
+              className={`px-1.5 py-0.2 rounded-[5px] text-[10px] sm:text-[11px] font-bold ${
                 subVista === 'PENDIENTES'
                   ? 'bg-[#6E8B14] text-white'
                   : 'bg-white border border-[#E4E2DD] text-stone-700'
@@ -386,13 +395,14 @@ export function TerminalPisoView() {
           <button
             type="button"
             onClick={() => setSubVista('PLANO_GUIA')}
-            className={`min-h-[40px] px-2 py-1.5 rounded-[7px] text-[12px] transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
+            className={`min-h-[38px] px-1.5 sm:px-2 py-1.5 rounded-[7px] text-[11px] sm:text-[12px] whitespace-nowrap transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
               subVista === 'PLANO_GUIA'
                 ? 'bg-[#0E1210] text-white font-semibold shadow-2xs'
                 : 'text-stone-600 hover:text-tinta font-medium'
             }`}
           >
-            <span>Plano Racks</span>
+            <span className="sm:hidden">Estanterías</span>
+            <span className="hidden sm:inline">Guía de estanterías</span>
           </button>
         </div>
       </section>
@@ -436,44 +446,44 @@ export function TerminalPisoView() {
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
                     <div className="w-7 h-7 rounded-[7px] bg-[#243016] border border-[#3B4D1F] flex items-center justify-center shrink-0">
                       <SittoIcon
                         name={TIPOS[activa.tipo].icono}
                         className="w-4 h-4 text-[#B4D927]"
                       />
                     </div>
-                    <div className="flex items-center gap-1.5 flex-wrap">
+                    <div className="flex items-center gap-1.5 flex-wrap min-w-0">
                       <span className="eyebrow text-stone-300">
-                        ETAPA {TIPOS[activa.tipo].etapaNumero}
+                        PASO {TIPOS[activa.tipo].etapaNumero}
                       </span>
                       <span className="text-stone-500 text-[10px]">/</span>
-                      <span className="eyebrow text-[#B4D927] font-bold">
+                      <span className="eyebrow text-[#B4D927] font-bold truncate">
                         {TIPOS[activa.tipo].corto.toUpperCase()}
                       </span>
                     </div>
                   </div>
 
-                  <span className="px-2.5 py-1 rounded-[7px] bg-[#1F2421] border border-[#353734] text-[12px] font-semibold text-stone-300 tabular-nums">
+                  <span className="px-2.5 py-1 rounded-[7px] bg-[#1F2421] border border-[#353734] text-[11px] sm:text-[12px] font-semibold text-stone-300 tabular-nums whitespace-nowrap shrink-0">
                     {activa.estado === 'BLOQUEADA'
-                      ? `En espera: ${minutosBloqueoActivo(activa)}m`
-                      : `Activo: ${minutosTarea(activa)}m`}
+                      ? `En espera · ${minutosBloqueoActivo(activa)}m`
+                      : `Activo · ${minutosTarea(activa)}m`}
                   </span>
                 </div>
 
                 {/* Sub-tarjeta Blanca: Solo el documento y su descripción clara */}
-                <div className="rounded-[12px] bg-white text-tinta p-4 space-y-3 border border-[#E4E2DD]">
+                <div className="rounded-[12px] bg-white text-tinta p-3.5 sm:p-4 space-y-2.5 sm:space-y-3 border border-[#E4E2DD]">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
                       <SittoCelda
                         tone="monte"
                         className="w-6 h-6 rounded-[5px] shrink-0"
                       />
-                      <h2 className="text-[20px] sm:text-[22px] font-bold tracking-tight text-tinta">
+                      <h2 className="text-[18px] sm:text-[22px] font-bold tracking-tight text-tinta truncate">
                         {activa.codigoDocumentoFisico}
                       </h2>
                     </div>
-                    <span className="px-2.5 py-1 rounded-[6px] bg-[#EFECE6] border border-[#E4E2DD] text-[11px] font-semibold text-stone-700">
+                    <span className="px-2.5 py-1 rounded-[6px] bg-[#EFECE6] border border-[#E4E2DD] text-[11px] font-semibold text-stone-700 whitespace-nowrap shrink-0">
                       {activa.cliente || 'Roche Diagnostics'}
                     </span>
                   </div>
@@ -482,24 +492,24 @@ export function TerminalPisoView() {
                     {activa.titulo}
                   </p>
 
-                  {/* 2 Cajas de Datos WMS (Pallet ROCHXXXX + Ubicación) */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                    <div className="p-3 rounded-[10px] bg-[#EFECE6] border border-[#E4E2DD] space-y-0.5">
-                      <span className="text-[11px] text-stone-500 font-semibold block">
-                        Pallet asignado
+                  {/* Cajas de Datos (Pallet + Lugar asignado en 2 columnas también en móvil) */}
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <div className="p-2.5 sm:p-3 rounded-[10px] bg-[#EFECE6] border border-[#E4E2DD] space-y-0.5 min-w-0">
+                      <span className="text-[10px] sm:text-[11px] text-stone-500 font-semibold block truncate">
+                        Número de pallet
                       </span>
-                      <span className="font-mono text-[15px] sm:text-[16px] font-bold text-tinta block tracking-tight">
+                      <span className="font-mono text-[13px] sm:text-[16px] font-bold text-tinta block tracking-tight truncate">
                         {activa.checksFisicos.nroPalletAsignado || 'ROCH0118'}
                       </span>
                     </div>
 
-                    <div className="p-3 rounded-[10px] bg-[#F7FAEB] border border-[#D8E99D] space-y-0.5">
-                      <span className="text-[11px] text-[#243016] font-semibold block">
+                    <div className="p-2.5 sm:p-3 rounded-[10px] bg-[#EFECE6] border border-[#E4E2DD] space-y-0.5 min-w-0">
+                      <span className="text-[10px] sm:text-[11px] text-stone-500 font-semibold block truncate">
                         {activa.checksFisicos.ubicacionAsignada?.startsWith('PKC')
-                          ? 'Cámara Frío (Par)'
-                          : 'Almacén Seco (Impar)'}
+                          ? 'Cámara de Frío'
+                          : 'Almacén Seco'}
                       </span>
-                      <span className="font-mono text-[15px] sm:text-[16px] font-bold text-tinta block tracking-tight">
+                      <span className="font-mono text-[13px] sm:text-[16px] font-bold text-tinta block tracking-tight truncate">
                         {activa.checksFisicos.ubicacionAsignada || 'AMU-003-011-003'}
                       </span>
                     </div>
@@ -515,7 +525,7 @@ export function TerminalPisoView() {
                           <SittoIcon name="confirmar" className="w-3 h-3" />
                         </span>
                         <span className="text-[11px] font-bold text-[#243016] uppercase tracking-wider">
-                          Respuesta de supervisión (Manila / Liz)
+                          Respuesta de supervisión
                         </span>
                       </div>
                       <span className="px-2 py-0.5 rounded-[5px] bg-white border border-[#D8E99D] text-[#243016] text-[11px] font-bold">
@@ -528,7 +538,7 @@ export function TerminalPisoView() {
                       </p>
                     </div>
                     <p className="text-[11px] text-stone-700 font-medium">
-                      Podés continuar con la tarea aplicando esta indicación en piso.
+                      Podés continuar con la tarea siguiendo esta indicación.
                     </p>
                   </div>
                 )}
@@ -536,7 +546,7 @@ export function TerminalPisoView() {
                 {activa.estado === 'BLOQUEADA' && (
                   <div className="rounded-[12px] bg-[#FEE4E2] border border-[#FDA29B] text-tinta p-3.5 space-y-2.5">
                     <p className="text-[13px] font-bold text-[#B42318]">
-                      Aviso enviado a supervisión:{' '}
+                      Problema avisado a supervisión:{' '}
                       {activa.motivoBloqueo
                         ? MOTIVOS[activa.motivoBloqueo].etiqueta
                         : 'Diferencia'}
@@ -565,7 +575,7 @@ export function TerminalPisoView() {
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <span className="eyebrow text-stone-500">
-                      ACTUALIZAR PROGRESO
+                      PASOS OBLIGATORIOS
                     </span>
                     <h3 className="text-[18px] font-bold text-tinta mt-1">
                       Completá estos 2 pasos
@@ -612,7 +622,7 @@ export function TerminalPisoView() {
                         1. Tengo la hoja impresa en mano
                       </p>
                       <p className="text-[12px] text-stone-600 font-normal">
-                        Punteando a bolígrafo sobre {activa.codigoDocumentoFisico}
+                        Verificando con papel físico {activa.codigoDocumentoFisico}
                       </p>
                     </div>
                   </div>
@@ -632,17 +642,15 @@ export function TerminalPisoView() {
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <p className="text-[15px] font-semibold text-tinta">
-                        2. Cantidad de bultos (Caja 1/N)
+                        2. ¿Cuántas cajas o bultos contaste?
                       </p>
                       <p className="text-[12px] text-stone-600 font-normal">
-                        Verificá el rótulo de cada paquete físico
+                        Contá los paquetes o cajas físicas recibidas
                       </p>
                     </div>
                     {(activa.checksFisicos.cantidadCajasBultos ?? 0) > 0 && (
                       <span className="px-2.5 py-1 rounded-[6px] bg-white border border-[#E4E2DD] text-tinta text-[12px] font-semibold tabular-nums">
-                        Caja 1/{activa.checksFisicos.cantidadCajasBultos} a{' '}
-                        {activa.checksFisicos.cantidadCajasBultos}/
-                        {activa.checksFisicos.cantidadCajasBultos}
+                        {activa.checksFisicos.cantidadCajasBultos} bultos
                       </span>
                     )}
                   </div>
@@ -674,7 +682,7 @@ export function TerminalPisoView() {
                         {activa.checksFisicos.cantidadCajasBultos ?? 0}
                       </span>
                       <span className="text-[11px] font-medium text-stone-500">
-                        bultos verificados
+                        bultos contados
                       </span>
                     </div>
 
@@ -721,7 +729,7 @@ export function TerminalPisoView() {
                               : 'bg-white border border-[#E4E2DD] text-tinta hover:bg-stone-50'
                           }`}
                         >
-                          {n === 1 ? '1/1' : `${n} bultos`}
+                          {n === 1 ? '1 bulto' : `${n} bultos`}
                         </button>
                       );
                     })}
@@ -729,32 +737,32 @@ export function TerminalPisoView() {
                 </div>
 
                 {/* Asignación de Pallet y Ubicación WMS con opción rápida de cambiar */}
-                <div className="p-3.5 rounded-[12px] bg-[#EFECE6] border border-[#E4E2DD] flex items-center justify-between gap-3">
+                <div className="p-3 sm:p-3.5 rounded-[12px] bg-[#EFECE6] border border-[#E4E2DD] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
                   <div className="min-w-0">
                     <span className="text-[11px] text-stone-500 font-semibold block leading-none mb-1">
-                      Pallet y ubicación WMS asignados
+                      Pallet y lugar asignado
                     </span>
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-mono text-[14px] font-bold text-tinta">
+                      <span className="font-mono text-[13px] sm:text-[14px] font-bold text-tinta">
                         {activa.checksFisicos.nroPalletAsignado || 'ROCH0118'}
                       </span>
                       <span className="text-stone-400 font-medium">/</span>
-                      <span className="font-mono text-[14px] font-bold text-tinta">
+                      <span className="font-mono text-[13px] sm:text-[14px] font-bold text-tinta">
                         {activa.checksFisicos.ubicacionAsignada || 'AMU-003-011-003'}
                       </span>
                       <span className="px-2 py-0.5 rounded-[5px] text-[10px] font-semibold tracking-wide uppercase bg-white border border-[#E4E2DD] text-stone-700">
                         {activa.checksFisicos.ubicacionAsignada?.startsWith('PKC')
-                          ? 'Cámara Frío (Par)'
-                          : 'Almacén Seco (Impar)'}
+                          ? 'Cámara Frío'
+                          : 'Almacén Seco'}
                       </span>
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => setSubVista('PLANO_GUIA')}
-                    className="min-h-[32px] px-3 py-1 rounded-[7px] bg-white border border-[#E4E2DD] hover:border-stone-400 text-tinta text-[12px] font-semibold transition-colors cursor-pointer shrink-0 inline-flex items-center gap-1.5 shadow-2xs"
+                    className="w-full sm:w-auto min-h-[36px] sm:min-h-[32px] px-3 py-1 rounded-[7px] bg-white border border-[#E4E2DD] hover:border-stone-400 text-tinta text-[12px] font-semibold transition-colors cursor-pointer shrink-0 inline-flex items-center justify-center gap-1.5 shadow-2xs"
                   >
-                    <span>Cambiar</span>
+                    <span>Ver estantería</span>
                     <SittoIcon name="abajo" className="w-3 h-3 text-stone-500" />
                   </button>
                 </div>
@@ -808,7 +816,7 @@ export function TerminalPisoView() {
                           ? 'bg-[#6E8B14] hover:bg-[#556D10] text-white'
                           : validacion?.listo
                           ? 'bg-[#0E1210] hover:bg-[#243016] text-white font-semibold'
-                          : 'bg-white border border-[#E4E2DD] text-stone-700 hover:bg-[#F7FAEB]'
+                          : 'bg-white border border-[#E4E2DD] text-stone-700 hover:bg-[#EFECE6]'
                       }`}
                     >
                       <div className="flex items-center gap-2">
@@ -845,23 +853,23 @@ export function TerminalPisoView() {
                   <span className="w-5 h-5 rounded-full bg-[#B42318] text-white flex items-center justify-center text-[11px] font-bold shrink-0">
                     !
                   </span>
-                  <span>Sobra o falta mercadería — Avisar a Manila o Liz</span>
+                  <span>¿Hay algún problema? Avisar a supervisión</span>
                 </button>
               </section>
             </div>
           ) : (
-            <section className="rounded-card bg-[#243016] text-white p-6 text-center space-y-3 border border-[#3B4D1F]">
-              <div className="w-12 h-12 rounded-[12px] bg-[#6E8B14] mx-auto flex items-center justify-center">
-                <SittoIcon name="confirmar" className="w-6 h-6 text-white" />
+            <section className="card p-6 text-center space-y-3.5 bg-white border border-[#E4E2DD] shadow-2xs">
+              <div className="w-12 h-12 rounded-[12px] bg-[#EFECE6] border border-[#E4E2DD] mx-auto flex items-center justify-center">
+                <SittoIcon name="confirmar" className="w-6 h-6 text-[#6E8B14]" />
               </div>
-              <h2 className="text-[22px] font-bold">Sin tarea en curso</h2>
-              <p className="text-[13px] text-stone-300 font-normal max-w-sm mx-auto">
-                Pasá a la pestaña de tareas pendientes para elegir el próximo documento.
+              <h2 className="text-[20px] font-bold text-tinta">Sin tarea en curso</h2>
+              <p className="text-[13px] text-stone-600 font-normal max-w-sm mx-auto">
+                Pasá a la pestaña de tareas pendientes para elegir tu próximo trabajo.
               </p>
               <button
                 type="button"
                 onClick={() => setSubVista('PENDIENTES')}
-                className="min-h-[44px] px-5 rounded-[10px] bg-white text-tinta text-[13px] font-semibold cursor-pointer"
+                className="min-h-[44px] px-5 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[13px] font-semibold cursor-pointer transition-colors shadow-2xs"
               >
                 Ver qué tareas me faltan ({pendientes.length})
               </button>
@@ -879,21 +887,21 @@ export function TerminalPisoView() {
             <div className="flex items-center justify-between">
               <div>
                 <span className="eyebrow text-stone-500 block">
-                  COLA DE TRABAJO
+                  TAREAS ASIGNADAS
                 </span>
                 <h2 className="text-[18px] font-bold text-tinta mt-1">
-                  Tareas por iniciar ({pendientes.length})
+                  Tareas por hacer ({pendientes.length})
                 </h2>
               </div>
               <span className="px-2.5 py-1 rounded-[6px] bg-[#ECF4CE] text-[#243016] text-[11px] font-semibold">
-                1 toque para iniciar
+                1 toque para comenzar
               </span>
             </div>
 
             {pendientes.length === 0 ? (
               <div className="rounded-[12px] bg-[#EFECE6] border border-[#E4E2DD] p-6 text-center">
                 <p className="text-[13px] text-stone-500 font-normal">
-                  No tenés tareas pendientes por iniciar en este momento.
+                  No tenés tareas pendientes por hacer en este momento.
                 </p>
               </div>
             ) : (
@@ -930,7 +938,7 @@ export function TerminalPisoView() {
                       }}
                       className="min-h-[40px] px-4 rounded-[9px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12px] font-semibold shrink-0 cursor-pointer transition-colors"
                     >
-                      Iniciar tarea
+                      Comenzar tarea
                     </button>
                   </div>
                 ))}
@@ -940,17 +948,17 @@ export function TerminalPisoView() {
 
           {/* Entregas en Acopio de Despacho (ej. Bioanálisis en espera de chofer) */}
           {enAcopio.length > 0 && (
-            <section className="card p-4 sm:p-5 space-y-3 border border-[#D8E99D] bg-[#F7FAEB]">
+            <section className="card p-4 sm:p-5 space-y-3 border border-[#E4E2DD] bg-white">
               <div className="flex items-center justify-between">
                 <div>
-                  <span className="eyebrow text-[#556D10] block">
-                    PULMÓN DE DESPACHO
+                  <span className="eyebrow text-stone-500 block">
+                    ZONA DE SALIDA
                   </span>
                   <h3 className="text-[16px] font-bold text-tinta mt-1">
-                    Entregas en acopio para retiro ({enAcopio.length})
+                    Entregas listas para retirar ({enAcopio.length})
                   </h3>
                 </div>
-                <span className="px-2 py-0.5 rounded-[5px] bg-[#ECF4CE] text-[#243016] text-[11px] font-semibold">
+                <span className="px-2 py-0.5 rounded-[5px] bg-[#EFECE6] border border-[#E4E2DD] text-stone-700 text-[11px] font-semibold">
                   Esperando chofer
                 </span>
               </div>
@@ -972,7 +980,7 @@ export function TerminalPisoView() {
                         </span>
                       </div>
                       <p className="text-[12px] text-stone-600 mt-0.5 truncate">
-                        {t.destinoAcopio || 'Pulmón Despacho'} — {t.checksFisicos.cantidadCajasBultos || 1} bultos listos
+                        {t.destinoAcopio || 'Zona de salida'} — {t.checksFisicos.cantidadCajasBultos || 1} bultos listos
                       </p>
                     </div>
 
@@ -982,7 +990,7 @@ export function TerminalPisoView() {
                       className="min-h-[36px] px-3.5 py-1.5 rounded-[8px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12px] font-semibold shrink-0 flex items-center gap-1.5 cursor-pointer"
                     >
                       <SittoIcon name="camion" className="w-3.5 h-3.5 text-white" />
-                      <span>Despachar</span>
+                      <span>Entregar</span>
                     </button>
                   </div>
                 ))}
@@ -993,7 +1001,7 @@ export function TerminalPisoView() {
           <section className="card p-4 sm:p-5 space-y-3">
             <div className="flex items-center justify-between">
               <span className="eyebrow text-stone-500">
-                COMPLETADAS POR MÍ HOY ({completadasHoy.length})
+                TAREAS COMPLETADAS HOY ({completadasHoy.length})
               </span>
               <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1F7A4C]">
                 <SittoIcon name="confirmar" className="w-3 h-3" />
@@ -1003,7 +1011,7 @@ export function TerminalPisoView() {
 
             {completadasHoy.length === 0 ? (
               <p className="text-[13px] text-stone-500 py-3 font-normal">
-                Aún no cerraste documentos en este turno.
+                Aún no cerraste tareas en este turno.
               </p>
             ) : (
               <div className="divide-y divide-[#E4E2DD]">
@@ -1047,7 +1055,7 @@ export function TerminalPisoView() {
       )}
 
       {/* ====================================================================
-          MODAL / SHEET PARA AVISAR DIFERENCIA A MANILA Y LIZ
+          MODAL / SHEET PARA AVISAR PROBLEMA A SUPERVISIÓN
          ==================================================================== */}
       {sheetBloqueo && activa && (
         <div
@@ -1062,10 +1070,10 @@ export function TerminalPisoView() {
             <div className="flex items-center justify-between border-b border-[#E4E2DD] pb-3">
               <div>
                 <span className="eyebrow text-vino">
-                  COMUNICAR A LIZ Y MANILA (WMS)
+                  AVISAR A SUPERVISIÓN
                 </span>
                 <h3 className="text-[18px] sm:text-[20px] font-bold text-tinta mt-1">
-                  ¿Qué ocurrió con {activa.codigoDocumentoFisico}?
+                  ¿Qué inconveniente tuviste con {activa.codigoDocumentoFisico}?
                 </h3>
               </div>
               <button
@@ -1118,14 +1126,14 @@ export function TerminalPisoView() {
                 htmlFor="input-detalle-diferencia"
                 className="block text-[12px] font-semibold text-stone-600 mb-1"
               >
-                Detalle rápido (ej. Figuraban 12 cajas, llegaron 11)
+                Detalle o aclaración breve (opcional)
               </label>
               <input
                 id="input-detalle-diferencia"
                 type="text"
                 value={detalleBloqueo}
                 onChange={(e) => setDetalleBloqueo(e.target.value)}
-                placeholder="Escribir nota opcional para Manila o Liz..."
+                placeholder="Escribí una nota para supervisión..."
                 className="w-full min-h-[44px] px-3.5 rounded-[10px] bg-[#EFECE6] focus:bg-white border border-[#E4E2DD] text-[14px] text-tinta font-normal"
               />
             </div>
@@ -1133,7 +1141,7 @@ export function TerminalPisoView() {
             {/* Adjuntar foto de evidencia: Cámara o Galería */}
             <div className="space-y-1.5 pt-0.5">
               <span className="block text-[12px] font-semibold text-stone-600">
-                Evidencia fotográfica (Cámara o Galería)
+                Foto del problema (opcional)
               </span>
 
               <input
@@ -1159,19 +1167,19 @@ export function TerminalPisoView() {
                   <button
                     type="button"
                     onClick={() => camaraInputRef.current?.click()}
-                    className="min-h-[44px] px-3 py-2 rounded-[10px] bg-[#EFECE6] hover:bg-[#F7FAEB] border border-[#E4E2DD] hover:border-[#CFCBC2] text-[12px] font-semibold text-tinta flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                    className="min-h-[44px] px-3 py-2 rounded-[10px] bg-[#EFECE6] hover:bg-[#E4E2DD] border border-[#E4E2DD] hover:border-[#CFCBC2] text-[12px] font-semibold text-tinta flex items-center justify-center gap-2 cursor-pointer transition-colors"
                   >
-                    <SittoIcon name="foco" className="w-4 h-4 text-[#6E8B14]" />
-                    <span>Tomar con cámara</span>
+                    <SittoIcon name="foco" className="w-4 h-4 text-stone-600" />
+                    <span>Sacar foto con cámara</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => archivoInputRef.current?.click()}
-                    className="min-h-[44px] px-3 py-2 rounded-[10px] bg-[#EFECE6] hover:bg-[#F7FAEB] border border-[#E4E2DD] hover:border-[#CFCBC2] text-[12px] font-semibold text-tinta flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                    className="min-h-[44px] px-3 py-2 rounded-[10px] bg-[#EFECE6] hover:bg-[#E4E2DD] border border-[#E4E2DD] hover:border-[#CFCBC2] text-[12px] font-semibold text-tinta flex items-center justify-center gap-2 cursor-pointer transition-colors"
                   >
-                    <SittoIcon name="consumo" className="w-4 h-4 text-[#6E8B14]" />
-                    <span>Galería o archivo</span>
+                    <SittoIcon name="consumo" className="w-4 h-4 text-stone-600" />
+                    <span>Elegir de la galería</span>
                   </button>
                 </div>
               ) : (
@@ -1179,15 +1187,15 @@ export function TerminalPisoView() {
                   <div className="flex items-center gap-2.5 min-w-0">
                     <img
                       src={fotoAdjunta}
-                      alt="Evidencia fotográfica adjunta"
+                      alt="Foto adjunta"
                       className="w-12 h-12 rounded-[8px] object-cover border border-[#D8E99D] shrink-0 bg-white"
                     />
                     <div className="min-w-0">
                       <span className="text-[12px] font-bold text-tinta block truncate">
-                        Foto de evidencia adjunta
+                        Foto adjunta
                       </span>
                       <span className="text-[10px] text-[#243016] font-semibold block">
-                        Se enviará a Liz y Manila en WMS
+                        Se enviará directamente a supervisión
                       </span>
                     </div>
                   </div>
@@ -1214,7 +1222,7 @@ export function TerminalPisoView() {
                 type="submit"
                 className="min-h-[48px] rounded-[10px] bg-vino hover:bg-[#0E1210] text-white text-[14px] font-semibold cursor-pointer"
               >
-                Enviar aviso ahora
+                Enviar aviso
               </button>
             </div>
           </form>

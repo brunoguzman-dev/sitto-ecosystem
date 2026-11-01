@@ -127,41 +127,41 @@ export function TelemetriaSittoView() {
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center px-2.5 py-1 rounded-[6px] bg-[#0E1210] text-white text-[10px] font-bold tracking-wider uppercase">
-              TELEMETRÍA Y AUDITORÍA DE TURNO
+              PRESUPUESTO Y RESULTADOS DEL DÍA
             </span>
             <span className="px-2 py-0.5 rounded-[5px] bg-[#ECF4CE] text-[#243016] text-[11px] font-semibold">
-              Turno {metricas.fechaTurno}
+              Día {metricas.fechaTurno}
             </span>
           </div>
           <h1 className="text-[24px] sm:text-[28px] font-bold tracking-[-0.03em] text-tinta leading-tight">
-            Rendimiento Operativo del Turno
+            Presupuesto de Tiempo y Resultados
           </h1>
           <p className="text-[12px] sm:text-[13px] text-stone-600 font-normal">
-            Documentos completados, porcentaje exitoso por tarea y productividad del equipo en piso
+            Seguí el avance frente al presupuesto planificado, las tareas completadas y el trabajo del equipo.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full lg:w-auto">
           <button
             type="button"
             onClick={() => setVerJson(!verJson)}
-            className="min-h-[38px] px-3.5 py-1.5 rounded-[9px] bg-[#EFECE6] hover:bg-[#E4E2DD] border border-[#E4E2DD] text-[12px] font-semibold text-tinta cursor-pointer transition-colors"
+            className="min-h-[38px] px-3 py-1.5 rounded-[9px] bg-[#EFECE6] hover:bg-[#E4E2DD] border border-[#E4E2DD] text-[11px] sm:text-[12px] font-semibold text-tinta cursor-pointer transition-colors text-center"
           >
-            {verJson ? 'Ocultar JSON' : 'Ver JSON'}
+            {verJson ? 'Ocultar datos' : 'Datos técnicos'}
           </button>
           <button
             type="button"
             onClick={descargarCSV}
-            className="min-h-[38px] px-3.5 py-1.5 rounded-[9px] bg-[#EFECE6] hover:bg-[#E4E2DD] border border-[#E4E2DD] text-[12px] font-semibold text-tinta cursor-pointer transition-colors"
+            className="min-h-[38px] px-3 py-1.5 rounded-[9px] bg-[#EFECE6] hover:bg-[#E4E2DD] border border-[#E4E2DD] text-[11px] sm:text-[12px] font-semibold text-tinta cursor-pointer transition-colors text-center"
           >
-            Exportar CSV
+            Descargar CSV
           </button>
           <button
             type="button"
             onClick={descargarJSON}
-            className="min-h-[38px] px-4 py-1.5 rounded-[9px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12px] font-semibold cursor-pointer transition-colors shadow-2xs"
+            className="col-span-2 sm:col-span-1 min-h-[40px] sm:min-h-[38px] px-4 py-1.5 rounded-[9px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12px] font-semibold cursor-pointer transition-colors shadow-2xs text-center"
           >
-            Exportar Reporte
+            Descargar Reporte
           </button>
         </div>
       </section>
@@ -184,11 +184,11 @@ export function TelemetriaSittoView() {
                 <SittoIcon name="consumo" className="w-4 h-4 text-[#B4D927]" />
               </div>
               <span className="px-2.5 py-1 rounded-[6px] bg-[#1F2421] border border-[#353734] text-[11px] font-mono font-semibold text-stone-300">
-                ATL WMS v2.0
+                Presupuesto del día
               </span>
             </div>
             <span className="block eyebrow text-[#B4D927] mt-4">
-              DOCUMENTOS COMPLETADOS EN EL TURNO
+              TAREAS COMPLETADAS HOY
             </span>
             <p className="swiss-kpi text-white mt-1.5">
               {completadas.length} / {totalDocumentos}{' '}
@@ -197,7 +197,7 @@ export function TelemetriaSittoView() {
               </span>
             </p>
             <p className="text-[12px] text-stone-300 mt-1.5 font-normal">
-              Turno {metricas.fechaTurno} (Con respaldo físico firmado a bolígrafo)
+              Día {metricas.fechaTurno} • Verificadas con remito en mano
             </p>
 
             <div className="mt-4 h-2.5 w-full rounded-full bg-[#1F2421] overflow-hidden">
@@ -212,101 +212,101 @@ export function TelemetriaSittoView() {
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-2 text-stone-300 font-normal">
                 <span className="w-2.5 h-2.5 rounded-[3px] bg-[#B4D927] inline-block" />
-                <span>Cerrados directos sin diferencias</span>
+                <span>Terminadas sin demoras</span>
               </span>
               <span className="font-semibold text-white">
-                {cerradasSinDiferencia.length} docs
+                {cerradasSinDiferencia.length} tareas
               </span>
             </div>
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-2 text-stone-300 font-normal">
                 <span className="w-2.5 h-2.5 rounded-[3px] bg-[#6E8B14] inline-block" />
-                <span>Con ajuste gestionado en WMS (Manila)</span>
+                <span>Con ayuda o revisión de supervisión</span>
               </span>
               <span className="font-semibold text-white">
-                {cerradasConAjusteWms.length} docs
+                {cerradasConAjusteWms.length} tareas
               </span>
             </div>
           </div>
         </div>
 
-        {/* Grilla 2x2 de KPIs Bento Sólidos */}
-        <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4 min-w-0">
+        {/* Grilla 2x2 de KPIs Bento Sólidos (2 columnas también en móvil) */}
+        <div className="lg:col-span-7 grid grid-cols-2 gap-2.5 sm:gap-4 min-w-0">
           <div className="bento-cell">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-1">
               <span className="eyebrow text-stone-500">
-                ÉXITO OPERATIVO
+                EFECTIVIDAD
               </span>
-              <SittoIcon name="confirmado" className="w-4 h-4 text-[#1F7A4C]" />
+              <SittoIcon name="confirmado" className="w-4 h-4 text-[#1F7A4C] shrink-0" />
             </div>
-            <div className="mt-3">
+            <div className="mt-2.5 sm:mt-3">
               <p className="swiss-kpi text-tinta">{pctExitosoGlobal}%</p>
-              <span className="inline-flex items-center mt-2 px-2 py-0.5 rounded-[5px] bg-[#E9F5EE] border border-[#A6DEC0] text-[#1F7A4C] text-[11px] font-semibold">
-                Sin desvíos críticos
+              <span className="inline-flex items-center mt-2 px-2 py-0.5 rounded-[5px] bg-[#E9F5EE] border border-[#A6DEC0] text-[#1F7A4C] text-[10px] sm:text-[11px] font-semibold">
+                A tiempo
               </span>
             </div>
           </div>
 
           <div className="bento-cell">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-1">
               <span className="eyebrow text-stone-500">
-                TIEMPO PROMEDIO
+                TIEMPO PROM.
               </span>
-              <SittoIcon name="permanencia" className="w-4 h-4 text-[#6E8B14]" />
+              <SittoIcon name="permanencia" className="w-4 h-4 text-[#6E8B14] shrink-0" />
             </div>
-            <div className="mt-3">
+            <div className="mt-2.5 sm:mt-3">
               <p className="swiss-kpi text-tinta">
                 {metricas.tiempoPromedioPorTipo.PICKING_LISTADO}{' '}
-                <span className="text-[16px] font-semibold text-stone-500">min</span>
+                <span className="text-[14px] sm:text-[16px] font-semibold text-stone-500">min</span>
               </p>
-              <span className="inline-flex items-center mt-2 px-2 py-0.5 rounded-[5px] bg-[#EFECE6] text-stone-600 text-[11px] font-semibold">
-                Inicio en piso a firma
+              <span className="inline-flex items-center mt-2 px-2 py-0.5 rounded-[5px] bg-[#EFECE6] text-stone-600 text-[10px] sm:text-[11px] font-semibold">
+                Por tarea
               </span>
             </div>
           </div>
 
-          <div className="rounded-card bg-[#243016] text-white border border-[#3B4D1F] p-5 flex flex-col justify-between shadow-2xs">
-            <div className="flex items-center justify-between">
+          <div className="rounded-card bg-[#243016] text-white border border-[#3B4D1F] p-3.5 sm:p-5 flex flex-col justify-between shadow-2xs">
+            <div className="flex items-center justify-between gap-1">
               <span className="eyebrow text-[#ECF4CE]">
-                BULTOS Y PALLETS ROCHXXXX
+                BULTOS HOY
               </span>
-              <SittoIcon name="caja" className="w-4 h-4 text-[#B4D927]" />
+              <SittoIcon name="caja" className="w-4 h-4 text-[#B4D927] shrink-0" />
             </div>
-            <div className="mt-3">
+            <div className="mt-2.5 sm:mt-3">
               <p className="swiss-kpi text-white">
                 {totalBultos}{' '}
-                <span className="text-[16px] font-semibold text-[#D8E99D]">
+                <span className="text-[14px] sm:text-[16px] font-semibold text-[#D8E99D]">
                   bultos
                 </span>
               </p>
-              <p className="text-[12px] text-[#ECF4CE] mt-1 font-normal">
-                Ubicados en AMU (Impar) y PKC (Par)
+              <p className="text-[11px] sm:text-[12px] text-[#ECF4CE] mt-1 font-normal">
+                Seco y frío
               </p>
             </div>
           </div>
 
-          <div className="rounded-card bg-white border border-[#E4E2DD] p-5 flex flex-col justify-between shadow-2xs">
-            <div className="flex items-center justify-between">
+          <div className="rounded-card bg-white border border-[#E4E2DD] p-3.5 sm:p-5 flex flex-col justify-between shadow-2xs">
+            <div className="flex items-center justify-between gap-1">
               <span className="eyebrow text-stone-500">
-                AJUSTES GESTIONADOS WMS
+                REPORTES
               </span>
-              <SittoIcon name="alerta" className="w-4 h-4 text-vino" />
+              <SittoIcon name="alerta" className="w-4 h-4 text-vino shrink-0" />
             </div>
-            <div className="mt-3">
+            <div className="mt-2.5 sm:mt-3">
               <p className="swiss-kpi text-tinta">
                 {bloqueos.length}{' '}
-                <span className="text-[16px] font-semibold text-stone-500">
-                  {bloqueos.length === 1 ? 'reporte' : 'reportes'}
+                <span className="text-[14px] sm:text-[16px] font-semibold text-stone-500">
+                  {bloqueos.length === 1 ? 'aviso' : 'avisos'}
                 </span>
               </p>
               <span
-                className={`inline-flex items-center mt-2 px-2 py-0.5 rounded-[5px] text-[11px] font-semibold ${
+                className={`inline-flex items-center mt-2 px-2 py-0.5 rounded-[5px] text-[10px] sm:text-[11px] font-semibold ${
                   bloqueadas.length > 0
                     ? 'bg-[#FEE4E2] border border-[#FDA29B] text-[#B42318]'
                     : 'bg-[#E9F5EE] border border-[#A6DEC0] text-[#1F7A4C]'
                 }`}
               >
-                {bloqueadas.length} pendiente — {bloqueos.length - bloqueadas.length} resuelto
+                {bloqueadas.length} pend. · {bloqueos.length - bloqueadas.length} ok
               </span>
             </div>
           </div>
@@ -322,21 +322,21 @@ export function TelemetriaSittoView() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <span className="eyebrow text-stone-500 block">
-                DENSIDAD OPERATIVA POR FRANJA HORARIA
+                HORARIOS DE MAYOR ACTIVIDAD
               </span>
               <h2 className="text-[16px] font-bold text-tinta mt-0.5">
-                Mapa de Actividad en Pasillos y Racks
+                Tareas realizadas por hora
               </h2>
             </div>
 
             <div className="flex items-center gap-1.5 text-[10px] font-semibold text-stone-500">
-              <span>Sin actividad</span>
+              <span>Poco movimiento</span>
               <span className="w-3.5 h-3.5 rounded-[3px] bg-[#EFECE6] border border-[#E4E2DD]" />
               <span className="w-3.5 h-3.5 rounded-[3px] bg-[#D8E99D]" />
               <span className="w-3.5 h-3.5 rounded-[3px] bg-[#8FB31A]" />
               <span className="w-3.5 h-3.5 rounded-[3px] bg-[#556D10]" />
               <span className="w-3.5 h-3.5 rounded-[3px] bg-[#243016]" />
-              <span>Pico máximo</span>
+              <span>Mayor movimiento</span>
             </div>
           </div>
 
@@ -374,19 +374,19 @@ export function TelemetriaSittoView() {
         <section className="lg:col-span-5 card p-5 space-y-3.5 flex flex-col justify-between">
           <div>
             <span className="eyebrow text-stone-500 block">
-              DISTRIBUCIÓN POR SECTOR OPERATIVO
+              DISTRIBUCIÓN POR UBICACIÓN
             </span>
             <h2 className="text-[16px] font-bold text-tinta mt-0.5">
-              Volumen de Bultos por Nodo Físico
+              Porcentaje de trabajo por sector
             </h2>
           </div>
 
           <div className="space-y-2.5">
             {[
-              { label: 'Almacén Seco AMU (Impar)', pct: 42, color: 'bg-[#3B4D1F]' },
-              { label: 'Hub Packaging y Etiquetado', pct: 26, color: 'bg-[#8FB31A]' },
-              { label: 'Cámara de Frío PKC (2°C–8°C)', pct: 20, color: 'bg-[#2E6F73]' },
-              { label: 'Pulmón Acopio y Despacho', pct: 12, color: 'bg-[#C87D28]' },
+              { label: 'Almacén Seco', pct: 42, color: 'bg-[#3B4D1F]' },
+              { label: 'Embalaje y Etiquetado', pct: 26, color: 'bg-[#8FB31A]' },
+              { label: 'Cámara de Frío (2° a 8°C)', pct: 20, color: 'bg-[#2E6F73]' },
+              { label: 'Sector de Salida y Entregas', pct: 12, color: 'bg-[#C87D28]' },
             ].map((serie) => (
               <div key={serie.label} className="space-y-1">
                 <div className="flex justify-between text-[12px] font-medium">
@@ -413,14 +413,14 @@ export function TelemetriaSittoView() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         <section
           aria-labelledby="heading-exito-tareas"
-          className="lg:col-span-7 card p-5 space-y-4 min-w-0"
+          className="lg:col-span-7 card p-4 sm:p-5 space-y-4 min-w-0"
         >
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
             <span id="heading-exito-tareas" className="eyebrow text-stone-500">
-              COMPLETADOS Y PORCENTAJE EXITOSO POR CADA PROCESO
+              RESULTADOS POR CADA TAREA
             </span>
-            <span className="text-[12px] font-semibold text-[#243016]">
-              Tiempo real vs. meta
+            <span className="text-[11px] sm:text-[12px] font-semibold text-[#243016]">
+              Tiempo real vs. tiempo estimado
             </span>
           </div>
 
@@ -439,7 +439,7 @@ export function TelemetriaSittoView() {
               return (
                 <div
                   key={tKey}
-                  className="p-3.5 rounded-[12px] bg-[#EFECE6] border border-[#E4E2DD] space-y-2 tabular-nums"
+                  className="p-3 sm:p-3.5 rounded-[12px] bg-[#EFECE6] border border-[#E4E2DD] space-y-2 tabular-nums"
                 >
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-2">
@@ -447,17 +447,17 @@ export function TelemetriaSittoView() {
                         name={info.icono}
                         className="w-4 h-4 text-[#6E8B14] shrink-0"
                       />
-                      <span className="text-[14px] font-semibold text-tinta">
+                      <span className="text-[13px] sm:text-[14px] font-semibold text-tinta">
                         {info.nombre}
                       </span>
                     </div>
 
                     <div className="flex items-center gap-1.5">
-                      <span className="px-2.5 py-0.5 rounded-[6px] bg-white border border-[#E4E2DD] text-[11px] font-semibold text-tinta">
-                        {compTipo.length}/{delTipo.length} completados
+                      <span className="px-2 py-0.5 rounded-[6px] bg-white border border-[#E4E2DD] text-[10px] sm:text-[11px] font-semibold text-tinta">
+                        {compTipo.length}/{delTipo.length} ok
                       </span>
                       <span
-                        className={`px-2.5 py-0.5 rounded-[6px] text-[11px] font-bold ${
+                        className={`px-2 py-0.5 rounded-[6px] text-[10px] sm:text-[11px] font-bold ${
                           pctExito === 100
                             ? 'bg-[#E9F5EE] text-[#1F7A4C] border border-[#A6DEC0]'
                             : 'bg-[#FEE4E2] text-[#B42318] border border-[#FDA29B]'
@@ -477,16 +477,16 @@ export function TelemetriaSittoView() {
                     />
                   </div>
 
-                  <div className="flex items-center justify-between text-[11px] text-stone-600 font-normal">
+                  <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-stone-600 font-normal">
                     <span>
-                      Etapa {info.etapaNumero} ({ZONAS[info.zonaSugerida].nombre})
+                      Paso {info.etapaNumero}: {ZONAS[info.zonaSugerida].corto}
                     </span>
                     <span>
                       Promedio:{' '}
                       <strong className="text-tinta font-semibold">
                         {realMin} min
                       </strong>{' '}
-                      (meta {info.metaMin} min)
+                      (meta: {info.metaMin}m)
                     </span>
                   </div>
                 </div>
@@ -498,14 +498,14 @@ export function TelemetriaSittoView() {
         {/* Columna Derecha: Rendimiento por Operador del Equipo */}
         <section
           aria-labelledby="heading-rendimiento-equipo"
-          className="lg:col-span-5 card p-5 space-y-4 min-w-0"
+          className="lg:col-span-5 card p-4 sm:p-5 space-y-4 min-w-0"
         >
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <span id="heading-rendimiento-equipo" className="eyebrow text-stone-500">
-              RENDIMIENTO DEL EQUIPO EN PISO
+              RENDIMIENTO DEL EQUIPO
             </span>
-            <span className="px-2 py-0.5 rounded-[5px] bg-[#ECF4CE] text-[#243016] text-[11px] font-semibold tabular-nums">
-              {enEjecucion.length} activos ahora
+            <span className="px-2 py-0.5 rounded-[5px] bg-[#EFECE6] text-stone-700 text-[11px] font-semibold tabular-nums whitespace-nowrap shrink-0">
+              {enEjecucion.length} trabajando
             </span>
           </div>
 
@@ -553,7 +553,7 @@ export function TelemetriaSittoView() {
                         <strong className="text-tinta font-semibold">
                           {misBultos} bultos
                         </strong>{' '}
-                        verificados
+                        contados
                       </p>
                     </div>
                   </div>
@@ -561,14 +561,14 @@ export function TelemetriaSittoView() {
                   <div className="flex items-center gap-2 shrink-0">
                     <div className="text-right">
                       <span className="block text-[13px] font-bold text-tinta">
-                        {misCompletadas.length}/{misTareas.length} docs
+                        {misCompletadas.length} de {misTareas.length} tareas
                       </span>
                       <span
                         className={`text-[11px] font-semibold ${
                           tieneBloqueo ? 'text-vino' : 'text-[#243016]'
                         }`}
                       >
-                        {tieneBloqueo ? '1 con aviso' : `${pctOp}% completado`}
+                        {tieneBloqueo ? 'Necesita ayuda' : `${pctOp}% terminado`}
                       </span>
                     </div>
 

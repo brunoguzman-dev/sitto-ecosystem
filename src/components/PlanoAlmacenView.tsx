@@ -105,81 +105,83 @@ export function PlanoAlmacenView({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-0.5">
           <div>
             <span className="eyebrow text-oliva block">
-              GUÍA EDUCATIVA E INFORMATIVA DE ALMACÉN
+              GUÍA DE ESTANTERÍAS Y UBICACIONES
             </span>
             <h2 className="text-[20px] sm:text-[22px] font-bold text-tinta mt-1 leading-snug">
-              ¿Cómo entender y encontrar una ubicación?
+              ¿Cómo encontrar una ubicación en el depósito?
             </h2>
             <p className="text-[12px] text-stone-600 mt-0.5">
-              Guía de lectura para saber en qué pasillo, lado y altura se ubica un producto.
+              Consultá en qué pasillo, lado y altura se encuentra cada producto o pallet.
             </p>
           </div>
 
           {/* Selector de Vista: Frontal del Rack vs Corte de Pasillo */}
-          <div className="inline-flex items-center bg-[#EFECE6] border border-[#E4E2DD] p-1 rounded-[10px] self-start shadow-2xs">
+          <div className="w-full sm:w-auto grid grid-cols-2 sm:inline-flex items-center bg-[#EFECE6] border border-[#E4E2DD] p-1 rounded-[10px] self-start shadow-2xs">
             <button
               type="button"
               onClick={() => setVistaPlano('FRONTAL_RACK')}
-              className={`px-3 py-1.5 rounded-[7px] text-[12px] transition-colors cursor-pointer ${
+              className={`px-2.5 sm:px-3 py-1.5 rounded-[7px] text-[11px] sm:text-[12px] whitespace-nowrap text-center transition-colors cursor-pointer ${
                 vistaPlano === 'FRONTAL_RACK'
                   ? 'bg-tinta text-white font-semibold shadow-2xs'
                   : 'text-stone-600 hover:text-tinta font-medium'
               }`}
             >
-              Elevación Frontal (Niveles 1 a 5)
+              <span className="sm:hidden">Vista de frente</span>
+              <span className="hidden sm:inline">Ver estantería de frente</span>
             </button>
             <button
               type="button"
               onClick={() => setVistaPlano('CORTE_PASILLO')}
-              className={`px-3 py-1.5 rounded-[7px] text-[12px] transition-colors cursor-pointer ${
+              className={`px-2.5 sm:px-3 py-1.5 rounded-[7px] text-[11px] sm:text-[12px] whitespace-nowrap text-center transition-colors cursor-pointer ${
                 vistaPlano === 'CORTE_PASILLO'
                   ? 'bg-tinta text-white font-semibold shadow-2xs'
                   : 'text-stone-600 hover:text-tinta font-medium'
               }`}
             >
-              Corte de Pasillo (Impar / Par)
+              <span className="sm:hidden">Vista de pasillo</span>
+              <span className="hidden sm:inline">Ver pasillo desde arriba</span>
             </button>
           </div>
         </div>
 
         {/* Banner Didáctico: 3 Reglas de Oro para entender cualquier ubicación */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 p-3.5 rounded-[12px] bg-[#F7FAEB] border border-[#D8E99D]">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 p-3.5 rounded-[12px] bg-[#EFECE6] border border-[#E4E2DD]">
           <div className="flex items-start gap-2.5">
-            <span className="w-5 h-5 rounded-[5px] bg-[#6E8B14] text-white text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+            <span className="w-5 h-5 rounded-[5px] bg-[#0E1210] text-[#B4D927] text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
               1
             </span>
             <div>
-              <p className="text-[12px] font-semibold text-tinta">Sector (Afuera vs. Frío)</p>
+              <p className="text-[12px] font-semibold text-tinta">Sector de guardado</p>
               <p className="text-[11px] text-stone-700 mt-0.5 leading-relaxed">
-                <strong className="text-tinta">AMU:</strong> Almacén Seco (afuera).<br />
-                <strong className="text-tinta">PKC:</strong> Cámara de Frío (adentro, 2–8 °C).
+                <strong className="text-tinta">AMU:</strong> Almacén Seco (mercadería general).<br />
+                <strong className="text-tinta">PKC:</strong> Cámara de Frío (2° a 8°C).
               </p>
             </div>
           </div>
 
           <div className="flex items-start gap-2.5">
-            <span className="w-5 h-5 rounded-[5px] bg-[#243016] text-white text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+            <span className="w-5 h-5 rounded-[5px] bg-[#0E1210] text-[#B4D927] text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
               2
             </span>
             <div>
               <p className="text-[12px] font-semibold text-tinta">Lados del Pasillo</p>
               <p className="text-[11px] text-stone-700 mt-0.5 leading-relaxed">
                 Mirando el pasillo de frente:<br />
-                <strong className="text-tinta">Izquierda:</strong> Impares (-001, -003).<br />
-                <strong className="text-tinta">Derecha:</strong> Pares (-002, -004).
+                <strong className="text-tinta">Izquierda:</strong> Impares (001, 003).<br />
+                <strong className="text-tinta">Derecha:</strong> Pares (002, 004).
               </p>
             </div>
           </div>
 
           <div className="flex items-start gap-2.5">
-            <span className="w-5 h-5 rounded-[5px] bg-[#0E1210] text-white text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+            <span className="w-5 h-5 rounded-[5px] bg-[#0E1210] text-[#B4D927] text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
               3
             </span>
             <div>
               <p className="text-[12px] font-semibold text-tinta">Nivel de Altura (1 al 5)</p>
               <p className="text-[11px] text-stone-700 mt-0.5 leading-relaxed">
-                <strong className="text-tinta">Nivel 01:</strong> Suelo.<br />
-                <strong className="text-tinta">Nivel 05:</strong> Nivel superior para torre apiladora.
+                <strong className="text-tinta">Nivel 1:</strong> En el suelo.<br />
+                <strong className="text-tinta">Nivel 5:</strong> Arriba de todo (con máquina).
               </p>
             </div>
           </div>
@@ -194,10 +196,10 @@ export function PlanoAlmacenView({
             <p className="font-mono text-[18px] font-bold text-tinta mt-0.5">
               {coord.sector}
             </p>
-            <span className="text-[11px] text-[#243016] font-medium">
+            <span className="text-[11px] text-stone-600 font-medium">
               {coord.sector === 'AMU'
-                ? 'Afuera (Almacén Seco)'
-                : 'Adentro (Cámara Frío)'}
+                ? 'Almacén Seco'
+                : 'Cámara de Frío'}
             </span>
           </div>
 
@@ -209,62 +211,64 @@ export function PlanoAlmacenView({
               {coord.pasillo}
             </p>
             <span className="text-[11px] text-stone-600">
-              Corredor de apilador
+              Número de pasillo
             </span>
           </div>
 
           <div className="p-2.5 rounded-[9px] bg-white border border-[#E4E2DD]">
             <span className="text-[10px] uppercase tracking-wider text-stone-500 font-semibold block">
-              3. Columna / Cuerpo
+              3. Columna
             </span>
             <p className="font-mono text-[18px] font-bold text-tinta mt-0.5">
               {coord.columna}
             </p>
             <span className="text-[11px] text-stone-600">
-              Módulo vertical del rack
+              Módulo de estantería
             </span>
           </div>
 
-          <div className="p-2.5 rounded-[9px] bg-[#ECF4CE] border border-[#8FB31A]">
-            <span className="text-[10px] uppercase tracking-wider text-[#243016] font-semibold block">
-              4. Posición / Nivel
+          <div className="p-2.5 rounded-[9px] bg-white border border-[#E4E2DD]">
+            <span className="text-[10px] uppercase tracking-wider text-stone-500 font-semibold block">
+              4. Altura y lado
             </span>
             <p className="font-mono text-[18px] font-bold text-tinta mt-0.5">
               {coord.posicion}{' '}
-              <span className="text-[12px] font-sans font-bold text-[#243016]">
+              <span className="text-[12px] font-sans font-bold text-tinta">
                 ({coord.esPar ? 'Par' : 'Impar'})
               </span>
             </p>
-            <span className="text-[11px] text-[#243016] font-medium">
-              Nivel {coord.nivelAltura} de altura
+            <span className="text-[11px] text-stone-600 font-medium">
+              Nivel {coord.nivelAltura} • {coord.esPar ? 'Derecha' : 'Izquierda'}
             </span>
           </div>
         </div>
 
         {/* Selector rápido de coordenadas de ejemplo */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-1">
-          <span className="text-[11px] text-stone-600 font-semibold mr-1">
-            Previsualizar ubicación:
+        <div className="space-y-1.5 sm:space-y-0 sm:flex sm:flex-wrap sm:items-center gap-1.5 pt-1">
+          <span className="text-[11px] text-stone-600 font-semibold mr-1 block sm:inline">
+            Probar ejemplos:
           </span>
-          {[...UBICACIONES_AFUERA_AMU.slice(0, 3), ...UBICACIONES_CAMARA_PKC.slice(0, 3)].map(
-            (ub) => {
-              const sel = coord.codigoCompleto === ub;
-              return (
-                <button
-                  key={ub}
-                  type="button"
-                  onClick={() => setUbicacionActiva(ub)}
-                  className={`px-2.5 py-1 rounded-[7px] font-mono text-[11px] font-semibold transition-colors cursor-pointer border ${
-                    sel
-                      ? 'bg-[#0E1210] text-white border-[#0E1210] shadow-2xs'
-                      : 'bg-[#EFECE6] hover:bg-[#F7FAEB] text-tinta border-[#E4E2DD]'
-                  }`}
-                >
-                  {ub}
-                </button>
-              );
-            }
-          )}
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5">
+            {[...UBICACIONES_AFUERA_AMU.slice(0, 3), ...UBICACIONES_CAMARA_PKC.slice(0, 3)].map(
+              (ub) => {
+                const sel = coord.codigoCompleto === ub;
+                return (
+                  <button
+                    key={ub}
+                    type="button"
+                    onClick={() => setUbicacionActiva(ub)}
+                    className={`px-2.5 py-1.5 sm:py-1 rounded-[7px] font-mono text-[11px] font-semibold transition-colors cursor-pointer border text-center ${
+                      sel
+                        ? 'bg-[#0E1210] text-white border-[#0E1210] shadow-2xs'
+                        : 'bg-[#EFECE6] hover:bg-[#E4E2DD] text-tinta border-[#E4E2DD]'
+                    }`}
+                  >
+                    {ub}
+                  </button>
+                );
+              }
+            )}
+          </div>
         </div>
       </div>
 
@@ -275,17 +279,17 @@ export function PlanoAlmacenView({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
           {/* Izquierda (8 cols): Elevación Frontal del Rack con Pallets */}
           <div className="lg:col-span-8 card p-4 sm:p-6 flex flex-col justify-between">
-            <div className="flex items-center justify-between gap-2 mb-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
               <div>
                 <span className="eyebrow text-stone-500 block">
-                  VISTA FRONTAL DE ESTANTERÍA (TOCÁ UN HUECO PARA PREVISUALIZAR)
+                  ESTANTERÍA DE FRENTE (TOCÁ UN HUECO PARA VER EL DETALLE)
                 </span>
                 <p className="text-[14px] font-bold text-tinta mt-1">
                   Sector {coord.sector} — Pasillo {coord.pasillo} — Cuerpo{' '}
                   {coord.columna}
                 </p>
               </div>
-              <span className="px-2.5 py-1 rounded-[6px] bg-[#0E1210] text-white font-mono text-[12px] font-semibold">
+              <span className="self-start sm:self-auto px-2.5 py-1 rounded-[6px] bg-[#0E1210] text-white font-mono text-[12px] font-semibold shrink-0">
                 {coord.codigoCompleto}
               </span>
             </div>
@@ -307,7 +311,7 @@ export function PlanoAlmacenView({
                     const esNivelActivo = coord.nivelAltura === nivel;
                     return (
                       <div key={nivel} className="space-y-1">
-                        <div className="flex items-center justify-between text-[10px] font-mono text-stone-500 px-1">
+                        <div className="flex items-center justify-between text-[11px] font-sans font-medium text-stone-500 px-1">
                           <span
                             className={
                               esNivelActivo
@@ -349,7 +353,7 @@ export function PlanoAlmacenView({
                                     ? 'bg-[#6E8B14] text-white border-[#556D10] shadow-2xs'
                                     : vacioSimulado
                                     ? 'bg-[#F6F5F0] border-dashed border-[#CFCBC2] hover:border-stone-500 text-stone-500'
-                                    : 'bg-[#EFECE6] hover:bg-[#F7FAEB] text-tinta border-[#CFCBC2]'
+                                    : 'bg-[#EFECE6] hover:bg-[#E4E2DD] text-tinta border-[#CFCBC2]'
                                 }`}
                               >
                                 <span
@@ -468,7 +472,7 @@ export function PlanoAlmacenView({
                 {tareaEnUbicacion ? (
                   <div className="p-3.5 rounded-[12px] bg-[#0E1210] text-white border border-[#1F2421] space-y-1.5">
                     <span className="eyebrow text-[#B4D927] block">
-                      OCUPACIÓN ACTUAL EN WMS
+                      MERCADERÍA EN ESTE LUGAR
                     </span>
                     <p className="text-[14px] font-semibold">
                       {tareaEnUbicacion.codigoDocumentoFisico} —{' '}
@@ -482,13 +486,12 @@ export function PlanoAlmacenView({
                     </p>
                   </div>
                 ) : (
-                  <div className="p-3.5 rounded-[12px] bg-[#F7FAEB] border border-[#D8E99D] text-[12px] text-tinta">
-                    <strong className="font-semibold text-[#243016] block">
-                      Posición disponible para ubicar
+                  <div className="p-3.5 rounded-[12px] bg-[#EFECE6] border border-[#E4E2DD] text-[12px] text-tinta">
+                    <strong className="font-semibold text-tinta block">
+                      Lugar libre disponible
                     </strong>
                     <span className="text-stone-600 mt-0.5 block">
-                      Podés tocar cualquier bloque del rack a la izquierda para
-                      explorar otra altura o columna.
+                      Podés tocar cualquier espacio de la estantería para consultar su información.
                     </span>
                   </div>
                 )}
@@ -496,9 +499,9 @@ export function PlanoAlmacenView({
 
               {!compacto && (
                 <div className="pt-3 border-t border-[#E4E2DD] text-[11px] text-stone-600">
-                  Regla de almacén: Números impares a la izquierda (Afuera{' '}
+                  Recordá: números impares a la izquierda (Almacén Seco{' '}
                   <strong className="font-mono text-tinta">AMU</strong>) y pares
-                  a la derecha (Cámara{' '}
+                  a la derecha (Cámara de Frío{' '}
                   <strong className="font-mono text-tinta">PKC</strong>).
                 </div>
               )}
@@ -558,14 +561,14 @@ export function PlanoAlmacenView({
                         `AMU-001-021-${String(niv).padStart(3, '0')}`
                       )
                     }
-                    className={`w-full p-2.5 rounded-[8px] font-mono text-[12px] flex items-center justify-between border cursor-pointer ${
+                    className={`w-full p-2.5 rounded-[8px] text-[12px] flex items-center justify-between border cursor-pointer ${
                       coord.sector === 'AMU' && coord.nivelAltura === niv
                         ? 'bg-[#6E8B14] text-white border-[#556D10] font-semibold'
                         : 'bg-[#EFECE6] text-tinta border-[#E4E2DD] hover:border-[#CFCBC2]'
                     }`}
                   >
-                    <span>Nivel 0{niv}</span>
-                    <span>AMU-001-021-00{niv}</span>
+                    <span className="font-sans font-medium">Nivel 0{niv}</span>
+                    <span className="font-mono text-[11px]">AMU-001-021-00{niv}</span>
                   </button>
                 ))}
               </div>
@@ -645,15 +648,15 @@ export function PlanoAlmacenView({
                         `PKC-001-065-${String(niv).padStart(3, '0')}`
                       )
                     }
-                    className={`w-full p-2.5 rounded-[8px] font-mono text-[12px] flex items-center justify-between border cursor-pointer ${
+                    className={`w-full p-2.5 rounded-[8px] text-[12px] flex items-center justify-between border cursor-pointer ${
                       coord.sector === 'PKC' &&
                       parseInt(coord.posicion, 10) === niv
                         ? 'bg-[#243016] text-white border-[#0E1210] font-semibold'
                         : 'bg-[#EFECE6] text-tinta border-[#E4E2DD] hover:border-[#CFCBC2]'
                     }`}
                   >
-                    <span>Posición 00{niv}</span>
-                    <span>PKC-001-065-00{niv}</span>
+                    <span className="font-sans font-medium">Posición 00{niv}</span>
+                    <span className="font-mono text-[11px]">PKC-001-065-00{niv}</span>
                   </button>
                 ))}
               </div>
@@ -672,10 +675,10 @@ export function PlanoAlmacenView({
         </div>
         <div>
           <h4 className="text-[13px] font-semibold text-tinta">
-            Uso informativo y de guía para el equipo
+            Guía rápida de ayuda para el equipo
           </h4>
           <p className="text-[12px] text-stone-600 mt-0.5 leading-relaxed">
-            Esta pantalla es una guía de consulta rápida para cualquier persona del almacén que necesite saber cómo orientarse en los pasillos o encontrar un producto. No requiere cargar datos, no bloquea tus tareas y se consulta en cualquier momento desde tu teléfono o la computadora.
+            Esta guía te ayuda a orientarte en los pasillos y ubicar mercadería fácilmente. Podés consultarla en cualquier momento desde tu teléfono o la computadora sin interrumpir tu trabajo.
           </p>
         </div>
       </div>

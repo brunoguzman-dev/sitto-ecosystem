@@ -60,20 +60,20 @@ export interface InfoZona {
 export const ZONAS: Record<ZonaId, InfoZona> = {
   RECEPCION_INBOUND: {
     id: 'RECEPCION_INBOUND',
-    nombre: 'Recepción y Verificación',
+    nombre: 'Recepción y Control de Entrada',
     corto: 'Recepción',
-    condicion: 'Conteo físico Caja 1/N',
-    nomenclatura: 'Playa Inbound - ROCHXXXX',
+    condicion: 'Conteo de cajas al llegar',
+    nomenclatura: 'Sector Entrada',
     esFrio: false,
     icono: 'entrada',
     ubicaciones: ['AMU-001-001-001', 'AMU-001-001-003', 'AMU-001-003-005'],
   },
   ZONA_PACKAGING: {
     id: 'ZONA_PACKAGING',
-    nombre: 'Packaging y Ubicación',
-    corto: 'Packaging / Ubic.',
-    condicion: 'Pallet ROCHXXXX + WMS',
-    nomenclatura: 'AMU (Impar) / PKC (Par)',
+    nombre: 'Embalaje y Guardado',
+    corto: 'Embalaje',
+    condicion: 'Armado y guardado en estantería',
+    nomenclatura: 'Sector Embalaje',
     esFrio: false,
     icono: 'caja',
     ubicaciones: [
@@ -85,30 +85,30 @@ export const ZONAS: Record<ZonaId, InfoZona> = {
   },
   CAMARA_FRIO: {
     id: 'CAMARA_FRIO',
-    nombre: 'Cámara de Frío (PKC)',
-    corto: 'Cámara PKC',
-    condicion: 'Adentro - Posiciones Pares',
-    nomenclatura: 'PKC-001-065-004 (Par)',
+    nombre: 'Cámara de Frío (2° a 8°C)',
+    corto: 'Cámara de Frío',
+    condicion: 'Mercadería que requiere frío',
+    nomenclatura: 'Estanterías PKC (Pares)',
     esFrio: true,
     icono: 'clima',
     ubicaciones: UBICACIONES_CAMARA_PKC,
   },
   ALMACEN_GENERAL: {
     id: 'ALMACEN_GENERAL',
-    nombre: 'Almacén Afuera (AMU)',
-    corto: 'Afuera AMU',
-    condicion: 'Afuera - Posiciones Impares',
-    nomenclatura: 'AMU-001-021-003 (Impar)',
+    nombre: 'Almacén Seco (Temperatura ambiente)',
+    corto: 'Almacén Seco',
+    condicion: 'Mercadería general',
+    nomenclatura: 'Estanterías AMU (Impares)',
     esFrio: false,
     icono: 'rack',
     ubicaciones: UBICACIONES_AFUERA_AMU,
   },
   DESPACHO_OUTBOUND: {
     id: 'DESPACHO_OUTBOUND',
-    nombre: 'Despacho Outbound',
-    corto: 'Despacho',
-    condicion: 'Verificación final y salida',
-    nomenclatura: 'Andén Salida - AMU Impar',
+    nombre: 'Sector de Salida y Entregas',
+    corto: 'Salida / Entregas',
+    condicion: 'Control final y entrega al chofer',
+    nomenclatura: 'Dársena de Salida',
     esFrio: false,
     icono: 'camion',
     ubicaciones: ['AMU-003-011-001', 'AMU-003-011-003', 'AMU-003-011-005'],
@@ -140,9 +140,9 @@ export interface InfoTipo {
 export const TIPOS: Record<TipoOperacion, InfoTipo> = {
   INBOUND_RECEPCION: {
     id: 'INBOUND_RECEPCION',
-    nombre: 'Recepción y verificación de bultos (Caja 1/N)',
-    corto: 'Recepción y Verificación',
-    etiquetaFiltro: 'Recepción / Verificación',
+    nombre: 'Recepción y conteo de cajas recibidas',
+    corto: 'Recepción',
+    etiquetaFiltro: 'Recepción',
     flujo: 'INBOUND',
     zonaSugerida: 'RECEPCION_INBOUND',
     metaMin: 25,
@@ -151,9 +151,9 @@ export const TIPOS: Record<TipoOperacion, InfoTipo> = {
   },
   UBICACION_PALLET: {
     id: 'UBICACION_PALLET',
-    nombre: 'Packaging, Palletizado (ROCH) y Ubicación WMS',
-    corto: 'Packaging y Ubicación',
-    etiquetaFiltro: 'Packaging / Ubicación',
+    nombre: 'Guardar pallet en estantería',
+    corto: 'Guardar mercadería',
+    etiquetaFiltro: 'Guardado',
     flujo: 'INBOUND',
     zonaSugerida: 'ZONA_PACKAGING',
     metaMin: 18,
@@ -162,9 +162,9 @@ export const TIPOS: Record<TipoOperacion, InfoTipo> = {
   },
   ETIQUETADO_PACKAGING: {
     id: 'ETIQUETADO_PACKAGING',
-    nombre: 'Acondicionamiento y rotulado de pallet ROCH',
-    corto: 'Packaging',
-    etiquetaFiltro: 'Packaging / Ubicación',
+    nombre: 'Etiquetado y embalaje de cajas',
+    corto: 'Etiquetado',
+    etiquetaFiltro: 'Embalaje',
     flujo: 'INBOUND',
     zonaSugerida: 'ZONA_PACKAGING',
     metaMin: 20,
@@ -173,8 +173,8 @@ export const TIPOS: Record<TipoOperacion, InfoTipo> = {
   },
   PICKING_LISTADO: {
     id: 'PICKING_LISTADO',
-    nombre: 'Picking por ubicación (AMU / PKC)',
-    corto: 'Picking',
+    nombre: 'Búsqueda de productos en estantería (Picking)',
+    corto: 'Búsqueda / Picking',
     etiquetaFiltro: 'Picking',
     flujo: 'INTERNO',
     zonaSugerida: 'ALMACEN_GENERAL',
@@ -184,9 +184,9 @@ export const TIPOS: Record<TipoOperacion, InfoTipo> = {
   },
   SEPARACION_LEGAJO: {
     id: 'SEPARACION_LEGAJO',
-    nombre: 'Verificación y separación por Packing List',
-    corto: 'Verificación Packing',
-    etiquetaFiltro: 'Recepción / Verificación',
+    nombre: 'Revisión y separación de pedidos',
+    corto: 'Revisión de pedidos',
+    etiquetaFiltro: 'Revisión',
     flujo: 'INTERNO',
     zonaSugerida: 'CAMARA_FRIO',
     metaMin: 20,
@@ -195,9 +195,9 @@ export const TIPOS: Record<TipoOperacion, InfoTipo> = {
   },
   CAJAS_Y_SENSORES: {
     id: 'CAJAS_Y_SENSORES',
-    nombre: 'Preparación y armado de cajas para despacho',
-    corto: 'Preparación Despacho',
-    etiquetaFiltro: 'Despacho',
+    nombre: 'Preparación de cajas para entrega',
+    corto: 'Preparar cajas',
+    etiquetaFiltro: 'Preparación',
     flujo: 'OUTBOUND',
     zonaSugerida: 'DESPACHO_OUTBOUND',
     metaMin: 18,
@@ -206,9 +206,9 @@ export const TIPOS: Record<TipoOperacion, InfoTipo> = {
   },
   OUTBOUND_DESPACHO: {
     id: 'OUTBOUND_DESPACHO',
-    nombre: 'Verificación final y liberación de despacho',
-    corto: 'Liberación Despacho',
-    etiquetaFiltro: 'Despacho',
+    nombre: 'Entrega final y salida con chofer',
+    corto: 'Entrega a chofer',
+    etiquetaFiltro: 'Entregas',
     flujo: 'OUTBOUND',
     zonaSugerida: 'DESPACHO_OUTBOUND',
     metaMin: 15,
@@ -228,28 +228,28 @@ export const ORDEN_TIPOS: TipoOperacion[] = [
 
 export const MOTIVOS: Record<MotivoBloqueo, { etiqueta: string; ayuda: string; icono: IconName }> = {
   DIFERENCIA_FISICA_PAPEL: {
-    etiqueta: 'Sobra o falta mercadería vs. papel',
-    ayuda: 'Avisar a Liz y Manila para gestionar diferencia en WMS',
+    etiqueta: 'Falta o sobra mercadería',
+    ayuda: 'La cantidad que llegó no coincide con el remito o papel',
     icono: 'alerta',
   },
   FALTA_CAJA_INSUMO: {
-    etiqueta: 'Bulto dañado o sin etiqueta identificatoria (1/N)',
-    ayuda: 'Caja golpeada o falta número de paquete',
+    etiqueta: 'Caja dañada o sin etiqueta',
+    ayuda: 'El paquete vino roto, golpeado o le falta el rótulo',
     icono: 'caja',
   },
   ESPERANDO_PACKAGING: {
-    etiqueta: 'Ubicación AMU / PKC ocupada físicamente',
-    ayuda: 'La posición impresa en la hoja WMS no tiene espacio libre',
+    etiqueta: 'Estantería ocupada',
+    ayuda: 'El lugar asignado para guardar ya tiene mercadería',
     icono: 'rack',
   },
   CONSULTA_LIDER: {
-    etiqueta: 'Consulta con Liz o Manila en piso',
-    ayuda: 'Necesito validación o firma antes de continuar',
+    etiqueta: 'Necesito consultar con supervisión',
+    ayuda: 'Se necesita una firma o indicación antes de continuar',
     icono: 'mensaje',
   },
   FALTA_SENSOR: {
-    etiqueta: 'Falta insumo de palletizado (ROCHXXXX / film)',
-    ayuda: 'Se requiere reposición de elementos en el sector',
+    etiqueta: 'Faltan insumos o materiales',
+    ayuda: 'Falta film, cinta, etiquetas o insumos en el sector',
     icono: 'atencion',
   },
 };
@@ -262,16 +262,16 @@ export const ORDEN_MOTIVOS: MotivoBloqueo[] = [
 ];
 
 export const PRIORIDADES: Record<PrioridadTarea, { etiqueta: string }> = {
-  CADENA_FRIO_CRITICA: { etiqueta: 'Cámara PKC (Par)' },
-  URGENTE_DIA: { etiqueta: 'Prioridad del día' },
-  ESTANDAR: { etiqueta: 'Afuera AMU (Impar)' },
+  CADENA_FRIO_CRITICA: { etiqueta: 'Urgente: Frío (2° a 8°)' },
+  URGENTE_DIA: { etiqueta: 'Prioridad alta para hoy' },
+  ESTANDAR: { etiqueta: 'Normal (Almacén seco)' },
 };
 
 export const RECURSOS_NUBE = [
-  { id: 'n1', titulo: 'Planilla Recepción y Verificación (Caja 1/N)', proveedor: 'OneDrive', url: 'https://onedrive.live.com/?id=ATL-ROCHE-INBOUND' },
-  { id: 'n2', titulo: 'Mapa de Ubicaciones AMU (Impar) y PKC (Par)', proveedor: 'OneDrive', url: 'https://onedrive.live.com/?id=ATL-ROCHE-PALLETS' },
-  { id: 'n3', titulo: 'Packing Lists y Legajos de Despacho', proveedor: 'Google Drive', url: 'https://drive.google.com/drive/folders/ATL-ROCHE-LEGAJOS' },
-  { id: 'n4', titulo: 'Registro de Data Loggers WMS (Manila)', proveedor: 'OneDrive', url: 'https://onedrive.live.com/?id=ATL-DATALOGGERS' },
+  { id: 'n1', titulo: 'Planilla de Control de Entrada y Conteo', proveedor: 'OneDrive', url: 'https://onedrive.live.com/?id=ATL-ROCHE-INBOUND' },
+  { id: 'n2', titulo: 'Mapa de Estanterías y Ubicaciones', proveedor: 'OneDrive', url: 'https://onedrive.live.com/?id=ATL-ROCHE-PALLETS' },
+  { id: 'n3', titulo: 'Remitos y Pedidos del Día', proveedor: 'Google Drive', url: 'https://drive.google.com/drive/folders/ATL-ROCHE-LEGAJOS' },
+  { id: 'n4', titulo: 'Control de Sensores de Temperatura', proveedor: 'OneDrive', url: 'https://onedrive.live.com/?id=ATL-DATALOGGERS' },
 ];
 
 // ============================================================================
@@ -279,15 +279,15 @@ export const RECURSOS_NUBE = [
 // ============================================================================
 
 export const MIEMBROS_SEED: MiembroEquipo[] = [
-  { id: 'usr-manila', nombre: 'Manila', rol: 'LIDER_EQUIPO', zonaActual: 'RECEPCION_INBOUND', disponible: true, iniciales: 'MA', puesto: 'Encargada WMS y Documentos' },
-  { id: 'usr-liz', nombre: 'Liz', rol: 'COLIDER_PISO', zonaActual: 'ALMACEN_GENERAL', disponible: true, iniciales: 'LZ', puesto: 'Líder de Equipo en Piso' },
-  { id: 'usr-bruno', nombre: 'Bruno', rol: 'OPERADOR_ROCHE', zonaActual: 'DESPACHO_OUTBOUND', disponible: false, iniciales: 'BR', puesto: 'Operador en Piso' },
-  { id: 'usr-alex', nombre: 'Alex', rol: 'OPERADOR_ROCHE', zonaActual: 'ALMACEN_GENERAL', disponible: false, iniciales: 'AX', puesto: 'Operador en Piso' },
-  { id: 'usr-jorge', nombre: 'Jorge', rol: 'OPERADOR_ROCHE', zonaActual: 'ZONA_PACKAGING', disponible: false, iniciales: 'JG', puesto: 'Operador en Piso' },
-  { id: 'usr-matias', nombre: 'Matías', rol: 'OPERADOR_ROCHE', zonaActual: 'CAMARA_FRIO', disponible: false, iniciales: 'MT', puesto: 'Operador en Piso' },
-  { id: 'usr-franco', nombre: 'Franco', rol: 'OPERADOR_ROCHE', zonaActual: 'CAMARA_FRIO', disponible: false, iniciales: 'FR', puesto: 'Operador en Piso' },
-  { id: 'usr-nestor', nombre: 'Néstor', rol: 'OPERADOR_ROCHE', zonaActual: 'RECEPCION_INBOUND', disponible: false, iniciales: 'NS', puesto: 'Operador en Piso' },
-  { id: 'usr-fernando', nombre: 'Fernando', rol: 'OPERADOR_ROCHE', zonaActual: 'DESPACHO_OUTBOUND', disponible: false, iniciales: 'FE', puesto: 'Operador en Piso' },
+  { id: 'usr-manila', nombre: 'Manila', rol: 'LIDER_EQUIPO', zonaActual: 'RECEPCION_INBOUND', disponible: true, iniciales: 'MA', puesto: 'Supervisión y Control' },
+  { id: 'usr-liz', nombre: 'Liz', rol: 'COLIDER_PISO', zonaActual: 'ALMACEN_GENERAL', disponible: true, iniciales: 'LZ', puesto: 'Coordinación de Equipo' },
+  { id: 'usr-bruno', nombre: 'Bruno', rol: 'OPERADOR_ROCHE', zonaActual: 'DESPACHO_OUTBOUND', disponible: false, iniciales: 'BR', puesto: 'Operador de Equipo' },
+  { id: 'usr-alex', nombre: 'Alex', rol: 'OPERADOR_ROCHE', zonaActual: 'ALMACEN_GENERAL', disponible: false, iniciales: 'AX', puesto: 'Operador de Equipo' },
+  { id: 'usr-jorge', nombre: 'Jorge', rol: 'OPERADOR_ROCHE', zonaActual: 'ZONA_PACKAGING', disponible: false, iniciales: 'JG', puesto: 'Operador de Equipo' },
+  { id: 'usr-matias', nombre: 'Matías', rol: 'OPERADOR_ROCHE', zonaActual: 'CAMARA_FRIO', disponible: false, iniciales: 'MT', puesto: 'Operador de Equipo' },
+  { id: 'usr-franco', nombre: 'Franco', rol: 'OPERADOR_ROCHE', zonaActual: 'CAMARA_FRIO', disponible: false, iniciales: 'FR', puesto: 'Operador de Equipo' },
+  { id: 'usr-nestor', nombre: 'Néstor', rol: 'OPERADOR_ROCHE', zonaActual: 'RECEPCION_INBOUND', disponible: false, iniciales: 'NS', puesto: 'Operador de Equipo' },
+  { id: 'usr-fernando', nombre: 'Fernando', rol: 'OPERADOR_ROCHE', zonaActual: 'DESPACHO_OUTBOUND', disponible: false, iniciales: 'FE', puesto: 'Operador de Equipo' },
 ];
 
 const MIN = 60_000;
