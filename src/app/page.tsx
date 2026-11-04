@@ -13,6 +13,7 @@ import {
   ModalNube,
   ModalReporteOsvaldo,
 } from '@/components/ModalesSitto';
+import { ToastNotificacion } from '@/components/common/ToastNotificacion';
 import { SittoLogo } from '@/components/brand/SittoLogo';
 
 export default function SittoOpsApp() {
@@ -119,8 +120,8 @@ export default function SittoOpsApp() {
           onOpenReporteOsvaldo={() => setModalOsvaldo(true)}
         />
 
-        {/* 3. CONTENIDO PRINCIPAL ADAPTABLE (Aprovecha todo el ancho de monitores grandes con más aire) */}
-        <main className="flex-1 max-w-[1440px] w-full min-w-0 mx-auto px-4 sm:px-6 lg:px-9 xl:px-12 pt-5 sm:pt-7 pb-28 lg:pb-14">
+        {/* 3. CONTENIDO PRINCIPAL ADAPTABLE: Zonas seguras para evitar colisiones con Notch y Barra Inferior */}
+        <main className="flex-1 max-w-[1440px] w-full min-w-0 mx-auto px-4 sm:px-6 lg:px-9 xl:px-12 pt-4 sm:pt-6 lg:pt-8 pb-32 sm:pb-36 lg:pb-14">
           {vista === 'TORRE' && (
             <TorreControlView
               onOpenNuevaTarea={() => setModalNuevaTarea(true)}
@@ -144,6 +145,7 @@ export default function SittoOpsApp() {
         abierto={modalOsvaldo}
         onClose={() => setModalOsvaldo(false)}
       />
+      <ToastNotificacion />
     </div>
   );
 }

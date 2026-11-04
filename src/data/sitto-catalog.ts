@@ -279,8 +279,8 @@ export const RECURSOS_NUBE = [
 // ============================================================================
 
 export const MIEMBROS_SEED: MiembroEquipo[] = [
-  { id: 'usr-manila', nombre: 'Manila', rol: 'LIDER_EQUIPO', zonaActual: 'RECEPCION_INBOUND', disponible: true, iniciales: 'MA', puesto: 'Supervisión y Control' },
-  { id: 'usr-liz', nombre: 'Liz', rol: 'COLIDER_PISO', zonaActual: 'ALMACEN_GENERAL', disponible: true, iniciales: 'LZ', puesto: 'Coordinación de Equipo' },
+  { id: 'usr-manila', nombre: 'Manila Álvarez', rol: 'LIDER_EQUIPO', zonaActual: 'RECEPCION_INBOUND', disponible: true, iniciales: 'MA', puesto: 'Jefa de Equipo Roche (WMS & PDT)' },
+  { id: 'usr-liz', nombre: 'Liz', rol: 'COLIDER_PISO', zonaActual: 'ALMACEN_GENERAL', disponible: true, iniciales: 'LZ', puesto: 'Líder de Equipo (Intermediaria Piso)' },
   { id: 'usr-bruno', nombre: 'Bruno', rol: 'OPERADOR_ROCHE', zonaActual: 'DESPACHO_OUTBOUND', disponible: false, iniciales: 'BR', puesto: 'Operador de Equipo' },
   { id: 'usr-alex', nombre: 'Alex', rol: 'OPERADOR_ROCHE', zonaActual: 'ALMACEN_GENERAL', disponible: false, iniciales: 'AX', puesto: 'Operador de Equipo' },
   { id: 'usr-jorge', nombre: 'Jorge', rol: 'OPERADOR_ROCHE', zonaActual: 'ZONA_PACKAGING', disponible: false, iniciales: 'JG', puesto: 'Operador de Equipo' },

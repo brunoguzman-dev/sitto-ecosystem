@@ -57,7 +57,17 @@ const ETIQUETA_EVENTO: Record<string, { label: string; badgeBg: string; badgeTex
     badgeText: 'text-[#1F7A4C]',
   },
   ASIGNACION: {
-    label: 'Asignación de tarea WMS',
+    label: 'Asignación de tarea WMS / PDT',
+    badgeBg: 'bg-[#EFECE6] border-[#E4E2DD]',
+    badgeText: 'text-tinta',
+  },
+  CUSTODIA_PACKAGING: {
+    label: 'Custodia Packaging Roche',
+    badgeBg: 'bg-[#ECF4CE] border-[#D8E99D]',
+    badgeText: 'text-[#243016]',
+  },
+  PAUSA_JORNADA: {
+    label: 'Estado de Jornada (07:30–16:30)',
     badgeBg: 'bg-[#EFECE6] border-[#E4E2DD]',
     badgeText: 'text-tinta',
   },

@@ -19,9 +19,24 @@ export type DispositivoInstalacion = 'CELULAR' | 'TABLET' | 'COMPUTADORA';
 /**
  * Función global para abrir el Centro de Descarga e Instalación de la App
  * desde cualquier componente (Sidebar, Header, etc.).
+ * Si el navegador soporta instalación directa nativa, dispara el prompt con 1 solo toque.
  */
 export function abrirInstaladorApp() {
   if (typeof window !== 'undefined') {
+    const promptEvent = (window as any).__sittoInstallPrompt;
+    if (promptEvent && typeof promptEvent.prompt === 'function') {
+      promptEvent
+        .prompt()
+        .then((res: any) => {
+          if (res && res.outcome === 'accepted') {
+            (window as any).__sittoInstallPrompt = null;
+          }
+        })
+        .catch(() => {
+          window.dispatchEvent(new CustomEvent('sitto:open-install'));
+        });
+      return;
+    }
     window.dispatchEvent(new CustomEvent('sitto:open-install'));
   }
 }
@@ -254,7 +269,7 @@ export function PwaRegistrar() {
           className="fixed bottom-[76px] md:bottom-4 left-1/2 -translate-x-1/2 z-40 max-w-md w-[92%] sm:w-auto px-4 py-2.5 rounded-[12px] bg-[#0E1210] border border-[#243016] text-white shadow-xl flex items-center justify-between gap-3 animate-fade-up"
         >
           <div className="flex items-center gap-2.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#B4D927] animate-pulse shrink-0" />
+            <span className="w-2.5 h-2.5 rounded-full bg-[#B4D927] shrink-0" />
             <p className="text-[12px] sm:text-[13px] font-medium leading-tight">
               <span className="font-bold text-[#B4D927]">
                 Modo Cámara de Frío (Sin señal):
@@ -271,7 +286,7 @@ export function PwaRegistrar() {
       {/* 3. Modal / Centro de Descarga e Instalación Multiplataforma */}
       {modalAbierto && (
         <div
-          className="fixed inset-0 z-50 bg-[#0E1210]/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
+          className="fixed inset-0 z-50 bg-[#0E1210]/75 flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-pwa-install-title"

@@ -13,7 +13,9 @@ import {
 import {
   minutosBloqueoActivo,
   minutosTarea,
+  ordenarTareasPorPrioridad,
   siguienteEtapaOperativa,
+  sugerirOperadoresParaTarea,
   tareaActivaDeOperador,
 } from '@/lib/ops-logic';
 import { TareaOperativa, ZonaId } from '@/types/sitto-ops';
@@ -58,6 +60,9 @@ type FiltroProceso =
 export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
   const {
     liderId,
+    setLider,
+    sesionJornada,
+    cambiarEstadoJornada,
     miembros,
     tareas,
     iniciarTarea,
@@ -117,13 +122,19 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
     return true;
   });
 
-  // Columnas estilo Jira / Kanban
-  const colPorIniciar = tareasFiltradas.filter((t) => t.estado === 'PENDIENTE');
-  const colEnCurso = tareasFiltradas.filter(
-    (t) => t.estado === 'EN_EJECUCION' || t.estado === 'EN_PACKAGING'
+  // Columnas estilo Jira / Kanban (ordenadas automáticamente por prioridad farmacéutica + llegada FIFO)
+  const colPorIniciar = ordenarTareasPorPrioridad(
+    tareasFiltradas.filter((t) => t.estado === 'PENDIENTE')
   );
-  const colAcopioYAviso = tareasFiltradas.filter(
-    (t) => t.estado === 'BLOQUEADA' || t.estado === 'EN_ACOPIO'
+  const colEnCurso = ordenarTareasPorPrioridad(
+    tareasFiltradas.filter(
+      (t) => t.estado === 'EN_EJECUCION' || t.estado === 'EN_PACKAGING'
+    )
+  );
+  const colAcopioYAviso = ordenarTareasPorPrioridad(
+    tareasFiltradas.filter(
+      (t) => t.estado === 'BLOQUEADA' || t.estado === 'EN_ACOPIO'
+    )
   );
   const colCompletadas = tareasFiltradas.filter((t) => t.estado === 'COMPLETADA');
 
@@ -168,36 +179,34 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
             : 'bg-white border border-[#E4E2DD] hover:border-[#CFCBC2] shadow-2xs'
         }`}
       >
-        {/* Cabecera del Ticket: Documento limpio sin estado redundante */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <h4 className="text-[13px] sm:text-[14px] font-bold text-tinta tracking-tight truncate">
+        {/* Cabecera del Ticket: Título 100% visible sin truncar y telemetría compacta de alto contraste */}
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <h4 className="text-[14px] sm:text-[15px] font-bold text-tinta tracking-tight leading-snug">
               {t.codigoDocumentoFisico}
             </h4>
           </div>
 
-          {/* Solo mostramos telemetría temporal o alerta, con alto contraste y sin repetir el estado que ya indica la columna */}
+          {/* Telemetría compacta sin repetir el estado que ya indica la columna */}
           {esBloqueada ? (
-            <span className="px-2 py-0.5 rounded-[5px] text-[10px] font-bold tabular-nums shrink-0 bg-[#0E1210] text-[#FF5C5C] border border-[#7A1C1C]">
-              Necesita ayuda ({minutosBloqueoActivo(t)} min)
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] text-[10.5px] font-bold tabular-nums shrink-0 bg-[#B42318] text-white shadow-2xs">
+              <span>⚠️</span>
+              <span>{minutosBloqueoActivo(t)} min</span>
             </span>
           ) : esEnAcopio ? (
-            <span className="px-2 py-0.5 rounded-[5px] text-[10px] font-semibold tabular-nums shrink-0 bg-[#EFECE6] text-stone-700 border border-[#E4E2DD]">
+            <span className="px-2 py-0.5 rounded-[5px] text-[10.5px] font-bold tabular-nums shrink-0 bg-[#EFECE6] text-stone-700 border border-[#E4E2DD]">
               Acopio
             </span>
           ) : t.estado === 'EN_EJECUCION' ? (
-            <span className="px-2 py-0.5 rounded-[5px] text-[10px] font-bold tabular-nums shrink-0 bg-[#0E1210] text-[#B4D927] border border-[#1F2421]">
-              En curso ({mins} min)
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] text-[10.5px] font-bold tabular-nums shrink-0 bg-[#0E1210] text-[#B4D927]">
+              <span>⏱</span>
+              <span>{mins} min</span>
             </span>
           ) : esCompletada ? (
-            <span className="px-2 py-0.5 rounded-[5px] text-[10px] font-bold tabular-nums shrink-0 bg-[#0E1210] text-[#B4D927] border border-[#1F2421]">
-              Terminada
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] text-[10.5px] font-bold tabular-nums shrink-0 bg-[#ECF4CE] text-[#243016] border border-[#8FB31A]">
+              ✓ Listo
             </span>
-          ) : (
-            <span className="px-2 py-0.5 rounded-[5px] text-[10px] font-semibold tabular-nums shrink-0 bg-[#EFECE6] text-stone-700 border border-[#E4E2DD]">
-              Por iniciar
-            </span>
-          )}
+          ) : null}
         </div>
 
         {/* Proceso y Descripción */}
@@ -233,84 +242,92 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
           </span>
         </div>
 
-        {/* Si tiene un problema o desvío, mostrar aviso de ayuda con 1-Tap Auto-Destrabe optimizado */}
+        {/* Aviso de problema / Solicitud de ayuda: Diseño compacto 1-Tap con alto contraste */}
         {esBloqueada && (
-          <div className="p-3 rounded-[12px] bg-[#FEF3F2] border border-[#FDA29B] space-y-2.5 shadow-2xs overflow-hidden">
-            <div className="flex items-center justify-between gap-1.5 pb-1 border-b border-[#FDA29B]/40 min-w-0">
-              <div className="flex items-center gap-1.5 text-[#B42318] text-[11px] font-bold min-w-0 flex-1">
+          <div className="p-3 rounded-[10px] bg-[#FEE4E2] border border-[#FDA29B] space-y-2 shadow-2xs">
+            {/* Cabecera del aviso */}
+            <div className="flex items-center justify-between gap-2 pb-1 border-b border-[#FECDCA]">
+              <div className="flex items-center gap-1.5 text-[#B42318] text-[11px] font-bold min-w-0">
                 <SittoIcon name="alerta" className="w-3.5 h-3.5 text-[#B42318] shrink-0" />
-                <span
-                  className="truncate"
-                  title={t.motivoBloqueo ? MOTIVOS[t.motivoBloqueo].etiqueta : 'Bloqueo Reportado'}
-                >
-                  {t.motivoBloqueo
-                    ? MOTIVOS[t.motivoBloqueo].etiqueta
-                    : 'Bloqueo Reportado'}
+                <span className="truncate">
+                  {t.motivoBloqueo ? MOTIVOS[t.motivoBloqueo].etiqueta : 'Problema avisado'}
                 </span>
               </div>
-              <span className="text-[9px] font-bold text-[#B42318] uppercase tracking-wider px-1.5 py-0.5 rounded-[4px] bg-[#FEE4E2] border border-[#FDA29B] shrink-0 whitespace-nowrap">
-                1-Tap
+              <span className="text-[10px] font-bold text-[#B42318] px-1.5 py-0.5 rounded-[4px] bg-white border border-[#FDA29B] shrink-0">
+                Aviso
               </span>
             </div>
 
-            {/* Mensaje de observación con contenedor blanco para máxima legibilidad y contraste */}
-            <div className="bg-white rounded-[8px] p-2.5 border border-[#FDA29B]/70 border-l-[3px] border-l-[#B42318] shadow-2xs">
-              <p className="text-[12px] font-medium text-tinta leading-relaxed break-words">
-                {t.detalleBloqueo || 'Revisar diferencias de mercadería física vs. papel.'}
+            {/* Mensaje de observación reportado desde el piso */}
+            <div className="bg-white rounded-[7px] p-2 border border-[#FECDCA] border-l-[3px] border-l-[#B42318]">
+              <p className="text-[12px] font-medium text-tinta leading-snug">
+                {t.detalleBloqueo || 'Diferencia o bloqueo físico reportado por el operador.'}
               </p>
             </div>
 
-            {/* Chips de resolución operativa preestablecida (Poka-Yoke de supervisión) */}
-            <div className="space-y-1">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-stone-500 block">
-                Solución rápida recomendada:
-              </span>
-              <div className="space-y-1.5">
-                {(
-                  SUGERENCIAS_DESTRABE[t.motivoBloqueo || 'CONSULTA_LIDER'] ||
-                  SUGERENCIAS_DESTRABE.CONSULTA_LIDER
-                ).map((sug) => (
-                  <button
-                    key={sug}
-                    type="button"
-                    onClick={() => destrabarTarea(t.id, sug)}
-                    className="w-full text-left px-2.5 py-1.5 rounded-[6px] bg-white hover:bg-[#FEE4E2] border border-[#FDA29B] text-[11px] font-semibold text-[#B42318] transition-colors cursor-pointer flex items-start gap-1.5 shadow-2xs group leading-tight"
-                    title={`Aplicar: ${sug}`}
-                  >
-                    <span className="text-[#B42318] font-bold shrink-0 mt-0.5">✓</span>
-                    <span className="break-words line-clamp-2 text-stone-800 group-hover:text-[#B42318] flex-1">
-                      {sug}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
+            {/* Acción de destrabe 1-Tap directo */}
+            <div className="space-y-1.5 pt-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const primeraSugerencia =
+                    (SUGERENCIAS_DESTRABE[t.motivoBloqueo || 'CONSULTA_LIDER'] || [])[0] ||
+                    'Revisado y aprobado por supervisión';
+                  destrabarTarea(t.id, primeraSugerencia);
+                }}
+                className="w-full min-h-[34px] px-3 py-1.5 rounded-[7px] bg-[#B42318] hover:bg-[#911d13] text-white text-[11.5px] font-bold cursor-pointer flex items-center justify-center gap-1.5 transition-colors shadow-2xs"
+                title="Destrabar en 1 toque aplicando la solución recomendada"
+              >
+                <SittoIcon name="confirmar" className="w-3.5 h-3.5 text-white" />
+                <span>⚡ Auto-destrabar (1-Tap)</span>
+              </button>
 
-            <div className="pt-0.5">
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5">
-                <input
-                  type="text"
-                  value={notaDestrabe[t.id] ?? ''}
-                  onChange={(e) =>
-                    setNotaDestrabe((p) => ({ ...p, [t.id]: e.target.value }))
-                  }
-                  placeholder="Escribir indicación..."
-                  className="min-w-0 flex-1 min-h-[32px] px-2.5 rounded-[6px] bg-white border border-[#E4E2DD] text-[11px] text-tinta placeholder:text-stone-400 focus:outline-none focus:border-[#B42318]"
-                />
-                <button
-                  type="button"
-                  onClick={() =>
-                    destrabarTarea(
-                      t.id,
-                      notaDestrabe[t.id] || 'Revisado y resuelto por supervisión'
-                    )
-                  }
-                  className="min-h-[32px] px-3 rounded-[6px] bg-[#B42318] hover:bg-[#911d13] text-white text-[11px] font-bold cursor-pointer inline-flex items-center justify-center gap-1 transition-colors shrink-0 shadow-2xs whitespace-nowrap"
-                >
-                  <SittoIcon name="confirmar" className="w-3 h-3 text-white" />
-                  <span>Destrabar</span>
-                </button>
-              </div>
+              {/* Acordeón para opciones avanzadas o mensaje personalizado */}
+              <details className="text-[11px] group">
+                <summary className="text-[#B42318] hover:underline font-semibold cursor-pointer py-0.5 flex items-center gap-1 select-none">
+                  <span>Más opciones de resolución</span>
+                  <SittoIcon name="abajo" className="w-3 h-3 group-open:rotate-180 transition-transform" />
+                </summary>
+                <div className="mt-2 space-y-1.5 pt-1 border-t border-[#FECDCA]">
+                  {(
+                    SUGERENCIAS_DESTRABE[t.motivoBloqueo || 'CONSULTA_LIDER'] ||
+                    SUGERENCIAS_DESTRABE.CONSULTA_LIDER
+                  ).map((sug) => (
+                    <button
+                      key={sug}
+                      type="button"
+                      onClick={() => destrabarTarea(t.id, sug)}
+                      className="w-full text-left px-2 py-1.5 rounded-[6px] bg-white hover:bg-[#FEE4E2] border border-[#FDA29B] text-[11px] font-semibold text-tinta hover:text-[#B42318] transition-colors cursor-pointer flex items-center justify-between gap-1 shadow-2xs"
+                    >
+                      <span className="truncate">{sug}</span>
+                      <span className="text-[#B42318] font-bold shrink-0">Aplicar</span>
+                    </button>
+                  ))}
+                  <div className="flex items-center gap-1.5 pt-1">
+                    <input
+                      type="text"
+                      value={notaDestrabe[t.id] ?? ''}
+                      onChange={(e) =>
+                        setNotaDestrabe((p) => ({ ...p, [t.id]: e.target.value }))
+                      }
+                      placeholder="Indicación personalizada..."
+                      className="min-w-0 flex-1 min-h-[30px] px-2 rounded-[6px] bg-white border border-[#E4E2DD] text-[11px] text-tinta placeholder:text-stone-400 focus:outline-none focus:border-[#B42318]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        destrabarTarea(
+                          t.id,
+                          notaDestrabe[t.id] || 'Revisado y resuelto por supervisión'
+                        )
+                      }
+                      className="min-h-[30px] px-2.5 rounded-[6px] bg-[#0E1210] hover:bg-[#243016] text-white text-[11px] font-bold cursor-pointer shrink-0"
+                    >
+                      Enviar
+                    </button>
+                  </div>
+                </div>
+              </details>
             </div>
           </div>
         )}
@@ -382,14 +399,15 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
           </div>
         </div>
 
-        {/* Selector rápido de operador si se hizo clic en el responsable */}
+        {/* Selector rápido de operador sugerido (Liz / Manila: 1° Libre en zona, 2° Libre, 3° Ocupado) */}
         {reasignando && (
           <div className="p-2.5 rounded-[10px] bg-[#EFECE6] border border-[#E4E2DD] space-y-2">
             <span className="eyebrow text-stone-600 block">
-              ASIGNAR A UNA PERSONA
+              ASIGNAR OPERADOR (SUGERENCIA DE MICRO-EQUIPO)
             </span>
-            <div className="flex flex-wrap gap-1">
-              {operadores.map((op) => {
+            <div className="flex flex-wrap gap-1.5">
+              {sugerirOperadoresParaTarea(t, miembros, tareas).map((sug) => {
+                const op = sug.operador;
                 const activo = t.asignadoAIds.includes(op.id);
                 return (
                   <button
@@ -398,13 +416,20 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
                     onClick={() =>
                       toggleOperadorEnTarea(t.id, op.id, t.asignadoAIds)
                     }
-                    className={`px-2 py-1 rounded-[6px] text-[11px] font-semibold cursor-pointer border ${
+                    className={`px-2 py-1 rounded-[6px] text-[11px] font-semibold cursor-pointer border inline-flex items-center gap-1.5 ${
                       activo
                         ? 'bg-[#0E1210] text-white border-[#0E1210]'
-                        : 'bg-white text-tinta border-[#E4E2DD] hover:border-[#CFCBC2]'
+                        : sug.recomendado
+                        ? 'bg-[#ECF4CE] text-[#243016] border-[#D8E99D] hover:bg-[#D8E99D]/60'
+                        : sug.disponible
+                        ? 'bg-white text-tinta border-[#E4E2DD] hover:border-[#CFCBC2]'
+                        : 'bg-stone-100 text-stone-500 border-[#E4E2DD]'
                     }`}
                   >
-                    {op.nombre}
+                    <span>{op.nombre}</span>
+                    <span className="text-[9.5px] opacity-80 font-medium">
+                      · {sug.etiquetaEstado}
+                    </span>
                   </button>
                 );
               })}
@@ -426,7 +451,7 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
             Tablero de Tareas y Equipo
           </h1>
           <p className="text-[13px] text-stone-600">
-            Seguimiento simple y en tiempo real de tareas, ubicaciones y personas de tu equipo.
+            ATL Logística S.A. · Equipo Roche Diagnostics · Flujo continuo por demanda farmacéutica (07:30 a 16:30).
           </p>
         </div>
 
@@ -441,6 +466,84 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
           </button>
         </div>
       </header>
+
+      {/* ====================================================================
+          BARRA DE SESIÓN DE JORNADA (07:30 A 16:30) Y CADENA DE MANDO ROCHE
+         ==================================================================== */}
+      <section className="rounded-card bg-white border border-[#E4E2DD] p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 shadow-2xs">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="eyebrow text-stone-500 mr-1">CADENA DE MANDO:</span>
+          <button
+            type="button"
+            onClick={() => setLider('usr-manila')}
+            className={`px-3 py-1.5 rounded-[8px] text-[11.5px] font-semibold border transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+              liderId === 'usr-manila'
+                ? 'bg-[#0E1210] text-white border-[#0E1210]'
+                : 'bg-[#EFECE6] text-tinta border-[#E4E2DD] hover:bg-[#E4E2DD]'
+            }`}
+            title="Jefa de Equipo Roche: Documentación, asignación en PDT y gestión de WMS"
+          >
+            <span className="w-4 h-4 rounded-[4px] bg-[#B4D927] text-[#0E1210] text-[9px] font-bold flex items-center justify-center">
+              MA
+            </span>
+            <span>Manila Álvarez · Jefa de Equipo (WMS / PDT)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setLider('usr-liz')}
+            className={`px-3 py-1.5 rounded-[8px] text-[11.5px] font-semibold border transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+              liderId === 'usr-liz'
+                ? 'bg-[#0E1210] text-white border-[#0E1210]'
+                : 'bg-[#EFECE6] text-tinta border-[#E4E2DD] hover:bg-[#E4E2DD]'
+            }`}
+            title="Líder de Equipo: Intermediaria y coordinación directa de mano de obra en piso"
+          >
+            <span className="w-4 h-4 rounded-[4px] bg-[#ECF4CE] text-[#243016] text-[9px] font-bold flex items-center justify-center">
+              LZ
+            </span>
+            <span>Liz · Líder de Equipo (Piso)</span>
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] font-semibold text-stone-500 mr-1">
+            Jornada 07:30–16:30:
+          </span>
+          {(
+            [
+              {
+                id: 'OPERACION_CONTINUA',
+                label: 'Flujo continuo activo',
+              },
+              {
+                id: 'PAUSA_DESAYUNO',
+                label: 'Desayuno ~08:30 (15m)',
+              },
+              {
+                id: 'PAUSA_ALMUERZO',
+                label: 'Almuerzo (45–60m)',
+              },
+            ] as const
+          ).map((est) => {
+            const activo = sesionJornada?.estado === est.id;
+            return (
+              <button
+                key={est.id}
+                type="button"
+                onClick={() => cambiarEstadoJornada(est.id)}
+                className={`px-2.5 py-1 rounded-[7px] text-[11px] font-semibold border transition-colors cursor-pointer ${
+                  activo
+                    ? 'bg-[#ECF4CE] text-[#243016] border-[#6E8B14]'
+                    : 'bg-[#F6F5F0] text-stone-600 border-[#E4E2DD] hover:text-tinta'
+                }`}
+              >
+                {est.label}
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
       {/* ====================================================================
           FILA SUPERIOR BENTO GRID: 3 MÓDULOS DE ALTA DENSIDAD OPERATIVA
@@ -600,7 +703,7 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
                   className={`px-1.5 py-0.5 rounded-[5px] text-[10px] font-sans font-bold tabular-nums shrink-0 ${
                     filtroSoloBloqueadas
                       ? 'bg-white text-[#B42318]'
-                      : 'bg-white/80 text-[#B42318]'
+                      : 'bg-white text-[#B42318]'
                   }`}
                 >
                   {filtroSoloBloqueadas
@@ -785,7 +888,7 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
       )}
 
       {/* ====================================================================
-          VISTA 1: TABLERO DE TAREAS BENTO (4 COLUMNAS SÓLIDAS STONE 100 CON MÁS AIRE)
+          VISTA 1: TABLERO DE TAREAS BENTO (4 COLUMNAS ESTANDARIZADAS CON MÁS AIRE)
          ==================================================================== */}
       {subVista === 'TABLERO_TAREAS' && (
         <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 xl:gap-5 items-start">
@@ -793,7 +896,7 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
           <div className="rounded-card bg-[#EFECE6] border border-[#E4E2DD] p-4 sm:p-4.5 space-y-3.5">
             <div className="flex items-center justify-between px-1">
               <h2 className="eyebrow text-stone-700 font-bold tracking-wider">POR HACER</h2>
-              <span className="px-2 py-0.5 rounded-[5px] bg-white border border-[#E4E2DD] text-stone-900 font-bold text-[11px] tabular-nums shadow-2xs">
+              <span className="min-w-[22px] h-5 px-1.5 rounded-[5px] bg-white border border-[#E4E2DD] text-stone-800 font-bold text-[11px] tabular-nums flex items-center justify-center shadow-2xs">
                 {colPorIniciar.length}
               </span>
             </div>
@@ -811,11 +914,11 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
             </div>
           </div>
 
-          {/* Columna 2: EN CURSO AHORA */}
+          {/* Columna 2: EN CURSO */}
           <div className="rounded-card bg-[#EFECE6] border border-[#E4E2DD] p-4 sm:p-4.5 space-y-3.5">
             <div className="flex items-center justify-between px-1">
-              <h2 className="eyebrow text-[#243016] font-bold tracking-wider">EN CURSO</h2>
-              <span className="px-2 py-0.5 rounded-[5px] bg-[#0E1210] border border-[#1F2421] text-white font-bold text-[11px] tabular-nums shadow-2xs">
+              <h2 className="eyebrow text-stone-700 font-bold tracking-wider">EN CURSO</h2>
+              <span className="min-w-[22px] h-5 px-1.5 rounded-[5px] bg-[#0E1210] text-[#B4D927] font-bold text-[11px] tabular-nums flex items-center justify-center shadow-2xs">
                 {colEnCurso.length}
               </span>
             </div>
@@ -833,11 +936,17 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
             </div>
           </div>
 
-          {/* Columna 3: EN ESPERA O CON AVISO */}
+          {/* Columna 3: EN ESPERA */}
           <div className="rounded-card bg-[#EFECE6] border border-[#E4E2DD] p-4 sm:p-4.5 space-y-3.5">
             <div className="flex items-center justify-between px-1">
-              <h2 className="eyebrow text-[#7A1C1C] font-bold tracking-wider">EN ESPERA O CON AVISO</h2>
-              <span className="px-2 py-0.5 rounded-[5px] bg-[#0E1210] border border-[#7A1C1C] text-[#FF5C5C] font-bold text-[11px] tabular-nums shadow-2xs">
+              <h2 className="eyebrow text-stone-700 font-bold tracking-wider">EN ESPERA</h2>
+              <span
+                className={`min-w-[22px] h-5 px-1.5 rounded-[5px] font-bold text-[11px] tabular-nums flex items-center justify-center shadow-2xs ${
+                  colAcopioYAviso.length > 0
+                    ? 'bg-[#B42318] text-white'
+                    : 'bg-white border border-[#E4E2DD] text-stone-700'
+                }`}
+              >
                 {colAcopioYAviso.length}
               </span>
             </div>
@@ -855,11 +964,11 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
             </div>
           </div>
 
-          {/* Columna 4: COMPLETADAS */}
+          {/* Columna 4: TERMINADAS */}
           <div className="rounded-card bg-[#EFECE6] border border-[#E4E2DD] p-4 sm:p-4.5 space-y-3.5">
             <div className="flex items-center justify-between px-1">
-              <h2 className="eyebrow text-[#1F5C3B] font-bold tracking-wider">TERMINADAS</h2>
-              <span className="px-2 py-0.5 rounded-[5px] bg-[#0E1210] border border-[#1F2421] text-[#B4D927] font-bold text-[11px] tabular-nums shadow-2xs">
+              <h2 className="eyebrow text-stone-700 font-bold tracking-wider">TERMINADAS</h2>
+              <span className="min-w-[22px] h-5 px-1.5 rounded-[5px] bg-[#0E1210] text-[#B4D927] font-bold text-[11px] tabular-nums flex items-center justify-center shadow-2xs">
                 {colCompletadas.length}
               </span>
             </div>
@@ -1055,17 +1164,17 @@ export function TorreControlView({ onOpenNuevaTarea }: TorreControlViewProps) {
                             onChange={(e) =>
                               cambiarZonaOperador(op.id, e.target.value as ZonaId)
                             }
-                            className="appearance-none w-full min-h-[34px] pl-2.5 pr-7 rounded-[8px] bg-white border border-[#E4E2DD] text-[12px] font-semibold text-tinta cursor-pointer truncate focus:outline-none focus:border-[#6E8B14]"
+                            className="appearance-none w-full min-h-[34px] pl-2.5 pr-8 rounded-[8px] bg-white border border-[#E4E2DD] text-[12px] font-semibold text-tinta cursor-pointer truncate focus:outline-none focus:border-[#6E8B14]"
                           >
                             {ORDEN_ZONAS.map((zId) => (
                               <option key={zId} value={zId}>
-                                {ZONAS[zId].nombre}
+                                {ZONAS[zId].corto}
                               </option>
                             ))}
                           </select>
                           <SittoIcon
                             name="abajo"
-                            className="w-3.5 h-3.5 text-stone-500 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none"
+                            className="w-3.5 h-3.5 text-stone-600 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
                           />
                         </div>
 

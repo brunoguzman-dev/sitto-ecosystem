@@ -1,12 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import {
   analizarUbicacionWMS,
+  calcularScorePrioridad,
   generarPalletRoche,
   minutosTarea,
+  ordenarTareasPorPrioridad,
   siguienteEtapaOperativa,
+  sugerirOperadoresParaTarea,
   validarCierreTarea,
 } from '../ops-logic';
-import { TareaOperativa } from '@/types/sitto-ops';
+import { MiembroEquipo, TareaOperativa } from '@/types/sitto-ops';
 
 describe('SITTO OPS — Lógica de Negocio WMS (ops-logic)', () => {
   describe('analizarUbicacionWMS (Regla de Paridad AMU / PKC)', () => {
@@ -162,6 +165,60 @@ describe('SITTO OPS — Lógica de Negocio WMS (ops-logic)', () => {
       const minutos = minutosTarea(tarea);
       expect(minutos).toBeGreaterThanOrEqual(9);
       expect(minutos).toBeLessThanOrEqual(11);
+    });
+  });
+
+  describe('ordenarTareasPorPrioridad & sugerirOperadoresParaTarea (Flujo Continuo Farmacéutico)', () => {
+    const base: TareaOperativa = {
+      id: 'T-1',
+      codigoDocumentoFisico: 'Legajo #1',
+      titulo: 'Tarea base',
+      tipo: 'INBOUND_RECEPCION',
+      zona: 'CAMARA_FRIO',
+      prioridad: 'ESTANDAR',
+      estado: 'PENDIENTE',
+      creadoPorId: 'usr-manila',
+      asignadoAIds: [],
+      requierePackaging: false,
+      checksFisicos: { papelVerificado: false },
+      bloqueada: false,
+      bloqueoTotalMs: 0,
+      packagingTotalMs: 0,
+      fechaCreacion: new Date().toISOString(),
+      tiempoAcumuladoMinutos: 0,
+      ultimaAccionTs: Date.now(),
+    };
+
+    it('prioriza Cadena de Frío Crítica (2°C a 8°C) por encima de tareas urgentes y estándar', () => {
+      const tEstandar: TareaOperativa = { ...base, id: 'T-EST', prioridad: 'ESTANDAR' };
+      const tUrgente: TareaOperativa = { ...base, id: 'T-URG', prioridad: 'URGENTE_DIA' };
+      const tFrio: TareaOperativa = { ...base, id: 'T-FRIO', prioridad: 'CADENA_FRIO_CRITICA' };
+
+      expect(calcularScorePrioridad(tFrio)).toBeGreaterThan(calcularScorePrioridad(tUrgente));
+      expect(calcularScorePrioridad(tUrgente)).toBeGreaterThan(calcularScorePrioridad(tEstandar));
+
+      const ordenadas = ordenarTareasPorPrioridad([tEstandar, tUrgente, tFrio]);
+      expect(ordenadas.map((t) => t.id)).toEqual(['T-FRIO', 'T-URG', 'T-EST']);
+    });
+
+    it('sugiere primero al operador libre que ya está en la misma zona de la tarea', () => {
+      const miembros: MiembroEquipo[] = [
+        { id: 'op-ocupado', nombre: 'Alex', rol: 'OPERADOR_ROCHE', zonaActual: 'CAMARA_FRIO', disponible: false, iniciales: 'AX', puesto: 'Operador' },
+        { id: 'op-libre-otra', nombre: 'Bruno', rol: 'OPERADOR_ROCHE', zonaActual: 'DESPACHO_OUTBOUND', disponible: true, iniciales: 'BR', puesto: 'Operador' },
+        { id: 'op-libre-zona', nombre: 'Matías', rol: 'OPERADOR_ROCHE', zonaActual: 'CAMARA_FRIO', disponible: true, iniciales: 'MT', puesto: 'Operador' },
+      ];
+      const tareaActivaAlex: TareaOperativa = {
+        ...base,
+        id: 'T-ACTIVA',
+        estado: 'EN_EJECUCION',
+        asignadoAIds: ['op-ocupado'],
+      };
+
+      const sugerencias = sugerirOperadoresParaTarea(base, miembros, [base, tareaActivaAlex]);
+      expect(sugerencias[0].operador.id).toBe('op-libre-zona');
+      expect(sugerencias[0].recomendado).toBe(true);
+      expect(sugerencias[1].operador.id).toBe('op-libre-otra');
+      expect(sugerencias[2].operador.id).toBe('op-ocupado');
     });
   });
 });

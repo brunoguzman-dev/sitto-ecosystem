@@ -63,10 +63,30 @@ export interface MiembroEquipo {
 
 export interface RegistroCheckFisico {
   papelVerificado: boolean;        // Confirma que tiene la hoja física / legajo en mano
+  asignadoEnPDT?: boolean;         // Confirma asignación en PDT / WMS por Manila Álvarez
   nroPalletAsignado?: string;      // Ej: "PAL-042"
   ubicacionAsignada?: string;      // Ej: "RACK-B-12" o "CAMARA-PASILLO-2"
   sensoresColocados?: boolean;     // Check obligatorio en despachos refrigerados
   cantidadCajasBultos?: number;    // Conteo rápido de cierre
+}
+
+export type EstadoSesionJornada =
+  | 'OPERACION_CONTINUA'
+  | 'PAUSA_DESAYUNO'
+  | 'PAUSA_ALMUERZO'
+  | 'JORNADA_CERRADA';
+
+export interface SesionJornadaRoche {
+  id: string;
+  fecha: string;
+  horarioJornada: string;          // "07:30 a 16:30"
+  estado: EstadoSesionJornada;
+  jefaEquipoId: string;            // Manila Álvarez (WMS, PDT y Documentación)
+  liderEquipoId: string;           // Liz (Intermediaria y Coordinación de Piso)
+  desayunoTomado: boolean;         // ~08:30 (máx. 15 min)
+  almuerzoTomado: boolean;         // Mediodía (45-60 min)
+  pausaActivaDesdeTs?: number;
+  tiempoPausasAcumuladoMs: number;
 }
 
 export interface TareaOperativa {
@@ -75,12 +95,14 @@ export interface TareaOperativa {
   cliente?: string;                // Cuenta / Cliente: "Roche Diagnostics", "Cuenta ATL Farma", etc.
   titulo: string;
   tipo: TipoOperacion;
+  etapaPrevia?: TipoOperacion;     // Conserva la etapa anterior al pasar a Packaging/Despacho
   zona: ZonaId;
   prioridad: PrioridadTarea;
   estado: EstadoTarea;
 
   // Responsables
   creadoPorId: string;
+  asignadaPorId?: string;          // Quién asignó/coordinó (Manila o Liz)
   asignadoAIds: string[];
   requierePackaging: boolean;
   estadoPackaging?: EstadoPackaging;
@@ -92,6 +114,8 @@ export interface TareaOperativa {
   // Integración no intrusiva (Zero-Copy Link)
   enlaceCarpetaNube?: string;
   notasLiderazgo?: string;
+  respuestaSupervision?: string;   // Respuesta trazable de Manila/Liz sin pisar la nota original
+  resueltaPorId?: string;
 
   // Bloqueos
   bloqueada: boolean;
@@ -133,12 +157,14 @@ export type CategoriaEvento =
   | 'INICIO'
   | 'CHECK'
   | 'PACKAGING'
+  | 'CUSTODIA_PACKAGING'
   | 'BLOQUEO'
   | 'DESBLOQUEO'
   | 'ACOPIO'
   | 'DESPACHO_ACOPIO'
   | 'CIERRE'
-  | 'UBICACION';
+  | 'UBICACION'
+  | 'PAUSA_JORNADA';
 
 export interface EventoTelemetria {
   id: string;

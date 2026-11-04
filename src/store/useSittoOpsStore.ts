@@ -3,6 +3,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import {
+  EstadoSesionJornada,
   EventoTelemetria,
   MiembroEquipo,
   MotivoBloqueo,
@@ -10,6 +11,7 @@ import {
   PrioridadTarea,
   RegistroBloqueo,
   RegistroCheckFisico,
+  SesionJornadaRoche,
   TareaOperativa,
   TipoOperacion,
   ZonaId,
@@ -45,6 +47,7 @@ interface SittoOpsStore {
   vista: VistaSitto;
   liderId: string;
   operadorId: string;
+  sesionJornada: SesionJornadaRoche;
   miembros: MiembroEquipo[];
   tareas: TareaOperativa[];
   bloqueos: RegistroBloqueo[];
@@ -57,6 +60,7 @@ interface SittoOpsStore {
   setLider: (id: string) => void;
   setOperador: (id: string) => void;
   irATerminalOperador: (operadorId: string) => void;
+  cambiarEstadoJornada: (nuevoEstado: EstadoSesionJornada) => void;
 
   // Sistema de Notificaciones
   marcarNotificacionLeida: (id: string) => void;
@@ -101,6 +105,20 @@ function hhmm(ts = Date.now()) {
   return new Date(ts).toTimeString().slice(0, 5);
 }
 
+function crearSesionJornadaInicial(now = Date.now()): SesionJornadaRoche {
+  return {
+    id: `ses-roche-${new Date(now).toISOString().slice(0, 10)}`,
+    fecha: new Date(now).toISOString().slice(0, 10),
+    horarioJornada: '07:30 a 16:30',
+    estado: 'OPERACION_CONTINUA',
+    jefaEquipoId: 'usr-manila',
+    liderEquipoId: 'usr-liz',
+    desayunoTomado: true,
+    almuerzoTomado: false,
+    tiempoPausasAcumuladoMs: 15 * 60_000,
+  };
+}
+
 const seedInicial = crearSeed();
 
 export const useSittoOpsStore = create<SittoOpsStore>()(
@@ -109,6 +127,7 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
       vista: 'TORRE',
       liderId: 'usr-manila',
       operadorId: 'usr-bruno',
+      sesionJornada: crearSesionJornadaInicial(),
       miembros: sincronizarEquiposConTareas(
         seedInicial.miembros,
         seedInicial.tareas,
@@ -127,6 +146,56 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
       setOperador: (id) => set({ operadorId: id }),
 
       irATerminalOperador: (id) => set({ operadorId: id, vista: 'PISO' }),
+
+      cambiarEstadoJornada: (nuevoEstado) => {
+        const now = Date.now();
+        const state = get();
+        const ses = state.sesionJornada;
+        const actor =
+          state.miembros.find((m) => m.id === state.liderId)?.nombre ||
+          'Supervisión';
+
+        const deltaPausa =
+          ses.pausaActivaDesdeTs && nuevoEstado === 'OPERACION_CONTINUA'
+            ? now - ses.pausaActivaDesdeTs
+            : 0;
+
+        const etiquetaEstado =
+          nuevoEstado === 'PAUSA_DESAYUNO'
+            ? 'Pausa de Desayuno (máx. 15 min)'
+            : nuevoEstado === 'PAUSA_ALMUERZO'
+            ? 'Pausa de Almuerzo (45-60 min)'
+            : nuevoEstado === 'JORNADA_CERRADA'
+            ? 'Cierre de Jornada (16:30)'
+            : 'Operación Continua (Flujo Roche)';
+
+        const evt: EventoTelemetria = {
+          id: `ev-${now}`,
+          ts: now,
+          actorId: state.liderId,
+          categoria: 'PAUSA_JORNADA',
+          zona: 'ALMACEN_GENERAL',
+          texto: `${actor} actualizó estado de jornada a: ${etiquetaEstado}`,
+        };
+
+        set({
+          sesionJornada: {
+            ...ses,
+            estado: nuevoEstado,
+            desayunoTomado:
+              ses.desayunoTomado || nuevoEstado === 'PAUSA_DESAYUNO',
+            almuerzoTomado:
+              ses.almuerzoTomado || nuevoEstado === 'PAUSA_ALMUERZO',
+            pausaActivaDesdeTs:
+              nuevoEstado === 'PAUSA_DESAYUNO' ||
+              nuevoEstado === 'PAUSA_ALMUERZO'
+                ? now
+                : undefined,
+            tiempoPausasAcumuladoMs: ses.tiempoPausasAcumuladoMs + deltaPausa,
+          },
+          eventos: [evt, ...state.eventos].slice(0, 500),
+        });
+      },
 
       marcarNotificacionLeida: (id) => {
         const state = get();
@@ -531,7 +600,7 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
 
         const miembrosActualizados = sincronizarEquiposConTareas(
           state.miembros.map((m) =>
-            t.IncludesOp(tarea.asignadoAIds, m.id)
+            tarea.asignadoAIds.includes(m.id)
               ? { ...m, zonaActual: transicion.siguienteZona }
               : m
           ),
@@ -582,6 +651,16 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
         const tarea = state.tareas.find((t) => t.id === tareaId);
         if (!tarea) return;
 
+        const evt: EventoTelemetria = {
+          id: `ev-${now}`,
+          ts: now,
+          actorId: state.liderId,
+          categoria: 'CUSTODIA_PACKAGING',
+          zona: 'ZONA_PACKAGING',
+          tareaId: tarea.id,
+          texto: `Packaging recibió custodia física de ${tarea.codigoDocumentoFisico} (${tarea.checksFisicos.nroPalletAsignado || 'Pallet Roche'})`,
+        };
+
         set({
           tareas: state.tareas.map((t) =>
             t.id === tareaId
@@ -595,6 +674,7 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
                 }
               : t
           ),
+          eventos: [evt, ...state.eventos].slice(0, 500),
         });
       },
 
@@ -605,6 +685,16 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
         if (!tarea) return;
 
         const deltaMs = tarea.packagingDesdeTs ? now - tarea.packagingDesdeTs : 12 * 60_000;
+
+        const evt: EventoTelemetria = {
+          id: `ev-${now}`,
+          ts: now,
+          actorId: state.liderId,
+          categoria: 'CUSTODIA_PACKAGING',
+          zona: 'ZONA_PACKAGING',
+          tareaId: tarea.id,
+          texto: `Packaging devolvió custodia etiquetada de ${tarea.codigoDocumentoFisico} al equipo Roche`,
+        };
 
         set({
           tareas: state.tareas.map((t) =>
@@ -619,6 +709,7 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
                 }
               : t
           ),
+          eventos: [evt, ...state.eventos].slice(0, 500),
         });
       },
 
@@ -710,6 +801,7 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
           'Supervisión';
         const deltaMs = tarea.bloqueoDesdeTs ? now - tarea.bloqueoDesdeTs : 4 * 60_000;
         const asignados = nuevoOperadorId ? [nuevoOperadorId] : tarea.asignadoAIds;
+        const notaLimpia = nota?.trim();
 
         const nuevasTareas = state.tareas.map((t) =>
           t.id === tareaId
@@ -722,7 +814,9 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
                 bloqueoDesdeTs: undefined,
                 bloqueoTotalMs: (t.bloqueoTotalMs || 0) + deltaMs,
                 asignadoAIds: asignados,
-                notasLiderazgo: nota?.trim() ? nota.trim() : t.notasLiderazgo,
+                respuestaSupervision: notaLimpia || `Resuelto por ${liderNombre}`,
+                resueltaPorId: state.liderId,
+                notasLiderazgo: notaLimpia ? notaLimpia : t.notasLiderazgo,
                 ultimaAccionTs: now,
               }
             : t
@@ -740,7 +834,7 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
           categoria: 'DESBLOQUEO',
           zona: tarea.zona,
           tareaId,
-          texto: `${liderNombre} destrabó ${tarea.codigoDocumentoFisico}${nota ? ` - ${nota}` : ''}`,
+          texto: `${liderNombre} destrabó ${tarea.codigoDocumentoFisico}${notaLimpia ? ` - ${notaLimpia}` : ''}`,
         };
 
         const notif: NotificacionOperativa = {
@@ -749,7 +843,7 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
           nivel: 'OPERATIVA_OLIVA',
           titulo: `✅ Respuesta de supervisión · ${tarea.codigoDocumentoFisico}`,
           mensaje:
-            nota?.trim() ||
+            notaLimpia ||
             `Ajuste confirmado por ${liderNombre}. El equipo puede continuar la tarea en el piso.`,
           codigoDocumento: tarea.codigoDocumentoFisico,
           nroPallet: tarea.checksFisicos.nroPalletAsignado,
@@ -772,8 +866,8 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
               ? { ...b, hastaTs: now, resueltoPorId: state.liderId }
               : b
           ),
-          eventos: [evt, ...state.eventos].slice(0, 80),
-          notificaciones: [notif, ...state.notificaciones].slice(0, 40),
+          eventos: [evt, ...state.eventos].slice(0, 500),
+          notificaciones: [notif, ...state.notificaciones].slice(0, 120),
           toastActivo: notif,
         });
       },
@@ -785,20 +879,17 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
         if (!tarea) return;
 
         const zonaFinal = zona ?? tarea.zona;
-        const pasaAEjecucion =
-          tarea.estado === 'PENDIENTE' && operadorIds.length > 0;
+        const coordNombre =
+          state.miembros.find((m) => m.id === state.liderId)?.nombre ||
+          'Supervisión';
 
         const nuevasTareas = state.tareas.map((t) =>
           t.id === tareaId
             ? {
                 ...t,
                 asignadoAIds: operadorIds,
+                asignadaPorId: state.liderId,
                 zona: zonaFinal,
-                estado: pasaAEjecucion ? ('EN_EJECUCION' as const) : t.estado,
-                inicioTs: pasaAEjecucion ? t.inicioTs ?? now : t.inicioTs,
-                horaInicioReal: pasaAEjecucion
-                  ? t.horaInicioReal ?? hhmm(now)
-                  : t.horaInicioReal,
                 ultimaAccionTs: now,
               }
             : t
@@ -823,14 +914,14 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
           categoria: 'ASIGNACION',
           zona: zonaFinal,
           tareaId,
-          texto: `Reasignó ${tarea.codigoDocumentoFisico} a ${nombresOp || 'Sin asignar'}`,
+          texto: `${coordNombre} asignó ${tarea.codigoDocumentoFisico} a ${nombresOp || 'Sin asignar'}`,
         };
 
         const notif: NotificacionOperativa = {
           id: `notif-${now}`,
           ts: now,
           nivel: 'INFO_TINTA',
-          titulo: `Asignación: ${tarea.codigoDocumentoFisico}`,
+          titulo: `Asignación (${coordNombre}): ${tarea.codigoDocumentoFisico}`,
           mensaje: `${nombresOp || 'Sin operador'} asignado en ${
             ZONAS[zonaFinal].nombre
           } (${tarea.checksFisicos.ubicacionAsignada || 'WMS'}).`,
@@ -850,8 +941,8 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
         set({
           tareas: nuevasTareas,
           miembros: miembrosActualizados,
-          eventos: [evt, ...state.eventos].slice(0, 80),
-          notificaciones: [notif, ...state.notificaciones].slice(0, 40),
+          eventos: [evt, ...state.eventos].slice(0, 500),
+          notificaciones: [notif, ...state.notificaciones].slice(0, 120),
           toastActivo: notif,
         });
       },
@@ -1128,6 +1219,7 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
           vista: 'TORRE',
           liderId: 'usr-manila',
           operadorId: 'usr-bruno',
+          sesionJornada: crearSesionJornadaInicial(Date.now()),
           miembros: sincronizarEquiposConTareas(
             fresh.miembros,
             fresh.tareas,
@@ -1147,8 +1239,3 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
     }
   )
 );
-
-function tIncludesOp(arr: string[], id: string) {
-  return arr.includes(id);
-}
-const t = { IncludesOp: tIncludesOp };

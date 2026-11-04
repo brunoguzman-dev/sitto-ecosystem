@@ -342,6 +342,101 @@ export function validarCierreTarea(t: TareaOperativa): {
 }
 
 /**
+ * Calcula un puntaje determinístico de prioridad farmacéutica para flujo continuo
+ * ("como llega se procesa, priorizando desvíos y cadena de frío 2°C a 8°C").
+ */
+export function calcularScorePrioridad(
+  t: TareaOperativa,
+  now = Date.now()
+): number {
+  let score = 0;
+
+  if (t.estado === 'BLOQUEADA') score += 1000;
+
+  if (t.prioridad === 'CADENA_FRIO_CRITICA') {
+    score += 500;
+  } else if (t.prioridad === 'URGENTE_DIA') {
+    score += 250;
+  } else {
+    score += 100;
+  }
+
+  // FIFO por antigüedad de creación o inicio (máx +120 pts para no superar el nivel superior)
+  const creadoMs = Date.parse(t.fechaCreacion);
+  if (!Number.isNaN(creadoMs)) {
+    const minsEspera = Math.max(0, Math.round((now - creadoMs) / MIN));
+    score += Math.min(120, minsEspera);
+  }
+
+  return score;
+}
+
+/**
+ * Ordena una lista de tareas por prioridad farmacéutica y antigüedad (FIFO).
+ */
+export function ordenarTareasPorPrioridad(
+  tareas: TareaOperativa[],
+  now = Date.now()
+): TareaOperativa[] {
+  return [...tareas].sort(
+    (a, b) => calcularScorePrioridad(b, now) - calcularScorePrioridad(a, now)
+  );
+}
+
+export interface SugerenciaOperador {
+  operador: MiembroEquipo;
+  disponible: boolean;
+  enMismaZona: boolean;
+  recomendado: boolean;
+  etiquetaEstado: string;
+}
+
+/**
+ * Sugiere a Liz (Líder) y Manila (Jefa de Equipo) el orden óptimo de operadores
+ * para asignar una tarea sin perder tiempo organizando el micro-equipo:
+ * 1° Disponible y ya ubicado en la misma zona.
+ * 2° Disponible en otra zona.
+ * 3° Ocupado con otra tarea activa.
+ */
+export function sugerirOperadoresParaTarea(
+  tarea: TareaOperativa,
+  miembros: MiembroEquipo[],
+  tareas: TareaOperativa[]
+): SugerenciaOperador[] {
+  const operadores = miembros.filter((m) => m.rol === 'OPERADOR_ROCHE');
+
+  return operadores
+    .map((op) => {
+      const activa = tareaActivaDeOperador(op.id, tareas);
+      const disponible = !activa || activa.id === tarea.id;
+      const enMismaZona = op.zonaActual === tarea.zona;
+      const recomendado = disponible && enMismaZona;
+
+      let etiquetaEstado = 'Disponible';
+      if (!disponible && activa) {
+        etiquetaEstado = `En ${activa.codigoDocumentoFisico}`;
+      } else if (disponible && enMismaZona) {
+        etiquetaEstado = 'Libre en zona ★';
+      } else if (disponible) {
+        etiquetaEstado = 'Libre';
+      }
+
+      return {
+        operador: op,
+        disponible,
+        enMismaZona,
+        recomendado,
+        etiquetaEstado,
+      };
+    })
+    .sort((a, b) => {
+      if (a.disponible !== b.disponible) return a.disponible ? -1 : 1;
+      if (a.enMismaZona !== b.enMismaZona) return a.enMismaZona ? -1 : 1;
+      return a.operador.nombre.localeCompare(b.operador.nombre);
+    });
+}
+
+/**
  * Calcula el contrato MetricaTelemetriaSitto en vivo a partir de las tareas, bloqueos y eventos.
  */
 export function calcularTelemetria(
