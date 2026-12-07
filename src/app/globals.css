@@ -1,19 +1,88 @@
+@import "leaflet/dist/leaflet.css";
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
+  :root {
+    --sitto-safe-top: calc(env(safe-area-inset-top, 0px) + 0.85rem);
+    --sitto-safe-bottom: calc(env(safe-area-inset-bottom, 0px) + 1rem);
+    --studio-canvas: #F7F8FA;
+    --studio-rail: #FFFFFF;
+    --studio-surface: #FFFFFF;
+    --studio-elevated: #EFF1F4;
+    --studio-border: #E5E7EB;
+    --studio-border-strong: #D1D5DB;
+    --studio-ink: #0E1210;
+    --studio-body: #4B5563;
+    --studio-muted: #6B7280;
+    --studio-active-bg: #111316;
+    --studio-active-border: #111316;
+    --studio-active-ink: #FFFFFF;
+    --studio-folder-back: #D1D5DB;
+    --studio-folder-front: #4B5563;
+    --studio-folder-paper: #FFFFFF;
+    --studio-bg: var(--studio-surface);
+    --studio-card: var(--studio-surface);
+  }
   html {
     -webkit-tap-highlight-color: transparent;
-    font-family: -apple-system, BlinkMacSystemFont, "Plus Jakarta Sans", "Helvetica Neue", Arial, sans-serif;
+    background-color: #F7F8FA;
+    font-family: var(--font-sitto-sans), -apple-system, BlinkMacSystemFont, "Plus Jakarta Sans", "Helvetica Neue", Arial, sans-serif;
+    caret-color: #6E8B14;
+    scrollbar-color: #D1D5DB transparent;
+    scrollbar-width: thin;
+  }
+  html.sitto-dark {
+    --studio-canvas: #090A0C;
+    --studio-rail: #0F1114;
+    --studio-surface: #14161A;
+    --studio-elevated: #1B1E24;
+    --studio-border: #22262E;
+    --studio-border-strong: #2F3542;
+    --studio-ink: #F4F5F7;
+    --studio-body: #C6CCD6;
+    --studio-muted: #8B93A1;
+    --studio-active-bg: #232833;
+    --studio-active-border: #343B49;
+    --studio-active-ink: #F4F5F7;
+    --studio-folder-back: #262A31;
+    --studio-folder-front: #3A404B;
+    --studio-folder-paper: #E5E7EB;
+    --studio-bg: var(--studio-surface);
+    --studio-card: var(--studio-surface);
+    background-color: #090A0C;
+    caret-color: #B4D927;
+    scrollbar-color: #2F3542 transparent;
   }
   body {
     @apply bg-papel text-tinta antialiased font-normal selection:bg-oliva selection:text-white;
-    font-family: -apple-system, BlinkMacSystemFont, "Plus Jakarta Sans", "Helvetica Neue", Arial, sans-serif;
+    background-color: var(--studio-canvas, #F7F8FA);
+    color: var(--studio-ink, #0E1210);
+    font-family: var(--font-sitto-sans), -apple-system, BlinkMacSystemFont, "Plus Jakarta Sans", "Helvetica Neue", Arial, sans-serif;
     font-feature-settings: "tnum" 1, "cv01" 1;
     letter-spacing: -0.012em;
     width: 100%;
-    min-height: 100vh;
+    min-height: 100dvh;
+  }
+  ::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(110, 109, 104, 0.28);
+    border-radius: 9999px;
+  }
+  html.sitto-dark ::-webkit-scrollbar-thumb {
+    background: rgba(155, 163, 176, 0.22);
+  }
+  html.sitto-dark ::selection {
+    background-color: #B4D927;
+    color: #0A0B0D;
   }
   h1, h2, h3, h4 {
     letter-spacing: -0.025em;
@@ -36,16 +105,68 @@
 }
 
 @layer components {
-  /* Rótulo Neo-Swiss Bento UI: peso 600, tracking preciso en escala Stone */
+  /* Rótulo Studio UI: sin abuso, tracking preciso en escala neutra */
   .eyebrow {
-    @apply text-[10px] font-semibold uppercase tracking-[0.14em] leading-none text-stone-500;
+    @apply text-[11px] font-semibold uppercase tracking-[0.12em] leading-none text-stone-500;
   }
-  /* Celda Bento Corporativa Sitto 2.0: fondo blanco puro, borde neutro #E4E2DD */
+  /* Celda Studio Sitto 3.1: Crisp Light (#FFFFFF / #E5E7EB) u Obsidian Dark Studio (#14161A / #22262E) */
   .card {
-    @apply rounded-card border border-[#E4E2DD] bg-white shadow-2xs;
+    background-color: var(--studio-surface, #FFFFFF);
+    border: 1px solid var(--studio-border, #E5E7EB);
+    border-radius: 16px;
+    box-shadow: 0 1px 2px rgba(14, 18, 16, 0.04);
   }
   .bento-cell {
-    @apply rounded-card border border-[#E4E2DD] bg-white p-3.5 sm:p-5 flex flex-col justify-between transition-colors shadow-2xs;
+    background-color: var(--studio-surface, #FFFFFF);
+    border: 1px solid var(--studio-border, #E5E7EB);
+    border-radius: 16px;
+    padding: 1rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    transition: border-color 150ms ease, background-color 150ms ease;
+    box-shadow: 0 1px 2px rgba(14, 18, 16, 0.04);
+  }
+  .studio-canvas {
+    background-color: var(--studio-canvas, #F7F8FA);
+    color: var(--studio-ink, #0E1210);
+  }
+  .studio-rail {
+    background-color: var(--studio-rail, #FFFFFF);
+    border-color: var(--studio-border, #E5E7EB);
+  }
+  .studio-card {
+    background-color: var(--studio-surface, #FFFFFF);
+    border: 1px solid var(--studio-border, #E5E7EB);
+    color: var(--studio-ink, #0E1210);
+  }
+  .studio-elevated {
+    background-color: var(--studio-elevated, #EFF1F4);
+    border: 1px solid var(--studio-border, #E5E7EB);
+  }
+  .studio-pill-active {
+    background-color: var(--studio-active-bg, #111316);
+    border-color: var(--studio-active-border, #111316);
+    color: var(--studio-active-ink, #FFFFFF);
+  }
+  .studio-hairline-emerald {
+    position: relative;
+  }
+  .studio-hairline-emerald::before {
+    content: "";
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    top: -1px;
+    height: 1px;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(180, 217, 39, 0.45) 35%,
+      rgba(36, 48, 22, 0.72) 65%,
+      transparent 100%
+    );
+    pointer-events: none;
   }
   .code-pill {
     @apply font-sans text-[12px] font-bold tracking-tight px-2.5 py-1 rounded-[6px] tabular-nums;
@@ -64,10 +185,113 @@
     scrollbar-width: none;
   }
   .safe-top {
-    padding-top: max(0.5rem, env(safe-area-inset-top));
+    padding-top: var(--sitto-safe-top, calc(env(safe-area-inset-top, 0px) + 0.85rem));
   }
   .safe-bottom {
-    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+    padding-bottom: var(--sitto-safe-bottom, calc(env(safe-area-inset-bottom, 0px) + 1rem));
+  }
+  .sitto-dot-grid {
+    background-image: radial-gradient(rgba(15, 17, 21, 0.065) 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
+  .sitto-hero-glow {
+    background: radial-gradient(
+      62% 52% at 50% 0%,
+      rgba(110, 139, 20, 0.085) 0%,
+      transparent 72%
+    );
+  }
+  .sitto-fade-up,
+  .animate-fade-up {
+    animation: sittoFadeUp 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .sitto-drawer-in {
+    animation: sittoDrawerIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .sitto-skeleton {
+    background: linear-gradient(
+      90deg,
+      var(--studio-elevated, #eff1f4) 0%,
+      var(--studio-border, #e5e7eb) 50%,
+      var(--studio-elevated, #eff1f4) 100%
+    );
+    background-size: 200% 100%;
+    animation: sittoShimmer 1.4s ease-in-out infinite;
+  }
+  .sitto-route-bar {
+    animation: sittoRouteBar 1.05s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+  .sitto-card-interactive {
+    transition: border-color 150ms ease, transform 150ms ease, box-shadow 150ms ease;
+  }
+  .sitto-card-interactive:active {
+    transform: scale(0.99);
+  }
+  .sitto-safe-header {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+  .sitto-stage-in {
+    animation: sittoStageIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sitto-card-interactive:hover {
+    transform: translateY(-1px);
+  }
+}
+
+@keyframes sittoFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sittoStageIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sittoDrawerIn {
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes sittoShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes sittoRouteBar {
+  0% {
+    transform: translateX(-100%) scaleX(0.35);
+  }
+  50% {
+    transform: translateX(80%) scaleX(0.6);
+  }
+  100% {
+    transform: translateX(260%) scaleX(0.65);
   }
 }
 
@@ -79,4 +303,274 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* ============================================================================
+   SITTO 3.1 — OBSIDIAN DARK STUDIO (NEWGRAPHICREFERENCE) & CONTRASTE ACCESIBLE
+   ============================================================================ */
+html.sitto-dark,
+html.sitto-dark body {
+  background-color: #090A0C !important;
+  color: #F4F5F7 !important;
+  color-scheme: dark;
+}
+
+html.sitto-dark .sitto-logo-box {
+  fill: #6E8B14 !important;
+}
+
+html.sitto-dark .sitto-logo-wordmark {
+  fill: #F4F5F7 !important;
+}
+
+html.sitto-dark .bg-papel,
+html.sitto-dark .bg-\[\#F7F6F2\],
+html.sitto-dark .bg-\[\#F7F7F8\],
+html.sitto-dark .bg-\[\#F7F8FA\],
+html.sitto-dark .bg-\[\#F8F9FA\] {
+  background-color: #090A0C !important;
+}
+
+html.sitto-dark .sitto-dot-grid {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.065) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+html.sitto-dark .sitto-hero-glow {
+  background: radial-gradient(
+    62% 52% at 50% 0%,
+    rgba(180, 217, 39, 0.085) 0%,
+    rgba(110, 139, 20, 0.06) 38%,
+    transparent 75%
+  );
+}
+
+html.sitto-dark .bg-white,
+html.sitto-dark .bg-white\/80,
+html.sitto-dark .bg-white\/95,
+html.sitto-dark .card,
+html.sitto-dark .bento-cell {
+  background-color: #14161A !important;
+  color: #F4F5F7 !important;
+}
+
+html.sitto-dark .sitto-studio-rail {
+  background-color: #0F1114 !important;
+  border-color: #22262E !important;
+}
+
+html.sitto-dark .bg-\[\#FAF9F6\],
+html.sitto-dark .bg-\[\#FAF9F5\],
+html.sitto-dark .bg-\[\#F9F8F5\],
+html.sitto-dark .bg-\[\#F9F8F5\]\/60,
+html.sitto-dark .bg-\[\#F8F7F4\],
+html.sitto-dark .bg-\[\#FBFBF9\],
+html.sitto-dark .bg-\[\#F6F5F0\],
+html.sitto-dark .bg-\[\#F3F4F6\],
+html.sitto-dark .bg-stone-50 {
+  background-color: #0F1114 !important;
+  color: #F4F5F7 !important;
+}
+
+html.sitto-dark .bg-\[\#F4F2ED\],
+html.sitto-dark .bg-\[\#F4F3EF\],
+html.sitto-dark .bg-\[\#F3F2EC\],
+html.sitto-dark .bg-\[\#F3F1EC\],
+html.sitto-dark .bg-\[\#F5F4EF\],
+html.sitto-dark .bg-\[\#F5F4F0\],
+html.sitto-dark .bg-\[\#F1EFE9\],
+html.sitto-dark .bg-\[\#EFECE6\],
+html.sitto-dark .bg-\[\#EFECE6\]\/70,
+html.sitto-dark .bg-\[\#ECEAE4\],
+html.sitto-dark .bg-\[\#EAE7DF\],
+html.sitto-dark .bg-\[\#E8E6E0\],
+html.sitto-dark .bg-\[\#E8E5DC\],
+html.sitto-dark .bg-\[\#E4E2DD\],
+html.sitto-dark .bg-\[\#E5E7EB\],
+html.sitto-dark .bg-stone-100,
+html.sitto-dark .bg-stone-200 {
+  background-color: #1B1E24 !important;
+  color: #E8EBEF !important;
+}
+
+html.sitto-dark .bg-\[\#FAFBF7\],
+html.sitto-dark .bg-\[\#FAFDF2\],
+html.sitto-dark .bg-\[\#F7FAEB\],
+html.sitto-dark .bg-\[\#F7FAEB\]\/70,
+html.sitto-dark .bg-\[\#F7FAEB\]\/60,
+html.sitto-dark .bg-\[\#F5F9E8\],
+html.sitto-dark .bg-\[\#F1F5D6\],
+html.sitto-dark .bg-\[\#EEF5D3\],
+html.sitto-dark .bg-\[\#ECF4CE\],
+html.sitto-dark .bg-\[\#E9F2C9\],
+html.sitto-dark .bg-\[\#E1ECBA\],
+html.sitto-dark .bg-\[\#DCEB9D\],
+html.sitto-dark .bg-\[\#ECF4CE\],
+html.sitto-dark .bg-[#F7FAEB],
+html.sitto-dark .bg-[#ECF4CE] {
+  background-color: #19210E !important;
+  color: #DDF38B !important;
+  border-color: #364720 !important;
+}
+
+html.sitto-dark .bg-\[\#FFF5F5\],
+html.sitto-dark .bg-\[\#FFF8F8\],
+html.sitto-dark .bg-\[\#FFFBFB\],
+html.sitto-dark .bg-\[\#FEF3F2\],
+html.sitto-dark .bg-\[\#FEE4E2\],
+html.sitto-dark .bg-\[\#FEE4E2\]\/80,
+html.sitto-dark .bg-red-50,
+html.sitto-dark .bg-red-100,
+html.sitto-dark .bg-rose-50,
+html.sitto-dark .bg-rose-100 {
+  background-color: #291416 !important;
+  color: #FECACA !important;
+  border-color: #5E2829 !important;
+}
+
+html.sitto-dark .bg-\[\#FFFAEB\],
+html.sitto-dark .bg-\[\#FEF3C7\],
+html.sitto-dark .bg-\[\#FEF0C7\],
+html.sitto-dark .bg-amber-50,
+html.sitto-dark .bg-amber-100 {
+  background-color: #282011 !important;
+  color: #FDE68A !important;
+  border-color: #5C461E !important;
+}
+
+html.sitto-dark .bg-\[\#EFF8FF\],
+html.sitto-dark .bg-\[\#E8EEF8\] {
+  background-color: #121E2E !important;
+  color: #BFDBFE !important;
+  border-color: #274060 !important;
+}
+
+html.sitto-dark .hover\:bg-\[\#F4F2ED\]:hover,
+html.sitto-dark .hover\:bg-\[\#F3F1EC\]:hover,
+html.sitto-dark .hover\:bg-\[\#EFECE6\]:hover,
+html.sitto-dark .hover\:bg-\[\#F7FAEB\]:hover,
+html.sitto-dark .hover\:bg-stone-50:hover {
+  background-color: #22262E !important;
+}
+
+html.sitto-dark .hover\:bg-\[\#FEF3F2\]:hover {
+  background-color: #361A1C !important;
+}
+
+html.sitto-dark .text-tinta,
+html.sitto-dark .swiss-kpi,
+html.sitto-dark .text-stone-900,
+html.sitto-dark .text-stone-800,
+html.sitto-dark .text-\[\#0E1210\] {
+  color: #F4F5F7 !important;
+}
+
+html.sitto-dark .text-stone-700,
+html.sitto-dark .text-stone-600 {
+  color: #C6CCD6 !important;
+}
+
+html.sitto-dark .text-stone-500,
+html.sitto-dark .text-stone-400,
+html.sitto-dark .eyebrow {
+  color: #9BA3B0 !important;
+}
+
+html.sitto-dark .text-\[\#243016\],
+html.sitto-dark .text-\[\#3B4F08\],
+html.sitto-dark .text-\[\#3E5200\],
+html.sitto-dark .text-\[\#495F08\],
+html.sitto-dark .text-\[\#4C6400\],
+html.sitto-dark .text-\[\#4C6610\],
+html.sitto-dark .text-\[\#556D10\],
+html.sitto-dark .text-\[\#5A7500\],
+html.sitto-dark .text-\[\#698900\],
+html.sitto-dark .text-\[\#6E8B14\] {
+  color: #CBE766 !important;
+}
+
+html.sitto-dark .text-\[\#92400E\],
+html.sitto-dark .text-\[\#B54708\] {
+  color: #FDE68A !important;
+}
+
+html.sitto-dark .text-\[\#B42318\] {
+  color: #FCA5A5 !important;
+}
+
+html.sitto-dark .text-\[\#495F08\] {
+  color: #CBE766 !important;
+}
+
+html.sitto-dark .text-\[\#175CD3\],
+html.sitto-dark .text-\[\#1D3E7A\] {
+  color: #93C5FD !important;
+}
+
+/* Asegurar alto contraste en badges con fondo claro/acento intenso dentro de Dark Mode */
+html.sitto-dark .bg-\[\#B4D927\],
+html.sitto-dark .bg-\[\#B4D927\] *,
+html.sitto-dark .text-\[\#0E1210\].bg-\[\#B4D927\] {
+  color: #0A0B0D !important;
+}
+
+html.sitto-dark .bg-\[\#B42318\] {
+  background-color: #B42318 !important;
+  color: #FFFFFF !important;
+}
+
+html.sitto-dark .border-\[\#E4E2DD\],
+html.sitto-dark .border-\[\#E5E7EB\],
+html.sitto-dark .border-\[\#EAE8E2\],
+html.sitto-dark .border-\[\#DEDBD4\],
+html.sitto-dark .border-\[\#D8E99D\],
+html.sitto-dark .border-\[\#DCE5BC\],
+html.sitto-dark .border-\[\#D6D3CC\],
+html.sitto-dark .divide-\[\#E4E2DD\] > :not([hidden]) ~ :not([hidden]),
+html.sitto-dark .divide-\[\#E5E7EB\] > :not([hidden]) ~ :not([hidden]) {
+  border-color: #22262E !important;
+}
+
+html.sitto-dark .bg-\[\#0E1210\] {
+  background-color: #232833 !important;
+  border-color: #343B49 !important;
+  color: #F4F5F7 !important;
+}
+
+html.sitto-dark input,
+html.sitto-dark select,
+html.sitto-dark textarea {
+  background-color: #0F1114 !important;
+  color: #F4F5F7 !important;
+  border-color: #22262E !important;
+}
+
+html.sitto-high-contrast,
+html.sitto-high-contrast body {
+  background-color: #FFFFFF !important;
+  color: #000000 !important;
+}
+
+html.sitto-high-contrast .border-\[\#E4E2DD\],
+html.sitto-high-contrast .border-\[\#EAE8E2\],
+html.sitto-high-contrast .card,
+html.sitto-high-contrast .bento-cell {
+  border-color: #0E1210 !important;
+  border-width: 1.5px !important;
+}
+
+html.sitto-high-contrast .text-stone-500,
+html.sitto-high-contrast .text-stone-600,
+html.sitto-high-contrast .eyebrow {
+  color: #1C231F !important;
+}
+
+html.sitto-font-lg {
+  font-size: 108% !important;
+}
+
+html.sitto-compact .bento-cell,
+html.sitto-compact .card {
+  padding-top: 0.75rem;
+  padding-bottom: 0.75rem;
 }

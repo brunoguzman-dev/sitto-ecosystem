@@ -23,14 +23,21 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# Misc / OS
+# Misc / OS / Local Assistant & Design Scratch
 .DS_Store
+**/.DS_Store
 *.pem
 Thumbs.db
+.gemini/
+scratch/
 
 # Environment variables
-.env*.local
 .env
+.env*.local
+!.env.example
 
 # Vercel
 .vercel
+
+# External documentation & graphic references (excluded from Git)
+docs/external/

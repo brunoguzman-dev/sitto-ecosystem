@@ -1,0 +1,452 @@
+import QRCode from 'qrcode';
+import {
+  SIFEN_ITIDE_MAP,
+  type SifenDocTypeCode,
+  type SifenEnvironment,
+} from './sifen-shared';
+
+export interface SifenKudePdfInput {
+  docTypeCode: SifenDocTypeCode;
+  environment: SifenEnvironment;
+  timbradoNumber: string;
+  timbradoValidFrom: string;
+  voucherNumber: string;
+  issueTimestamp: string;
+  cdc44: string;
+  qrUrl: string;
+  digestValue: string;
+  status: string;
+  issuerName: string;
+  issuerRuc: string;
+  issuerAddress: string;
+  issuerPhone?: string | null;
+  issuerEmail?: string | null;
+  issuerActivity?: string | null;
+  recipientTaxId?: string | null;
+  recipientName: string;
+  recipientAddress?: string | null;
+  currencyCode: string;
+  saleCondition?: string | null;
+  gravado10Lc: string;
+  iva10Lc: string;
+  gravado5Lc: string;
+  iva5Lc: string;
+  exentoLc: string;
+  totalOpeLc: string;
+  totalIvaLc: string;
+  lines: Array<{
+    itemCode: string;
+    description: string;
+    uomLabel: string;
+    quantity: string;
+    unitPrice: string;
+    taxRatePct: number;
+    lineTotal: string;
+  }>;
+  nreTransport?: {
+    reasonLabel?: string;
+    originAddress?: string;
+    destAddress?: string;
+    driverName?: string;
+    driverDocNumber?: string;
+    vehiclePlate?: string;
+  } | null;
+}
+
+function sanitizePdfText(raw: string): string {
+  // Normalizar caracteres fuera de WinAnsi/Latin-1 (ej. guaraní g̃ o comillas tipográficas) sin perder legibilidad
+  const normalized = raw
+    .replace(/[“”]/g, '"')
+    .replace(/[‘’]/g, "'")
+    .replace(/[–—]/g, '-')
+    .replace(/·/g, '|');
+  let out = '';
+  for (let i = 0; i < normalized.length; i += 1) {
+    const code = normalized.charCodeAt(i);
+    if (code >= 32 && code <= 255) {
+      const ch = normalized[i];
+      if (ch === '\\' || ch === '(' || ch === ')') {
+        out += `\\${ch}`;
+      } else {
+        out += ch;
+      }
+    } else if (code > 255) {
+      const ascii = normalized[i].normalize('NFKD').replace(/[^\x20-\x7E]/g, '');
+      out += ascii || '?';
+    }
+  }
+  return out;
+}
+
+function pdfStr(raw: string): string {
+  return `(${sanitizePdfText(raw)})`;
+}
+
+function fmtMoney(val: string | number, cur = 'PYG'): string {
+  const n = Number(val || 0);
+  if (!Number.isFinite(n)) return '0';
+  if (cur.toUpperCase() === 'PYG') {
+    return Math.round(n)
+      .toString()
+      .replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  }
+  return n.toFixed(2);
+}
+
+function tagVal(xml: string, tag: string): string | null {
+  const m = new RegExp(`<${tag}>([^<]*)</${tag}>`).exec(xml);
+  return m ? m[1].trim() : null;
+}
+
+export function extractKudeInputFromXml(
+  xmlSigned: string,
+  meta: {
+    docTypeCode: SifenDocTypeCode;
+    environment: SifenEnvironment;
+    timbradoNumber: string;
+    voucherNumber: string;
+    cdc44: string;
+    qrUrl: string;
+    digestValue: string;
+    status: string;
+    recipientTaxId: string | null;
+    recipientName: string;
+    currencyCode: string;
+  }
+): SifenKudePdfInput {
+  const rucBase = tagVal(xmlSigned, 'dRucEm') ?? '80000001';
+  const rucDv = tagVal(xmlSigned, 'dDVEmi') ?? '9';
+  const issuerName = tagVal(xmlSigned, 'dNomEmi') ?? 'Sitto Emisor S.A.';
+  const issuerAddress = tagVal(xmlSigned, 'dDirEmi') ?? 'Asunción, Paraguay';
+  const issuerPhone = tagVal(xmlSigned, 'dTelEmi');
+  const issuerEmail = tagVal(xmlSigned, 'dEmailE');
+  const issuerActivity = tagVal(xmlSigned, 'dDesActEco');
+  const timbradoValidFrom = tagVal(xmlSigned, 'dFeIniT') ?? '2026-01-01';
+  const issueTimestamp = tagVal(xmlSigned, 'dFeEmiDE') ?? new Date().toISOString().slice(0, 19);
+  const recipientAddress = tagVal(xmlSigned, 'dDirRec');
+  const saleCondition = tagVal(xmlSigned, 'dDCondOpe') ?? (meta.docTypeCode === 'NRE' ? 'TRASLADO' : 'Contado');
+
+  const gravado10Lc = tagVal(xmlSigned, 'dBaseGrav10') ?? '0';
+  const iva10Lc = tagVal(xmlSigned, 'dIVA10') ?? '0';
+  const gravado5Lc = tagVal(xmlSigned, 'dBaseGrav5') ?? '0';
+  const iva5Lc = tagVal(xmlSigned, 'dIVA5') ?? '0';
+  const exentoLc = String(
+    Number(tagVal(xmlSigned, 'dSubExe') ?? 0) + Number(tagVal(xmlSigned, 'dSubExo') ?? 0)
+  );
+  const totalOpeLc = tagVal(xmlSigned, 'dTotGralOpe') ?? '0';
+  const totalIvaLc = tagVal(xmlSigned, 'dTotIVA') ?? '0';
+
+  const itemBlocks = Array.from(xmlSigned.matchAll(/<gCamItem>([\s\S]*?)<\/gCamItem>/g));
+  const lines = itemBlocks.map((m) => {
+    const blk = m[1];
+    return {
+      itemCode: tagVal(blk, 'dCodInt') ?? 'ITEM',
+      description: tagVal(blk, 'dDesProSer') ?? 'Producto / Servicio',
+      uomLabel: tagVal(blk, 'dDesUniMed') ?? 'UNI',
+      quantity: tagVal(blk, 'dCantProSer') ?? '1',
+      unitPrice: tagVal(blk, 'dPUniProSer') ?? '0',
+      taxRatePct: Number(tagVal(blk, 'dTasaIVA') ?? 0),
+      lineTotal: tagVal(blk, 'dTotOpeItem') ?? '0',
+    };
+  });
+
+  const nreTransport =
+    meta.docTypeCode === 'NRE'
+      ? {
+          reasonLabel: tagVal(xmlSigned, 'dDesMotEmiNR') ?? 'Traslado de mercaderías',
+          originAddress: tagVal(xmlSigned, 'dDirLocSal') ?? '',
+          destAddress: tagVal(xmlSigned, 'dDirLocEnt') ?? '',
+          driverName: tagVal(xmlSigned, 'dNomChof') ?? '',
+          driverDocNumber: tagVal(xmlSigned, 'dNumIDChof') ?? '',
+          vehiclePlate: tagVal(xmlSigned, 'dNroMatVeh') ?? '',
+        }
+      : null;
+
+  return {
+    ...meta,
+    timbradoValidFrom,
+    issueTimestamp,
+    issuerName,
+    issuerRuc: `${rucBase}-${rucDv}`,
+    issuerAddress,
+    issuerPhone,
+    issuerEmail,
+    issuerActivity,
+    recipientAddress,
+    saleCondition,
+    gravado10Lc,
+    iva10Lc,
+    gravado5Lc,
+    iva5Lc,
+    exentoLc,
+    totalOpeLc,
+    totalIvaLc,
+    lines,
+    nreTransport,
+  };
+}
+
+export function buildSifenKudePdf(input: SifenKudePdfInput): Buffer {
+  const ops: string[] = [];
+  const docMeta = SIFEN_ITIDE_MAP[input.docTypeCode];
+
+  const text = (x: number, y: number, val: string, font: 'F1' | 'F2' = 'F1', size = 8.5) => {
+    ops.push(`BT /${font} ${size} Tf ${x} ${y} Td ${pdfStr(val)} Tj ET`);
+  };
+  const rect = (x: number, y: number, w: number, h: number, stroke = true, fill = false) => {
+    ops.push(`${x} ${y} ${w} ${h} re ${fill && stroke ? 'B' : fill ? 'f' : 'S'}`);
+  };
+  const line = (x1: number, y1: number, x2: number, y2: number) => {
+    ops.push(`${x1} ${y1} m ${x2} ${y2} l S`);
+  };
+
+  // 1. Encabezado Emisor & Cuadro Timbrado (Estándar KuDE DNIT)
+  ops.push('0.96 0.97 0.95 rg');
+  rect(36, 704, 523, 102, false, true);
+  ops.push('0 0 0 rg 0.35 0.45 0.08 RG 1 w');
+  rect(36, 704, 523, 102, true, false);
+
+  text(48, 788, 'KuDE DE DOCUMENTO ELECTRONICO (SIFEN v150)', 'F2', 8);
+  text(48, 772, input.issuerName.toUpperCase().slice(0, 44), 'F2', 12);
+  text(48, 756, `RUC Emisor: ${input.issuerRuc}`, 'F2', 9);
+  text(48, 742, input.issuerAddress.slice(0, 62), 'F1', 8);
+  if (input.issuerActivity) {
+    text(48, 729, `Actividad: ${input.issuerActivity.slice(0, 56)}`, 'F1', 7.8);
+  }
+  text(
+    48,
+    714,
+    `Tel: ${input.issuerPhone ?? 'N/D'}  |  Email: ${input.issuerEmail ?? 'N/D'}`,
+    'F1',
+    7.8
+  );
+
+  // Recuadro derecho: Timbrado y Numeración
+  ops.push('0.55 0.58 0.55 RG 0.8 w');
+  rect(376, 712, 173, 86, true, false);
+  text(385, 782, `TIMBRADO Nro: ${input.timbradoNumber}`, 'F2', 8.5);
+  text(385, 769, `Inicio Vigencia: ${input.timbradoValidFrom}`, 'F1', 8);
+  text(385, 751, docMeta.dDesTiDE.toUpperCase(), 'F2', 9.2);
+  text(385, 734, `Nro: ${input.voucherNumber}`, 'F2', 11);
+  text(
+    385,
+    719,
+    `Ambiente: ${input.environment === 'PRODUCTION' ? 'PRODUCCION' : input.environment === 'TEST' ? 'TEST DNIT' : 'OFFLINE VALIDADO'}`,
+    'F1',
+    7.5
+  );
+
+  // 2. Franja Receptor & Condición
+  ops.push('0.98 0.98 0.98 rg');
+  rect(36, 628, 523, 66, false, true);
+  ops.push('0 0 0 rg 0.78 0.78 0.78 RG 0.75 w');
+  rect(36, 628, 523, 66, true, false);
+
+  text(48, 678, `Fecha y Hora Emision: ${input.issueTimestamp}`, 'F2', 8.5);
+  text(
+    320,
+    678,
+    `Condicion: ${(input.saleCondition ?? 'Contado').toUpperCase()}  |  Moneda: ${input.currencyCode}`,
+    'F2',
+    8.5
+  );
+  text(
+    48,
+    662,
+    `RUC / Doc. Receptor: ${input.recipientTaxId ?? 'Innominado'}`,
+    'F2',
+    8.5
+  );
+  text(320, 662, `Estado SIFEN: ${input.status}`, 'F2', 8.5);
+  text(48, 646, `Nombre o Razon Social: ${input.recipientName.slice(0, 68)}`, 'F1', 8.5);
+  text(
+    48,
+    634,
+    `Direccion Receptor: ${(input.recipientAddress ?? 'Paraguay').slice(0, 70)}`,
+    'F1',
+    8
+  );
+
+  // 3. Tabla de Ítems
+  const tblTop = 614;
+  ops.push('0.14 0.19 0.09 rg');
+  rect(36, tblTop - 18, 523, 18, false, true);
+  ops.push('1 1 1 rg');
+  text(42, tblTop - 12, 'COD.', 'F2', 7.8);
+  text(96, tblTop - 12, 'DESCRIPCION', 'F2', 7.8);
+  text(308, tblTop - 12, 'UNID', 'F2', 7.8);
+  text(346, tblTop - 12, 'CANT.', 'F2', 7.8);
+  text(394, tblTop - 12, 'P. UNIT', 'F2', 7.8);
+  text(456, tblTop - 12, 'IVA', 'F2', 7.8);
+  text(496, tblTop - 12, 'TOTAL', 'F2', 7.8);
+  ops.push('0 0 0 rg');
+
+  let y = tblTop - 32;
+  const visibleLines = input.lines.slice(0, 14);
+  for (const item of visibleLines) {
+    text(42, y, item.itemCode.slice(0, 10), 'F1', 7.8);
+    text(96, y, item.description.slice(0, 38), 'F1', 7.8);
+    text(308, y, item.uomLabel.slice(0, 6), 'F1', 7.8);
+    text(346, y, Number(item.quantity).toFixed(2).replace(/\.00$/, ''), 'F1', 7.8);
+    text(394, y, fmtMoney(item.unitPrice, input.currencyCode), 'F1', 7.8);
+    text(456, y, `${item.taxRatePct}%`, 'F1', 7.8);
+    text(496, y, fmtMoney(item.lineTotal, input.currencyCode), 'F2', 7.8);
+    ops.push('0.88 0.88 0.88 RG 0.4 w');
+    line(36, y - 5, 559, y - 5);
+    ops.push('0 0 0 rg');
+    y -= 17;
+  }
+  if (input.lines.length > 14) {
+    text(42, y, `... +${input.lines.length - 14} items adicionales en XML firmado.`, 'F1', 7.5);
+    y -= 16;
+  }
+
+  // 4. Totales IVA / Traslado NRE
+  const totY = Math.min(y - 10, 338);
+  ops.push('0.72 0.72 0.72 RG 0.8 w');
+  rect(36, totY - 76, 523, 84, true, false);
+
+  if (input.docTypeCode === 'NRE' && input.nreTransport) {
+    text(48, totY - 8, 'DATOS DE TRASLADO Y TRANSPORTE (NOTA DE REMISION ELECTRONICA):', 'F2', 8.5);
+    text(48, totY - 24, `Motivo: ${input.nreTransport.reasonLabel ?? 'Traslado'}`, 'F1', 8);
+    text(48, totY - 38, `Origen: ${(input.nreTransport.originAddress ?? '').slice(0, 74)}`, 'F1', 8);
+    text(48, totY - 52, `Destino: ${(input.nreTransport.destAddress ?? '').slice(0, 74)}`, 'F1', 8);
+    text(
+      48,
+      totY - 66,
+      `Chofer: ${input.nreTransport.driverName ?? '-'} (CI ${input.nreTransport.driverDocNumber ?? '-'})  |  Chapa: ${input.nreTransport.vehiclePlate ?? '-'}`,
+      'F2',
+      8
+    );
+  } else {
+    text(48, totY - 8, 'LIQUIDACION DEL IVA Y SUBTOTALES (NORMATIVA DNIT):', 'F2', 8.5);
+    text(
+      48,
+      totY - 24,
+      `Gravada 10%: ${input.currencyCode} ${fmtMoney(input.gravado10Lc, input.currencyCode)}   |   IVA 10%: ${input.currencyCode} ${fmtMoney(input.iva10Lc, input.currencyCode)}`,
+      'F1',
+      8
+    );
+    text(
+      48,
+      totY - 39,
+      `Gravada 5%:  ${input.currencyCode} ${fmtMoney(input.gravado5Lc, input.currencyCode)}   |   IVA 5%:  ${input.currencyCode} ${fmtMoney(input.iva5Lc, input.currencyCode)}`,
+      'F1',
+      8
+    );
+    text(
+      48,
+      totY - 54,
+      `Exentas: ${input.currencyCode} ${fmtMoney(input.exentoLc, input.currencyCode)}`,
+      'F1',
+      8
+    );
+    text(
+      48,
+      totY - 68,
+      `TOTAL LIQUIDACION IVA: ${input.currencyCode} ${fmtMoney(input.totalIvaLc, input.currencyCode)}`,
+      'F2',
+      8.5
+    );
+
+    text(392, totY - 22, `TOTAL OPERACION (${input.currencyCode}):`, 'F2', 8.5);
+    text(
+      392,
+      totY - 42,
+      `${input.currencyCode === 'PYG' ? 'Gs.' : input.currencyCode} ${fmtMoney(input.totalOpeLc, input.currencyCode)}`,
+      'F2',
+      13
+    );
+  }
+
+  // 5. Bloque Oficial KuDE QR Escaneable + CDC de 44 dígitos
+  const kudeTop = 205;
+  ops.push('0.96 0.97 0.95 rg');
+  rect(36, 56, 523, kudeTop - 56, false, true);
+  ops.push('0 0 0 rg 0.35 0.45 0.08 RG 1 w');
+  rect(36, 56, 523, kudeTop - 56, true, false);
+
+  const qrSymbol = QRCode.create(input.qrUrl, { errorCorrectionLevel: 'M' });
+  const qrSize = qrSymbol.modules.size;
+  const qrBoxPt = 112;
+  const cell = qrBoxPt / qrSize;
+  const qrX = 48;
+  const qrTopY = kudeTop - 14;
+
+  // Fondo blanco para contraste óptimo de escaneo QR
+  ops.push('1 1 1 rg');
+  rect(qrX - 4, qrTopY - qrBoxPt - 4, qrBoxPt + 8, qrBoxPt + 8, false, true);
+  ops.push('0 0 0 rg');
+  for (let r = 0; r < qrSize; r += 1) {
+    for (let c = 0; c < qrSize; c += 1) {
+      if (qrSymbol.modules.data[r * qrSize + c]) {
+        rect(
+          Number((qrX + c * cell).toFixed(2)),
+          Number((qrTopY - (r + 1) * cell).toFixed(2)),
+          Number(cell.toFixed(2)),
+          Number(cell.toFixed(2)),
+          false,
+          true
+        );
+      }
+    }
+  }
+
+  const cdcGrouped = input.cdc44.replace(/(.{4})/g, '$1 ').trim();
+  text(176, kudeTop - 22, 'Consulte la validez de este Documento Electronico en:', 'F2', 8.8);
+  text(176, kudeTop - 35, 'https://ekuatia.set.gov.py/consultas', 'F1', 8.5);
+  text(176, kudeTop - 54, 'CDC (44 digitos):', 'F2', 8.5);
+  text(176, kudeTop - 68, cdcGrouped, 'F2', 9.2);
+  text(176, kudeTop - 86, `DigestValue XMLDSig (SHA-256): ${input.digestValue.slice(0, 44)}`, 'F1', 7.3);
+  text(176, kudeTop - 102, input.qrUrl.slice(0, 74), 'F1', 6.8);
+  text(176, kudeTop - 112, input.qrUrl.slice(74, 148), 'F1', 6.8);
+  text(176, kudeTop - 122, input.qrUrl.slice(148, 222), 'F1', 6.8);
+  text(
+    176,
+    kudeTop - 137,
+    input.environment === 'OFFLINE_VALIDATED'
+      ? 'MODO OFFLINE_VALIDATED: XMLDSig + QR AA002 verificados localmente (sin transmision externa a DNIT).'
+      : `AMBIENTE ${input.environment}: Documento emitido conforme a Manual Tecnico SIFEN v150.`,
+    'F2',
+    7.1
+  );
+
+  text(
+    36,
+    34,
+    'Sitto ERP Paraguay | Representacion Grafica KuDE SIFEN v150 (FE/AFE/NCE/NDE/NRE)',
+    'F1',
+    7.5
+  );
+
+  const streamContent = ops.join('\n');
+  const streamLen = Buffer.byteLength(streamContent, 'latin1');
+  const objects: string[] = [
+    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+    '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>\nendobj\n',
+    '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n',
+    '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n',
+    `6 0 obj\n<< /Length ${streamLen} >>\nstream\n${streamContent}\nendstream\nendobj\n`,
+  ];
+
+  const header = '%PDF-1.4\n%\xE2\xE3\xCF\xD3\n';
+  let body = '';
+  const offsets: number[] = [0];
+  let cursor = Buffer.byteLength(header, 'latin1');
+
+  for (const obj of objects) {
+    offsets.push(cursor);
+    body += obj;
+    cursor += Buffer.byteLength(obj, 'latin1');
+  }
+
+  const xrefOffset = cursor;
+  let xref = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i < offsets.length; i += 1) {
+    xref += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  }
+  const trailer = `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+
+  return Buffer.from(header + body + xref + trailer, 'latin1');
+}

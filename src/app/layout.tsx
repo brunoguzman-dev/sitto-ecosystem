@@ -1,12 +1,29 @@
+import React, { Suspense } from 'react';
 import type { Metadata, Viewport } from 'next';
+import { JetBrains_Mono, Plus_Jakarta_Sans } from 'next/font/google';
 import './globals.css';
 import { PwaRegistrar } from '@/components/PwaRegistrar';
+import { SittoRouteProgress } from '@/components/common/SittoRouteProgress';
+
+const plusJakartaSans = Plus_Jakarta_Sans({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-sitto-sans',
+  display: 'swap',
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-sitto-mono',
+  display: 'swap',
+});
 
 export const metadata: Metadata = {
   applicationName: 'Sitto',
-  title: 'Sitto — Roche Diagnostics | ATL Logística',
+  title: 'Sitto — Sitto ERP para MiPyMEs & Sitto Workspaces',
   description:
-    'Sitto — Aplicación operativa descargable para Celulares, Tablets y Computadoras. Orquestación de Equipos, Zonas y Tareas Logísticas en tiempo real.',
+    'Dos soluciones integradas para MiPyMEs en Paraguay: Sitto ERP (software ERP ágil y trazable) y Sitto Workspaces (acceso a coworkings, oficinas y cafeterías aliadas en Central con Sitto Wallet opcional).',
   manifest: '/manifest.json',
   icons: {
     icon: [
@@ -19,7 +36,7 @@ export const metadata: Metadata = {
   },
   appleWebApp: {
     capable: true,
-    statusBarStyle: 'black-translucent',
+    statusBarStyle: 'default',
     title: 'Sitto',
   },
   formatDetection: {
@@ -30,9 +47,12 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  maximumScale: 1,
+  maximumScale: 5,
   viewportFit: 'cover',
-  themeColor: '#0E1210',
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#F7F8FA' },
+    { media: '(prefers-color-scheme: dark)', color: '#090A0C' },
+  ],
 };
 
 export default function RootLayout({
@@ -41,11 +61,34 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="es">
+    <html
+      lang="es"
+      className={`sitto-dark ${plusJakartaSans.variable} ${jetbrainsMono.variable}`}
+    >
       <head>
         <script
           dangerouslySetInnerHTML={{
             __html: `
+              (function() {
+                try {
+                  var raw = localStorage.getItem('sitto-ops-storage');
+                  var root = document.documentElement;
+                  var isLight = false;
+                  if (raw) {
+                    var parsed = JSON.parse(raw);
+                    var tv = parsed && parsed.state && parsed.state.temaVisual;
+                    if (tv === 'CLARO') {
+                      isLight = true;
+                      root.classList.remove('sitto-dark');
+                    }
+                    root.classList.remove('sitto-high-contrast');
+                  }
+                  var nextColor = isLight ? '#F7F8FA' : '#090A0C';
+                  document.querySelectorAll('meta[name="theme-color"]').forEach(function(m) {
+                    m.setAttribute('content', nextColor);
+                  });
+                } catch (e) {}
+              })();
               window.__sittoInstallPrompt = null;
               window.addEventListener('beforeinstallprompt', function(e) {
                 e.preventDefault();
@@ -55,11 +98,36 @@ export default function RootLayout({
               window.addEventListener('appinstalled', function() {
                 window.__sittoInstallPrompt = null;
               });
+              ${
+                process.env.NODE_ENV !== 'production'
+                  ? `
+              if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+                navigator.serviceWorker.getRegistrations().then(function(regs) {
+                  return Promise.all(regs.map(function(r) { return r.unregister(); }));
+                }).then(function() {
+                  if ('caches' in window) {
+                    return caches.keys().then(function(keys) {
+                      return Promise.all(keys.map(function(k) { return caches.delete(k); }));
+                    });
+                  }
+                }).then(function() {
+                  if (!sessionStorage.getItem('sitto_dev_sw_reset')) {
+                    sessionStorage.setItem('sitto_dev_sw_reset', '1');
+                    window.location.reload();
+                  }
+                });
+              }
+              `
+                  : ''
+              }
             `,
           }}
         />
       </head>
       <body className="min-h-screen bg-papel text-tinta selection:bg-oliva selection:text-white">
+        <Suspense fallback={null}>
+          <SittoRouteProgress />
+        </Suspense>
         {children}
         <PwaRegistrar />
       </body>

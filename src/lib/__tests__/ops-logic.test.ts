@@ -1,224 +1,329 @@
 import { describe, it, expect } from 'vitest';
+import { crearEstadoVirgen } from '@/data/sitto-catalog';
 import {
-  analizarUbicacionWMS,
-  calcularScorePrioridad,
-  generarPalletRoche,
-  minutosTarea,
+  calcularTelemetria,
   ordenarTareasPorPrioridad,
-  siguienteEtapaOperativa,
-  sugerirOperadoresParaTarea,
+  progresoChecklist,
   validarCierreTarea,
-} from '../ops-logic';
-import { MiembroEquipo, TareaOperativa } from '@/types/sitto-ops';
+  registrarCuentaPersonalSitto,
+  registrarCuentaYEquipoSitto,
+  incorporarCuentaRegistradaAEquipo,
+  sincronizarEquiposConTareas,
+  sugerirOperadoresParaTarea,
+} from '@/lib/ops-logic';
+import { RegistroBloqueo, SesionTrabajo, TareaOperativa } from '@/types/sitto-ops';
+import { useSittoOpsStore } from '@/store/useSittoOpsStore';
 
-describe('SITTO OPS — Lógica de Negocio WMS (ops-logic)', () => {
-  describe('analizarUbicacionWMS (Regla de Paridad AMU / PKC)', () => {
-    it('valida correctamente posiciones impares en Almacén Seco (AMU)', () => {
-      const res = analizarUbicacionWMS('AMU-001-021-003');
-      expect(res.sector).toBe('AFUERA_AMU');
-      expect(res.paridadValida).toBe(true);
-      expect(res.detalleParidad).toContain('Posición impar verificada');
-    });
+function crearEscenarioOpsPrueba(now = 1_794_500_000_000) {
+  const c1 = registrarCuentaPersonalSitto(
+    {
+      nombreUsuario: 'Elena Quiroga',
+      username: 'elena_q',
+      email: 'elena@equipo-test.com',
+      password: 'password123',
+      especialidad: 'Frontend & UI',
+      rol: 'COLABORADOR',
+      zonaPreferida: 'OFICINA_PROPIA',
+    },
+    [],
+    now
+  );
+  const c2 = registrarCuentaPersonalSitto(
+    {
+      nombreUsuario: 'Tomás Riveros',
+      username: 'tomas_r',
+      email: 'tomas@equipo-test.com',
+      password: 'password123',
+      especialidad: 'Backend APIs',
+      rol: 'COLABORADOR',
+      zonaPreferida: 'COWORKING',
+    },
+    [c1.cuenta!],
+    now + 1000
+  );
+  const c3 = registrarCuentaPersonalSitto(
+    {
+      nombreUsuario: 'Nadia Benítez',
+      username: 'nadia_b',
+      email: 'nadia@equipo-test.com',
+      password: 'password123',
+      especialidad: 'QA & Producto',
+      rol: 'COLABORADOR',
+      zonaPreferida: 'OFICINA_PROPIA',
+    },
+    [c1.cuenta!, c2.cuenta!],
+    now + 2000
+  );
 
-    it('detecta error de paridad si se asigna posición par en Almacén Seco (AMU)', () => {
-      const res = analizarUbicacionWMS('AMU-001-021-004');
-      expect(res.sector).toBe('AFUERA_AMU');
-      expect(res.paridadValida).toBe(false);
-      expect(res.detalleParidad).toContain('utiliza numeración impar');
-    });
+  const cuentas = [c1.cuenta!, c2.cuenta!, c3.cuenta!];
+  const regLider = registrarCuentaYEquipoSitto(
+    {
+      nombreUsuario: 'Clara Franco',
+      username: 'clara_lider',
+      email: 'clara@equipo-test.com',
+      password: 'password123',
+      organizacionNombre: 'Equipo Test Lab',
+      nombreEquipo: 'Producto Alpha',
+      plantillaId: 'STARTUP_TECH',
+    },
+    cuentas,
+    now + 3000
+  );
 
-    it('valida correctamente posiciones pares en Cámara de Frío (PKC)', () => {
-      const res = analizarUbicacionWMS('PKC-001-065-004');
-      expect(res.sector).toBe('CAMARA_PKC');
-      expect(res.paridadValida).toBe(true);
-      expect(res.detalleParidad).toContain('Posición par verificada');
-    });
-
-    it('detecta error de paridad si se asigna posición impar en Cámara de Frío (PKC)', () => {
-      const res = analizarUbicacionWMS('PKC-001-065-003');
-      expect(res.sector).toBe('CAMARA_PKC');
-      expect(res.paridadValida).toBe(false);
-      expect(res.detalleParidad).toContain('utiliza numeración par');
-    });
-
-    it('maneja valores vacíos o nulos de forma segura', () => {
-      const res = analizarUbicacionWMS('');
-      expect(res.sector).toBe('OTRO');
-      expect(res.paridadValida).toBe(false);
-    });
+  const inc1 = incorporarCuentaRegistradaAEquipo({
+    cuenta: c1.cuenta!,
+    politica: regLider.politica!,
+    zonaActual: 'OFICINA_PROPIA',
+    miembrosExistentes: regLider.miembros!,
+  });
+  const inc2 = incorporarCuentaRegistradaAEquipo({
+    cuenta: c2.cuenta!,
+    politica: regLider.politica!,
+    zonaActual: 'COWORKING',
+    miembrosExistentes: [...regLider.miembros!, inc1.miembro!],
+  });
+  const inc3 = incorporarCuentaRegistradaAEquipo({
+    cuenta: c3.cuenta!,
+    politica: regLider.politica!,
+    zonaActual: 'OFICINA_PROPIA',
+    miembrosExistentes: [...regLider.miembros!, inc1.miembro!, inc2.miembro!],
   });
 
-  describe('generarPalletRoche (Nomenclatura ROCHXXXX)', () => {
-    it('genera un código con prefijo ROCH y 4 dígitos exactos', () => {
-      const pallet = generarPalletRoche(108);
-      expect(pallet).toBe('ROCH0108');
-    });
+  const miembros = [...regLider.miembros!, inc1.miembro!, inc2.miembro!, inc3.miembro!].map(
+    (m) => ({
+      ...m,
+      checkinSesion: true,
+    })
+  );
 
-    it('rellena con ceros a la izquierda si el número es menor a 1000', () => {
-      const pallet = generarPalletRoche(42);
-      expect(pallet).toBe('ROCH0042');
-    });
+  const uElena = c1.cuenta!.idUsuario;
+  const uTomas = c2.cuenta!.idUsuario;
+  const uNadia = c3.cuenta!.idUsuario;
 
-    it('genera un código válido cuando no se pasa argumento', () => {
-      const pallet = generarPalletRoche();
-      expect(/^ROCH\d{4}$/.test(pallet)).toBe(true);
-    });
-  });
-
-  describe('siguienteEtapaOperativa (Cadena de Custodia)', () => {
-    it('avanza de Recepción Inbound a Ubicación en Pallet', () => {
-      const paso = siguienteEtapaOperativa('INBOUND_RECEPCION');
-      expect(paso).not.toBeNull();
-      expect(paso?.siguienteTipo).toBe('UBICACION_PALLET');
-    });
-
-    it('avanza de Picking de listado a Cajas y Sensores', () => {
-      const paso = siguienteEtapaOperativa('PICKING_LISTADO');
-      expect(paso?.siguienteTipo).toBe('CAJAS_Y_SENSORES');
-    });
-
-    it('avanza de Cajas y Sensores a Despacho Outbound', () => {
-      const paso = siguienteEtapaOperativa('CAJAS_Y_SENSORES');
-      expect(paso?.siguienteTipo).toBe('OUTBOUND_DESPACHO');
-    });
-
-    it('retorna null en la última etapa (Outbound)', () => {
-      const paso = siguienteEtapaOperativa('OUTBOUND_DESPACHO');
-      expect(paso).toBeNull();
-    });
-  });
-
-  describe('validarCierreTarea (Invariantes de 1-Tap)', () => {
-    const tareaBase: TareaOperativa = {
-      id: 'T-TEST',
-      codigoDocumentoFisico: 'Legajo #999',
-      titulo: 'Test Operativo',
-      tipo: 'PICKING_LISTADO',
-      zona: 'ALMACEN_GENERAL',
-      prioridad: 'ESTANDAR',
-      estado: 'EN_EJECUCION',
-      creadoPorId: 'M-MANILA',
-      asignadoAIds: ['M-BRUNO'],
-      requierePackaging: false,
-      checksFisicos: {
-        papelVerificado: false,
-        cantidadCajasBultos: 0,
+  const baseVirgen = crearEstadoVirgen(now);
+  const sesionActiva: SesionTrabajo = {
+    ...baseVirgen.sesionActiva,
+    id: 'ses-ops-test-1',
+    equipoId: regLider.politica!.equipoId,
+    creadorId: regLider.cuentaCreador!.idUsuario,
+    tituloSesion: 'Sesión Operativa Test',
+    objetivoGeneralSesion: 'Validar métricas operativas reales',
+    modalidadUbicacion: 'OFICINA_PROPIA',
+    espacioTrabajoNombre: 'Espacio Alpha',
+    estadoSesion: 'ACTIVA',
+    presupuestoAutorizadoGuaranies: regLider.presupuestoAutorizadoGuaranies ?? 450_000,
+    participantes: miembros.map((m) => ({
+      usuarioId: m.id,
+      rolEnSesion: m.rol === 'LIDER_EQUIPO' ? 'ORGANIZADOR' : 'REQUERIDO',
+      modoAsistencia: m.zonaActual === 'HOME' ? 'REMOTO_SINCRONO' : 'PRESENCIAL_SITIO',
+      estadoConfirmacion: 'CONFIRMADO',
+      checkinValidado: true,
+      checkinHora: '09:00',
+    })),
+    pulsosCalidad: [
+      {
+        id: 'pul-1',
+        sesionId: 'ses-ops-test-1',
+        espacioNombre: 'Espacio Alpha',
+        usuarioId: uElena,
+        usuarioNombre: 'Elena Quiroga',
+        calificacionGeneral: 5,
+        wifiEstable: true,
+        confortAcustico: true,
+        observaciones: 'Excelente señal',
+        ts: now + 7000,
       },
+    ],
+  };
+
+  const fechaCreacion = new Date(now).toISOString().slice(0, 10);
+  const tareas: TareaOperativa[] = [
+    {
+      id: 'tar-01',
+      sesionId: 'ses-ops-test-1',
+      codigoReferencia: 'OBJ-101',
+      origenHerramienta: 'NATIVO_SITTO',
+      titulo: 'Maquetar vista principal',
+      criterioExitoEntregable: 'Vista renderizada',
+      tipo: 'EJECUCION',
+      zona: 'OFICINA_PROPIA',
+      prioridad: 'ALTA',
+      estado: 'EN_PROGRESO',
+      creadoPorId: regLider.cuentaCreador!.idUsuario,
+      asignadoAIds: [uElena],
+      fechaCreacion,
+      tiempoEstimadoMinutos: 40,
+      inicioTs: now - 20 * 60_000,
+      tiempoAcumuladoMinutos: 20,
       bloqueada: false,
       bloqueoTotalMs: 0,
-      packagingTotalMs: 0,
-      fechaCreacion: new Date().toISOString(),
-      tiempoAcumuladoMinutos: 10,
-      ultimaAccionTs: Date.now(),
-    };
-
-    it('rechaza el cierre si no se confirmó la hoja física (Paso 1)', () => {
-      const res = validarCierreTarea(tareaBase);
-      expect(res.listo).toBe(false);
-      expect(res.faltantes.some((f) => f.includes('hoja física'))).toBe(true);
-    });
-
-    it('rechaza el cierre si no se indicó la cantidad de bultos (Paso 2)', () => {
-      const tareaConPapel: TareaOperativa = {
-        ...tareaBase,
-        checksFisicos: { papelVerificado: true, cantidadCajasBultos: 0 },
-      };
-      const res = validarCierreTarea(tareaConPapel);
-      expect(res.listo).toBe(false);
-      expect(res.faltantes.some((f) => f.includes('cantidad de bultos'))).toBe(true);
-    });
-
-    it('aprueba el cierre cuando ambos pasos físicos están validados', () => {
-      const tareaValida: TareaOperativa = {
-        ...tareaBase,
-        checksFisicos: { papelVerificado: true, cantidadCajasBultos: 5 },
-      };
-      const res = validarCierreTarea(tareaValida);
-      expect(res.listo).toBe(true);
-      expect(res.faltantes).toHaveLength(0);
-    });
-  });
-
-  describe('minutosTarea (Cálculo de Tiempos)', () => {
-    it('calcula correctamente los minutos transcurridos en base a inicioTs', () => {
-      const diezMinutosAtras = Date.now() - 10 * 60 * 1000;
-      const tarea: TareaOperativa = {
-        id: 'T-TIEMPO',
-        codigoDocumentoFisico: 'Legajo #123',
-        titulo: 'Tarea de tiempo',
-        tipo: 'INBOUND_RECEPCION',
-        zona: 'RECEPCION_INBOUND',
-        prioridad: 'ESTANDAR',
-        estado: 'EN_EJECUCION',
-        creadoPorId: 'M-MANILA',
-        asignadoAIds: ['M-ALEX'],
-        requierePackaging: false,
-        checksFisicos: { papelVerificado: true },
-        bloqueada: false,
-        bloqueoTotalMs: 0,
-        packagingTotalMs: 0,
-        fechaCreacion: new Date().toISOString(),
-        inicioTs: diezMinutosAtras,
-        tiempoAcumuladoMinutos: 0,
-        ultimaAccionTs: Date.now(),
-      };
-      const minutos = minutosTarea(tarea);
-      expect(minutos).toBeGreaterThanOrEqual(9);
-      expect(minutos).toBeLessThanOrEqual(11);
-    });
-  });
-
-  describe('ordenarTareasPorPrioridad & sugerirOperadoresParaTarea (Flujo Continuo Farmacéutico)', () => {
-    const base: TareaOperativa = {
-      id: 'T-1',
-      codigoDocumentoFisico: 'Legajo #1',
-      titulo: 'Tarea base',
-      tipo: 'INBOUND_RECEPCION',
-      zona: 'CAMARA_FRIO',
-      prioridad: 'ESTANDAR',
+      ultimaAccionTs: now - 10 * 60_000,
+      checklist: [
+        { id: 'ck-1', texto: 'Header', completado: true },
+        { id: 'ck-2', texto: 'Cards', completado: false },
+      ],
+    },
+    {
+      id: 'tar-02',
+      sesionId: 'ses-ops-test-1',
+      codigoReferencia: 'OBJ-102',
+      origenHerramienta: 'LINEAR',
+      titulo: 'Integrar endpoint auth',
+      criterioExitoEntregable: 'Token verificado',
+      tipo: 'FOCO',
+      zona: 'OFICINA_PROPIA',
+      prioridad: 'ALTA',
+      estado: 'BLOQUEADA',
+      creadoPorId: regLider.cuentaCreador!.idUsuario,
+      asignadoAIds: [uNadia],
+      fechaCreacion,
+      tiempoEstimadoMinutos: 45,
+      inicioTs: now - 30 * 60_000,
+      tiempoAcumuladoMinutos: 15,
+      bloqueada: true,
+      motivoBloqueo: 'FALTA_INFORMACION',
+      bloqueoDesdeTs: now - 12 * 60_000,
+      bloqueoTotalMs: 0,
+      ultimaAccionTs: now - 12 * 60_000,
+      checklist: [{ id: 'ck-3', texto: 'Validar token', completado: false }],
+    },
+    {
+      id: 'tar-05',
+      sesionId: 'ses-ops-test-1',
+      codigoReferencia: 'OBJ-105',
+      origenHerramienta: 'NATIVO_SITTO',
+      titulo: 'Configurar staging cowork',
+      criterioExitoEntregable: 'Staging operativo',
+      tipo: 'REUNION',
+      zona: 'COWORKING',
+      prioridad: 'MEDIA',
       estado: 'PENDIENTE',
-      creadoPorId: 'usr-manila',
+      creadoPorId: regLider.cuentaCreador!.idUsuario,
       asignadoAIds: [],
-      requierePackaging: false,
-      checksFisicos: { papelVerificado: false },
+      fechaCreacion,
+      tiempoEstimadoMinutos: 25,
+      tiempoAcumuladoMinutos: 0,
       bloqueada: false,
       bloqueoTotalMs: 0,
-      packagingTotalMs: 0,
-      fechaCreacion: new Date().toISOString(),
-      tiempoAcumuladoMinutos: 0,
-      ultimaAccionTs: Date.now(),
-    };
+      ultimaAccionTs: now,
+      checklist: [{ id: 'ck-4', texto: 'Checklist sala', completado: false }],
+    },
+  ];
 
-    it('prioriza Cadena de Frío Crítica (2°C a 8°C) por encima de tareas urgentes y estándar', () => {
-      const tEstandar: TareaOperativa = { ...base, id: 'T-EST', prioridad: 'ESTANDAR' };
-      const tUrgente: TareaOperativa = { ...base, id: 'T-URG', prioridad: 'URGENTE_DIA' };
-      const tFrio: TareaOperativa = { ...base, id: 'T-FRIO', prioridad: 'CADENA_FRIO_CRITICA' };
+  const bloqueos: RegistroBloqueo[] = [
+    {
+      id: 'blk-01',
+      tareaId: 'tar-02',
+      motivo: 'FALTA_INFORMACION',
+      detalle: 'Falta variable de entorno',
+      reportadoPorId: uNadia,
+      desdeTs: now - 12 * 60_000,
+    },
+  ];
 
-      expect(calcularScorePrioridad(tFrio)).toBeGreaterThan(calcularScorePrioridad(tUrgente));
-      expect(calcularScorePrioridad(tUrgente)).toBeGreaterThan(calcularScorePrioridad(tEstandar));
+  return {
+    miembros,
+    tareas,
+    bloqueos,
+    sesionActiva,
+    uElena,
+    uTomas,
+    uNadia,
+    now,
+  };
+}
 
-      const ordenadas = ordenarTareasPorPrioridad([tEstandar, tUrgente, tFrio]);
-      expect(ordenadas.map((t) => t.id)).toEqual(['T-FRIO', 'T-URG', 'T-EST']);
-    });
+describe('Lógica de Orquestación Sitto General (ops-logic)', () => {
+  it('inicia 100% virgen sin datos de prueba ni telemetría inventada', () => {
+    const virgen = crearEstadoVirgen(1_794_500_000_000);
+    expect(virgen.miembros).toEqual([]);
+    expect(virgen.tareas).toEqual([]);
+    expect(virgen.bloqueos).toEqual([]);
+    expect(virgen.eventos).toEqual([]);
+    expect(virgen.notificaciones).toEqual([]);
+    expect(virgen.sesionActiva.tituloSesion).toBe('');
 
-    it('sugiere primero al operador libre que ya está en la misma zona de la tarea', () => {
-      const miembros: MiembroEquipo[] = [
-        { id: 'op-ocupado', nombre: 'Alex', rol: 'OPERADOR_ROCHE', zonaActual: 'CAMARA_FRIO', disponible: false, iniciales: 'AX', puesto: 'Operador' },
-        { id: 'op-libre-otra', nombre: 'Bruno', rol: 'OPERADOR_ROCHE', zonaActual: 'DESPACHO_OUTBOUND', disponible: true, iniciales: 'BR', puesto: 'Operador' },
-        { id: 'op-libre-zona', nombre: 'Matías', rol: 'OPERADOR_ROCHE', zonaActual: 'CAMARA_FRIO', disponible: true, iniciales: 'MT', puesto: 'Operador' },
-      ];
-      const tareaActivaAlex: TareaOperativa = {
-        ...base,
-        id: 'T-ACTIVA',
-        estado: 'EN_EJECUCION',
-        asignadoAIds: ['op-ocupado'],
-      };
+    useSittoOpsStore.getState().resetearDemo();
+    const storeVirgen = useSittoOpsStore.getState();
+    expect(storeVirgen.sesionAuthActiva).toBeNull();
+    expect(storeVirgen.cuentasRegistradas).toEqual([]);
+    expect(storeVirgen.miembros).toEqual([]);
+    expect(storeVirgen.tareas).toEqual([]);
+    expect(storeVirgen.ledgerInmutable).toEqual([]);
+    expect(storeVirgen.notificaciones).toEqual([]);
+    expect(storeVirgen.invitacionesEquipo).toEqual([]);
+    expect(storeVirgen.sesionesPlanificadas).toEqual([]);
+    expect(storeVirgen.trazasBackend).toEqual([]);
 
-      const sugerencias = sugerirOperadoresParaTarea(base, miembros, [base, tareaActivaAlex]);
-      expect(sugerencias[0].operador.id).toBe('op-libre-zona');
-      expect(sugerencias[0].recomendado).toBe(true);
-      expect(sugerencias[1].operador.id).toBe('op-libre-otra');
-      expect(sugerencias[2].operador.id).toBe('op-ocupado');
-    });
+    const telemetriaVirgen = calcularTelemetria(
+      virgen.tareas,
+      virgen.bloqueos,
+      virgen.sesionActiva,
+      1_794_500_000_000
+    );
+    expect(telemetriaVirgen.porcentajeCumplimientoSesion).toBe(0);
+    expect(telemetriaVirgen.checkinsValidadosCount).toBe(0);
+    expect(telemetriaVirgen.tiempoPerdidoEnBloqueosMinutos).toBe(0);
+    expect(telemetriaVirgen.calificacionPromedioEspacio).toBe(0);
+  });
+
+  it('sincroniza miembros con sus tareas activas y disponibilidad', () => {
+    const { miembros, tareas, uElena, uTomas } = crearEscenarioOpsPrueba();
+    const sincronizados = sincronizarEquiposConTareas(miembros, tareas);
+    const elena = sincronizados.find((m) => m.id === uElena);
+    const tomas = sincronizados.find((m) => m.id === uTomas);
+    expect(elena?.tareaActivaId).toBe('tar-01');
+    expect(tomas?.tareaActivaId).toBeUndefined();
+  });
+
+  it('ordena tareas priorizando bloqueadas y prioridad ALTA', () => {
+    const { tareas } = crearEscenarioOpsPrueba();
+    const ordenadas = ordenarTareasPorPrioridad(tareas);
+    expect(ordenadas[0].estado).toBe('BLOQUEADA');
+    expect(ordenadas[1].prioridad).toBe('ALTA');
+  });
+
+  it('calcula el progreso del checklist de entregables correctamente', () => {
+    const { tareas } = crearEscenarioOpsPrueba();
+    const t1 = tareas.find((t) => t.id === 'tar-01')!;
+    const prog = progresoChecklist(t1);
+    expect(prog.total).toBe(2);
+    expect(prog.completados).toBe(1);
+    expect(prog.porcentaje).toBe(50);
+  });
+
+  it('impide cerrar una tarea que sigue bloqueada y permite cerrar una en progreso', () => {
+    const { tareas } = crearEscenarioOpsPrueba();
+    const bloqueada = tareas.find((t) => t.id === 'tar-02')!;
+    const enProgreso = tareas.find((t) => t.id === 'tar-01')!;
+    expect(validarCierreTarea(bloqueada).listo).toBe(false);
+    expect(validarCierreTarea(enProgreso).listo).toBe(true);
+  });
+
+  it('sugiere integrantes priorizando disponibilidad y coincidencia de modalidad', () => {
+    const { miembros, tareas, uTomas } = crearEscenarioOpsPrueba();
+    const tareaCoworking = tareas.find((t) => t.id === 'tar-05')!;
+    const sugerencias = sugerirOperadoresParaTarea(
+      tareaCoworking,
+      miembros,
+      tareas
+    );
+    expect(sugerencias[0].operador.id).toBe(uTomas);
+    expect(sugerencias[0].disponible).toBe(true);
+    expect(sugerencias[0].enMismaZona).toBe(true);
+  });
+
+  it('calcula telemetría de sesión incluyendo pulso de calidad y check-ins', () => {
+    const { tareas, bloqueos, sesionActiva, miembros, now } =
+      crearEscenarioOpsPrueba();
+    const telemetria = calcularTelemetria(
+      tareas,
+      bloqueos,
+      sesionActiva,
+      now
+    );
+    expect(telemetria.checkinsValidadosCount).toBe(miembros.length);
+    expect(telemetria.calificacionPromedioEspacio).toBe(5);
+    expect(telemetria.tiempoPerdidoEnBloqueosMinutos).toBeGreaterThan(0);
   });
 });

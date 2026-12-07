@@ -4,12 +4,6 @@ import React, { useEffect } from 'react';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
 import { SittoIcon } from '@/components/brand/SittoIcon';
 
-/**
- * Toast flotante global para avisos operativos en tiempo real.
- * Posicionado debajo del header superior (top-20) para no obstruir
- * la barra de navegación táctil inferior en dispositivos móviles.
- * Se auto-cierra tras 5.5 segundos o mediante interacción manual.
- */
 export function ToastNotificacion() {
   const {
     toastActivo,
@@ -22,7 +16,7 @@ export function ToastNotificacion() {
     if (!toastActivo) return;
     const timer = setTimeout(() => {
       cerrarToast();
-    }, 5500);
+    }, 5000);
     return () => clearTimeout(timer);
   }, [toastActivo, cerrarToast]);
 
@@ -35,7 +29,7 @@ export function ToastNotificacion() {
     <div
       role="status"
       aria-live="polite"
-      className="fixed top-20 right-3.5 sm:right-6 z-50 max-w-sm w-[calc(100%-1.75rem)] rounded-[16px] bg-[#0E1210] text-white border border-[#353734] shadow-pop p-4 animate-fade-up space-y-2.5"
+      className="fixed top-[calc(env(safe-area-inset-top,0px)+4.5rem)] lg:top-[calc(env(safe-area-inset-top,0px)+0.75rem)] right-3.5 sm:right-6 z-50 max-w-sm w-[calc(100%-1.75rem)] rounded-[16px] bg-[#0E1210] text-white border border-[#353734] shadow-pop p-4 animate-fade-up space-y-2.5"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-2">
@@ -49,7 +43,11 @@ export function ToastNotificacion() {
             }`}
           />
           <span className="eyebrow text-[#B4D927]">
-            {esVino ? 'DESVÍO URGENTE' : esOliva ? 'RESPUESTA OFICIAL' : 'AVISO DEL EQUIPO'}
+            {esVino
+              ? 'BLOQUEO REPORTADO'
+              : esOliva
+              ? 'ACTUALIZACIÓN DEL EQUIPO'
+              : 'AVISO SITTO'}
           </span>
         </div>
         <button
@@ -76,14 +74,14 @@ export function ToastNotificacion() {
 
       <div className="flex items-center justify-between gap-2 pt-1">
         <div className="flex items-center gap-1.5 flex-wrap">
-          {toastActivo.nroPallet && (
+          {toastActivo.codigoReferencia && (
             <span className="px-2 py-0.5 rounded-[5px] bg-[#1F2421] border border-[#353734] font-sans tabular-nums text-[11px] text-white font-semibold">
-              {toastActivo.nroPallet}
+              {toastActivo.codigoReferencia}
             </span>
           )}
-          {toastActivo.ubicacionWMS && (
-            <span className="px-2 py-0.5 rounded-[5px] bg-[#ECF4CE] font-sans tabular-nums text-[11px] text-[#243016] font-bold">
-              {toastActivo.ubicacionWMS}
+          {toastActivo.espacioNombre && (
+            <span className="px-2 py-0.5 rounded-[5px] bg-[#ECF4CE] text-[11px] text-[#243016] font-bold">
+              {toastActivo.espacioNombre}
             </span>
           )}
         </div>
@@ -95,7 +93,7 @@ export function ToastNotificacion() {
           }}
           className="px-3 py-1 rounded-[7px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12px] font-semibold cursor-pointer shrink-0 transition-colors"
         >
-          {toastActivo.accionEtiqueta || 'Ver en pantalla'}
+          {toastActivo.accionEtiqueta || 'Ver'}
         </button>
       </div>
     </div>

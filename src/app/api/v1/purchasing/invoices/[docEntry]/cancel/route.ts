@@ -1,0 +1,26 @@
+import { NextRequest, NextResponse } from 'next/server';
+import {
+  getMod06PurchasingService,
+  mod06ErrorResponse,
+  resolveMod06RequestContext,
+} from '@/modules/purchasing/mod06-http';
+
+export const dynamic = 'force-dynamic';
+
+export async function POST(
+  req: NextRequest,
+  { params }: { params: { docEntry: string } }
+) {
+  try {
+    const { ctx } = await resolveMod06RequestContext(req);
+    const body = await req.json().catch(() => ({}));
+    const res = await getMod06PurchasingService().cancelInvoice(
+      ctx,
+      Number(params.docEntry),
+      body.reason
+    );
+    return NextResponse.json(res, { status: 200 });
+  } catch (err) {
+    return mod06ErrorResponse(err);
+  }
+}

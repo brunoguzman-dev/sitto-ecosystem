@@ -1,0 +1,911 @@
+'use client';
+
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  Archive,
+  CheckCircle2,
+  Download,
+  FileCode2,
+  FileText,
+  KeyRound,
+  QrCode,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  XCircle,
+} from 'lucide-react';
+import {
+  SIFEN_EVENT_CODES,
+  type SifenBatchDto,
+  type SifenConfigDto,
+  type SifenDocTypeCode,
+  type SifenDocumentDto,
+  type SifenEventDto,
+  type SifenEventType,
+  type SifenMonitorSummaryDto,
+} from '@/modules/sifen/sifen-shared';
+import { ErpFeedbackBanner, useErpFeedback } from '@/components/erp/ErpUiPrimitives';
+
+const STUDIO_CARD =
+  'studio-card rounded-[14px] p-4 sm:p-5 border border-[var(--studio-border)] bg-[var(--studio-surface)]';
+const STUDIO_PANEL =
+  'rounded-[12px] p-3.5 border border-[var(--studio-border)] bg-[var(--studio-elevated)]';
+const STUDIO_INPUT =
+  'w-full min-h-[40px] px-3 py-2 rounded-[10px] text-[13px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[var(--studio-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6E8B14]/40';
+const STUDIO_LABEL =
+  'block text-[11.5px] font-semibold text-[var(--studio-body)] mb-1';
+const STUDIO_PRIMARY_BTN =
+  'inline-flex items-center justify-center gap-1.5 min-h-[40px] px-4 py-2 rounded-[10px] text-[13px] font-semibold text-white bg-[#6E8B14] hover:bg-[#5E7711] disabled:opacity-50 disabled:cursor-not-allowed transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6E8B14]/40 cursor-pointer';
+const STUDIO_SECONDARY_BTN =
+  'inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-[10px] text-[12.5px] font-semibold border border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[var(--studio-ink)] hover:border-[#6E8B14]/50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer';
+
+function getActiveCompanyHeaders(extra?: HeadersInit): HeadersInit {
+  const companyId =
+    typeof window !== 'undefined'
+      ? window.sessionStorage.getItem('sitto_mod01_active_company_id') ||
+        window.localStorage.getItem('sitto_mod01_active_company_id')
+      : null;
+  return {
+    'Content-Type': 'application/json',
+    ...(companyId ? { 'X-Company-Id': companyId } : {}),
+    ...extra,
+  };
+}
+
+async function sifenFetchJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    ...init,
+    headers: getActiveCompanyHeaders(init?.headers),
+    cache: 'no-store',
+  });
+  const data = (await res.json().catch(() => ({}))) as T & {
+    code?: string;
+    detail?: string;
+  };
+  if (!res.ok) {
+    throw new Error(data.detail || data.code || `Error HTTP ${res.status}`);
+  }
+  return data;
+}
+
+function fmtMoney(val: string | number, cur = 'PYG'): string {
+  const num = Number(val || 0);
+  if (!Number.isFinite(num)) return '0';
+  if (cur.toUpperCase() === 'PYG') {
+    return `Gs. ${Math.round(num).toLocaleString('es-PY')}`;
+  }
+  return `${cur} ${num.toLocaleString('es-PY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+export function Mod01SifenMonitorView() {
+  const { mensaje, setMensaje, ejecutarConFeedback } = useErpFeedback();
+
+  const [loading, setLoading] = useState(true);
+  const [config, setConfig] = useState<SifenConfigDto | null>(null);
+  const [docs, setDocs] = useState<SifenDocumentDto[]>([]);
+  const [summary, setSummary] = useState<SifenMonitorSummaryDto | null>(null);
+  const [batches, setBatches] = useState<SifenBatchDto[]>([]);
+  const [events, setEvents] = useState<SifenEventDto[]>([]);
+  const [filterDocType, setFilterDocType] = useState<'ALL' | SifenDocTypeCode>('ALL');
+
+  // Formulario Bóveda & Contingencia
+  const [idCsc, setIdCsc] = useState('0001');
+  const [csc, setCsc] = useState('');
+  const [p12Base64, setP12Base64] = useState('');
+  const [p12Filename, setP12Filename] = useState('');
+  const [p12Passphrase, setP12Passphrase] = useState('');
+  const [contingencyActive, setContingencyActive] = useState(false);
+  const [contingencyReason, setContingencyReason] = useState('');
+
+  // Emisión DE desde módulo ERP
+  const [sourceChoice, setSourceChoice] = useState<'MOD05_13' | 'MOD05_14' | 'MOD06_18' | 'MOD09_67'>('MOD05_13');
+  const [sourceDocEntry, setSourceDocEntry] = useState('1');
+  const [ncdeReasonLabel, setNcdeReasonLabel] = useState('');
+
+  // Registro de Evento SIFEN
+  const [eventType, setEventType] = useState<SifenEventType>('CONFORMIDAD');
+  const [eventCdc, setEventCdc] = useState('');
+  const [eventReason, setEventReason] = useState('Conformidad verificada en plataforma ERP');
+  const [inuTimbrado, setInuTimbrado] = useState('');
+  const [inuFrom, setInuFrom] = useState('1');
+  const [inuTo, setInuTo] = useState('1');
+
+  const loadAll = useCallback(async () => {
+    try {
+      setLoading(true);
+      const q = filterDocType !== 'ALL' ? `?docTypeCode=${filterDocType}` : '';
+      const [cfgRes, docRes, batchRes, evtRes] = await Promise.all([
+        sifenFetchJson<{ config: SifenConfigDto }>('/api/v1/sifen/config'),
+        sifenFetchJson<{ items: SifenDocumentDto[]; summary: SifenMonitorSummaryDto }>(
+          `/api/v1/sifen/documents${q}`
+        ),
+        sifenFetchJson<{ batches: SifenBatchDto[] }>('/api/v1/sifen/batches'),
+        sifenFetchJson<{ events: SifenEventDto[] }>('/api/v1/sifen/events'),
+      ]);
+      setConfig(cfgRes.config);
+      setIdCsc(cfgRes.config.idCsc || '0001');
+      setContingencyActive(cfgRes.config.contingencyActive);
+      setContingencyReason(cfgRes.config.contingencyReason ?? '');
+      setDocs(docRes.items ?? []);
+      setSummary(docRes.summary ?? null);
+      setBatches(batchRes.batches ?? []);
+      setEvents(evtRes.events ?? []);
+    } catch (err) {
+      setMensaje({
+        tipo: 'error',
+        texto: err instanceof Error ? err.message : 'Error cargando Monitor SIFEN v150',
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, [filterDocType, setMensaje]);
+
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  const handleP12FileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const buf = await file.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 1) {
+      bin += String.fromCharCode(bytes[i]);
+    }
+    setP12Base64(btoa(bin));
+    setP12Filename(file.name);
+  };
+
+  const handleProvisionOfflineCert = async () => {
+    await ejecutarConFeedback(
+      async () => {
+        await sifenFetchJson('/api/v1/sifen/config', {
+          method: 'POST',
+          body: JSON.stringify({
+            idCsc,
+            ...(csc.trim() ? { csc: csc.trim() } : {}),
+          }),
+        });
+        setCsc('');
+      },
+      'Certificado RSA-2048 local (offline) cifrado con AES-256-GCM en Bóveda SIFEN.',
+      loadAll
+    );
+  };
+
+  const handleSaveConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await ejecutarConFeedback(
+      async () => {
+        await sifenFetchJson('/api/v1/sifen/config', {
+          method: 'PUT',
+          body: JSON.stringify({
+            idCsc,
+            ...(csc.trim() ? { csc: csc.trim() } : {}),
+            ...(p12Base64 ? { p12Base64, p12Passphrase } : {}),
+            contingencyActive,
+            contingencyReason: contingencyReason.trim() || null,
+          }),
+        });
+        setCsc('');
+        setP12Base64('');
+        setP12Filename('');
+        setP12Passphrase('');
+      },
+      'Configuración fiscal y Bóveda SIFEN actualizadas.',
+      loadAll
+    );
+  };
+
+  const handleEmitDe = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const [sourceModule, objStr] = sourceChoice.split('_') as ['MOD05' | 'MOD06' | 'MOD09', string];
+    await ejecutarConFeedback(
+      async () => {
+        const res = await sifenFetchJson<{ item: SifenDocumentDto }>('/api/v1/sifen/documents', {
+          method: 'POST',
+          body: JSON.stringify({
+            sourceModule,
+            sourceObjType: Number(objStr),
+            sourceDocEntry: Number(sourceDocEntry),
+            ...(ncdeReasonLabel.trim() ? { ncdeReasonLabel: ncdeReasonLabel.trim() } : {}),
+          }),
+        });
+        setEventCdc(res.item.cdc44);
+      },
+      'Documento Electrónico v150 generado, firmado con XMLDSig y validado offline.',
+      loadAll
+    );
+  };
+
+  const handleDownloadArtifact = async (sifenDocId: number, cdc44: string, kind: 'xml' | 'kude') => {
+    try {
+      const companyId =
+        typeof window !== 'undefined'
+          ? window.sessionStorage.getItem('sitto_mod01_active_company_id') ||
+            window.localStorage.getItem('sitto_mod01_active_company_id')
+          : null;
+      const res = await fetch(`/api/v1/sifen/documents/${sifenDocId}/${kind}`, {
+        headers: companyId ? { 'X-Company-Id': companyId } : {},
+        cache: 'no-store',
+      });
+      if (!res.ok) {
+        const errJson = (await res.json().catch(() => ({}))) as { detail?: string };
+        throw new Error(errJson.detail || `Error descargando ${kind.toUpperCase()}`);
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = kind === 'xml' ? `DE_${cdc44}.xml` : `KuDE_${cdc44}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      setMensaje({
+        tipo: 'error',
+        texto: err instanceof Error ? err.message : 'Error descargando archivo SIFEN',
+      });
+    }
+  };
+
+  const handleCancelDoc = async (doc: SifenDocumentDto) => {
+    await ejecutarConFeedback(
+      async () => {
+        await sifenFetchJson('/api/v1/sifen/events', {
+          method: 'POST',
+          body: JSON.stringify({
+            eventType: 'CANCELACION',
+            sifenDocId: doc.sifenDocId,
+            cdc44: doc.cdc44,
+            reason: 'Anulación comercial dentro del plazo legal SIFEN',
+          }),
+        });
+      },
+      `Evento de Cancelación firmado para CDC ${doc.cdc44.slice(0, 12)}... (Libro RG 90 actualizado a ANULADO).`,
+      loadAll
+    );
+  };
+
+  const handlePackageBatch = async () => {
+    await ejecutarConFeedback(
+      async () => {
+        await sifenFetchJson('/api/v1/sifen/batches', {
+          method: 'POST',
+          body: JSON.stringify({}),
+        });
+      },
+      'Lote rLoteDE empaquetado en PKZIP + sobre SOAP rEnviLoteDe (OFFLINE).',
+      loadAll
+    );
+  };
+
+  const handleRegisterEvent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await ejecutarConFeedback(
+      async () => {
+        await sifenFetchJson('/api/v1/sifen/events', {
+          method: 'POST',
+          body: JSON.stringify({
+            eventType,
+            ...(eventCdc.trim() ? { cdc44: eventCdc.trim() } : {}),
+            reason: eventReason.trim(),
+            ...(eventType === 'INUTILIZACION'
+              ? {
+                  timbradoNumber: inuTimbrado.trim(),
+                  docNumberFrom: inuFrom,
+                  docNumberTo: inuTo,
+                  docTypeCode: 'FE',
+                }
+              : {}),
+          }),
+        });
+      },
+      `Evento SIFEN ${eventType} firmado con XMLDSig y registrado.`,
+      loadAll
+    );
+  };
+
+  return (
+    <div className="space-y-4">
+      <ErpFeedbackBanner mensaje={mensaje} onClose={() => setMensaje(null)} />
+
+      {/* Encabezado y KPIs */}
+      <section className={STUDIO_CARD}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-[18px] font-bold tracking-[-0.025em] text-[var(--studio-ink)]">
+              Monitor e-Kuatia SIFEN v150 (DNIT Paraguay)
+            </h2>
+            <p className="text-[13px] text-[var(--studio-body)] mt-0.5">
+              Pipeline completo FE (1), AFE (4), NCE (5), NDE (6) y NRE (7): XML v150, firma XMLDSig RSA-SHA256, QR AA002, KuDE PDF y lotes rLoteDE.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="px-2.5 py-1 rounded-full text-[11px] font-mono border border-[#6E8B14]/40 bg-[#6E8B14]/10 text-[#495F08] dark:text-[#CBE766]">
+              {config?.environment ?? 'OFFLINE_VALIDATED'} · Sin transmisión externa
+            </span>
+            {config?.contingencyActive && (
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-mono border border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300">
+                Contingencia Activa (72h)
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => void loadAll()}
+              disabled={loading}
+              className={STUDIO_SECONDARY_BTN}
+              aria-label="Actualizar monitor SIFEN"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>Actualizar</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 mt-4 tabular-nums">
+          <div className={STUDIO_PANEL}>
+            <div className="text-[11px] text-[var(--studio-muted)]">DE Emitidos</div>
+            <div className="text-[16px] font-bold text-[var(--studio-ink)]">
+              {summary?.totalCount ?? 0}
+            </div>
+          </div>
+          <div className={STUDIO_PANEL}>
+            <div className="text-[11px] text-[var(--studio-muted)]">Firmados Offline</div>
+            <div className="text-[16px] font-bold text-[var(--studio-ink)]">
+              {summary?.signedOfflineCount ?? 0}
+            </div>
+          </div>
+          <div className={STUDIO_PANEL}>
+            <div className="text-[11px] text-[var(--studio-muted)]">Contingencia 72h</div>
+            <div className="text-[16px] font-bold text-[var(--studio-ink)]">
+              {summary?.contingencyPendingCount ?? 0}
+            </div>
+          </div>
+          <div className={STUDIO_PANEL}>
+            <div className="text-[11px] text-[var(--studio-muted)]">En Lote ZIP</div>
+            <div className="text-[16px] font-bold text-[var(--studio-ink)]">
+              {summary?.queuedBatchCount ?? 0}
+            </div>
+          </div>
+          <div className={STUDIO_PANEL}>
+            <div className="text-[11px] text-[var(--studio-muted)]">Lotes rLoteDE</div>
+            <div className="text-[16px] font-bold text-[var(--studio-ink)]">
+              {summary?.batchesCount ?? 0}
+            </div>
+          </div>
+          <div className={STUDIO_PANEL}>
+            <div className="text-[11px] text-[var(--studio-muted)]">Eventos Firmados</div>
+            <div className="text-[16px] font-bold text-[var(--studio-ink)]">
+              {summary?.eventsCount ?? 0}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        {/* Panel 1: Bóveda Digital AES-256-GCM y Contingencia */}
+        <form onSubmit={(e) => void handleSaveConfig(e)} className={`${STUDIO_CARD} lg:col-span-6 space-y-3`}>
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--studio-border)]">
+            <h3 className="text-[14.5px] font-semibold text-[var(--studio-ink)] flex items-center gap-1.5">
+              <KeyRound className="w-4 h-4 text-[#6E8B14]" />
+              <span>Bóveda Cifrada (.p12 / CSC) y Contingencia</span>
+            </h3>
+            <span className="text-[11px] font-mono text-[var(--studio-muted)]">AES-256-GCM</span>
+          </div>
+
+          <div className={STUDIO_PANEL}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-[12.5px] text-[var(--studio-body)]">
+                {config?.hasCertificate ? (
+                  <div className="space-y-0.5">
+                    <div className="font-semibold text-[var(--studio-ink)] flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-[#6E8B14]" />
+                      <span>{config.certSubject}</span>
+                    </div>
+                    <div className="font-mono text-[11px] text-[var(--studio-muted)]">
+                      SHA256: {config.certFingerprintSha256?.slice(0, 24)}... · Vence: {config.certValidTo?.slice(0, 10)}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-1.5 text-amber-600 dark:text-amber-300">
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    <span>Sin certificado cargado. Provisioná uno offline o subí tu .p12.</span>
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleProvisionOfflineCert()}
+                className={STUDIO_SECONDARY_BTN}
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[#6E8B14]" />
+                <span>Generar Cert. Offline</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="sifen-id-csc" className={STUDIO_LABEL}>
+                IdCSC DNIT (4 dígitos)
+              </label>
+              <input
+                id="sifen-id-csc"
+                type="text"
+                value={idCsc}
+                onChange={(e) => setIdCsc(e.target.value)}
+                className={`${STUDIO_INPUT} font-mono`}
+                maxLength={4}
+              />
+            </div>
+            <div>
+              <label htmlFor="sifen-csc" className={STUDIO_LABEL}>
+                Código Secreto CSC {config?.hasCsc ? '(ya cifrado · dejar vacío para mantener)' : ''}
+              </label>
+              <input
+                id="sifen-csc"
+                type="password"
+                value={csc}
+                onChange={(e) => setCsc(e.target.value)}
+                placeholder="32 caracteres hex/alfanuméricos"
+                className={`${STUDIO_INPUT} font-mono`}
+              />
+            </div>
+            <div>
+              <label htmlFor="sifen-p12-file" className={STUDIO_LABEL}>
+                Cargar Certificado PKCS#12 (.p12 / .pfx)
+              </label>
+              <input
+                id="sifen-p12-file"
+                type="file"
+                accept=".p12,.pfx"
+                onChange={(e) => void handleP12FileChange(e)}
+                className="block w-full text-[12px] text-[var(--studio-body)] file:mr-2 file:py-1.5 file:px-3 file:rounded-[8px] file:border file:border-[var(--studio-border)] file:bg-[var(--studio-elevated)] file:text-[var(--studio-ink)] cursor-pointer"
+              />
+              {p12Filename && (
+                <span className="text-[11px] font-mono text-[#6E8B14]">{p12Filename} listo para cifrar</span>
+              )}
+            </div>
+            <div>
+              <label htmlFor="sifen-p12-pass" className={STUDIO_LABEL}>
+                Contraseña del .p12
+              </label>
+              <input
+                id="sifen-p12-pass"
+                type="password"
+                value={p12Passphrase}
+                onChange={(e) => setP12Passphrase(e.target.value)}
+                className={STUDIO_INPUT}
+              />
+            </div>
+          </div>
+
+          <div className={STUDIO_PANEL}>
+            <label className="inline-flex items-center gap-2 text-[12.5px] font-semibold text-[var(--studio-ink)] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={contingencyActive}
+                onChange={(e) => setContingencyActive(e.target.checked)}
+                className="accent-[#6E8B14]"
+              />
+              <span>Activar Modo Contingencia (iTipEmi = 2 · plazo regularización 72 hs)</span>
+            </label>
+            {contingencyActive && (
+              <div className="mt-2">
+                <label htmlFor="sifen-cont-reason" className={STUDIO_LABEL}>
+                  Motivo Técnico de Contingencia
+                </label>
+                <input
+                  id="sifen-cont-reason"
+                  type="text"
+                  value={contingencyReason}
+                  onChange={(e) => setContingencyReason(e.target.value)}
+                  placeholder="Ej. Corte temporal de enlace de internet sucursal"
+                  className={STUDIO_INPUT}
+                />
+              </div>
+            )}
+          </div>
+
+          <button type="submit" className={`${STUDIO_PRIMARY_BTN} w-full`}>
+            <ShieldCheck className="w-4 h-4" />
+            <span>Guardar Bóveda y Contingencia</span>
+          </button>
+        </form>
+
+        {/* Panel 2: Emisión v150 desde ERP */}
+        <form onSubmit={(e) => void handleEmitDe(e)} className={`${STUDIO_CARD} lg:col-span-6 space-y-3`}>
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--studio-border)]">
+            <h3 className="text-[14.5px] font-semibold text-[var(--studio-ink)] flex items-center gap-1.5">
+              <QrCode className="w-4 h-4 text-[#6E8B14]" />
+              <span>Emitir Documento Electrónico SIFEN v150 desde ERP</span>
+            </h3>
+            <span className="text-[11px] font-mono text-[var(--studio-muted)]">xmlgen + XMLDSig + QR</span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="sifen-source-mod" className={STUDIO_LABEL}>
+                Origen ERP y Tipo de DE
+              </label>
+              <select
+                id="sifen-source-mod"
+                value={sourceChoice}
+                onChange={(e) =>
+                  setSourceChoice(
+                    e.target.value as 'MOD05_13' | 'MOD05_14' | 'MOD06_18' | 'MOD09_67'
+                  )
+                }
+                className={STUDIO_INPUT}
+              >
+                <option value="MOD05_13">Mod 05 · Factura Venta (FE 1) / Nota Débito (NDE 6)</option>
+                <option value="MOD05_14">Mod 05 · Nota de Crédito (NCE 5)</option>
+                <option value="MOD06_18">Mod 06 · Autofactura Proveedor (AFE 4)</option>
+                <option value="MOD09_67">Mod 09 · Nota de Remisión (NRE 7)</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="sifen-doc-entry" className={STUDIO_LABEL}>
+                ID / DocEntry del Documento ERP
+              </label>
+              <input
+                id="sifen-doc-entry"
+                type="number"
+                min={1}
+                value={sourceDocEntry}
+                onChange={(e) => setSourceDocEntry(e.target.value)}
+                className={`${STUDIO_INPUT} tabular-nums`}
+                required
+              />
+            </div>
+          </div>
+
+          {(sourceChoice === 'MOD05_14' || sourceChoice === 'MOD05_13') && (
+            <div>
+              <label htmlFor="sifen-ncde-mot" className={STUDIO_LABEL}>
+                Motivo NCE/NDE (opcional · si aplica)
+              </label>
+              <input
+                id="sifen-ncde-mot"
+                type="text"
+                value={ncdeReasonLabel}
+                onChange={(e) => setNcdeReasonLabel(e.target.value)}
+                placeholder="Ej. Devolución parcial o ajuste de precio"
+                className={STUDIO_INPUT}
+              />
+            </div>
+          )}
+
+          <div className={STUDIO_PANEL}>
+            <div className="text-[12px] text-[var(--studio-body)] space-y-1">
+              <div className="font-semibold text-[var(--studio-ink)]">Pipeline ejecutado localmente:</div>
+              <p className="text-[11.5px] text-[var(--studio-muted)]">
+                1. Resuelve emisor y timbrado vigente de Módulo 01 · 2. Calcula CDC de 44 dígitos (Módulo 11) · 3. Firma{' '}
+                <code className="font-mono">&lt;DE&gt;</code> con XMLDSig RSA-SHA256 + Exclusive C14N · 4. Genera URL QR{' '}
+                <code className="font-mono">AA002</code> + <code className="font-mono">cHashQR</code> · 5. Valida contra{' '}
+                <code className="font-mono">xmllint</code> y sincroniza <code className="font-mono">cdc_44</code> al Libro RG 90.
+              </p>
+            </div>
+          </div>
+
+          <button type="submit" className={`${STUDIO_PRIMARY_BTN} w-full`}>
+            <FileCode2 className="w-4 h-4" />
+            <span>Generar XML v150, Firmar y Validar</span>
+          </button>
+        </form>
+      </div>
+
+      {/* Panel 3: Monitor de Documentos Electrónicos */}
+      <section className={STUDIO_CARD}>
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-[var(--studio-border)]">
+          <h3 className="text-[14.5px] font-semibold text-[var(--studio-ink)]">
+            Documentos Electrónicos Firmados ({docs.length})
+          </h3>
+          <div className="flex items-center gap-2">
+            <label htmlFor="sifen-filter-type" className="text-[12px] text-[var(--studio-muted)]">
+              Filtrar tipo:
+            </label>
+            <select
+              id="sifen-filter-type"
+              value={filterDocType}
+              onChange={(e) => setFilterDocType(e.target.value as 'ALL' | SifenDocTypeCode)}
+              className="min-h-[36px] px-2.5 py-1 rounded-[8px] text-[12px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[var(--studio-ink)]"
+            >
+              <option value="ALL">Todos (FE/AFE/NCE/NDE/NRE)</option>
+              <option value="FE">FE (1)</option>
+              <option value="AFE">AFE (4)</option>
+              <option value="NCE">NCE (5)</option>
+              <option value="NDE">NDE (6)</option>
+              <option value="NRE">NRE (7)</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-[12px] text-left">
+            <thead>
+              <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                <th className="py-2 pr-3">Tipo</th>
+                <th className="py-2 pr-3">Comprobante</th>
+                <th className="py-2 pr-3">CDC (44 dígitos)</th>
+                <th className="py-2 pr-3">Receptor</th>
+                <th className="py-2 pr-3 text-right">Total</th>
+                <th className="py-2 pr-3">Validación</th>
+                <th className="py-2 pr-3">Estado</th>
+                <th className="py-2 pl-2 text-right">Acciones</th>
+              </tr>
+            </thead>
+            <tbody>
+              {docs.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-6 text-center text-[var(--studio-muted)]">
+                    No existen Documentos Electrónicos SIFEN emitidos todavía.
+                  </td>
+                </tr>
+              ) : (
+                docs.map((doc) => (
+                  <tr key={doc.sifenDocId} className="border-b border-[var(--studio-border)]/60">
+                    <td className="py-2 pr-3 font-mono font-bold text-[var(--studio-ink)]">
+                      {doc.docTypeCode} ({doc.iTiDE})
+                    </td>
+                    <td className="py-2 pr-3 font-mono text-[var(--studio-body)]">
+                      {doc.voucherNumber}
+                    </td>
+                    <td className="py-2 pr-3 font-mono text-[11px] text-[var(--studio-muted)]">
+                      {doc.cdc44}
+                    </td>
+                    <td className="py-2 pr-3">
+                      <div className="font-medium text-[var(--studio-ink)] truncate max-w-[160px]">
+                        {doc.recipientName}
+                      </div>
+                      <div className="font-mono text-[11px] text-[var(--studio-muted)]">
+                        {doc.recipientTaxId ?? 'Innominado'}
+                      </div>
+                    </td>
+                    <td className="py-2 pr-3 text-right font-semibold tabular-nums text-[var(--studio-ink)]">
+                      {doc.docTypeCode === 'NRE' ? 'Traslado' : fmtMoney(doc.totalOpeLc, doc.currencyCode)}
+                    </td>
+                    <td className="py-2 pr-3">
+                      {doc.validationOk ? (
+                        <span className="inline-flex items-center gap-1 text-[#495F08] dark:text-[#CBE766] font-medium">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>XMLDSig + QR OK</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-red-600">
+                          <XCircle className="w-3.5 h-3.5" />
+                          <span>Error</span>
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-2 pr-3 font-mono text-[11px] text-[var(--studio-body)]">
+                      {doc.status}
+                    </td>
+                    <td className="py-2 pl-2">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => void handleDownloadArtifact(doc.sifenDocId, doc.cdc44, 'xml')}
+                          className="px-2 py-1 rounded-[6px] border border-[var(--studio-border)] text-[11px] font-medium hover:border-[#6E8B14] cursor-pointer inline-flex items-center gap-1"
+                        >
+                          <Download className="w-3 h-3" />
+                          <span>XML</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDownloadArtifact(doc.sifenDocId, doc.cdc44, 'kude')}
+                          className="px-2 py-1 rounded-[6px] border border-[var(--studio-border)] text-[11px] font-medium hover:border-[#6E8B14] cursor-pointer inline-flex items-center gap-1"
+                        >
+                          <FileText className="w-3 h-3" />
+                          <span>KuDE</span>
+                        </button>
+                        {doc.status !== 'CANCELLED' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleCancelDoc(doc)}
+                            className="px-2 py-1 rounded-[6px] border border-red-500/40 text-red-600 dark:text-red-300 text-[11px] font-medium cursor-pointer"
+                          >
+                            Cancelar
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Panel 4: Lotes rLoteDE y Eventos SIFEN */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <section className={`${STUDIO_CARD} lg:col-span-6 space-y-3`}>
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--studio-border)]">
+            <h3 className="text-[14.5px] font-semibold text-[var(--studio-ink)] flex items-center gap-1.5">
+              <Archive className="w-4 h-4 text-[#6E8B14]" />
+              <span>Lotes PKZIP + SOAP (rEnviLoteDe)</span>
+            </h3>
+            <button
+              type="button"
+              onClick={() => void handlePackageBatch()}
+              className={STUDIO_PRIMARY_BTN}
+            >
+              <Archive className="w-3.5 h-3.5" />
+              <span>Empaquetar Lote (máx. 50 DE)</span>
+            </button>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-[12px] text-left">
+              <thead>
+                <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                  <th className="py-2 pr-2">Lote</th>
+                  <th className="py-2 pr-2 text-right">DEs</th>
+                  <th className="py-2 pr-2">SHA-256 ZIP</th>
+                  <th className="py-2 pl-2">Estado</th>
+                </tr>
+              </thead>
+              <tbody>
+                {batches.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="py-4 text-center text-[var(--studio-muted)]">
+                      No hay lotes empaquetados todavía.
+                    </td>
+                  </tr>
+                ) : (
+                  batches.map((b) => (
+                    <tr key={b.batchId} className="border-b border-[var(--studio-border)]/60">
+                      <td className="py-2 pr-2 font-mono text-[var(--studio-ink)]">{b.batchCode}</td>
+                      <td className="py-2 pr-2 text-right tabular-nums">{b.docCount}</td>
+                      <td className="py-2 pr-2 font-mono text-[11px] text-[var(--studio-muted)]">
+                        {b.zipSha256.slice(0, 18)}...
+                      </td>
+                      <td className="py-2 pl-2 font-mono text-[11px]">{b.status}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section className={`${STUDIO_CARD} lg:col-span-6 space-y-3`}>
+          <h3 className="text-[14.5px] font-semibold text-[var(--studio-ink)] pb-2 border-b border-[var(--studio-border)]">
+            Eventos SIFEN Firmados (rGesEve v150)
+          </h3>
+
+          <form onSubmit={(e) => void handleRegisterEvent(e)} className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label htmlFor="evt-type" className={STUDIO_LABEL}>
+                Tipo de Evento DNIT
+              </label>
+              <select
+                id="evt-type"
+                value={eventType}
+                onChange={(e) => setEventType(e.target.value as SifenEventType)}
+                className={STUDIO_INPUT}
+              >
+                {(Object.keys(SIFEN_EVENT_CODES) as SifenEventType[]).map((k) => (
+                  <option key={k} value={k}>
+                    {SIFEN_EVENT_CODES[k].code} — {SIFEN_EVENT_CODES[k].label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="evt-cdc" className={STUDIO_LABEL}>
+                CDC 44 dígitos {eventType === 'INUTILIZACION' ? '(opcional)' : ''}
+              </label>
+              <input
+                id="evt-cdc"
+                type="text"
+                value={eventCdc}
+                onChange={(e) => setEventCdc(e.target.value)}
+                placeholder="44 dígitos numéricos"
+                className={`${STUDIO_INPUT} font-mono`}
+              />
+            </div>
+
+            {eventType === 'INUTILIZACION' && (
+              <>
+                <div>
+                  <label htmlFor="evt-timb" className={STUDIO_LABEL}>
+                    Timbrado (8 dígitos)
+                  </label>
+                  <input
+                    id="evt-timb"
+                    type="text"
+                    value={inuTimbrado}
+                    onChange={(e) => setInuTimbrado(e.target.value)}
+                    className={`${STUDIO_INPUT} font-mono`}
+                    required
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label htmlFor="evt-from" className={STUDIO_LABEL}>
+                      Desde Nro
+                    </label>
+                    <input
+                      id="evt-from"
+                      type="number"
+                      value={inuFrom}
+                      onChange={(e) => setInuFrom(e.target.value)}
+                      className={`${STUDIO_INPUT} tabular-nums`}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="evt-to" className={STUDIO_LABEL}>
+                      Hasta Nro
+                    </label>
+                    <input
+                      id="evt-to"
+                      type="number"
+                      value={inuTo}
+                      onChange={(e) => setInuTo(e.target.value)}
+                      className={`${STUDIO_INPUT} tabular-nums`}
+                    />
+                  </div>
+                </div>
+              </>
+            )}
+
+            <div className="sm:col-span-2">
+              <label htmlFor="evt-reason" className={STUDIO_LABEL}>
+                Motivo del Evento
+              </label>
+              <input
+                id="evt-reason"
+                type="text"
+                value={eventReason}
+                onChange={(e) => setEventReason(e.target.value)}
+                className={STUDIO_INPUT}
+                required
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <button type="submit" className={`${STUDIO_SECONDARY_BTN} w-full`}>
+                <ShieldCheck className="w-4 h-4 text-[#6E8B14]" />
+                <span>Firmar y Registrar Evento XML</span>
+              </button>
+            </div>
+          </form>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-[12px] text-left">
+              <thead>
+                <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                  <th className="py-1.5 pr-2">Evento</th>
+                  <th className="py-1.5 pr-2">CDC / Ref</th>
+                  <th className="py-1.5 pr-2">Motivo</th>
+                  <th className="py-1.5 pl-2">Estado</th>
+                </tr>
+              </thead>
+              <tbody>
+                {events.slice(0, 8).map((ev) => (
+                  <tr key={ev.eventId} className="border-b border-[var(--studio-border)]/60">
+                    <td className="py-1.5 pr-2 font-mono font-semibold text-[var(--studio-ink)]">
+                      {ev.eventType}
+                    </td>
+                    <td className="py-1.5 pr-2 font-mono text-[11px] text-[var(--studio-muted)]">
+                      {ev.cdc44 ? `${ev.cdc44.slice(0, 14)}...` : 'Rango'}
+                    </td>
+                    <td className="py-1.5 pr-2 truncate max-w-[180px] text-[var(--studio-body)]">
+                      {ev.reason}
+                    </td>
+                    <td className="py-1.5 pl-2 font-mono text-[11px]">{ev.status}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,19 @@
+import { NextRequest, NextResponse } from 'next/server';
+import {
+  getMod05Service,
+  mod05ErrorResponse,
+  resolveMod05RequestContext,
+} from '@/modules/sales/mod05-http';
+
+export const dynamic = 'force-dynamic';
+
+export async function POST(req: NextRequest) {
+  try {
+    const { ctx } = await resolveMod05RequestContext(req);
+    const body = await req.json();
+    const run = await getMod05Service().runDocumentGenerationWizard(ctx, body);
+    return NextResponse.json({ run }, { status: 201 });
+  } catch (err) {
+    return mod05ErrorResponse(err);
+  }
+}

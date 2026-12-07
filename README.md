@@ -1,95 +1,112 @@
-# SITTO OPS — Módulo de Orquestación de Equipos, Zonas y Tareas Logísticas
+# Sitto Ecosystem (`v0.1.0-alpha.1`)
 
-**Caso Operativo:** ATL Logística Paraguay — Operación Roche Diagnostics  
-**Principio Rector:** *"Papel en Mano, Radar en Pantalla (1-Tap)"*  
-**Arquitectura UI:** Bento SaaS Adaptativo (Desktop/Tablet para Supervisión · Mobile-First con Modo Guantes 2°C-8°C en Piso)  
-**Stack:** Next.js 14 (App Router), React 18, TypeScript 5, Tailwind CSS, Zustand con persistencia `localStorage`.
+Ecosistema empresarial integrado para **MiPyMEs, comercios, gastronomía, industrias y equipos en Paraguay**, construido con Next.js 14 (App Router), TypeScript estricto, Tailwind CSS y PostgreSQL 17+.
+
+Se organiza en **tres soluciones desacopladas** sobre identidad única **Sitto ID**:
+
+1. **Sitto Home (`/`)** — Portal de entrada y acceso unificado al ecosistema.
+2. **Sitto ID (`/acceso`, `/erp/gate`, `/gate`)** — Autenticación por credenciales (`@handle` o email + contraseña), gestión de organizaciones, roles y sesiones en PostgreSQL.
+3. **Sitto ERP (`/erp`)** — Monolito modular de **16 módulos raíz en navegación** (con **Punto de Venta / Caja** embebido bajo Ventas en `/erp/sales/invoices-with-payment`) más motor de localización fiscal Paraguay (`PY_SIFEN` offline, RUC Módulo 11, Timbrados, Form. 120, RG 90, IPS/MTESS).
+4. **Sitto Workspaces (`/workspaces`)** — Panel ágil, proyectos/Kanban, equipos/modalidad, catálogo y mapa de espacios aliados (4 categorías: `Coworkings`, `Oficinas Privadas`, `Cafeterías`, `Otros`), reservas QR/PIN, walk-in cafeterías y **Sitto Wallet** dual.
 
 ---
 
-## 1. Ejecución Rápida
+## Mapa del Repositorio
+
+```text
+├── prisma/                       # 21 scripts SQL activos por base + schema.prisma/rls_policies.sql heredados
+├── public/                       # Manifiesto PWA (manifest.json), Service Worker (sw.js) e íconos/assets
+├── scripts/                      # CLIs de ciclo de vida PostgreSQL (bootstrap, audit, reset, seed)
+├── src/
+│   ├── app/                      # Páginas App Router (/, /acceso, /erp, /erp/gate, /workspaces) y 403 API Routes (/api/v1/*)
+│   ├── components/               # UI modular por dominio (home, auth, erp/mod01..16, workspaces, studio, common)
+│   ├── data/                     # Catálogos base y red inicial de espacios en Asunción y Central
+│   ├── domain/                   # Reglas de dominio, máquina de estados, micromódulos y pruebas SSR
+│   ├── erp/                      # Kernel ERP (ErpDecimal, ObjType, motores core, Auth Gate, sidebar, drivers)
+│   ├── iam/                      # Proveedor de identidad Sitto ID (PG + crypto PBKDF2/ES256/TOTP + motor in-memory)
+│   ├── lib/                      # Catálogo normativo Paraguay 2026, validación fiscal, demo guard, helpers PG/SSL
+│   ├── modules/                  # Servicios de negocio PostgreSQL por módulo (mod01..17, workspaces) + legacy
+│   ├── store/                    # Estado cliente Zustand (useSittoOpsStore)
+│   └── types/                    # Tipos globales operativos
+└── docs/                         # Documentación técnica y estratégica ordenada (metodología 5S)
+    ├── README.md                 # Índice maestro de documentación
+    ├── architecture/             # Arquitectura técnica, topología DB y roadmap de refactoring (2 etapas)
+    ├── specs/                    # Catálogo técnico de módulos, APIs, tablas SQL y pruebas
+    ├── deploy/                   # Guía de despliegue y operación en producción / OrbStack
+    ├── srs/                      # Especificación de Requisitos de Software (SRS)
+    ├── negocio/                  # Documentación de negocio (Golden Circle, Lean Canvas)
+    └── external/                 # Material externo excluido de Git (.gitignore): DocumentacionSifen y graphic-references
+```
+
+---
+
+## Requisitos Locales y Arranque
+
+- **Node.js** `20+` y `npm`
+- **PostgreSQL** `17+` ejecutándose en local / **OrbStack** (puerto por defecto `54322`) con **6 bases lógicas** (y sus 6 pares aislados `*_test` para Vitest):
+
+| Base Operativa | Base de Tests (`*_test`) | Variable `.env.local` | Rol Principal |
+| :--- | :--- | :--- | :--- |
+| `sitto_iam_db` | `sitto_iam_test` | `IAM_DATABASE_URL` | Sitto ID, sesiones `HttpOnly`, perfiles, organizaciones e invitaciones |
+| `sitto_workspaces_db` | `sitto_workspaces_test` | `WORKSPACES_DATABASE_URL` | Proyectos, Kanban, espacios aliados, reservas QR/PIN, walk-in y Sitto Wallet |
+| `sitto_erp_db` | `sitto_erp_gate_test` | `ERP_GATE_DATABASE_URL` | Registro de empresas y políticas de acceso del Gate ERP |
+| `sitto_erp_gate00` | `sitto_erp_gate00_test` | `GATE00_DATABASE_URL` | Esquema núcleo Gate 00 (auditoría, outbox, workflows, secuencias) |
+| `sitto_erp_mod01_db` | `sitto_erp_mod01_test` | `MOD01_DATABASE_URL` | Gestión/Administración ERP, timbrados DNIT, autorización y PII |
+| `sitto_erp_mod02_db` | `sitto_erp_mod02_test` | `MOD02_DATABASE_URL` | Operación ERP (`Mod 02–16` + `SIFEN` + `Sprint 6 HR/BI` en 16 scripts SQL) |
+
+### Puesta en marcha
+
+1. **Variables de entorno:**
+   ```bash
+   cp .env.example .env.local
+   ```
+   Configurar credenciales PostgreSQL y secretos (`SITTO_WS_BACKCHANNEL_SECRET`, `SITTO_ERP_BACKCHANNEL_SECRET`, `SIFEN_CERT_ENCRYPTION_KEY`) en `.env.local`.
+
+2. **Instalación y bootstrap de esquemas:**
+   ```bash
+   npm install
+   npm run db:bootstrap
+   npm run db:bootstrap:test
+   ```
+
+3. **Seed inicial (opcional según necesidad de datos base) y estado de bases:**
+   ```bash
+   npm run db:status
+   npm run db:seed:real    # Opcional: datos base reales de arranque
+   ```
+
+4. **Servidor de desarrollo:**
+   ```bash
+   npm run dev
+   ```
+   Disponible en [http://localhost:3000](http://localhost:3000).
+
+---
+
+## Comandos de Verificación y Base de Datos
 
 ```bash
-# 1. Instalar dependencias
-npm install
+# Calidad de código y compilación
+npx tsc --noEmit               # Verificación estricta TypeScript
+npm run lint                   # ESLint (next/core-web-vitals)
+CI=1 npm test                  # Suite Vitest (54 archivos; requiere PostgreSQL test activo en :54322)
+NODE_ENV=production npm run build
 
-# 2. Iniciar servidor local
-npm run dev
-
-# 3. Verificación de tipos y linting
-npm run lint
-npx tsc --noEmit
-```
-
-Abre [`http://localhost:3000`](http://localhost:3000) en tu navegador.
-
----
-
-## 2. Reglas de Negocio & Nomenclatura WMS
-
-La aplicación incorpora validaciones activas según la infraestructura física de ATL Logística:
-- **Afuera (Almacén Seco / Racks):** Nomenclatura `AMU-XXX-XXX-XXX` con terminación **IMPAR** (ej. `AMU-001-021-003`).
-- **Adentro (Cámara de Frío 2°C - 8°C):** Nomenclatura `PKC-XXX-XXX-XXX` con terminación **PAR** (ej. `PKC-001-065-004`).
-- **Identificación de Pallets:** Formato estandarizado `ROCHXXXX` (ej. `ROCH0108`, `ROCH0124`).
-- **Control de Posta Packaging:** Tareas derivadas al equipo compartido de etiquetado con trazabilidad de entrega y devolución de custodia.
-
----
-
-## 3. Arquitectura del Proyecto
-
-```
-src/
-├── app/
-│   ├── globals.css              # Variables de diseño Bento, paleta Sitto y estilos base
-│   ├── layout.tsx               # Shell principal de la app
-│   └── page.tsx                 # Enrutador reactivo según vista activa
-├── components/
-│   ├── brand/
-│   │   ├── SittoIcon.tsx        # Sistema de iconos vectoriales optimizado
-│   │   └── SittoLogo.tsx        # Logotipos, imagotipos y sellos de marca
-│   ├── BandejaPackagingView.tsx # Vista exclusiva de Grupo Packaging compartido
-│   ├── HeaderSitto.tsx          # Cabecera responsiva con selector de roles y notificaciones
-│   ├── ModalesSitto.tsx         # Modales de Carga, Repositorio Nube y Reporte Osvaldo
-│   ├── PlanoAlmacenView.tsx     # Mapa interactivo del almacén con posiciones AMU / PKC
-│   ├── SidebarSitto.tsx         # Navegador lateral Bento para monitores de supervisión
-│   ├── TelemetriaSittoView.tsx  # Motor de telemetría, mapa de fricción y exportador de logs
-│   ├── TerminalPisoView.tsx     # Terminal móvil 1-Tap con Modo Guantes (2°C-8°C)
-│   └── TorreControlView.tsx     # Torre de Control (Manila/Liz) con radar de zonas y bloqueos
-├── data/
-│   └── sitto-catalog.ts         # Catálogos de zonas, tareas macro, motivos y seed demo
-├── lib/
-│   └── ops-logic.ts             # Funciones puras de lógica WMS, paridad y cálculo de tiempos
-├── store/
-│   └── useSittoOpsStore.ts      # Estado global con Zustand, persistencia y notificaciones
-└── types/
-    └── sitto-ops.ts             # Contratos TypeScript oficiales del modelo operativo
+# Gestión PostgreSQL (scripts/)
+npm run db:bootstrap           # Crea e inicializa esquemas en las 6 bases operativas
+npm run db:bootstrap:test      # Crea e inicializa esquemas en las 6 bases *_test
+npm run db:status              # Audita tablas y filas en prod (-- --include-test incluye test)
+npm run db:clean -- --confirm  # Vacía tablas operativas (TRUNCATE RESTART IDENTITY CASCADE)
+npm run demo:seed              # Carga sociedad demo "Grupo Industrial Sur S.A." en mod02
 ```
 
 ---
 
-## 4. Vistas Operativas & Actores
+## Documentación Técnica
 
-1. **Torre de Control (Supervisión — Manila y Liz):**
-   - Radar de Zonas en tiempo real y asignación dinámica de operadores.
-   - Monitor de bloqueos críticos (falta de sensor, diferencia de legajo) y destrabe con 1 clic.
-   - Plano de guiado visual con ubicación WMS recomendada.
-2. **Terminal de Piso Móvil (Operadores Roche — Bruno, Alex, Jorge, Matías, Franco, Néstor, Fernando):**
-   - Interfaz simplificada con diseño para guantes térmicos (touch target >48px).
-   - Confirmación de legajo físico en mano y checks rápidos (pallet, bultos, sensores de frío).
-   - Aviso inmediato de bloqueos con foto o nota rápida.
-3. **Bandeja de Packaging (Equipo Compartido ATL):**
-   - Recepción rápida de pallets derivados desde Roche.
-   - Control de etiquetado en curso y retorno de posta a recepción/almacén.
-4. **Telemetría y Reporte Ejecutivo (Jefatura de Operaciones — Osvaldo):**
-   - Métrica de fricción operativa y cumplimiento de cadena de frío.
-   - Bitácora de eventos con exportador en CSV y JSON.
-
----
-
-## 5. Definition of Done (DoD)
-
-Para cualquier nuevo cambio o funcionalidad:
-- **1-Tap First:** No más de 2 toques para acciones frecuentes de piso.
-- **Ergonomía Térmica:** Elementos táctiles mínimos de 48x48 px.
-- **Paridad WMS:** Cumplir regla impar (`AMU`) y par (`PKC`).
-- **Tipado Estricto:** `npx tsc --noEmit` y `npm run lint` limpios (0 errores).
+- [Índice Maestro (`docs/README.md`)](docs/README.md)
+- [Arquitectura Técnica del Sistema](docs/architecture/ARQUITECTURA_TECNICA.md)
+- [Catálogo Técnico de Módulos y APIs](docs/specs/MODULOS_CATALOGO_TECNICO.md)
+- [Roadmap de Refactoring (2 Etapas) y Estándares Git](docs/architecture/REFACTORING_ROADMAP.md)
+- [Guía de Despliegue y Operación](docs/deploy/GUIA_DESPLIEGUE_PRODUCCION_SITTO_ERP.md)
+- [Especificación de Requisitos de Software (SRS)](docs/srs/GOB_02_SRS_20261025_REV1.0.md)

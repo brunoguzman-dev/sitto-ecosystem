@@ -1,0 +1,274 @@
+import { ErpDecimal } from '@/erp/kernel/core-engines/decimal';
+
+export class Mod05ApiError extends Error {
+  readonly statusCode: number;
+  readonly code: string;
+  readonly details?: unknown;
+
+  constructor(
+    statusCode: number,
+    code: string,
+    message: string,
+    details?: unknown
+  ) {
+    super(message);
+    this.name = 'Mod05ApiError';
+    this.statusCode = statusCode;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+export type SalesDocStatus = 'OPEN' | 'CLOSED' | 'CANCELLED';
+
+export interface SalesLineInput {
+  itemId?: number;
+  itemCode?: string;
+  bpCatalogNo?: string;
+  description?: string;
+  warehouseCode?: string;
+  quantity?: string | number;
+  uomCode?: string;
+  unitPrice?: string | number;
+  discountPct?: string | number;
+  taxCode?: string;
+  accountCode?: string;
+  withoutQtyPosting?: boolean;
+  returnReasonText?: string;
+  returnAction?: 'RETURN' | 'CREDIT_MEMO' | 'REPLACEMENT';
+  baseObjType?: number;
+  baseDocEntry?: number;
+  baseLineNum?: number;
+  procurePoVendorId?: number;
+}
+
+export interface SalesDocHeaderSummaryDto {
+  objType: number;
+  docEntry: number;
+  docNum: number;
+  docType: 'ITEM' | 'SERVICE';
+  docStatus: SalesDocStatus;
+  cancelStatus: string;
+  bpId: number;
+  bpCode: string;
+  bpName: string;
+  bpTaxId: string | null;
+  postingDate: string;
+  dueDate: string;
+  currencyCode: string;
+  exchangeRate: string;
+  subtotalDoc: string;
+  taxTotalDoc: string;
+  docTotalDoc: string;
+  docTotalLc: string;
+  grossProfitTotalLc?: string;
+  openAmountLc?: string;
+  isReserveInvoice?: boolean;
+  isPosInvoicePayment?: boolean;
+  usesGsniAccount?: boolean;
+  dpType?: 'REQUEST' | 'INVOICE';
+  openDrawAmountDoc?: string;
+  reopenedBaseOrder?: boolean;
+  journalEntryId?: number | null;
+  blanketAgreementId?: number | null;
+  baseObjType?: number | null;
+  baseDocEntry?: number | null;
+  pyDocTypeCode?: 'FAC' | 'NCE' | 'NDE';
+  timbradoId?: number | null;
+  timbradoNumber?: string | null;
+  pyVoucherNumber?: string | null;
+  pySaleCondition?: 'CONTADO' | 'CREDITO';
+  posSessionId?: number | null;
+  linkedRemisionId?: number | null;
+  linkedRemisionNumber?: string | null;
+  receiptNumber?: string | null;
+  debitMemoReason?: string | null;
+  remarks: string | null;
+  lines: Array<{
+    lineNum: number;
+    lineStatus?: string;
+    treeType?: string;
+    itemId: number | null;
+    itemCode: string | null;
+    bpCatalogNo?: string | null;
+    description: string;
+    warehouseCode: string;
+    quantity: string;
+    openQuantity?: string;
+    unitPrice: string;
+    taxCode: string;
+    lineTotalDoc: string;
+    taxAmountDoc: string;
+    grossProfitLc?: string;
+    openReserveDelivQty?: string;
+    withoutQtyPosting?: boolean;
+    baseObjType?: number | null;
+    baseDocEntry?: number | null;
+    baseLineNum?: number | null;
+  }>;
+}
+
+export interface SalesRelationshipMapDto {
+  rootObjType: number;
+  rootDocEntry: number;
+  nodes: Array<{
+    key: string;
+    objType: number;
+    docEntry: number;
+    docNum: number;
+    label: string;
+    status: string;
+    docTotalLc: string;
+  }>;
+  edges: Array<{
+    fromKey: string;
+    toKey: string;
+    relationType: string;
+  }>;
+}
+
+export interface DocGenerationRunDto {
+  runId: number;
+  runName: string;
+  sourceObjType: number;
+  targetObjType: number;
+  consolidationMode:
+    | 'NO_CONSOLIDATION'
+    | 'BY_BP'
+    | 'BY_BP_PAYMENT_TERMS'
+    | 'BY_BP_SHIP_TO';
+  postingDate: string;
+  status: 'SIMULATED' | 'EXECUTED' | 'PARTIAL_FAILURE' | 'FAILED';
+  sourceDocsCount: number;
+  targetDocsCreated: number;
+  results: Array<{
+    bpId: number;
+    bpCode: string;
+    sourceDocEntries: number[];
+    targetDocEntry: number | null;
+    targetDocNum: number | null;
+    status: 'CREATED' | 'SIMULATED' | 'ERROR';
+    errorCode?: string;
+    errorMessage?: string;
+  }>;
+}
+
+export function computeGrossProfitMetrics(params: {
+  netRevenueLc: string;
+  baseCostTotalLc: string;
+  formula?: 'SALES_PRICE' | 'BASE_PRICE';
+}): { grossProfitLc: string; grossProfitPct: string } {
+  const net = ErpDecimal.from(params.netRevenueLc, 4);
+  const cost = ErpDecimal.from(params.baseCostTotalLc, 4);
+  const gp = net.sub(cost);
+  const denom =
+    params.formula === 'BASE_PRICE' ? cost : net;
+  const pct = denom.isZero()
+    ? ErpDecimal.zero(2)
+    : gp.div(denom, 6).mul('100', 4).round(2);
+  return {
+    grossProfitLc: gp.toFixed(2),
+    grossProfitPct: pct.toFixed(2),
+  };
+}
+
+export function buildInstallmentSchedule(params: {
+  totalDoc: string;
+  totalLc: string;
+  postingDate: string;
+  dueDate: string;
+  numInstallments?: number;
+  dueDates?: string[];
+  decimals?: number;
+}): Array<{
+  installmentId: number;
+  dueDate: string;
+  percentage: string;
+  totalDoc: string;
+  totalLc: string;
+}> {
+  const n = Math.max(1, params.numInstallments ?? 1);
+  const dec = params.decimals ?? 2;
+  const totDoc = ErpDecimal.from(params.totalDoc, 4);
+  const totLc = ErpDecimal.from(params.totalLc, 4);
+  const pctEach = ErpDecimal.from('100', 4).div(String(n), 4);
+
+  let usedDoc = ErpDecimal.zero(4);
+  let usedLc = ErpDecimal.zero(4);
+  const out: Array<{
+    installmentId: number;
+    dueDate: string;
+    percentage: string;
+    totalDoc: string;
+    totalLc: string;
+  }> = [];
+
+  for (let i = 1; i <= n; i++) {
+    const isLast = i === n;
+    const amtDoc = isLast
+      ? totDoc.sub(usedDoc)
+      : totDoc.div(String(n), dec).round(dec);
+    const amtLc = isLast
+      ? totLc.sub(usedLc)
+      : totLc.div(String(n), dec).round(dec);
+    usedDoc = usedDoc.add(amtDoc);
+    usedLc = usedLc.add(amtLc);
+    out.push({
+      installmentId: i,
+      dueDate: params.dueDates?.[i - 1] ?? params.dueDate ?? params.postingDate,
+      percentage: pctEach.toFixed(2),
+      totalDoc: amtDoc.toFixed(dec),
+      totalLc: amtLc.toFixed(dec),
+    });
+  }
+  return out;
+}
+
+export interface SlsPosSessionDto {
+  sessionId: number;
+  registerCode: string;
+  cashierUserId: number;
+  cashierName: string;
+  openedAt: string;
+  closedAt: string | null;
+  openingFloatLc: string;
+  expectedCashLc: string;
+  expectedCardLc: string;
+  expectedTransferLc: string;
+  expectedCheckLc: string;
+  expectedWhtLc: string;
+  countedCashLc: string | null;
+  cashVarianceLc: string | null;
+  salesCount: number;
+  totalSalesLc: string;
+  zClosureJeId: number | null;
+  status: 'OPEN' | 'CLOSED';
+  remarks: string | null;
+}
+
+export interface SlsOfficialReceiptDto {
+  receiptId: number;
+  receiptNumber: string;
+  receiptDate: string;
+  bpId: number;
+  bpCode: string;
+  bpName: string;
+  bpTaxId: string | null;
+  invoiceDocEntry: number | null;
+  invoiceVoucherNumber: string | null;
+  currencyCode: string;
+  exchangeRate: string;
+  cashAmountLc: string;
+  transferAmountLc: string;
+  cardAmountLc: string;
+  checkAmountLc: string;
+  whtIvaAmountLc: string;
+  whtCertNumber: string | null;
+  totalCollectedLc: string;
+  changeGivenLc: string;
+  posSessionId: number | null;
+  journalEntryId: number | null;
+  reconNum: number | null;
+  status: 'POSTED' | 'CANCELLED';
+  remarks: string | null;
+}

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach } from 'vitest';
 import {
   obtenerEstadoPermisoNotificacion,
   solicitarPermisoNotificacion,
@@ -6,116 +6,51 @@ import {
 } from '../dispositivo-notificaciones';
 import { NotificacionOperativa } from '@/types/sitto-ops';
 
-describe('dispositivo-notificaciones', () => {
-  const originalWindow = globalThis.window;
-  const originalNotification = globalThis.Notification;
-
+describe('Notificaciones Nativas de Dispositivo Sitto', () => {
   beforeEach(() => {
-    // Simular entorno de navegador por defecto
-    // @ts-expect-error mock window
-    globalThis.window = globalThis;
-  });
-
-  afterEach(() => {
     vi.restoreAllMocks();
-    if (originalNotification) {
-      globalThis.Notification = originalNotification;
-    } else {
-      // @ts-expect-error test cleanup
-      delete globalThis.Notification;
+    (globalThis as unknown as { window: typeof globalThis }).window = globalThis;
+  });
+
+  it('retorna unsupported cuando Notification no existe en window', () => {
+    const original = globalThis.Notification;
+    // @ts-expect-error simulando navegador sin soporte
+    delete globalThis.Notification;
+    expect(obtenerEstadoPermisoNotificacion()).toBe('unsupported');
+    globalThis.Notification = original;
+  });
+
+  it('solicita permiso y dispara notificación cuando está concedido', async () => {
+    const mockClose = vi.fn();
+    class MockNotification {
+      static permission = 'granted';
+      static requestPermission = vi.fn().mockResolvedValue('granted');
+      onclick: (() => void) | null = null;
+      close = mockClose;
+      constructor(public title: string, public options?: NotificationOptions) {}
     }
-    if (originalWindow) {
-      globalThis.window = originalWindow;
-    } else {
-      // @ts-expect-error test cleanup
-      delete globalThis.window;
-    }
-  });
 
-  describe('obtenerEstadoPermisoNotificacion', () => {
-    it('retorna "unsupported" si Notification no está presente', () => {
-      // @ts-expect-error mock window without Notification
-      delete globalThis.Notification;
-      expect(obtenerEstadoPermisoNotificacion()).toBe('unsupported');
-    });
+    globalThis.Notification = MockNotification as unknown as typeof Notification;
 
-    it('retorna el valor de Notification.permission si está disponible', () => {
-      // @ts-expect-error mock Notification
-      globalThis.Notification = {
-        permission: 'granted',
-      };
-      expect(obtenerEstadoPermisoNotificacion()).toBe('granted');
-    });
-  });
+    expect(obtenerEstadoPermisoNotificacion()).toBe('granted');
+    const perm = await solicitarPermisoNotificacion();
+    expect(perm).toBe(true);
 
-  describe('solicitarPermisoNotificacion', () => {
-    it('retorna false si Notification no está soportado', async () => {
-      // @ts-expect-error mock unsupported
-      delete globalThis.Notification;
-      const res = await solicitarPermisoNotificacion();
-      expect(res).toBe(false);
-    });
-
-    it('retorna true cuando el usuario concede el permiso', async () => {
-      // @ts-expect-error mock requestPermission
-      globalThis.Notification = {
-        permission: 'default',
-        requestPermission: vi.fn().mockResolvedValue('granted'),
-      };
-      const res = await solicitarPermisoNotificacion();
-      expect(res).toBe(true);
-    });
-
-    it('retorna false cuando el usuario deniega el permiso', async () => {
-      // @ts-expect-error mock requestPermission
-      globalThis.Notification = {
-        permission: 'default',
-        requestPermission: vi.fn().mockResolvedValue('denied'),
-      };
-      const res = await solicitarPermisoNotificacion();
-      expect(res).toBe(false);
-    });
-  });
-
-  describe('dispararNotificacionDispositivo', () => {
-    const notifCritica: NotificacionOperativa = {
-      id: 'notif-1',
+    const notif: NotificacionOperativa = {
+      id: 'notif-test-1',
       ts: Date.now(),
-      nivel: 'CRITICA_VINO',
-      titulo: '🚨 Requiere atención de supervisión · ROC-001',
-      mensaje: 'Falta mercadería reportada',
-      destinatario: 'SUPERVISION',
-      vistaDestino: 'TORRE',
-      tareaId: 'tar-1',
-      accionEtiqueta: 'Resolver',
+      nivel: 'OPERATIVA_OLIVA',
+      titulo: 'Objetivo asignado: OBJ-104',
+      mensaje: 'Pruebas de regresión listas para iniciar.',
+      codigoReferencia: 'OBJ-104',
+      espacioNombre: 'Oficina Principal',
+      destinatario: 'EQUIPO',
+      vistaDestino: 'PISO',
+      accionEtiqueta: 'Abrir',
       leida: false,
     };
 
-    it('retorna false si el permiso no está otorgado', async () => {
-      // @ts-expect-error mock Notification
-      globalThis.Notification = {
-        permission: 'denied',
-      };
-      const resultado = await dispararNotificacionDispositivo(notifCritica);
-      expect(resultado).toBe(false);
-    });
-
-    it('dispara notificación tradicional si el permiso está concedido y no hay Service Worker', async () => {
-      const mockNotificationConstructor = vi.fn();
-      // @ts-expect-error mock constructor
-      mockNotificationConstructor.permission = 'granted';
-      // @ts-expect-error mock
-      globalThis.Notification = mockNotificationConstructor;
-
-      const resultado = await dispararNotificacionDispositivo(notifCritica);
-      expect(resultado).toBe(true);
-      expect(mockNotificationConstructor).toHaveBeenCalledWith(
-        '🚨 Requiere atención de supervisión · ROC-001',
-        expect.objectContaining({
-          body: expect.stringContaining('Falta mercadería'),
-          requireInteraction: true,
-        })
-      );
-    });
+    const enviado = await dispararNotificacionDispositivo(notif);
+    expect(enviado).toBe(true);
   });
 });

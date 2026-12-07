@@ -1,0 +1,43 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { type Mod02Context } from '@/modules/finance/mod02-db';
+import {
+  mod02ErrorResponse,
+  resolveMod02ContextFromRequest,
+} from '@/modules/finance/mod02-http';
+import { Mod08BankingPgService } from './mod08-postgres.service';
+import { Mod08ApiError } from './mod08-shared';
+
+declare global {
+  var __sittoMod08Service: Mod08BankingPgService | undefined;
+}
+
+export function getMod08Service(): Mod08BankingPgService {
+  if (!globalThis.__sittoMod08Service) {
+    globalThis.__sittoMod08Service = new Mod08BankingPgService();
+  }
+  return globalThis.__sittoMod08Service;
+}
+
+export async function resolveMod08RequestContext(req: NextRequest): Promise<{
+  ctx: Mod02Context;
+}> {
+  const { ctx } = await resolveMod02ContextFromRequest(req);
+  return { ctx };
+}
+
+export function mod08ErrorResponse(err: unknown): NextResponse {
+  if (err instanceof Mod08ApiError) {
+    return NextResponse.json(
+      {
+        type: `https://erp.sitto.local/errors/${err.code}`,
+        title: err.name,
+        status: err.statusCode,
+        code: err.code,
+        detail: err.message,
+        ...(err.details ? { details: err.details } : {}),
+      },
+      { status: err.statusCode, headers: { 'Cache-Control': 'no-store' } }
+    );
+  }
+  return mod02ErrorResponse(err);
+}

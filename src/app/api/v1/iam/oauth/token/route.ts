@@ -1,0 +1,38 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { extractRequestMeta, iamErrorResponse } from '@/iam/http';
+import { getSittoIamRuntime } from '@/iam/runtime';
+
+export const dynamic = 'force-dynamic';
+
+export async function POST(req: NextRequest) {
+  try {
+    const body = (await req.json()) as {
+      clientId?: string;
+      code?: string;
+      redirectUri?: string;
+      codeVerifier?: string;
+    };
+    const { clientIp, userAgent } = extractRequestMeta(req);
+    const exchanged = await getSittoIamRuntime().exchangeAuthorizationCode({
+      clientId: body.clientId ?? '',
+      code: body.code ?? '',
+      redirectUri: body.redirectUri ?? '',
+      codeVerifier: body.codeVerifier ?? '',
+      clientIp,
+      userAgent,
+    });
+
+    const response = NextResponse.json(exchanged, {
+      status: 200,
+      headers: { 'Cache-Control': 'no-store' },
+    });
+    response.cookies.set('sitto_iam_rt', exchanged.refreshToken, {
+      httpOnly: true,
+      sameSite: 'lax',
+      path: '/api/v1/iam/token',
+    });
+    return response;
+  } catch (err) {
+    return iamErrorResponse(err);
+  }
+}

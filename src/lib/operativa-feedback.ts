@@ -1,29 +1,28 @@
 /**
- * SITTO OPS — Sistema de Feedback Sensorial y Captura para Piso
- * Diseñado específicamente para entornos de Cámara de Frío (2°C - 8°C) y
- * depósitos ruidosos donde los operadores usan guantes térmicos.
+ * SITTO WORKSPACE — Sistema de Feedback Háptico y Auditivo Sutil
+ * Mejora la confirmación táctil en celulares, tablets y computadoras.
  */
 
 export type TipoFeedback = 'click' | 'exito' | 'error' | 'bloqueo';
 
 /**
- * Emite una vibración táctil física en terminales móviles / PDAs industriales (Zebra, Honeywell, smartphones).
+ * Emite una vibración táctil sutil en dispositivos móviles compatibles.
  */
 export function emitirVibracionHaptica(tipo: TipoFeedback = 'click') {
   if (typeof window === 'undefined' || !('vibrate' in navigator)) return;
   try {
     switch (tipo) {
       case 'click':
-        navigator.vibrate(28);
+        navigator.vibrate(20);
         break;
       case 'exito':
-        navigator.vibrate([45, 35, 60]);
+        navigator.vibrate([35, 30, 50]);
         break;
       case 'error':
-        navigator.vibrate([90, 40, 90]);
+        navigator.vibrate([70, 40, 70]);
         break;
       case 'bloqueo':
-        navigator.vibrate([160, 50, 160]);
+        navigator.vibrate([120, 50, 120]);
         break;
     }
   } catch {
@@ -32,12 +31,15 @@ export function emitirVibracionHaptica(tipo: TipoFeedback = 'click') {
 }
 
 /**
- * Emite un audio-bip sintético ligero (Web Audio API) sin requerir descargas de archivos mp3.
+ * Emite un tono de confirmación limpio usando Web Audio API.
  */
 export function emitirChimeAuditivo(tipo: TipoFeedback = 'click') {
   if (typeof window === 'undefined') return;
   try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext })
+        .webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
     const osc = ctx.createOscillator();
@@ -47,24 +49,24 @@ export function emitirChimeAuditivo(tipo: TipoFeedback = 'click') {
 
     if (tipo === 'click') {
       osc.frequency.setValueAtTime(650, ctx.currentTime);
-      gain.gain.setValueAtTime(0.06, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.06);
+      gain.gain.setValueAtTime(0.05, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.05);
       osc.start();
-      osc.stop(ctx.currentTime + 0.06);
+      osc.stop(ctx.currentTime + 0.05);
     } else if (tipo === 'exito') {
       osc.frequency.setValueAtTime(523.25, ctx.currentTime); // C5
       osc.frequency.setValueAtTime(783.99, ctx.currentTime + 0.06); // G5
-      gain.gain.setValueAtTime(0.09, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.20);
+      gain.gain.setValueAtTime(0.07, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.18);
       osc.start();
-      osc.stop(ctx.currentTime + 0.20);
+      osc.stop(ctx.currentTime + 0.18);
     } else if (tipo === 'error' || tipo === 'bloqueo') {
       osc.frequency.setValueAtTime(260, ctx.currentTime);
       osc.frequency.setValueAtTime(196, ctx.currentTime + 0.08);
-      gain.gain.setValueAtTime(0.12, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.22);
+      gain.gain.setValueAtTime(0.09, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.2);
       osc.start();
-      osc.stop(ctx.currentTime + 0.22);
+      osc.stop(ctx.currentTime + 0.2);
     }
   } catch {
     // Restricciones de autoplay o navegadores headless
@@ -72,42 +74,9 @@ export function emitirChimeAuditivo(tipo: TipoFeedback = 'click') {
 }
 
 /**
- * Feedback sensorial unificado (Vibración + Audio Bip) para garantizar 1-Tap con guantes.
+ * Feedback sensorial unificado para acciones clave de la interfaz.
  */
 export function confirmarAccionPiso(tipo: TipoFeedback = 'click') {
   emitirVibracionHaptica(tipo);
   emitirChimeAuditivo(tipo);
-}
-
-/**
- * Analiza un texto leído por lector de código de barras o teclado rápido
- * e identifica si corresponde a un pallet, ubicación WMS o legajo.
- */
-export function interpretarCodigoBarra(raw: string): {
-  tipo: 'PALLET' | 'UBICACION_AMU' | 'UBICACION_PKC' | 'LEGAJO' | 'DESCONOCIDO';
-  valorNormalizado: string;
-} {
-  const texto = (raw || '').trim().toUpperCase();
-
-  // 1. Pallet Roche: ROCHXXXX
-  if (/^ROCH\d{4}$/.test(texto)) {
-    return { tipo: 'PALLET', valorNormalizado: texto };
-  }
-
-  // 2. Ubicación Afuera (AMU)
-  if (/^AMU-\d{3}-\d{3}-\d{3}$/.test(texto)) {
-    return { tipo: 'UBICACION_AMU', valorNormalizado: texto };
-  }
-
-  // 3. Ubicación Cámara Frío (PKC)
-  if (/^PKC-\d{3}-\d{3}-\d{3}$/.test(texto)) {
-    return { tipo: 'UBICACION_PKC', valorNormalizado: texto };
-  }
-
-  // 4. Legajo o Remito
-  if (/^(LEGAJO|REMITO|DOC)[\s#\-]*\d+/i.test(texto) || /^\d{4,6}$/.test(texto)) {
-    return { tipo: 'LEGAJO', valorNormalizado: texto };
-  }
-
-  return { tipo: 'DESCONOCIDO', valorNormalizado: texto };
 }

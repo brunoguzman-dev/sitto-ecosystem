@@ -1,0 +1,1140 @@
+'use client';
+
+import React, { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import {
+  ArrowUpRight,
+  Building2,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Folder,
+  FolderOpen,
+  Home,
+  Layers,
+  LogOut,
+  Menu,
+  Moon,
+  MoreHorizontal,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Search,
+  Star,
+  Sun,
+  User,
+  X,
+} from 'lucide-react';
+import { SittoCelda, SittoLogo } from '@/components/brand/SittoLogo';
+import { SelectorContextoDinamico } from '@/components/common/SelectorContextoDinamico';
+import { CommandPaletteSitto } from '@/components/common/CommandPaletteSitto';
+import { ToastNotificacion } from '@/components/common/ToastNotificacion';
+import { calcularInicialesNombre } from '@/lib/ops-logic';
+import { useSittoOpsStore } from '@/store/useSittoOpsStore';
+import type { RolOperativo } from '@/types/sitto-ops';
+
+export type StudioProductKey = 'HOME' | 'ERP' | 'WORKSPACES';
+
+export interface StudioNavItem {
+  id: string;
+  label: string;
+  href?: string;
+  onClick?: () => void;
+  active?: boolean;
+  badge?: string | number;
+  icon: React.ReactNode;
+  isChild?: boolean;
+  children?: StudioNavItem[];
+  defaultExpanded?: boolean;
+}
+
+export interface StudioNavGroup {
+  title: string;
+  items: StudioNavItem[];
+}
+
+export interface StudioMobileNavItem {
+  id: string;
+  label: string;
+  href?: string;
+  onClick?: () => void;
+  active?: boolean;
+  icon: React.ReactNode;
+}
+
+interface StudioAppShellProps {
+  product: StudioProductKey;
+  breadcrumbCurrent: string;
+  navGroups: StudioNavGroup[];
+  headerActions?: React.ReactNode;
+  sidebarFooterCard?: React.ReactNode;
+  mobilePrimaryItems?: StudioMobileNavItem[];
+  hideSiblingLink?: boolean;
+  enableUserMenuTabs?: boolean;
+  onOpenSearch?: () => void;
+  disableCommandPalette?: boolean;
+  onOpenAuth?: () => void;
+  onOpenProfile?: () => void;
+  children: React.ReactNode;
+}
+
+const PRODUCT_META: Record<
+  StudioProductKey,
+  { name: string; subtitle: string; href: string; badge: string }
+> = {
+  HOME: {
+    name: 'Sitto Home',
+    subtitle: 'Ecosistema Dual',
+    href: '/',
+    badge: 'Home',
+  },
+  ERP: {
+    name: 'Sitto ERP',
+    subtitle: 'Software ERP para MiPyMEs',
+    href: '/erp',
+    badge: 'ERP',
+  },
+  WORKSPACES: {
+    name: 'Sitto Workspaces',
+    subtitle: 'Espacios & Sitto Wallet',
+    href: '/workspaces',
+    badge: 'WS',
+  },
+};
+
+const ROL_LABEL: Record<RolOperativo, string> = {
+  ADMIN_CORP: 'Administrador',
+  LIDER_EQUIPO: 'Líder de equipo',
+  COLABORADOR: 'Colaborador',
+};
+
+export function StudioAppShell({
+  product,
+  breadcrumbCurrent,
+  navGroups,
+  headerActions,
+  sidebarFooterCard,
+  mobilePrimaryItems,
+  hideSiblingLink = false,
+  enableUserMenuTabs = false,
+  onOpenSearch,
+  disableCommandPalette = false,
+  onOpenAuth,
+  onOpenProfile,
+  children,
+}: StudioAppShellProps) {
+  const {
+    sesionAuthActiva,
+    temaVisual,
+    escalaTexto,
+    densidadInterfaz,
+    politicaModalidad,
+    cerrarSesionAuth,
+    setTemaVisual,
+    setPaletaComandosAbierta,
+  } = useSittoOpsStore();
+
+  const [railCollapsed, setRailCollapsed] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [productMenuOpen, setProductMenuOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [sidebarTab, setSidebarTab] = useState<'MODULES' | 'USER_MENU'>('MODULES');
+  const [expandedNodes, setExpandedNodes] = useState<Record<string, boolean>>({});
+  const [favoriteNodeIds, setFavoriteNodeIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (!enableUserMenuTabs || typeof window === 'undefined') return;
+    try {
+      const saved = window.localStorage.getItem('sitto_erp_user_menu_favs');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          setFavoriteNodeIds(parsed.filter((v): v is string => typeof v === 'string'));
+        }
+      }
+    } catch {
+      // ignore storage error
+    }
+  }, [enableUserMenuTabs]);
+
+  const toggleFavoriteNode = (id: string) => {
+    setFavoriteNodeIds((prev) => {
+      const exists = prev.includes(id);
+      const next = exists ? prev.filter((item) => item !== id) : [...prev, id];
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem('sitto_erp_user_menu_favs', JSON.stringify(next));
+        } catch {
+          // ignore storage error
+        }
+      }
+      return next;
+    });
+  };
+
+  const hasActiveDescendant = (item: StudioNavItem): boolean => {
+    if (item.active) return true;
+    if (!item.children || item.children.length === 0) return false;
+    return item.children.some(hasActiveDescendant);
+  };
+
+  const isNodeExpanded = (item: StudioNavItem): boolean => {
+    if (expandedNodes[item.id] !== undefined) {
+      return expandedNodes[item.id];
+    }
+    if (item.defaultExpanded) return true;
+    return Boolean(item.children && item.children.some(hasActiveDescendant));
+  };
+
+  const toggleNodeExpanded = (id: string, currentlyOpen: boolean) => {
+    setExpandedNodes((prev) => ({ ...prev, [id]: !currentlyOpen }));
+  };
+
+  const productMenuRef = useRef<HTMLDivElement>(null);
+  const profileMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const saved = window.localStorage.getItem('sitto_studio_rail_collapsed');
+      if (saved === '1') setRailCollapsed(true);
+    } catch {
+      // ignore storage error
+    }
+  }, []);
+
+  const toggleRailCollapsed = (next: boolean) => {
+    setRailCollapsed(next);
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem('sitto_studio_rail_collapsed', next ? '1' : '0');
+      } catch {
+        // ignore storage error
+      }
+    }
+  };
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const isDark = temaVisual === 'OSCURO';
+    root.classList.toggle('sitto-dark', isDark);
+    root.classList.remove('sitto-high-contrast');
+    root.classList.toggle('sitto-font-lg', escalaTexto === 'GRANDE');
+    root.classList.toggle('sitto-compact', densidadInterfaz === 'COMPACTA');
+    const color = isDark ? '#090A0C' : '#F7F8FA';
+    document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
+      m.setAttribute('content', color);
+    });
+  }, [temaVisual, escalaTexto, densidadInterfaz]);
+
+  useEffect(() => {
+    if (!drawerOpen && !productMenuOpen && !profileMenuOpen && !mobileMoreOpen) {
+      return;
+    }
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        setDrawerOpen(false);
+        setProductMenuOpen(false);
+        setProfileMenuOpen(false);
+        setMobileMoreOpen(false);
+      }
+    };
+    const onPointer = (ev: MouseEvent) => {
+      const target = ev.target as Node;
+      if (
+        productMenuOpen &&
+        productMenuRef.current &&
+        !productMenuRef.current.contains(target)
+      ) {
+        setProductMenuOpen(false);
+      }
+      if (
+        profileMenuOpen &&
+        profileMenuRef.current &&
+        !profileMenuRef.current.contains(target)
+      ) {
+        setProfileMenuOpen(false);
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('mousedown', onPointer);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('mousedown', onPointer);
+    };
+  }, [drawerOpen, productMenuOpen, profileMenuOpen, mobileMoreOpen]);
+
+  const esOscuro = temaVisual === 'OSCURO';
+  const currentMeta = PRODUCT_META[product];
+  const userName = sesionAuthActiva?.nombre ?? 'Modo Invitado';
+  const userHandle = sesionAuthActiva?.username
+    ? `@${sesionAuthActiva.username}`
+    : 'Sin sesión iniciada';
+  const userRole = sesionAuthActiva
+    ? ROL_LABEL[sesionAuthActiva.rol]
+    : 'Exploración local';
+  const initials = sesionAuthActiva
+    ? calcularInicialesNombre(sesionAuthActiva.nombre)
+    : 'ST';
+
+  const siblingLink =
+    product === 'ERP' || product === 'WORKSPACES'
+      ? { label: 'Sitto Home', href: '/' }
+      : { label: 'Abrir Sitto ERP', href: '/erp' };
+
+  const visibleProductKeys: StudioProductKey[] =
+    product === 'ERP'
+      ? ['HOME', 'ERP']
+      : product === 'WORKSPACES'
+        ? ['HOME', 'WORKSPACES']
+        : ['HOME', 'ERP', 'WORKSPACES'];
+
+  const collectLeafItems = (items: StudioNavItem[]): StudioNavItem[] => {
+    const leaves: StudioNavItem[] = [];
+    for (const it of items) {
+      if (it.children && it.children.length > 0) {
+        leaves.push(...collectLeafItems(it.children));
+      } else {
+        leaves.push(it);
+      }
+    }
+    return leaves;
+  };
+
+  const renderTreeItem = (item: StudioNavItem, depth = 0): React.ReactNode => {
+    const hasChildren = Boolean(item.children && item.children.length > 0);
+    const expanded = hasChildren && isNodeExpanded(item);
+    const isFav = favoriteNodeIds.includes(item.id);
+    const childHighlight = !item.active && hasChildren && hasActiveDescendant(item);
+
+    const baseCls = `group flex items-center justify-between gap-1.5 w-full px-2.5 py-1.5 rounded-[9px] text-[12.5px] transition-colors cursor-pointer ${
+      item.active
+        ? 'studio-pill-active border font-semibold'
+        : childHighlight
+          ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold border border-[var(--studio-border)]'
+          : 'text-[var(--studio-body)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] font-medium border border-transparent'
+    }`;
+
+    if (hasChildren && item.children) {
+      return (
+        <div key={item.id} className="space-y-0.5">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => toggleNodeExpanded(item.id, expanded)}
+              aria-expanded={expanded}
+              className={baseCls}
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <span className="shrink-0 text-[var(--studio-muted)] group-hover:text-[var(--studio-ink)]">
+                  {expanded ? (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  )}
+                </span>
+                <span
+                  className={`shrink-0 ${
+                    item.active || childHighlight
+                      ? 'text-[#495F08] dark:text-[#CBE766]'
+                      : 'text-[var(--studio-muted)] group-hover:text-[var(--studio-ink)]'
+                  }`}
+                >
+                  {depth === 0 ? (
+                    item.icon
+                  ) : expanded ? (
+                    <FolderOpen className="w-3.5 h-3.5" />
+                  ) : (
+                    <Folder className="w-3.5 h-3.5" />
+                  )}
+                </span>
+                <span className="truncate">{item.label}</span>
+              </span>
+              {item.badge !== undefined && (
+                <span className="px-1.5 py-0.5 rounded-[6px] text-[10px] font-bold tabular-nums shrink-0 bg-[var(--studio-elevated)] text-[var(--studio-muted)]">
+                  {item.badge}
+                </span>
+              )}
+            </button>
+          </div>
+          {expanded && (
+            <div className="ml-3 pl-2.5 border-l border-[var(--studio-border)] space-y-0.5">
+              {item.children.map((child) => renderTreeItem(child, depth + 1))}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    const inner = (
+      <>
+        <span className="flex items-center gap-2.5 min-w-0">
+          <span
+            className={`shrink-0 ${
+              item.active
+                ? 'text-[#B4D927]'
+                : 'text-[var(--studio-muted)] group-hover:text-[var(--studio-ink)]'
+            }`}
+          >
+            {item.icon}
+          </span>
+          <span className="truncate">{item.label}</span>
+        </span>
+        {item.badge !== undefined && (
+          <span
+            className={`px-1.5 py-0.5 rounded-[6px] text-[10.5px] font-bold tabular-nums shrink-0 ${
+              item.active
+                ? 'bg-[#6E8B14] text-white'
+                : 'bg-[var(--studio-elevated)] text-[var(--studio-muted)]'
+            }`}
+          >
+            {item.badge}
+          </span>
+        )}
+      </>
+    );
+
+    const row = item.href ? (
+      <Link
+        href={item.href}
+        onClick={() => setDrawerOpen(false)}
+        aria-current={item.active ? 'page' : undefined}
+        className={`${baseCls} flex-1 min-w-0`}
+      >
+        {inner}
+      </Link>
+    ) : (
+      <button
+        type="button"
+        onClick={() => {
+          item.onClick?.();
+          setDrawerOpen(false);
+        }}
+        aria-current={item.active ? 'page' : undefined}
+        className={`${baseCls} flex-1 min-w-0`}
+      >
+        {inner}
+      </button>
+    );
+
+    const wrappedRow = enableUserMenuTabs && item.href ? (
+      <div className="flex items-center gap-0.5 group/fav">
+        {row}
+        <button
+          type="button"
+          onClick={() => toggleFavoriteNode(item.id)}
+          aria-label={isFav ? `Quitar ${item.label} de Menú de usuario` : `Fijar ${item.label} en Menú de usuario`}
+          aria-pressed={isFav}
+          className={`p-1 rounded-[7px] transition-colors shrink-0 cursor-pointer ${
+            isFav
+              ? 'text-[#495F08] dark:text-[#CBE766] opacity-100'
+              : 'text-[var(--studio-muted)] opacity-0 group-hover/fav:opacity-100 focus:opacity-100 hover:text-[var(--studio-ink)]'
+          }`}
+        >
+          <Star className={`w-3 h-3 ${isFav ? 'fill-current' : ''}`} />
+        </button>
+      </div>
+    ) : (
+      row
+    );
+
+    if (item.isChild) {
+      return (
+        <div
+          key={item.id}
+          className="ml-3 pl-2.5 border-l border-[var(--studio-border)]"
+        >
+          {wrappedRow}
+        </div>
+      );
+    }
+
+    return <div key={item.id}>{wrappedRow}</div>;
+  };
+
+  const renderContextTree = (isMobileDrawer = false) => (
+    <div className="flex flex-col h-full justify-between overflow-hidden">
+      <div className="flex flex-col min-h-0 flex-1 overflow-hidden">
+        {/* Cabecera de marca + Product Switcher estilo IMG_1922 / IMG_1983 */}
+        <div className="px-3.5 pt-3.5 pb-3 border-b border-[var(--studio-border)] space-y-3 shrink-0">
+          <div className="flex items-center justify-between gap-2">
+            <Link
+              href="/"
+              aria-label="Sitto Home"
+              onClick={() => setDrawerOpen(false)}
+              className="inline-flex items-center"
+            >
+              <SittoLogo
+                variant="color"
+                className="h-5 w-auto"
+              />
+            </Link>
+
+            {isMobileDrawer ? (
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(false)}
+                aria-label="Cerrar menú lateral"
+                className="w-8 h-8 rounded-[8px] hover:bg-[var(--studio-elevated)] text-[var(--studio-muted)] hover:text-[var(--studio-ink)] flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => toggleRailCollapsed(true)}
+                aria-label="Contraer barra lateral"
+                title="Contraer panel lateral"
+                className="w-7 h-7 rounded-[8px] hover:bg-[var(--studio-elevated)] text-[var(--studio-muted)] hover:text-[var(--studio-ink)] flex items-center justify-center cursor-pointer"
+              >
+                <PanelLeftClose className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          <div ref={productMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setProductMenuOpen((prev) => !prev)}
+              aria-expanded={productMenuOpen}
+              className="w-full px-2.5 py-2 rounded-[10px] bg-[var(--studio-surface)] border border-[var(--studio-border)] hover:border-[var(--studio-border-strong)] flex items-center justify-between gap-2 text-left cursor-pointer transition-colors"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-6 h-6 rounded-[7px] bg-[#6E8B14] text-white flex items-center justify-center shrink-0">
+                  {product === 'HOME' ? (
+                    <Home className="w-3.5 h-3.5" />
+                  ) : product === 'ERP' ? (
+                    <Building2 className="w-3.5 h-3.5" />
+                  ) : (
+                    <Layers className="w-3.5 h-3.5" />
+                  )}
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[12.5px] font-bold text-[var(--studio-ink)] truncate leading-tight">
+                    {currentMeta.name}
+                  </p>
+                  <p className="text-[10.5px] text-[var(--studio-muted)] truncate leading-tight">
+                    {currentMeta.subtitle}
+                  </p>
+                </div>
+              </div>
+              <ChevronDown className="w-3.5 h-3.5 text-[var(--studio-muted)] shrink-0" />
+            </button>
+
+            {productMenuOpen && (
+              <div
+                role="menu"
+                className="absolute left-0 right-0 mt-1.5 z-50 rounded-[12px] studio-card p-1.5 shadow-pop space-y-0.5"
+              >
+                {visibleProductKeys.map((key) => {
+                  const meta = PRODUCT_META[key];
+                  const selected = product === key;
+                  return (
+                    <Link
+                      key={key}
+                      href={meta.href}
+                      role="menuitem"
+                      onClick={() => {
+                        setProductMenuOpen(false);
+                        setDrawerOpen(false);
+                      }}
+                      className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-[8px] text-[12px] transition-colors ${
+                        selected
+                          ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-bold'
+                          : 'text-[var(--studio-body)] hover:bg-[var(--studio-elevated)] hover:text-[var(--studio-ink)] font-medium'
+                      }`}
+                    >
+                      <span className="truncate">{meta.name}</span>
+                      <span className="flex items-center gap-1.5 shrink-0">
+                        <span className="text-[10px] font-semibold text-[var(--studio-muted)]">
+                          {meta.badge}
+                        </span>
+                        {selected && <Check className="w-3.5 h-3.5 text-[#495F08] dark:text-[#CBE766]" />}
+                      </span>
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Buscador rápido */}
+        <div className="px-3.5 pt-3 pb-2 shrink-0 space-y-2">
+          {sesionAuthActiva ? (
+            <button
+              type="button"
+              onClick={() => {
+                if (onOpenSearch) {
+                  onOpenSearch();
+                } else {
+                  setPaletaComandosAbierta(true);
+                }
+                setDrawerOpen(false);
+              }}
+              className="w-full px-2.5 py-1.5 rounded-[9px] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[12px] text-[var(--studio-muted)] flex items-center justify-between gap-2 cursor-pointer transition-colors"
+            >
+              <span className="inline-flex items-center gap-2">
+                <Search className="w-3.5 h-3.5" />
+                <span>Buscar</span>
+              </span>
+              <kbd className="px-1.5 py-0.5 rounded-[5px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[10px] font-bold text-[var(--studio-body)]">
+                ⌘K
+              </kbd>
+            </button>
+          ) : (
+            <Link
+              href="/acceso"
+              onClick={() => setDrawerOpen(false)}
+              className="w-full px-2.5 py-1.5 rounded-[9px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12px] font-bold flex items-center justify-between gap-2 transition-colors"
+            >
+              <span>Iniciar sesión</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </Link>
+          )}
+
+          {enableUserMenuTabs && (
+            <div
+              role="tablist"
+              aria-label="Vistas del menú ERP"
+              className="grid grid-cols-2 p-0.5 rounded-[9px] bg-[var(--studio-elevated)] border border-[var(--studio-border)]"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sidebarTab === 'MODULES'}
+                onClick={() => setSidebarTab('MODULES')}
+                className={`px-2 py-1 rounded-[7px] text-[11.5px] font-semibold transition-colors cursor-pointer ${
+                  sidebarTab === 'MODULES'
+                    ? 'bg-[var(--studio-surface)] text-[var(--studio-ink)] shadow-sm'
+                    : 'text-[var(--studio-muted)] hover:text-[var(--studio-ink)]'
+                }`}
+              >
+                Módulos
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sidebarTab === 'USER_MENU'}
+                aria-label="Favoritos (Menú de usuario)"
+                onClick={() => setSidebarTab('USER_MENU')}
+                className={`px-2 py-1 rounded-[7px] text-[11.5px] font-semibold transition-colors cursor-pointer truncate ${
+                  sidebarTab === 'USER_MENU'
+                    ? 'bg-[var(--studio-surface)] text-[var(--studio-ink)] shadow-sm'
+                    : 'text-[var(--studio-muted)] hover:text-[var(--studio-ink)]'
+                }`}
+              >
+                Favoritos
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Árbol navegable */}
+        <nav
+          aria-label={`Navegación de ${currentMeta.name}`}
+          className="flex-1 min-h-0 overflow-y-auto px-3.5 py-2 pb-6 space-y-3.5"
+        >
+          {enableUserMenuTabs && sidebarTab === 'USER_MENU' ? (
+            <div className="space-y-1.5">
+              <p className="px-2 pb-1 text-[11px] font-semibold text-[var(--studio-muted)]">
+                Favoritos · Menú de usuario
+              </p>
+              {(() => {
+                const favItems = collectLeafItems(
+                  navGroups.flatMap((g) => g.items)
+                ).filter((it) => favoriteNodeIds.includes(it.id));
+                if (favItems.length === 0) {
+                  return (
+                    <div className="px-2.5 py-3 rounded-[10px] border border-dashed border-[var(--studio-border)] text-[11.5px] text-[var(--studio-muted)] leading-relaxed">
+                      Marca cualquier pantalla con la estrella en la pestaña Módulos para fijarla aquí en Favoritos.
+                    </div>
+                  );
+                }
+                return (
+                  <div className="space-y-0.5">
+                    {favItems.map((it) => renderTreeItem(it, 0))}
+                  </div>
+                );
+              })()}
+            </div>
+          ) : (
+            navGroups.map((group) => (
+              <div key={group.title} className="space-y-1">
+                <p className="px-2 pb-1 text-[11px] font-semibold text-[var(--studio-muted)]">
+                  {group.title}
+                </p>
+                <div className="space-y-0.5">
+                  {group.items.map((item) => renderTreeItem(item, 0))}
+                </div>
+              </div>
+            ))
+          )}
+        </nav>
+      </div>
+
+      {/* Footer informativo del panel lateral */}
+      {sidebarFooterCard && (
+        <div className="p-3 border-t border-[var(--studio-border)] shrink-0">
+          {sidebarFooterCard}
+        </div>
+      )}
+    </div>
+  );
+
+  const defaultMobileItems: StudioMobileNavItem[] =
+    mobilePrimaryItems && mobilePrimaryItems.length > 0
+      ? mobilePrimaryItems.slice(0, 4)
+      : [
+          {
+            id: 'mob-home',
+            label: 'Home',
+            href: '/',
+            active: product === 'HOME',
+            icon: <Home className="w-4 h-4" />,
+          },
+          {
+            id: 'mob-erp',
+            label: 'ERP',
+            href: '/erp',
+            active: product === 'ERP',
+            icon: <Building2 className="w-4 h-4" />,
+          },
+          {
+            id: 'mob-ws',
+            label: 'Espacios',
+            href: '/workspaces',
+            active: product === 'WORKSPACES',
+            icon: <Layers className="w-4 h-4" />,
+          },
+          {
+            id: 'mob-auth',
+            label: sesionAuthActiva ? 'Cuenta' : 'Acceso',
+            href: '/acceso',
+            active: false,
+            icon: <User className="w-4 h-4" />,
+          },
+        ];
+
+  return (
+    <div className="min-h-screen flex studio-canvas">
+      {/* Rail 1: Barra izquierda compacta de íconos (56px desktop) estilo IMG_1921 / IMG_1984 */}
+      <aside
+        aria-label="Selector rápido de productos Sitto"
+        className="hidden lg:flex flex-col items-center justify-between w-[56px] shrink-0 studio-rail border-r py-3.5 z-30 sticky top-0 h-screen"
+      >
+        <div className="flex flex-col items-center gap-3 w-full">
+          <Link
+            href="/"
+            aria-label="Ir a Sitto Home"
+            title="Sitto Home"
+            className="w-9 h-9 rounded-[10px] flex items-center justify-center hover:opacity-90 transition-opacity"
+          >
+            <SittoCelda tone={esOscuro ? 'oliva' : 'monte'} className="w-6 h-6" />
+          </Link>
+
+          <div className="w-6 h-px bg-[var(--studio-border)]" />
+
+          <div className="flex flex-col items-center gap-1.5 w-full">
+            {(
+              [
+                {
+                  key: 'HOME' as const,
+                  href: '/',
+                  label: 'Sitto Home',
+                  icon: <Home className="w-[18px] h-[18px]" />,
+                },
+                {
+                  key: 'ERP' as const,
+                  href: '/erp',
+                  label: 'Sitto ERP',
+                  icon: <Building2 className="w-[18px] h-[18px]" />,
+                },
+                {
+                  key: 'WORKSPACES' as const,
+                  href: '/workspaces',
+                  label: 'Sitto Workspaces',
+                  icon: <Layers className="w-[18px] h-[18px]" />,
+                },
+              ] as const
+            )
+              .filter((entry) => visibleProductKeys.includes(entry.key))
+              .map((entry) => {
+              const active = product === entry.key;
+              return (
+                <div
+                  key={entry.key}
+                  className="relative w-full flex items-center justify-center"
+                >
+                  {active && (
+                    <span className="absolute left-0 w-[2.5px] h-5 rounded-r-full bg-[#B4D927]" />
+                  )}
+                  <Link
+                    href={entry.href}
+                    title={entry.label}
+                    aria-label={entry.label}
+                    aria-current={active ? 'page' : undefined}
+                    className={`w-9 h-9 rounded-[10px] flex items-center justify-center transition-colors ${
+                      active
+                        ? 'studio-pill-active border'
+                        : 'text-[var(--studio-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)]'
+                    }`}
+                  >
+                    {entry.icon}
+                  </Link>
+                </div>
+              );
+            })}
+          </div>
+
+          {railCollapsed && (
+            <button
+              type="button"
+              onClick={() => toggleRailCollapsed(false)}
+              aria-label="Expandir barra lateral"
+              title="Expandir árbol contextual"
+              className="w-9 h-9 rounded-[10px] text-[var(--studio-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] flex items-center justify-center cursor-pointer transition-colors"
+            >
+              <PanelLeftOpen className="w-[18px] h-[18px]" />
+            </button>
+          )}
+        </div>
+
+        <div
+          ref={profileMenuRef}
+          className="relative flex flex-col items-center gap-2 w-full"
+        >
+          {sesionAuthActiva && (
+            <button
+              type="button"
+              onClick={() => setPaletaComandosAbierta(true)}
+              title="Buscar / Comandos (⌘K)"
+              aria-label="Buscar o ejecutar comandos"
+              className="w-9 h-9 rounded-[10px] text-[var(--studio-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] flex items-center justify-center cursor-pointer transition-colors"
+            >
+              <Search className="w-[17px] h-[17px]" />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setTemaVisual(esOscuro ? 'CLARO' : 'OSCURO')}
+            aria-label="Alternar Modo Oscuro"
+            title={esOscuro ? 'Cambiar a Crisp Light' : 'Cambiar a Obsidian Dark Studio'}
+            className="w-9 h-9 rounded-[10px] text-[var(--studio-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] flex items-center justify-center cursor-pointer transition-colors"
+          >
+            {esOscuro ? (
+              <Sun className="w-[17px] h-[17px]" />
+            ) : (
+              <Moon className="w-[17px] h-[17px]" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setProfileMenuOpen((v) => !v)}
+            aria-expanded={profileMenuOpen}
+            aria-label="Perfil y cuenta"
+            title={`${userName} · ${userRole}`}
+            className="relative w-9 h-9 rounded-full bg-[#243016] text-[#EBF1DC] border border-[#364720] text-[11.5px] font-bold flex items-center justify-center cursor-pointer hover:border-[#B4D927] transition-colors"
+          >
+            {initials}
+            <span
+              className={`w-2.5 h-2.5 rounded-full ring-2 ring-[var(--studio-rail)] absolute -bottom-0.5 -right-0.5 ${
+                sesionAuthActiva ? 'bg-[#6E8B14]' : 'bg-[#F59E0B]'
+              }`}
+            />
+          </button>
+
+          {profileMenuOpen && (
+            <div
+              role="menu"
+              className="fixed left-[64px] bottom-3.5 z-[80] w-64 rounded-[14px] studio-card p-2.5 shadow-pop space-y-2 animate-fade-up"
+            >
+              <div className="px-2 py-1.5 border-b border-[var(--studio-border)]">
+                <p className="text-[13px] font-bold text-[var(--studio-ink)] truncate">
+                  {userName}
+                </p>
+                <p className="text-[11px] text-[var(--studio-muted)] truncate">
+                  {userHandle} · {userRole}
+                </p>
+                {politicaModalidad.organizacionNombre && sesionAuthActiva && (
+                  <p className="text-[11px] font-semibold text-[#495F08] dark:text-[#CBE766] truncate mt-0.5">
+                    {politicaModalidad.organizacionNombre}
+                  </p>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                {(
+                  [
+                    { id: 'OSCURO', label: 'Oscuro', icon: <Moon className="w-3.5 h-3.5" /> },
+                    { id: 'CLARO', label: 'Claro', icon: <Sun className="w-3.5 h-3.5" /> },
+                  ] as const
+                ).map((mode) => (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    onClick={() => setTemaVisual(mode.id)}
+                    aria-pressed={temaVisual === mode.id}
+                    className={`py-1.5 px-2 rounded-[8px] text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                      temaVisual === mode.id
+                        ? 'bg-[#6E8B14] text-white'
+                        : 'bg-[var(--studio-elevated)] text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
+                    }`}
+                  >
+                    {mode.icon}
+                    <span>{mode.label}</span>
+                  </button>
+                ))}
+              </div>
+
+              <div className="space-y-1 pt-1 border-t border-[var(--studio-border)]">
+                {onOpenProfile && sesionAuthActiva && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      onOpenProfile();
+                    }}
+                    className="w-full text-left px-2.5 py-1.5 rounded-[8px] text-[12px] font-semibold text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] cursor-pointer"
+                  >
+                    Mi Perfil Sitto ID
+                  </button>
+                )}
+
+                {onOpenAuth ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      onOpenAuth();
+                    }}
+                    className="w-full text-left px-2.5 py-1.5 rounded-[8px] text-[12px] font-semibold text-[var(--studio-body)] hover:bg-[var(--studio-elevated)] hover:text-[var(--studio-ink)] cursor-pointer"
+                  >
+                    Gestionar cuenta y accesos
+                  </button>
+                ) : (
+                  <Link
+                    href="/acceso"
+                    onClick={() => setProfileMenuOpen(false)}
+                    className="block w-full text-left px-2.5 py-1.5 rounded-[8px] text-[12px] font-semibold text-[var(--studio-body)] hover:bg-[var(--studio-elevated)] hover:text-[var(--studio-ink)]"
+                  >
+                    {sesionAuthActiva
+                      ? 'Gestionar cuenta y accesos'
+                      : 'Iniciar sesión / Crear cuenta'}
+                  </Link>
+                )}
+
+                {sesionAuthActiva && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      cerrarSesionAuth();
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-[8px] text-[12px] font-bold text-[#B42318] dark:text-rose-300 hover:bg-[#FEF3F2] dark:hover:bg-rose-950/50 cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Cerrar sesión</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </aside>
+
+      {/* Rail 2: Árbol contextual secundario (240px desktop) */}
+      {!railCollapsed && (
+        <aside
+          aria-label={`Panel contextual de ${currentMeta.name}`}
+          className="hidden lg:flex flex-col w-[240px] shrink-0 studio-rail border-r sticky top-0 h-screen z-20"
+        >
+          {renderContextTree(false)}
+        </aside>
+      )}
+
+      {/* Drawer móvil deslizable */}
+      {drawerOpen && (
+        <div
+          className="lg:hidden fixed inset-0 z-50 flex"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Menú de ${currentMeta.name}`}
+        >
+          <button
+            type="button"
+            aria-label="Cerrar fondo de menú"
+            onClick={() => setDrawerOpen(false)}
+            className="fixed inset-0 bg-[#090A0C]/70 backdrop-blur-[2px] cursor-pointer"
+          />
+          <div className="relative z-10 w-[272px] max-w-[85vw] h-full pt-[env(safe-area-inset-top,0px)] studio-rail border-r shadow-pop sitto-drawer-in">
+            {renderContextTree(true)}
+          </div>
+        </div>
+      )}
+
+      {/* Área Principal */}
+      <div className="flex-1 min-w-0 flex flex-col min-h-screen">
+        {/* Top Breadcrumb Bar */}
+        <header className="sticky top-0 z-10 sitto-safe-header border-b border-[var(--studio-border)] bg-[var(--studio-rail)] lg:bg-[var(--studio-rail)]/95 lg:backdrop-blur-sm">
+          <div className="h-14 px-4 sm:px-6 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              aria-label="Extraer menú lateral"
+              className="lg:hidden w-10 h-10 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-ink)] flex items-center justify-center cursor-pointer"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+
+            <nav
+              aria-label="Breadcrumb Studio"
+              className="flex items-center gap-1.5 text-[12.5px] min-w-0"
+            >
+              <Link
+                href="/"
+                className="font-semibold text-[var(--studio-muted)] hover:text-[var(--studio-ink)] shrink-0"
+              >
+                Sitto
+              </Link>
+              <span className="text-[var(--studio-muted)]">/</span>
+              <Link
+                href={currentMeta.href}
+                className="font-semibold text-[var(--studio-muted)] hover:text-[var(--studio-ink)] truncate"
+              >
+                {currentMeta.name}
+              </Link>
+              <span className="text-[var(--studio-muted)] hidden sm:inline">/</span>
+              <span className="font-bold text-[var(--studio-ink)] truncate hidden sm:inline">
+                {breadcrumbCurrent}
+              </span>
+            </nav>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {sesionAuthActiva && (
+              <div className="hidden md:block">
+                <SelectorContextoDinamico compact />
+              </div>
+            )}
+
+            {!hideSiblingLink && (
+              <Link
+                href={siblingLink.href}
+                className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[11.5px] font-semibold text-[var(--studio-body)] hover:text-[var(--studio-ink)] transition-colors"
+              >
+                <span>{siblingLink.label}</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </Link>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setTemaVisual(esOscuro ? 'CLARO' : 'OSCURO')}
+              aria-label={esOscuro ? 'Modo Claro' : 'Modo Oscuro'}
+              className="lg:hidden w-10 h-10 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[var(--studio-body)] flex items-center justify-center cursor-pointer transition-colors"
+            >
+              {esOscuro ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+
+            {headerActions}
+          </div>
+          </div>
+        </header>
+
+        <main className="flex-1 min-w-0 w-full max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-[calc(6.5rem+env(safe-area-inset-bottom,0px))] lg:pb-12">
+          {children}
+        </main>
+      </div>
+
+      {/* Popover Móvil "Más" */}
+      {mobileMoreOpen && (
+        <div
+          role="dialog"
+          aria-label="Más opciones Studio"
+          className="lg:hidden fixed bottom-[calc(4.6rem+env(safe-area-inset-bottom,0px))] right-3 z-50 w-60 rounded-[14px] studio-card p-2 shadow-pop space-y-1 animate-fade-up"
+        >
+          <Link
+            href="/"
+            onClick={() => setMobileMoreOpen(false)}
+            className="block px-3 py-2 rounded-[9px] text-[12.5px] font-semibold text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)]"
+          >
+            Sitto Home
+          </Link>
+          {visibleProductKeys.includes('ERP') && (
+            <Link
+              href="/erp"
+              onClick={() => setMobileMoreOpen(false)}
+              className="block px-3 py-2 rounded-[9px] text-[12.5px] font-semibold text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)]"
+            >
+              Sitto ERP
+            </Link>
+          )}
+          {visibleProductKeys.includes('WORKSPACES') && (
+            <Link
+              href="/workspaces"
+              onClick={() => setMobileMoreOpen(false)}
+              className="block px-3 py-2 rounded-[9px] text-[12.5px] font-semibold text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)]"
+            >
+              Sitto Workspaces
+            </Link>
+          )}
+          <Link
+            href="/acceso"
+            onClick={() => setMobileMoreOpen(false)}
+            className="block px-3 py-2 rounded-[9px] text-[12.5px] font-semibold text-[#495F08] dark:text-[#CBE766] hover:bg-[var(--studio-elevated)]"
+          >
+            {sesionAuthActiva ? 'Mi cuenta' : 'Iniciar sesión / Registro'}
+          </Link>
+        </div>
+      )}
+
+      {/* Barra Móvil Inferior Segura */}
+      <nav
+        aria-label="Navegación inferior móvil"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 studio-rail border-t px-2 pt-1.5 pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))] grid grid-cols-5 gap-1"
+      >
+        {defaultMobileItems.map((item) => {
+          const itemCls = `min-h-[40px] flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[9px] text-[10.5px] font-semibold transition-all active:scale-[0.97] cursor-pointer ${
+            item.active
+              ? 'text-[#495F08] dark:text-[#CBE766] font-bold bg-[var(--studio-elevated)]'
+              : 'text-[var(--studio-muted)]'
+          }`;
+          return item.href ? (
+            <Link key={item.id} href={item.href} className={itemCls}>
+              {item.icon}
+              <span className="truncate max-w-[60px]">{item.label}</span>
+            </Link>
+          ) : (
+            <button
+              key={item.id}
+              type="button"
+              onClick={item.onClick}
+              className={itemCls}
+            >
+              {item.icon}
+              <span className="truncate max-w-[60px]">{item.label}</span>
+            </button>
+          );
+        })}
+
+        <button
+          type="button"
+          onClick={() => setMobileMoreOpen((v) => !v)}
+          aria-label="Mostrar más opciones"
+          aria-expanded={mobileMoreOpen}
+          className="min-h-[40px] flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[9px] text-[10.5px] font-semibold text-[var(--studio-muted)] transition-all active:scale-[0.97] cursor-pointer"
+        >
+          <MoreHorizontal className="w-4 h-4" />
+          <span>Más</span>
+        </button>
+      </nav>
+
+      {!disableCommandPalette && <CommandPaletteSitto />}
+      <ToastNotificacion />
+    </div>
+  );
+}

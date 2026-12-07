@@ -51,9 +51,20 @@ export function SittoLogo({
         ...style,
       }}
     >
-      <rect x="0" y="0" width="714" height="714" fill={boxFill} />
+      <rect
+        x="0"
+        y="0"
+        width="714"
+        height="714"
+        fill={boxFill}
+        className={variant === 'color' ? 'sitto-logo-box' : undefined}
+      />
       <path d={PATH_CELDA_TT} fill={ttFill} />
-      <path d={PATH_SITTO_WORDMARK} fill={textFill} />
+      <path
+        d={PATH_SITTO_WORDMARK}
+        fill={textFill}
+        className={variant !== 'inverso' ? 'sitto-logo-wordmark' : undefined}
+      />
     </svg>
   );
 }

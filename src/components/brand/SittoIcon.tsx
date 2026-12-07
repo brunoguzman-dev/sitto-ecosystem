@@ -34,7 +34,23 @@ export type IconName =
   | 'menos'
   | 'cerrar'
   | 'chevron-abajo'
-  | 'abajo';
+  | 'abajo'
+  | 'cafe'
+  | 'remoto'
+  | 'calendario'
+  | 'reloj'
+  | 'qr'
+  | 'tablero'
+  | 'campana'
+  | 'ajustes'
+  | 'prioridad-alta'
+  | 'link'
+  | 'sol'
+  | 'luna'
+  | 'panel-izquierdo'
+  | 'doble-flecha-izq'
+  | 'doble-flecha-der'
+  | 'mas-puntos';
 
 interface SittoIconProps {
   name: IconName;
@@ -227,6 +243,119 @@ export function SittoIcon({
       {name === 'cerrar' && <path d="M6 6L18 18M18 6L6 18" {...common} />}
       {(name === 'chevron-abajo' || name === 'abajo') && (
         <path d="M6 9L12 15L18 9" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" fill="none" stroke="currentColor" />
+      )}
+      {name === 'cafe' && (
+        <>
+          <path d="M4.5 7.5H16.5V14.5A4.5 4.5 0 0 1 12 19H9A4.5 4.5 0 0 1 4.5 14.5Z" {...common} />
+          <path d="M16.5 9H18.5A2 2 0 0 1 20.5 11V11.5A2 2 0 0 1 18.5 13.5H16.5" {...common} />
+          <path d="M3.5 21H17.5" {...common} />
+        </>
+      )}
+      {name === 'remoto' && (
+        <>
+          <rect x="3.5" y="5" width="17" height="11.5" {...common} />
+          <path d="M2 19.5H22" {...common} />
+        </>
+      )}
+      {name === 'calendario' && (
+        <>
+          <rect x="3.25" y="5.25" width="17.5" height="15.5" {...common} />
+          <path d="M3.25 9.75H20.75M8 2.5V6.75M16 2.5V6.75" {...common} />
+          <path d="M7.5 13.5H9.5M11 13.5H13M14.5 13.5H16.5M7.5 16.75H9.5M11 16.75H13" {...common} />
+        </>
+      )}
+      {name === 'reloj' && (
+        <>
+          <circle cx="12" cy="12" r="8.75" {...common} />
+          <path d="M12 6.75V12H16" {...common} />
+        </>
+      )}
+      {name === 'qr' && (
+        <>
+          <rect x="3.75" y="3.75" width="6.5" height="6.5" {...common} />
+          <rect x="13.75" y="3.75" width="6.5" height="6.5" {...common} />
+          <rect x="3.75" y="13.75" width="6.5" height="6.5" {...common} />
+          <path d="M14 14H17V17H14ZM17 17H20V20H17Z" {...common} />
+        </>
+      )}
+      {name === 'tablero' && (
+        <>
+          <rect x="3.25" y="4" width="4.5" height="14" {...common} />
+          <rect x="9.75" y="4" width="4.5" height="10" {...common} />
+          <rect x="16.25" y="4" width="4.5" height="16" {...common} />
+        </>
+      )}
+      {name === 'campana' && (
+        <>
+          <path d="M6.25 10A5.75 5.75 0 0 1 17.75 10V15.25L19.75 17.25H4.25L6.25 15.25Z" {...common} />
+          <path d="M9.75 17.25A2.25 2.25 0 0 0 14.25 17.25" {...common} />
+          <path d="M12 2.5V4.25" {...common} />
+        </>
+      )}
+      {name === 'ajustes' && (
+        <>
+          <path d="M3.5 7H13.5M17.5 7H20.5" {...common} />
+          <rect x="13.5" y="4.75" width="4" height="4.5" {...common} />
+          <path d="M3.5 17H6.5M10.5 17H20.5" {...common} />
+          <rect x="6.5" y="14.75" width="4" height="4.5" {...common} />
+        </>
+      )}
+      {name === 'prioridad-alta' && (
+        <path
+          d="M6 11L12 5L18 11M6 18L12 12L18 18"
+          stroke="currentColor"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          fill="none"
+        />
+      )}
+      {name === 'link' && (
+        <>
+          <path d="M10.5 13.5L13.5 10.5" {...common} />
+          <path
+            d="M9 15L7.5 16.5A3.5 3.5 0 0 1 2.5 11.5L5.5 8.5A3.5 3.5 0 0 1 10.5 8.5"
+            {...common}
+          />
+          <path
+            d="M15 9L16.5 7.5A3.5 3.5 0 0 1 21.5 12.5L18.5 15.5A3.5 3.5 0 0 1 13.5 15.5"
+            {...common}
+          />
+        </>
+      )}
+      {name === 'sol' && (
+        <>
+          <circle cx="12" cy="12" r="4.25" {...common} />
+          <path
+            d="M12 2.5V5M12 19V21.5M2.5 12H5M19 12H21.5M5.28 5.28L7.05 7.05M16.95 16.95L18.72 18.72M18.72 5.28L16.95 7.05M7.05 16.95L5.28 18.72"
+            {...common}
+          />
+        </>
+      )}
+      {name === 'luna' && (
+        <path
+          d="M20.25 14.5A8.25 8.25 0 0 1 9.5 3.75a8.25 8.25 0 1 0 10.75 10.75Z"
+          {...common}
+        />
+      )}
+      {name === 'panel-izquierdo' && (
+        <>
+          <rect x="3.25" y="4.25" width="17.5" height="15.5" {...common} />
+          <path d="M9.25 4.25V19.75" {...common} />
+        </>
+      )}
+      {name === 'doble-flecha-izq' && (
+        <path d="M11.5 17L6.5 12L11.5 7M17.5 17L12.5 12L17.5 7" {...common} />
+      )}
+      {name === 'doble-flecha-der' && (
+        <path d="M6.5 17L11.5 12L6.5 7M12.5 17L17.5 12L12.5 7" {...common} />
+      )}
+      {name === 'mas-puntos' && (
+        <>
+          <circle cx="5.5" cy="12" r="1.35" fill="currentColor" stroke="none" />
+          <circle cx="12" cy="12" r="1.35" fill="currentColor" stroke="none" />
+          <circle cx="18.5" cy="12" r="1.35" fill="currentColor" stroke="none" />
+        </>
       )}
     </svg>
   );

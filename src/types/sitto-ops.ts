@@ -1,144 +1,300 @@
 // ============================================================================
-// SITTO OPS: MODELO DE DATOS Y CONTRATOS TYPESCRIPT (types/sitto-ops.ts)
-// Caso ATL Logística Paraguay — Operación Roche Diagnostics
+// SITTO WORKSPACE & ORCHESTRATION: MODELO DE DATOS Y CONTRATOS TYPESCRIPT
+// Basado en la Arquitectura Oficial de Sitto (ERD 16 Entidades + Épica 2)
+// Para Empresas, Líderes de Equipo, PyMEs y Equipos Freelance
 // ============================================================================
 
 export type RolOperativo =
-  | 'LIDER_EQUIPO'      // Manila
-  | 'COLIDER_PISO'      // Liz
-  | 'OPERADOR_ROCHE'    // Bruno, Alex, Jorge, Matías, Franco, Néstor, Fernando
-  | 'EQUIPO_PACKAGING'; // Grupo satélite compartido
+  | 'LIDER_EQUIPO'   // Líder de Equipo / Project Manager / Scrum Master
+  | 'COLABORADOR'    // Profesional / Especialista / Freelancer
+  | 'ADMIN_CORP';    // Administrador de Cuenta / Operaciones
 
-export type ZonaId =
-  | 'CAMARA_FRIO'
-  | 'ALMACEN_GENERAL'
-  | 'RECEPCION_INBOUND'
-  | 'DESPACHO_OUTBOUND'
-  | 'ZONA_PACKAGING';
+export type ModalidadUbicacion =
+  | 'OFICINA_PROPIA' // Sede central u oficina propia de la empresa
+  | 'COWORKING'      // Espacio de coworking aliado verificado por Sitto
+  | 'CAFETERIA'      // Cafetería de trabajo verificada (Sello Sitto)
+  | 'HOME';          // Trabajo remoto / Home office
 
-export type TipoOperacion =
-  | 'INBOUND_RECEPCION'
-  | 'UBICACION_PALLET'
-  | 'PICKING_LISTADO'
-  | 'SEPARACION_LEGAJO'
-  | 'ETIQUETADO_PACKAGING'
-  | 'CAJAS_Y_SENSORES'
-  | 'OUTBOUND_DESPACHO';
+/** Alias para compatibilidad semántica con selectores de ubicación/espacio */
+export type ZonaId = ModalidadUbicacion;
+
+export type TipoDinamica =
+  | 'FOCO'           // Deep work y concentración individual o grupal
+  | 'PLANNING'       // Planificación de sprint, objetivos o roadmap
+  | 'REUNION'        // Alineación con equipo o cliente, revisión y acuerdos
+  | 'EJECUCION';     // Desarrollo, diseño, operaciones y entrega continua
+
+/** Alias para compatibilidad semántica con categorización de tareas */
+export type TipoOperacion = TipoDinamica;
 
 export type EstadoTarea =
   | 'PENDIENTE'
-  | 'EN_EJECUCION'
-  | 'EN_PACKAGING'
-  | 'EN_ACOPIO' // Guardado en acopio temporal para posterior despacho (ej. delivery Bioanálisis)
+  | 'EN_PROGRESO'
   | 'BLOQUEADA'
   | 'COMPLETADA';
 
-export type PrioridadTarea = 'CADENA_FRIO_CRITICA' | 'URGENTE_DIA' | 'ESTANDAR';
+export type PrioridadTarea = 'ALTA' | 'MEDIA' | 'BAJA';
+
+export type OrigenHerramienta =
+  | 'NATIVO_SITTO'
+  | 'GITHUB'
+  | 'JIRA'
+  | 'LINEAR'
+  | 'NOTION';
 
 export type MotivoBloqueo =
-  | 'FALTA_SENSOR'
-  | 'DIFERENCIA_FISICA_PAPEL'
-  | 'ESPERANDO_PACKAGING'
-  | 'FALTA_CAJA_INSUMO'
-  | 'CONSULTA_LIDER';
+  | 'FALTA_INFORMACION'
+  | 'DEPENDENCIA_EXTERNA'
+  | 'BLOQUEO_TECNICO'
+  | 'APROBACION_LIDER';
 
-export type EstadoPackaging =
-  | 'NO_APLICA'
-  | 'ESPERANDO_ROCHE'
-  | 'EN_COLA_PACKAGING'
-  | 'ETIQUETADO_EN_CURSO'
-  | 'ETIQUETADO_LISTO';
+export type DiaSemana = 'LUN' | 'MAR' | 'MIE' | 'JUE' | 'VIE';
+
+export type DedicacionMiembro =
+  | 'FULL_TIME'
+  | 'PART_TIME'
+  | 'FREELANCE_EXTERNO';
+
+export interface HorarioDiaPersonal {
+  modalidad: ModalidadUbicacion;
+  horario: string;
+  espacio?: string;
+}
 
 export interface MiembroEquipo {
   id: string;
   nombre: string;
+  username?: string;
+  email: string;
   rol: RolOperativo;
-  zonaActual: ZonaId;
-  /** Derivado en tiempo real desde las tareas (ver lib/ops-logic). */
+  zonaActual: ModalidadUbicacion;
+  espacioActualNombre: string;
+  /** Derivado en tiempo real desde las tareas activas */
   tareaActivaId?: string;
   disponible: boolean;
+  checkinSesion: boolean;
   iniciales: string;
-  puesto: string;
+  especialidad: string;
+  area?: string;
+  espaciosAsignados?: string[];
+  telefono?: string;
+  dedicacion?: DedicacionMiembro;
+  horarioHabitual?: string;
+  matrizSemanalPersonal?: Record<DiaSemana, HorarioDiaPersonal>;
 }
 
-export interface RegistroCheckFisico {
-  papelVerificado: boolean;        // Confirma que tiene la hoja física / legajo en mano
-  asignadoEnPDT?: boolean;         // Confirma asignación en PDT / WMS por Manila Álvarez
-  nroPalletAsignado?: string;      // Ej: "PAL-042"
-  ubicacionAsignada?: string;      // Ej: "RACK-B-12" o "CAMARA-PASILLO-2"
-  sensoresColocados?: boolean;     // Check obligatorio en despachos refrigerados
-  cantidadCajasBultos?: number;    // Conteo rápido de cierre
-}
-
-export type EstadoSesionJornada =
-  | 'OPERACION_CONTINUA'
-  | 'PAUSA_DESAYUNO'
-  | 'PAUSA_ALMUERZO'
-  | 'JORNADA_CERRADA';
-
-export interface SesionJornadaRoche {
+export interface PoliticaModalidadEquipo {
   id: string;
+  equipoId: string;
+  nombreEquipo: string;
+  organizacionNombre: string;
+  tipoEquipo: 'EMPRESA' | 'PYME' | 'FREELANCE_SQUAD';
+  modalidadPredominante: 'HIBRIDO' | 'REMOTO' | 'OFICINA';
+  matrizDiasSemana: Record<DiaSemana, ModalidadUbicacion>;
+  horarioNucleoSincrono: string;
+  exigeObjetivoEnReserva: boolean;
+  diasMinimosPresenciales: number;
+  esquemaJornada?: 'L_V' | 'L_S' | 'L_D';
+  matrizFinSemana?: {
+    SAB?: ModalidadUbicacion;
+    DOM?: ModalidadUbicacion;
+  };
+  turnoExtraDemanda?: {
+    activo: boolean;
+    nota?: string;
+  };
+}
+
+export type EstadoSesionTrabajo =
+  | 'PLANIFICADA'
+  | 'ACTIVA'
+  | 'PAUSA'
+  | 'CERRADA';
+
+export interface ParticipanteSesion {
+  usuarioId: string;
+  rolEnSesion: 'ORGANIZADOR' | 'REQUERIDO' | 'OPCIONAL';
+  modoAsistencia: 'PRESENCIAL_SITIO' | 'REMOTO_SINCRONO';
+  estadoConfirmacion: 'PENDIENTE' | 'CONFIRMADO' | 'RECHAZADO';
+  checkinValidado: boolean;
+  checkinHora?: string;
+}
+
+export interface PulsoCalidadSesion {
+  id: string;
+  sesionId: string;
+  espacioNombre: string;
+  usuarioId: string;
+  usuarioNombre: string;
+  calificacionGeneral: 1 | 2 | 3 | 4 | 5;
+  wifiEstable: boolean;
+  confortAcustico: boolean;
+  observaciones?: string;
+  ts: number;
+}
+
+export type CadenciaSesion =
+  | 'DIARIA'
+  | 'SEMANAL'
+  | 'MENSUAL'
+  | 'TRIMESTRAL'
+  | 'SEMESTRAL'
+  | 'ANUAL'
+  | 'PUNTUAL';
+
+export interface SesionTrabajo {
+  id: string;
+  equipoId: string;
+  creadorId: string;
+  espacioTrabajoNombre: string;
+  tituloSesion: string;
+  tipoDinamica: TipoDinamica;
+  modalidadUbicacion: ModalidadUbicacion;
+  objetivoGeneralSesion: string;
   fecha: string;
-  horarioJornada: string;          // "07:30 a 16:30"
-  estado: EstadoSesionJornada;
-  jefaEquipoId: string;            // Manila Álvarez (WMS, PDT y Documentación)
-  liderEquipoId: string;           // Liz (Intermediaria y Coordinación de Piso)
-  desayunoTomado: boolean;         // ~08:30 (máx. 15 min)
-  almuerzoTomado: boolean;         // Mediodía (45-60 min)
-  pausaActivaDesdeTs?: number;
-  tiempoPausasAcumuladoMs: number;
+  fechaFin?: string;
+  cadencia?: CadenciaSesion;
+  plantillaId?: string;
+  hitosClave?: string[];
+  horarioProgramado: string;
+  presupuestoAutorizadoGuaranies: number;
+  estadoSesion: EstadoSesionTrabajo;
+  notaCierreResultados?: string;
+  objetivoIds?: string[];
+  documentosAdjuntos?: RecursoAdjuntoTarea[];
+  comentariosRevision?: ComentarioRevisionItem[];
+  participantes: ParticipanteSesion[];
+  pulsosCalidad: PulsoCalidadSesion[];
+}
+
+export type EstadoObjetivoSitto =
+  | 'ACTIVO'
+  | 'EN_RIESGO'
+  | 'LOGRADO'
+  | 'ARCHIVADO';
+
+export interface ObjetivoSitto {
+  id: string;
+  empresaId?: string;
+  equipoId?: string;
+  codigo: string;
+  titulo: string;
+  descripcion: string;
+  indicadorClave?: string;
+  area?: string;
+  rolResponsable?: RolOperativo;
+  responsableIds: string[];
+  sesionIds: string[];
+  espacioObjetivoNombre?: string;
+  fechaLimite?: string;
+  estado: EstadoObjetivoSitto;
+  creadoPorId: string;
+  creadoEnTs: number;
+}
+
+export interface MensajeChatTarea {
+  id: string;
+  tareaId: string;
+  autorId: string;
+  autorNombre: string;
+  autorUsername: string;
+  autorRol: RolOperativo;
+  texto: string;
+  adjunto?: RecursoAdjuntoTarea;
+  esRevision?: boolean;
+  ts: number;
+}
+
+export interface ComentarioRevisionItem {
+  id: string;
+  autorId: string;
+  autorNombre: string;
+  autorUsername: string;
+  autorRol: RolOperativo;
+  texto: string;
+  tipo: 'COMENTARIO' | 'REVISION' | 'CIERRE';
+  adjunto?: RecursoAdjuntoTarea;
+  ts: number;
+}
+
+export type TipoRecursoAdjunto = 'LINK' | 'MATERIAL' | 'IMAGEN' | 'ARCHIVO';
+
+export interface RecursoAdjuntoTarea {
+  id: string;
+  tipo: TipoRecursoAdjunto;
+  titulo: string;
+  urlOContenido: string;
+  nombreArchivo?: string;
+  mimeType?: string;
+  tamanoBytes?: number;
+  subidoPorId: string;
+  ts: number;
+}
+
+export interface ItemChecklistEntregable {
+  id: string;
+  texto: string;
+  completado: boolean;
 }
 
 export interface TareaOperativa {
   id: string;
-  codigoDocumentoFisico: string;   // Puente con el papel: "Legajo #4092", "Remito #881"
-  cliente?: string;                // Cuenta / Cliente: "Roche Diagnostics", "Cuenta ATL Farma", etc.
+  sesionId: string;
+  codigoReferencia: string;        // Ej: "OBJ-101", "LIN-204", "SIT-08"
+  proyectoCliente?: string;        // Ej: "Lanzamiento SaaS", "Cliente Fintech", "Operaciones Q4"
   titulo: string;
-  tipo: TipoOperacion;
-  etapaPrevia?: TipoOperacion;     // Conserva la etapa anterior al pasar a Packaging/Despacho
-  zona: ZonaId;
+  criterioExitoEntregable: string; // Qué define que la tarea está lista (DoD)
+  checklist: ItemChecklistEntregable[];
+  tipo: TipoDinamica;
+  zona: ModalidadUbicacion;
   prioridad: PrioridadTarea;
+  origenHerramienta: OrigenHerramienta;
+  idTicketExternoApi?: string;
   estado: EstadoTarea;
 
   // Responsables
   creadoPorId: string;
-  asignadaPorId?: string;          // Quién asignó/coordinó (Manila o Liz)
   asignadoAIds: string[];
-  requierePackaging: boolean;
-  estadoPackaging?: EstadoPackaging;
-  derivadoPorId?: string;
 
-  // Control físico rápido (sin reemplazar el papel)
-  checksFisicos: RegistroCheckFisico;
-
-  // Integración no intrusiva (Zero-Copy Link)
-  enlaceCarpetaNube?: string;
-  notasLiderazgo?: string;
-  respuestaSupervision?: string;   // Respuesta trazable de Manila/Liz sin pisar la nota original
+  // Recursos, relaciones y contexto
+  objetivoIds?: string[];
+  dependeDeTareaIds?: string[];
+  relacionadaConTareaIds?: string[];
+  enlaceRecursoNube?: string;      // Figma, Google Doc, Repo, Notion
+  notasContexto?: string;
+  materialesRequeridos?: string;   // Insumos, herramientas o referencias necesarias
+  recursosAdjuntos?: RecursoAdjuntoTarea[];
+  mensajesChat?: MensajeChatTarea[];
+  comentariosRevision?: ComentarioRevisionItem[];
+  respuestaLiderazgo?: string;     // Respuesta directa del líder al destrabar
   resueltaPorId?: string;
+  evidenciaEntrega?: string;       // Nota o link de cierre
+  estadoAprobacionEntregable?:
+    | 'PENDIENTE_REVISION'
+    | 'APROBADO_FIRMA'
+    | 'AJUSTES_SOLICITADOS';
+  aprobadoPorNombre?: string;
+  aprobadoEnTs?: number;
+  firmaHashLedger?: string;
 
-  // Bloqueos
+  // Bloqueos e impedimentos
   bloqueada: boolean;
   motivoBloqueo?: MotivoBloqueo;
   detalleBloqueo?: string;
 
-  // Flujo dinámico: Acopio y espera de transporte
-  guardadoEnAcopio?: boolean;
-  destinoAcopio?: string; // ej. "Pulmón Despacho - Bioanálisis"
-
-  // Tiempos (ISO para contrato + epoch ms para cálculo exacto)
+  // Tiempos y plazos
   fechaCreacion: string;
+  fechaLimite?: string;
+  horaLimite?: string;
   horaInicioReal?: string;
   horaFinReal?: string;
+  tiempoEstimadoMinutos: number;
   tiempoAcumuladoMinutos: number;
 
   inicioTs?: number;
   finTs?: number;
   bloqueoDesdeTs?: number;
   bloqueoTotalMs: number;
-  packagingDesdeTs?: number;
-  packagingRecibidoTs?: number;
-  packagingTotalMs: number;
   ultimaAccionTs: number;
 }
 
@@ -146,32 +302,32 @@ export interface RegistroBloqueo {
   id: string;
   tareaId: string;
   motivo: MotivoBloqueo;
+  detalle?: string;
   reportadoPorId: string;
   desdeTs: number;
   hastaTs?: number;
   resueltoPorId?: string;
+  respuesta?: string;
 }
 
 export type CategoriaEvento =
+  | 'SESION'
+  | 'MODALIDAD'
+  | 'CHECKIN'
   | 'ASIGNACION'
   | 'INICIO'
-  | 'CHECK'
-  | 'PACKAGING'
-  | 'CUSTODIA_PACKAGING'
+  | 'AVANCE'
   | 'BLOQUEO'
   | 'DESBLOQUEO'
-  | 'ACOPIO'
-  | 'DESPACHO_ACOPIO'
   | 'CIERRE'
-  | 'UBICACION'
-  | 'PAUSA_JORNADA';
+  | 'PULSO_CALIDAD';
 
 export interface EventoTelemetria {
   id: string;
   ts: number;
   actorId: string;
   categoria: CategoriaEvento;
-  zona: ZonaId;
+  zona: ModalidadUbicacion;
   tareaId?: string;
   texto: string;
 }
@@ -179,10 +335,20 @@ export interface EventoTelemetria {
 export type NivelNotificacion = 'CRITICA_VINO' | 'OPERATIVA_OLIVA' | 'INFO_TINTA';
 
 export type DestinatarioNotificacion =
-  | 'SUPERVISION' // Manila y Liz
-  | 'PISO'        // Operadores en piso
-  | 'UBICACION'   // Packaging / Ubicación WMS
+  | 'LIDERAZGO'
+  | 'EQUIPO'
+  | 'SESION'
   | 'TODOS';
+
+export type VistaSitto =
+  | 'TORRE'            // Líder: Tablero de Equipo y Objetivos
+  | 'MODALIDAD'        // Líder: Plan Semanal y Agenda de Sesiones
+  | 'EQUIPO'           // Líder: Gestión de Equipo, Miembros, Horarios y Estructura
+  | 'PISO'             // Miembro: Mi Foco y Entregables Hoy
+  | 'MI_SESION'        // Miembro: Mi Check-in, Espacio y Pulso de Calidad
+  | 'ADMIN_GOBERNANZA' // Administrador: Gobernanza, Presupuestos y Usuarios
+  | 'DATOS'            // Administrador / Líder: Rendimiento, Auditoría y Bitácora
+  | 'CHATS';           // Todos los roles: Canales privados por tarea y documentos
 
 export interface NotificacionOperativa {
   id: string;
@@ -190,23 +356,161 @@ export interface NotificacionOperativa {
   nivel: NivelNotificacion;
   titulo: string;
   mensaje: string;
-  codigoDocumento?: string;
-  nroPallet?: string;
-  ubicacionWMS?: string;
+  codigoReferencia?: string;
+  espacioNombre?: string;
   destinatario: DestinatarioNotificacion;
-  operadorDestinoId?: string;
+  miembroDestinoId?: string;
   tareaId?: string;
-  vistaDestino: 'TORRE' | 'PISO' | 'PACKAGING' | 'DATOS';
+  vistaDestino: VistaSitto;
   accionEtiqueta: string;
   leida: boolean;
 }
 
 export interface MetricaTelemetriaSitto {
   id: string;
-  fechaTurno: string;
+  fechaSesion: string;
   totalTareasCompletadas: number;
-  tiempoPromedioPorTipo: Record<TipoOperacion, number>;
+  porcentajeCumplimientoSesion: number;
+  tiempoPromedioPorDinamica: Record<TipoDinamica, number>;
   tiempoPerdidoEnBloqueosMinutos: number;
-  tasaCumplimientoCadenaFrio: number;
-  interaccionesPorTareaPromedio: number; // Mide qué tan "sin fricción" fue el uso de la app
+  calificacionPromedioEspacio: number;
+  checkinsValidadosCount: number;
+  totalParticipantesCount: number;
+}
+
+export interface InvitacionEquipoLocal {
+  id: string;
+  codigo: string;
+  equipoId: string;
+  equipoNombre: string;
+  organizacionNombre: string;
+  creadoPorId: string;
+  emailInvitado?: string;
+  enlaceLocal: string;
+  creadoEnTs: number;
+  usadaPorId?: string;
+  estado: 'PENDIENTE' | 'ACEPTADA' | 'REVOCADA';
+}
+
+
+// ============================================================================
+// MODELO RELACIONAL OFICIAL SITTO: EMPRESA — EQUIPO — LÍDER — MIEMBRO
+// - EMPRESA — EQUIPO (1 : N)
+// - EMPRESA — LÍDER (N : M)
+// - EMPRESA — MIEMBRO (N : M)
+// - EQUIPO — LÍDER (N : M)
+// - EQUIPO — MIEMBRO (N : M)
+// - LÍDER — MIEMBRO (N : M derivada vía EQUIPO)
+// ============================================================================
+
+export interface EmpresaSitto {
+  id: string;
+  nombre: string;
+  tipoEmpresa: 'EMPRESA' | 'PYME' | 'FREELANCE_SQUAD';
+  creadaPorId: string;
+  creadaEnTs: number;
+}
+
+export interface EquipoSitto {
+  id: string;
+  /** Relación obligatoria 1..1: cada Equipo pertenece a una única Empresa */
+  empresaId: string;
+  nombre: string;
+  tipoEquipo: 'EMPRESA' | 'PYME' | 'FREELANCE_SQUAD';
+  creadoPorId: string;
+  creadoEnTs: number;
+}
+
+export interface EmpresaLiderRelacion {
+  empresaId: string;
+  liderId: string;
+  desdeTs: number;
+}
+
+export interface EmpresaMiembroRelacion {
+  empresaId: string;
+  miembroId: string;
+  desdeTs: number;
+}
+
+export interface EquipoLiderRelacion {
+  equipoId: string;
+  liderId: string;
+  desdeTs: number;
+}
+
+export interface EquipoMiembroRelacion {
+  equipoId: string;
+  miembroId: string;
+  zonaPreferida?: ModalidadUbicacion;
+  horarioHabitual?: string;
+  desdeTs: number;
+}
+
+/** Relación derivada LÍDER — MIEMBRO (N:M) obtenida exclusivamente vía EQUIPO */
+export interface RelacionLiderMiembroDerivada {
+  liderId: string;
+  miembroId: string;
+  equipoIds: string[];
+  empresaIds: string[];
+}
+
+export interface ResultadoValidacionCardinalidades {
+  valida: boolean;
+  errores: string[];
+  advertencias: string[];
+  resumenCardinalidades: {
+    empresaEquipo_1aN: boolean;
+    empresaLider_NaM: boolean;
+    empresaMiembro_NaM: boolean;
+    equipoLider_NaM: boolean;
+    equipoMiembro_NaM: boolean;
+    liderMiembro_DerivadaViaEquipo: boolean;
+  };
+}
+
+/**
+ * Proyección pública de miembro/líder visible entre colaboradores, líderes y
+ * administradores. Excluye estrictamente credenciales, hashes, teléfonos y
+ * correos privados.
+ */
+export interface PerfilMiembroPublico {
+  id: string;
+  nombre: string;
+  username: string;
+  iniciales: string;
+  especialidad: string;
+  area?: string;
+  espaciosAsignados?: string[];
+  rol: RolOperativo;
+  dedicacion?: DedicacionMiembro;
+  horarioHabitual?: string;
+  matrizSemanalPersonal?: Record<DiaSemana, HorarioDiaPersonal>;
+  zonaActual: ModalidadUbicacion;
+  espacioActualNombre: string;
+  checkinSesion: boolean;
+  disponible: boolean;
+  tareaActivaId?: string;
+  tareaActivaTitulo?: string;
+  cumplimientoPersonalPct?: number;
+  sesionesAsociadasCount?: number;
+  objetivosAsociados?: {
+    id: string;
+    codigo: string;
+    titulo: string;
+    estado: EstadoObjetivoSitto;
+  }[];
+  empresas: { id: string; nombre: string }[];
+  equipos: { id: string; nombre: string; empresaId: string }[];
+  lideresReporta: { id: string; nombre: string; username: string; equipoIds: string[] }[];
+  miembrosSupervisa: { id: string; nombre: string; username: string; equipoIds: string[] }[];
+}
+
+export interface WorkspaceEquipoSnapshot {
+  politicaModalidad: PoliticaModalidadEquipo;
+  sesionActiva: SesionTrabajo;
+  sesionesPlanificadas: SesionTrabajo[];
+  objetivos?: ObjetivoSitto[];
+  tareas: TareaOperativa[];
+  bloqueos: RegistroBloqueo[];
 }

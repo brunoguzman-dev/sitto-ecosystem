@@ -1,0 +1,21 @@
+import { NextRequest, NextResponse } from 'next/server';
+import {
+  getMod11ProductionService,
+  mod11ErrorResponse,
+  resolveMod11RequestContext,
+} from '@/modules/production/mod11-http';
+
+export const dynamic = 'force-dynamic';
+
+export async function POST(
+  req: NextRequest,
+  { params }: { params: { docEntry: string } }
+) {
+  try {
+    const { ctx } = await resolveMod11RequestContext(req);
+    const order = await getMod11ProductionService().cancelOrder(ctx, Number(params.docEntry));
+    return NextResponse.json({ order }, { status: 200 });
+  } catch (err) {
+    return mod11ErrorResponse(err);
+  }
+}

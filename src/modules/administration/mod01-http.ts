@@ -1,0 +1,207 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { erpGateErrorResponse, extractGateRequestMeta } from '@/erp/auth-gate/http';
+import { getErpAuthGateRuntime } from '@/erp/auth-gate/runtime';
+import { ErpGateError } from '@/erp/auth-gate/types';
+import {
+  isDemoSeedingAllowed,
+  isDirectPgTestBypassAllowed,
+  isUnauthenticatedAccessAllowed,
+} from '@/lib/demo-mode';
+import { Mod01AdministrationPgService, type Mod01Context } from './mod01-postgres.service';
+import { Mod01ApiError } from './mod01-shared';
+
+let sharedMod01Service: Mod01AdministrationPgService | null = null;
+
+export function getMod01Service(): Mod01AdministrationPgService {
+  if (!sharedMod01Service) {
+    sharedMod01Service = new Mod01AdministrationPgService();
+  }
+  return sharedMod01Service;
+}
+
+function parsePositiveInt(raw: string | null | undefined): number | null {
+  if (!raw) return null;
+  const parsed = Number(raw.trim());
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
+async function ensureDefaultSeedCompany(
+  service: Mod01AdministrationPgService
+): Promise<Mod01Context> {
+  const existing = await service.listCompaniesUnscoped();
+  if (existing.length > 0) {
+    const preferred =
+      existing.find((c) => c.companyCode === 'GRUPO-IND-SUR-PY') ?? existing[0];
+    const ctx: Mod01Context = { companyId: preferred.companyId, userId: 1 };
+    return ctx;
+  }
+
+  const created = await service.createCompany({
+    companyCode: 'SITTO-PY-01',
+    legalName: 'Sitto Tecnología Empresarial S.A.',
+    tradeName: 'Sitto ERP Paraguay',
+    localCurrency: 'PYG',
+    systemCurrency: 'USD',
+    taxId: '80098765-9',
+    countryCode: 'PY',
+    localizationCode: 'PY-SIFEN',
+    exchangeRateDisplayMode: 'DIRECT',
+    usePerpetualInventory: true,
+    defaultValuationMethod: 'MOVING_AVERAGE',
+    glDeterminationMode: 'ADVANCED',
+    adminUserCode: 'manager',
+    adminFullName: 'Dirección Administrativa',
+    adminEmail: 'admin@sitto.py',
+  });
+
+  const ctx: Mod01Context = {
+    companyId: created.company.companyId,
+    userId: created.adminUser.userId,
+    branchId: created.mainBranch.branchId,
+  };
+
+  await service.generateFiscalYear(ctx, {
+    fiscalYear: 2026,
+    subperiodType: 'MONTH',
+    periodIndId: created.defaultPeriodIndId,
+  });
+
+  const invAcct = await service.upsertChartAccount(ctx, {
+    accountCode: '110400001',
+    accountName: 'Mercaderías Inventario General',
+    isInventoryAccount: true,
+  });
+  await service.upsertChartAccount(ctx, {
+    accountCode: '310000001',
+    accountName: 'Cuenta Puente Saldos Iniciales',
+  });
+  await service.upsertChartAccount(ctx, {
+    accountCode: '110100001',
+    accountName: 'Caja y Bancos Operativa',
+  });
+  const arAcct = await service.upsertChartAccount(ctx, {
+    accountCode: '110200001',
+    accountName: 'Clientes Cuentas por Cobrar',
+    isControlAccount: true,
+  });
+  await service.upsertChartAccount(ctx, {
+    accountCode: '210100001',
+    accountName: 'Proveedores Cuentas por Pagar',
+    isControlAccount: true,
+  });
+
+  await service.createWarehouse(ctx, {
+    warehouseCode: '01',
+    name: 'Depósito Central',
+    branchId: created.mainBranch.branchId,
+    inventoryAccountId: invAcct.accountId,
+  });
+
+  await service.createBusinessPartner(ctx, {
+    bpCode: 'C0001',
+    bpName: 'Distribuidora del Sur S.R.L.',
+    bpType: 'CUSTOMER',
+    taxId: '80012345-0',
+    email: 'facturacion@delsur.com.py',
+    controlAccountId: arAcct.accountId,
+    creditLimitLc: '50000000',
+    commitmentLimitLc: '65000000',
+  });
+
+  return ctx;
+}
+
+export async function assertMod01Authenticated(req: NextRequest): Promise<void> {
+  const authHeader = req.headers.get('authorization');
+  const allowDirectPgBypass =
+    isDirectPgTestBypassAllowed() && Boolean(req.headers.get('x-mod01-direct-pg'));
+  if (authHeader?.startsWith('Bearer ') && !allowDirectPgBypass) {
+    const meta = extractGateRequestMeta(req);
+    await getErpAuthGateRuntime().requireErpTenantAuth({
+      authorizationHeader: meta.authorizationHeader,
+      headerCompanyId: meta.headerCompanyId,
+      selectedBranchId: meta.selectedBranchId,
+    });
+  }
+
+  if (!authHeader?.startsWith('Bearer ') && !isUnauthenticatedAccessAllowed()) {
+    throw new Mod01ApiError(401, 'AUTH_REQUIRED', 'Autenticación requerida (Bearer).');
+  }
+}
+
+export async function resolveMod01ContextFromRequest(
+  req: NextRequest
+): Promise<Mod01Context> {
+  await assertMod01Authenticated(req);
+
+  const service = getMod01Service();
+  const explicitCompanyId =
+    parsePositiveInt(req.headers.get('x-company-id')) ??
+    parsePositiveInt(req.nextUrl.searchParams.get('companyId'));
+  const explicitUserId =
+    parsePositiveInt(req.headers.get('x-user-id')) ??
+    parsePositiveInt(req.nextUrl.searchParams.get('userId')) ??
+    1;
+  const explicitBranchId = parsePositiveInt(req.headers.get('x-branch-id'));
+
+  if (explicitCompanyId) {
+    return {
+      companyId: explicitCompanyId,
+      userId: explicitUserId,
+      branchId: explicitBranchId,
+    };
+  }
+
+  const existing = await service.listCompaniesUnscoped();
+  if (existing.length > 0) {
+    const preferred =
+      existing.find((c) => c.companyCode === 'GRUPO-IND-SUR-PY') ?? existing[0];
+    return {
+      companyId: preferred.companyId,
+      userId: explicitUserId || 1,
+      branchId: explicitBranchId,
+    };
+  }
+
+  if (!isDemoSeedingAllowed()) {
+    throw new Mod01ApiError(
+      404,
+      'COMPANY_NOT_PROVISIONED',
+      'No existe una sociedad configurada. Completá el alta inicial de sociedad en Sitto ERP.'
+    );
+  }
+
+  const seeded = await ensureDefaultSeedCompany(service);
+  return {
+    companyId: seeded.companyId,
+    userId: explicitUserId || seeded.userId,
+    branchId: explicitBranchId ?? seeded.branchId,
+  };
+}
+
+export function mod01ErrorResponse(err: unknown) {
+  if (err instanceof Mod01ApiError) {
+    return NextResponse.json(
+      {
+        type: `https://erp.sitto.app/errors/admin/${err.code.toLowerCase()}`,
+        status: err.statusCode,
+        code: err.code,
+        detail: err.message,
+        ...(err.details ? { details: err.details } : {}),
+      },
+      { status: err.statusCode, headers: { 'Cache-Control': 'no-store' } }
+    );
+  }
+  if (err instanceof ErpGateError) {
+    return erpGateErrorResponse(err);
+  }
+  return NextResponse.json(
+    {
+      type: 'https://erp.sitto.app/errors/internal',
+      status: 500,
+      code: 'MOD01_INTERNAL_ERROR',
+      detail: err instanceof Error ? err.message : 'Error interno en Gestión.',
+    },
+    { status: 500, headers: { 'Cache-Control': 'no-store' } }
+  );
+}

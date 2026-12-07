@@ -1,0 +1,417 @@
+// ============================================================================
+// SITTO ERP — MÓDULO 17: CONTRATOS Y CATÁLOGOS SIFEN v150 (DNIT PARAGUAY)
+// Estrictamente browser-safe (sin dependencias Node.js).
+// ============================================================================
+
+export type SifenDocTypeCode = 'FE' | 'AFE' | 'NCE' | 'NDE' | 'NRE';
+
+export type SifenITiDE = 1 | 4 | 5 | 6 | 7;
+
+export type SifenEnvironment = 'OFFLINE_VALIDATED' | 'TEST' | 'PRODUCTION';
+
+export type SifenDocStatus =
+  | 'DRAFT'
+  | 'SIGNED_OFFLINE'
+  | 'CONTINGENCY_PENDING'
+  | 'QUEUED_BATCH'
+  | 'SENT_TEST'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'CANCELLED'
+  | 'INUTILIZED';
+
+export type SifenEventType =
+  | 'CANCELACION'
+  | 'INUTILIZACION'
+  | 'CONFORMIDAD'
+  | 'DISCONFORMIDAD'
+  | 'DESCONOCIMIENTO'
+  | 'NOTIFICACION_RECEPCION'
+  | 'NOMINACION';
+
+export type SifenSourceModule = 'MOD05' | 'MOD06' | 'MOD09' | 'MANUAL';
+
+export class SifenApiError extends Error {
+  readonly statusCode: number;
+  readonly code: string;
+  readonly details?: Record<string, unknown>;
+
+  constructor(
+    statusCode: number,
+    code: string,
+    message: string,
+    details?: Record<string, unknown>
+  ) {
+    super(message);
+    this.name = 'SifenApiError';
+    this.statusCode = statusCode;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+export const SIFEN_ITIDE_MAP: Record<
+  SifenDocTypeCode,
+  { iTiDE: SifenITiDE; padded: string; dDesTiDE: string }
+> = {
+  FE: { iTiDE: 1, padded: '01', dDesTiDE: 'Factura electrónica' },
+  AFE: { iTiDE: 4, padded: '04', dDesTiDE: 'Autofactura electrónica' },
+  NCE: { iTiDE: 5, padded: '05', dDesTiDE: 'Nota de crédito electrónica' },
+  NDE: { iTiDE: 6, padded: '06', dDesTiDE: 'Nota de débito electrónica' },
+  NRE: { iTiDE: 7, padded: '07', dDesTiDE: 'Nota de remisión electrónica' },
+};
+
+export const SIFEN_EVENT_CODES: Record<
+  SifenEventType,
+  { code: number; label: string; groupTag: string; issuerRole: 'EMISOR' | 'RECEPTOR' }
+> = {
+  CANCELACION: {
+    code: 1,
+    label: 'Cancelación de DE',
+    groupTag: 'gGroupTiEvt/rGeVeCan',
+    issuerRole: 'EMISOR',
+  },
+  INUTILIZACION: {
+    code: 2,
+    label: 'Inutilización de rango numérico',
+    groupTag: 'gGroupTiEvt/rGeVeInu',
+    issuerRole: 'EMISOR',
+  },
+  CONFORMIDAD: {
+    code: 10,
+    label: 'Conformidad del receptor',
+    groupTag: 'gGroupTiEvt/rGeVeConf',
+    issuerRole: 'RECEPTOR',
+  },
+  DISCONFORMIDAD: {
+    code: 11,
+    label: 'Disconformidad del receptor',
+    groupTag: 'gGroupTiEvt/rGeVeDisconf',
+    issuerRole: 'RECEPTOR',
+  },
+  DESCONOCIMIENTO: {
+    code: 12,
+    label: 'Desconocimiento de operación',
+    groupTag: 'gGroupTiEvt/rGeVeDescon',
+    issuerRole: 'RECEPTOR',
+  },
+  NOTIFICACION_RECEPCION: {
+    code: 13,
+    label: 'Notificación de recepción',
+    groupTag: 'gGroupTiEvt/rGeVeNotRec',
+    issuerRole: 'RECEPTOR',
+  },
+  NOMINACION: {
+    code: 14,
+    label: 'Nominación de receptor innominado',
+    groupTag: 'gGroupTiEvt/rGeVeNom',
+    issuerRole: 'EMISOR',
+  },
+};
+
+export const SIFEN_NCDE_REASONS: ReadonlyArray<{ code: number; label: string }> = [
+  { code: 1, label: 'Devolución y Ajuste de precios' },
+  { code: 2, label: 'Devolución' },
+  { code: 3, label: 'Descuento' },
+  { code: 4, label: 'Bonificación' },
+  { code: 5, label: 'Crédito incobrable' },
+  { code: 6, label: 'Recupero de costo' },
+  { code: 7, label: 'Recupero de gasto' },
+  { code: 8, label: 'Ajuste de precio' },
+];
+
+export const SIFEN_NRE_REASONS: ReadonlyArray<{ code: number; label: string }> = [
+  { code: 1, label: 'Traslado por ventas' },
+  { code: 2, label: 'Traslado por consignación' },
+  { code: 3, label: 'Exportación' },
+  { code: 4, label: 'Traslado por compra' },
+  { code: 5, label: 'Importación' },
+  { code: 6, label: 'Traslado por devolución' },
+  { code: 7, label: 'Traslado entre locales de la empresa' },
+  { code: 8, label: 'Traslado de bienes por transformación' },
+  { code: 9, label: 'Traslado de bienes por reparación' },
+  { code: 10, label: 'Traslado por emisor móvil' },
+  { code: 11, label: 'Exhibición o demostración' },
+  { code: 12, label: 'Participación en ferias' },
+  { code: 13, label: 'Traslado de encomienda' },
+  { code: 14, label: 'Decomiso' },
+];
+
+export const SIFEN_IND_PRES_MAP: Record<number, string> = {
+  1: 'Operación presencial',
+  2: 'Operación electrónica',
+  3: 'Operación telemarketing',
+  4: 'Venta a domicilio',
+  5: 'Operación bancaria',
+  6: 'Operación cíclica',
+  9: 'Otro',
+};
+
+export const SIFEN_PAYMENT_TYPE_MAP: Record<number, string> = {
+  1: 'Efectivo',
+  2: 'Cheque',
+  3: 'Tarjeta de crédito',
+  4: 'Tarjeta de débito',
+  5: 'Transferencia',
+  6: 'Giro',
+  7: 'Billetera electrónica',
+  8: 'Tarjeta empresarial',
+  9: 'Vale',
+  10: 'Retención',
+  11: 'Pago por anticipo',
+  12: 'Valor fiscal',
+  13: 'Valor comercial',
+  14: 'Compensación',
+  15: 'Permuta',
+  16: 'Pago bancario',
+  17: 'Pago Móvil',
+  18: 'Donación',
+  19: 'Promoción',
+  20: 'Consumo Interno',
+  21: 'Pago Electrónico',
+  99: 'Otro',
+};
+
+export interface SifenValidationReport {
+  ok: boolean;
+  errors: string[];
+  warnings: string[];
+  checks: {
+    xmlWellFormed: boolean;
+    xmllintPassed: boolean | null;
+    version150: boolean;
+    cdcValid: boolean;
+    xmlDsigValid: boolean;
+    qrHashValid: boolean | null;
+    totalsBalanced: boolean;
+    typeGroupsValid: boolean;
+  };
+}
+
+export interface SifenConfigDto {
+  companyId: number;
+  environment: SifenEnvironment;
+  idCsc: string;
+  hasCsc: boolean;
+  hasCertificate: boolean;
+  certSubject: string | null;
+  certIssuer: string | null;
+  certSerial: string | null;
+  certValidFrom: string | null;
+  certValidTo: string | null;
+  certFingerprintSha256: string | null;
+  certIsSelfSigned: boolean;
+  contingencyActive: boolean;
+  contingencyStartedAt: string | null;
+  contingencyReason: string | null;
+  outboundEnabled: boolean;
+  updatedAt: string | null;
+}
+
+export interface SifenDocumentDto {
+  sifenDocId: number;
+  companyId: number;
+  sourceModule: SifenSourceModule;
+  sourceObjType: number;
+  sourceDocEntry: number;
+  docTypeCode: SifenDocTypeCode;
+  iTiDE: SifenITiDE;
+  timbradoNumber: string;
+  voucherNumber: string;
+  cdc44: string;
+  securityCode: string;
+  emissionType: 1 | 2;
+  issueTimestamp: string;
+  contingencyDeadlineAt: string | null;
+  recipientTaxId: string | null;
+  recipientName: string;
+  currencyCode: string;
+  totalOpeLc: string;
+  totalIvaLc: string;
+  itemCount: number;
+  status: SifenDocStatus;
+  digestValue: string;
+  qrUrl: string;
+  validationOk: boolean;
+  validationReport: SifenValidationReport;
+  batchId: number | null;
+  dnitProtocolNum: string | null;
+  dnitResponseCode: string | null;
+  dnitResponseMsg: string | null;
+  rg90Synced: boolean;
+  createdAt: string;
+  xmlUnsigned?: string;
+  xmlSigned?: string;
+}
+
+export interface SifenBatchDto {
+  batchId: number;
+  companyId: number;
+  batchCode: string;
+  environment: SifenEnvironment;
+  docCount: number;
+  zipSha256: string;
+  status: 'PACKAGED_OFFLINE' | 'SENT_TEST' | 'PROCESSED' | 'REJECTED';
+  dnitLoteId: string | null;
+  createdAt: string;
+  soapEnvelopeXml?: string;
+}
+
+export interface SifenEventDto {
+  eventId: number;
+  companyId: number;
+  sifenDocId: number | null;
+  cdc44: string | null;
+  eventType: SifenEventType;
+  reason: string;
+  status: 'SIGNED_OFFLINE' | 'SENT_TEST' | 'APPROVED' | 'REJECTED';
+  dnitProtocolNum: string | null;
+  createdAt: string;
+  eventXmlSigned?: string;
+}
+
+export interface SifenMonitorSummaryDto {
+  totalCount: number;
+  signedOfflineCount: number;
+  contingencyPendingCount: number;
+  queuedBatchCount: number;
+  approvedCount: number;
+  cancelledCount: number;
+  byDocType: Record<SifenDocTypeCode, number>;
+  batchesCount: number;
+  eventsCount: number;
+}
+
+export interface SifenCanonicalItemInput {
+  lineNum: number;
+  itemCode: string;
+  description: string;
+  sifenUomCode: string;
+  uomLabel: string;
+  ncmCode?: string | null;
+  quantity: string;
+  unitPrice: string;
+  discountAmount?: string;
+  taxRatePct: 10 | 5 | 0;
+  lineSubtotal: string;
+  lineTax: string;
+  lineTotal: string;
+}
+
+export interface SifenCanonicalDeInput {
+  environment: SifenEnvironment;
+  idCsc: string;
+  csc: string;
+  header: {
+    docTypeCode: SifenDocTypeCode;
+    timbradoNumber: string;
+    timbradoValidFrom: string;
+    establishmentCode: string;
+    emissionPointCode: string;
+    docNumber: string;
+    serieNum?: string | null;
+    issueTimestamp: string; // YYYY-MM-DDTHH:MM:SS
+    emissionType?: 1 | 2; // 1 = Normal, 2 = Contingencia
+    infoEmi?: string | null;
+    infoFisc?: string | null;
+    securityCode?: string | null;
+  };
+  operation: {
+    tipTra?: number; // 1 = Venta mercadería, 2 = Prestación servicios, 3 = Mixto
+    tImp?: 1 | 2 | 3 | 4 | 5;
+    currencyCode: string;
+    exchangeRate?: string;
+    saleCondition?: 'CONTADO' | 'CREDITO';
+    creditTermDays?: number;
+    installmentsCount?: number;
+    indPres?: number;
+    paymentTypeCode?: number;
+  };
+  issuer: {
+    ruc: string;
+    legalName: string;
+    tradeName?: string | null;
+    tipCont?: 1 | 2; // 1 = Persona física, 2 = Persona jurídica
+    tipReg?: number; // 3 = Régimen General, 8 = Otros
+    address: string;
+    houseNumber?: string;
+    departmentCode: number;
+    departmentName: string;
+    districtCode?: number;
+    districtName: string;
+    cityCode?: number;
+    cityName: string;
+    phone?: string;
+    email?: string;
+    activityCode: string;
+    activityDesc: string;
+  };
+  recipient: {
+    natRec: 1 | 2; // 1 = Contribuyente, 2 = No contribuyente
+    tiOpe: 1 | 2 | 3 | 4; // 1 = B2B, 2 = B2C, 3 = B2G, 4 = B2F
+    countryCode?: string;
+    tiContRec?: 1 | 2;
+    ruc?: string | null;
+    tipIdRec?: 1 | 2 | 3 | 4 | 5 | 6 | 9;
+    numIdRec?: string | null;
+    name: string;
+    address?: string | null;
+    departmentCode?: number;
+    departmentName?: string;
+    districtName?: string;
+    cityName?: string;
+    phone?: string | null;
+    email?: string | null;
+    bpCode?: string | null;
+  };
+  items: SifenCanonicalItemInput[];
+  afe?: {
+    iNatVen: 1 | 2;
+    dDesNatVen: string;
+    iTipIDVen: 1 | 2 | 3 | 4;
+    dNumIDVen: string;
+    dNomVen: string;
+    dDirVen: string;
+    cDepVen: number;
+    dDesDepVen: string;
+    cDisVen?: number;
+    dDesDisVen?: string;
+    cCiuVen?: number;
+    dDesCiuVen?: string;
+  };
+  ncde?: {
+    iMotEmi: number;
+    dDesMotEmi: string;
+  };
+  associatedDe?: {
+    iTipDocAso: 1 | 2 | 3; // 1 = Electrónico (CDC), 2 = Impreso, 3 = Constancia
+    dCdCDERef?: string | null;
+    dNTimDI?: string | null;
+    dEstDocAso?: string | null;
+    dPExpDocAso?: string | null;
+    dNumDocAso?: string | null;
+    iTipoDocAso?: number;
+    dFecEmiDI?: string | null;
+  };
+  nre?: {
+    iMotEmiNR: number;
+    dDesMotEmiNR: string;
+    iRespEmiNR: 1 | 2 | 3 | 4 | 5;
+    dKmR?: number;
+    dFecEm?: string;
+    dFecIniTras: string;
+    dFecFinTras: string;
+    dDirLocSal: string;
+    cDepSal: number;
+    dDesDepSal: string;
+    dDirLocEnt: string;
+    cDepEnt: number;
+    dDesDepEnt: string;
+    driverDocNumber: string;
+    driverName: string;
+    vehiclePlate: string;
+    trailerPlate?: string | null;
+    carrierTaxId?: string | null;
+    carrierName?: string | null;
+  };
+}

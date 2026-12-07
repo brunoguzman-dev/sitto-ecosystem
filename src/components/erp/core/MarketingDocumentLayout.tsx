@@ -1,0 +1,568 @@
+'use client';
+
+import React, { useState } from 'react';
+import {
+  Copy,
+  FilePlus2,
+  GitBranch,
+  Printer,
+  Scale,
+  XCircle,
+} from 'lucide-react';
+import {
+  FormModeToolbar,
+  type FormMode,
+  type FormRecordStatus,
+  type RecordNavDirection,
+} from './FormModeToolbar';
+import { GoldenArrowLink } from './GoldenArrowLink';
+import {
+  JournalPreviewModal,
+  type JournalPreviewData,
+} from './JournalPreviewModal';
+
+export type MarketingDocumentTabKey =
+  | 'CONTENT'
+  | 'LOGISTICS'
+  | 'FINANCE'
+  | 'ATTACHMENTS'
+  | 'UDF';
+
+export interface MarketingDocumentLineView {
+  lineNum: number;
+  itemCode?: string;
+  description: string;
+  quantity: string;
+  uomCode?: string;
+  warehouseCode?: string;
+  unitPrice: string;
+  discountPct: string;
+  taxCode?: string;
+  lineTotalDoc: string;
+  projectCode?: string;
+  dimensionsSummary?: string;
+  allocationLabel?: string;
+}
+
+export interface MarketingDocumentHeaderView {
+  objType: number;
+  title: string;
+  seriesLabel: string;
+  docNumFormatted: string;
+  status: FormRecordStatus;
+  bpCode: string;
+  bpName: string;
+  contactName?: string;
+  bpRefNum?: string;
+  currency: string;
+  exchangeRate: string;
+  postingDateIso: string;
+  dueDateIso: string;
+  taxDateIso: string;
+  branchName: string;
+}
+
+export interface MarketingDocumentRelationView {
+  relationType: 'COPY' | 'CANCELLATION' | 'PAYMENT' | 'DOWN_PAYMENT';
+  baseLabel: string;
+  targetLabel: string;
+  qtyDrawn?: string;
+}
+
+export interface MarketingDocumentLayoutProps {
+  header: MarketingDocumentHeaderView;
+  mode: FormMode;
+  onModeChange: (mode: FormMode) => void;
+  onNavigateRecord?: (direction: RecordNavDirection) => void;
+  canNavigate?: boolean;
+  lines: MarketingDocumentLineView[];
+  billToAddress?: string;
+  shipToAddress?: string;
+  paymentTermsLabel?: string;
+  installmentsCount?: number;
+  controlAccountCode?: string;
+  projectCode?: string;
+  attachments?: Array<{ id: string; fileName: string; uploadedAtUtc: string }>;
+  udfEntries?: Array<{ fieldName: string; label: string; value: string }>;
+  totals: {
+    subtotalDoc: string;
+    discountTotalDoc: string;
+    freightTotalDoc: string;
+    taxTotalDoc: string;
+    whtTotalDoc: string;
+    docTotalDoc: string;
+    balanceDueDoc: string;
+  };
+  journalPreview?: JournalPreviewData | null;
+  relations?: MarketingDocumentRelationView[];
+  onCopyFrom?: () => void;
+  onCopyTo?: () => void;
+  onSaveDraft?: () => void;
+  onPrint?: () => void;
+  onCancelDoc?: () => void;
+  onOpenJournalPreview?: () => void;
+  extraFooterActions?: React.ReactNode;
+  copyFromLabel?: string;
+  copyToLabel?: string;
+  customContentPanel?: React.ReactNode;
+}
+
+const TAB_LABELS: Array<{ key: MarketingDocumentTabKey; label: string }> = [
+  { key: 'CONTENT', label: 'Contenido' },
+  { key: 'LOGISTICS', label: 'Logística' },
+  { key: 'FINANCE', label: 'Finanzas' },
+  { key: 'ATTACHMENTS', label: 'Anexos' },
+  { key: 'UDF', label: 'Campos de Usuario (UDF)' },
+];
+
+export function MarketingDocumentLayout({
+  header,
+  mode,
+  onModeChange,
+  onNavigateRecord,
+  canNavigate = false,
+  lines,
+  billToAddress,
+  shipToAddress,
+  paymentTermsLabel,
+  installmentsCount = 1,
+  controlAccountCode,
+  projectCode,
+  attachments = [],
+  udfEntries = [],
+  totals,
+  journalPreview = null,
+  relations = [],
+  onCopyFrom,
+  onCopyTo,
+  onSaveDraft,
+  onPrint,
+  onCancelDoc,
+  onOpenJournalPreview,
+  extraFooterActions,
+  copyFromLabel = 'Copiar de',
+  copyToLabel = 'Copiar a',
+  customContentPanel,
+}: MarketingDocumentLayoutProps) {
+  const [activeTab, setActiveTab] = useState<MarketingDocumentTabKey>('CONTENT');
+  const [journalModalOpen, setJournalModalOpen] = useState(false);
+  const [relationsOpen, setRelationsOpen] = useState(false);
+
+  return (
+    <div className="space-y-4">
+      <section className="studio-card rounded-[16px] p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="space-y-0.5">
+            <h2 className="text-[18px] font-bold text-[var(--studio-ink)]">
+              {header.title}
+            </h2>
+            <p className="text-[12px] font-mono text-[var(--studio-muted)]">
+              ObjType #{header.objType} · Serie {header.seriesLabel}
+            </p>
+          </div>
+          <span className="px-2.5 py-1 rounded-[8px] studio-elevated font-mono text-[12px] font-bold text-[var(--studio-ink)]">
+            {header.docNumFormatted}
+          </span>
+        </div>
+
+        <FormModeToolbar
+          mode={mode}
+          onModeChange={onModeChange}
+          status={header.status}
+          onNavigateRecord={onNavigateRecord}
+          canNavigate={canNavigate}
+        />
+
+        {/* Cabecera estándar en 2 columnas */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2 border-t border-[var(--studio-border)] text-[12.5px]">
+          <div className="space-y-2.5 rounded-[12px] studio-elevated p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[var(--studio-muted)] font-medium">Socio de Negocio</span>
+              <GoldenArrowLink
+                code={header.bpCode}
+                label={header.bpCode ? `${header.bpCode} · ${header.bpName}` : 'Seleccionar SN'}
+                entityType="BP"
+              />
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[var(--studio-muted)] font-medium">Persona de contacto</span>
+              <span className="font-semibold text-[var(--studio-ink)]">
+                {header.contactName || '—'}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[var(--studio-muted)] font-medium">Referencia SN</span>
+              <span className="font-mono text-[var(--studio-ink)]">
+                {header.bpRefNum || '—'}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[var(--studio-muted)] font-medium">Moneda y tasa</span>
+              <span className="font-mono font-semibold text-[var(--studio-ink)]">
+                {header.currency} · {header.exchangeRate}
+              </span>
+            </div>
+          </div>
+
+          <div className="space-y-2.5 rounded-[12px] studio-elevated p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[var(--studio-muted)] font-medium">Serie / Número</span>
+              <span className="font-mono font-semibold text-[var(--studio-ink)]">
+                {header.seriesLabel} · {header.docNumFormatted}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[var(--studio-muted)] font-medium">Fecha contabilización</span>
+              <span className="font-mono text-[var(--studio-ink)]">{header.postingDateIso}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[var(--studio-muted)] font-medium">Fecha vencimiento</span>
+              <span className="font-mono text-[var(--studio-ink)]">{header.dueDateIso}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[var(--studio-muted)] font-medium">
+                Fecha documento / Sucursal
+              </span>
+              <span className="font-mono text-[var(--studio-ink)]">
+                {header.taxDateIso} · {header.branchName}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Pestañas del Documento */}
+        <div
+          role="tablist"
+          aria-label="Secciones del documento de marketing"
+          className="flex flex-wrap gap-1 border-b border-[var(--studio-border)] pb-2"
+        >
+          {TAB_LABELS.map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab.key}
+              onClick={() => setActiveTab(tab.key)}
+              className={`px-3 py-1.5 rounded-[8px] text-[12px] font-semibold cursor-pointer transition-colors ${
+                activeTab === tab.key
+                  ? 'bg-[#556D10] text-white'
+                  : 'text-[var(--studio-body)] hover:bg-[var(--studio-elevated)]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Cuerpo por Pestaña */}
+        {activeTab === 'CONTENT' && (
+          <div className="space-y-3">
+            {customContentPanel}
+            <div className="overflow-x-auto rounded-[12px] border border-[var(--studio-border)]">
+              <table className="w-full text-left border-collapse text-[12px]">
+                <thead className="bg-[var(--studio-elevated)] text-[var(--studio-muted)]">
+                  <tr>
+                    <th className="px-3 py-2 font-semibold">#</th>
+                    <th className="px-3 py-2 font-semibold">Artículo / Servicio</th>
+                    <th className="px-3 py-2 font-semibold">Descripción</th>
+                    <th className="px-3 py-2 font-semibold text-right">Cantidad</th>
+                    <th className="px-3 py-2 font-semibold">UoM</th>
+                    <th className="px-3 py-2 font-semibold">Almacén</th>
+                    <th className="px-3 py-2 font-semibold text-right">Precio</th>
+                    <th className="px-3 py-2 font-semibold text-right">Desc %</th>
+                    <th className="px-3 py-2 font-semibold">Impuesto</th>
+                    <th className="px-3 py-2 font-semibold text-right">Total</th>
+                    <th className="px-3 py-2 font-semibold">Dim. / Lote / Proyecto</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--studio-border)]">
+                  {lines.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={11}
+                        className="px-4 py-6 text-center text-[var(--studio-muted)]"
+                      >
+                        Sin líneas cargadas en el esqueleto actual. Las filas operativas se conectan en el sprint de módulo correspondiente.
+                      </td>
+                    </tr>
+                  ) : (
+                    lines.map((line) => (
+                      <tr key={line.lineNum}>
+                        <td className="px-3 py-2 font-mono text-[var(--studio-muted)]">
+                          {line.lineNum + 1}
+                        </td>
+                        <td className="px-3 py-2">
+                          {line.itemCode ? (
+                            <GoldenArrowLink code={line.itemCode} entityType="ITEM" />
+                          ) : (
+                            <span className="text-[var(--studio-muted)]">Servicio</span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2 text-[var(--studio-ink)]">{line.description}</td>
+                        <td className="px-3 py-2 font-mono text-right tabular-nums">
+                          {line.quantity}
+                        </td>
+                        <td className="px-3 py-2">{line.uomCode ?? 'UN'}</td>
+                        <td className="px-3 py-2">
+                          {line.warehouseCode ? (
+                            <GoldenArrowLink code={line.warehouseCode} entityType="WAREHOUSE" />
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                        <td className="px-3 py-2 font-mono text-right tabular-nums">
+                          {line.unitPrice}
+                        </td>
+                        <td className="px-3 py-2 font-mono text-right tabular-nums">
+                          {line.discountPct}
+                        </td>
+                        <td className="px-3 py-2 font-mono">{line.taxCode ?? 'IVA10'}</td>
+                        <td className="px-3 py-2 font-mono font-semibold text-right tabular-nums">
+                          {line.lineTotalDoc}
+                        </td>
+                        <td className="px-3 py-2 text-[11px] text-[var(--studio-muted)]">
+                          {[line.dimensionsSummary, line.allocationLabel, line.projectCode]
+                            .filter(Boolean)
+                            .join(' · ') || '—'}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'LOGISTICS' && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[12.5px]">
+            <div className="rounded-[12px] studio-elevated p-4 space-y-1">
+              <p className="font-bold text-[var(--studio-ink)]">Dirección de Facturación (Bill-To)</p>
+              <p className="text-[var(--studio-body)]">
+                {billToAddress || 'Snapshot inmutable de dirección fiscal de socio.'}
+              </p>
+            </div>
+            <div className="rounded-[12px] studio-elevated p-4 space-y-1">
+              <p className="font-bold text-[var(--studio-ink)]">Dirección de Entrega (Ship-To)</p>
+              <p className="text-[var(--studio-body)]">
+                {shipToAddress || 'Snapshot inmutable de punto de despacho.'}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'FINANCE' && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-[12.5px]">
+            <div className="rounded-[12px] studio-elevated p-3.5 space-y-1">
+              <span className="text-[var(--studio-muted)]">Condición de pago</span>
+              <p className="font-bold text-[var(--studio-ink)]">{paymentTermsLabel || 'Contado'}</p>
+            </div>
+            <div className="rounded-[12px] studio-elevated p-3.5 space-y-1">
+              <span className="text-[var(--studio-muted)]">Cuotas</span>
+              <p className="font-mono font-bold text-[var(--studio-ink)]">{installmentsCount}</p>
+            </div>
+            <div className="rounded-[12px] studio-elevated p-3.5 space-y-1">
+              <span className="text-[var(--studio-muted)]">Cuenta asociada</span>
+              <div>
+                <GoldenArrowLink
+                  code={controlAccountCode || ''}
+                  label={controlAccountCode || 'Determinada por Motor 2'}
+                  entityType="ACCOUNT"
+                />
+              </div>
+            </div>
+            <div className="rounded-[12px] studio-elevated p-3.5 space-y-1">
+              <span className="text-[var(--studio-muted)]">Proyecto</span>
+              <div>
+                <GoldenArrowLink
+                  code={projectCode || ''}
+                  label={projectCode || 'Sin proyecto asignado'}
+                  entityType="PROJECT"
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'ATTACHMENTS' && (
+          <div className="rounded-[12px] studio-elevated p-4 text-[12.5px] text-[var(--studio-body)]">
+            {attachments.length === 0 ? (
+              <span>Sin anexos vinculados todavía a este documento.</span>
+            ) : (
+              <ul className="space-y-1.5">
+                {attachments.map((att) => (
+                  <li key={att.id} className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[var(--studio-ink)]">{att.fileName}</span>
+                    <span className="font-mono text-[11px] text-[var(--studio-muted)]">
+                      {att.uploadedAtUtc}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
+        {activeTab === 'UDF' && (
+          <div className="rounded-[12px] studio-elevated p-4 text-[12.5px] text-[var(--studio-body)]">
+            {udfEntries.length === 0 ? (
+              <span>No hay campos definidos por usuario (U_*) registrados para este ObjType.</span>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {udfEntries.map((udf) => (
+                  <div key={udf.fieldName} className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[var(--studio-ink)]">{udf.label}</span>
+                    <span className="font-mono text-[var(--studio-body)]">{udf.value}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Pie: Totales + Barra de Acciones */}
+        <div className="pt-3 border-t border-[var(--studio-border)] flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onCopyFrom}
+              disabled={!onCopyFrom}
+              className="px-3 py-1.5 rounded-[8px] studio-elevated hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer disabled:cursor-default"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              <span>{copyFromLabel}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onCopyTo}
+              disabled={!onCopyTo}
+              className="px-3 py-1.5 rounded-[8px] studio-elevated hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer disabled:cursor-default"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              <span>{copyToLabel}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onOpenJournalPreview?.();
+                setJournalModalOpen(true);
+              }}
+              className="px-3 py-1.5 rounded-[8px] studio-elevated hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Scale className="w-3.5 h-3.5 text-[#495F08] dark:text-[#CBE766]" aria-hidden="true" />
+              <span>Vista previa de asiento</span>
+            </button>
+            {extraFooterActions}
+            <button
+              type="button"
+              onClick={() => setRelationsOpen((prev) => !prev)}
+              aria-expanded={relationsOpen}
+              className="px-3 py-1.5 rounded-[8px] studio-elevated hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <GitBranch className="w-3.5 h-3.5 text-[#495F08] dark:text-[#CBE766]" aria-hidden="true" />
+              <span>Mapa de relaciones</span>
+            </button>
+            <button
+              type="button"
+              onClick={onSaveDraft}
+              disabled={!onSaveDraft}
+              className="px-3 py-1.5 rounded-[8px] studio-elevated text-[12px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer disabled:cursor-default"
+            >
+              <FilePlus2 className="w-3.5 h-3.5" />
+              <span>Guardar como borrador</span>
+            </button>
+            <button
+              type="button"
+              onClick={onPrint}
+              disabled={!onPrint}
+              className="px-3 py-1.5 rounded-[8px] studio-elevated text-[12px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer disabled:cursor-default"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Imprimir/PDF</span>
+            </button>
+            <button
+              type="button"
+              onClick={onCancelDoc}
+              disabled={!onCancelDoc}
+              className="px-3 py-1.5 rounded-[8px] studio-elevated text-[12px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer disabled:cursor-default"
+            >
+              <XCircle className="w-3.5 h-3.5" />
+              <span>Cancelar</span>
+            </button>
+          </div>
+
+          <div className="w-full lg:w-80 rounded-[12px] studio-elevated p-3.5 space-y-1.5 text-[12px]">
+            <div className="flex justify-between gap-2">
+              <span className="text-[var(--studio-muted)]">Subtotal</span>
+              <span className="font-mono tabular-nums text-[var(--studio-ink)]">
+                {totals.subtotalDoc}
+              </span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-[var(--studio-muted)]">Descuento cabecera</span>
+              <span className="font-mono tabular-nums text-[var(--studio-ink)]">
+                {totals.discountTotalDoc}
+              </span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-[var(--studio-muted)]">Fletes / Gastos</span>
+              <span className="font-mono tabular-nums text-[var(--studio-ink)]">
+                {totals.freightTotalDoc}
+              </span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-[var(--studio-muted)]">Impuestos</span>
+              <span className="font-mono tabular-nums text-[var(--studio-ink)]">
+                {totals.taxTotalDoc}
+              </span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-[var(--studio-muted)]">Retenciones (WHT)</span>
+              <span className="font-mono tabular-nums text-[var(--studio-ink)]">
+                {totals.whtTotalDoc}
+              </span>
+            </div>
+            <div className="pt-1.5 border-t border-[var(--studio-border)] flex justify-between gap-2 font-bold text-[13px] text-[var(--studio-ink)]">
+              <span>Total Bruto</span>
+              <span className="font-mono tabular-nums">{totals.docTotalDoc}</span>
+            </div>
+            <div className="flex justify-between gap-2 text-[var(--studio-body)]">
+              <span>Saldo pendiente</span>
+              <span className="font-mono font-semibold tabular-nums">
+                {totals.balanceDueDoc}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {relationsOpen && (
+          <div className="rounded-[12px] studio-elevated p-4 space-y-2 text-[12px]">
+            <p className="font-bold text-[var(--studio-ink)]">
+              Trazabilidad DAG (mkt_document_relations)
+            </p>
+            {relations.length === 0 ? (
+              <p className="text-[var(--studio-muted)]">
+                Este documento aún no posee relaciones base o destino en el grafo documental.
+              </p>
+            ) : (
+              <ul className="space-y-1">
+                {relations.map((rel, i) => (
+                  <li key={`${rel.baseLabel}-${rel.targetLabel}-${i}`} className="font-mono">
+                    [{rel.relationType}] {rel.baseLabel} -&gt; {rel.targetLabel}
+                    {rel.qtyDrawn ? ` (Qty ${rel.qtyDrawn})` : ''}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </section>
+
+      <JournalPreviewModal
+        open={journalModalOpen}
+        onClose={() => setJournalModalOpen(false)}
+        preview={journalPreview}
+      />
+    </div>
+  );
+}

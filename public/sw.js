@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sitto-ops-cache-v2';
+const CACHE_NAME = 'sitto-ops-cache-v3';
 const OFFLINE_URLS = [
   '/',
   '/manifest.json',
@@ -43,11 +43,13 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Ignorar peticiones de desarrollo HMR / Webpack / Hot-updates
+  // Nunca interceptar chunks de Next.js / HMR / JS / CSS en desarrollo para evitar bundles obsoletos
   if (
+    url.pathname.startsWith('/_next/') ||
     url.pathname.includes('webpack') ||
     url.pathname.includes('hot-update') ||
-    url.pathname.startsWith('/_next/webpack-hmr')
+    url.pathname.endsWith('.js') ||
+    url.pathname.endsWith('.css')
   ) {
     return;
   }
@@ -72,15 +74,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Manejo de assets estáticos (_next, brand, icons, svgs, pngs): Cache first, fallback to network
+  // Manejo de assets gráficos estáticos (brand, icons, svgs, pngs): Cache first, fallback to network
   if (
-    url.pathname.startsWith('/_next/static/') ||
     url.pathname.startsWith('/brand/') ||
     url.pathname.startsWith('/icons/') ||
     url.pathname.endsWith('.svg') ||
-    url.pathname.endsWith('.png') ||
-    url.pathname.endsWith('.css') ||
-    url.pathname.endsWith('.js')
+    url.pathname.endsWith('.png')
   ) {
     event.respondWith(
       caches.match(req).then((cached) => {

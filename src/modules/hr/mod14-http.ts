@@ -1,0 +1,60 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { type Mod02Context } from '@/modules/finance/mod02-db';
+import {
+  mod02ErrorResponse,
+  resolveMod02ContextFromRequest,
+} from '@/modules/finance/mod02-http';
+import { Mod14HrPgService, type HrRequestActorOptions } from './mod14-postgres.service';
+import { Mod14ApiError } from './mod14-shared';
+
+declare global {
+  var __sittoMod14Service: Mod14HrPgService | undefined;
+}
+
+export function getMod14Service(): Mod14HrPgService {
+  if (!globalThis.__sittoMod14Service) {
+    globalThis.__sittoMod14Service = new Mod14HrPgService();
+  }
+  return globalThis.__sittoMod14Service;
+}
+
+export async function resolveMod14RequestContext(req: NextRequest): Promise<{
+  ctx: Mod02Context;
+  actorOpts: HrRequestActorOptions;
+}> {
+  const { ctx } = await resolveMod02ContextFromRequest(req);
+  const simHeader =
+    req.headers.get('x-hr-simulate-perms') ??
+    req.nextUrl.searchParams.get('simulatePerms');
+  const simulatePermissions = simHeader
+    ? simHeader
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : undefined;
+  const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null;
+  return {
+    ctx,
+    actorOpts: {
+      ...(simulatePermissions?.length ? { simulatePermissions } : {}),
+      clientIp,
+    },
+  };
+}
+
+export function mod14ErrorResponse(err: unknown): NextResponse {
+  if (err instanceof Mod14ApiError) {
+    return NextResponse.json(
+      {
+        type: `https://erp.sitto.local/errors/${err.code}`,
+        title: err.name,
+        status: err.statusCode,
+        code: err.code,
+        detail: err.message,
+        ...(err.details ? { details: err.details } : {}),
+      },
+      { status: err.statusCode, headers: { 'Cache-Control': 'no-store' } }
+    );
+  }
+  return mod02ErrorResponse(err);
+}

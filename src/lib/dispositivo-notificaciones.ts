@@ -32,12 +32,11 @@ export async function solicitarPermisoNotificacion(): Promise<boolean> {
 
 /**
  * Dispara una notificación nativa en el panel del sistema operativo del dispositivo
- * (Android, iPhone/iPad, Windows, Mac), acompañada de vibración y sonido háptico.
+ * (Android, iPhone/iPad, Windows, Mac), acompañada de vibración y sonido.
  */
 export async function dispararNotificacionDispositivo(
   notif: NotificacionOperativa
 ): Promise<boolean> {
-  // Emitir feedback sensorial en piso de todas formas
   if (notif.nivel === 'CRITICA_VINO') {
     emitirVibracionHaptica('bloqueo');
     emitirChimeAuditivo('bloqueo');
@@ -59,21 +58,23 @@ export async function dispararNotificacionDispositivo(
     notif.tareaId ? `&tareaId=${encodeURIComponent(notif.tareaId)}` : ''
   }`;
 
-  const complementoDoc = notif.codigoDocumento
-    ? ` • ${notif.codigoDocumento}${
-        notif.nroPallet ? ` (${notif.nroPallet})` : ''
+  const complementoRef = notif.codigoReferencia
+    ? ` • ${notif.codigoReferencia}${
+        notif.espacioNombre ? ` (${notif.espacioNombre})` : ''
       }`
+    : notif.espacioNombre
+    ? ` • ${notif.espacioNombre}`
     : '';
 
   const options: NotificationOptions & { vibrate?: number[] } = {
-    body: `${notif.mensaje}${complementoDoc}`,
+    body: `${notif.mensaje}${complementoRef}`,
     icon: '/icons/icon-192x192.png',
     badge: '/icons/icon-192x192.png',
     tag: notif.id || `sitto-${Date.now()}`,
     vibrate:
       notif.nivel === 'CRITICA_VINO'
-        ? [250, 100, 250, 100, 400]
-        : [120, 60, 120],
+        ? [220, 90, 220, 90, 350]
+        : [100, 50, 100],
     data: {
       url: urlDestino,
       id: notif.id,
@@ -85,7 +86,7 @@ export async function dispararNotificacionDispositivo(
   };
 
   try {
-    // 1. Prioridad: Vía Service Worker (Permite mostrar notificaciones en segundo plano y pantalla bloqueada)
+    // 1. Prioridad: Vía Service Worker (permite mostrar notificaciones en segundo plano)
     if ('serviceWorker' in navigator) {
       const reg = await navigator.serviceWorker.ready;
       if (reg && 'showNotification' in reg) {

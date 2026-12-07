@@ -6,6 +6,7 @@ import containerQueries from "@tailwindcss/container-queries";
  * Paleta oficial: Tinta, Papel, Oliva, Monte y Vino.
  */
 const config: Config = {
+  darkMode: ['selector', '.sitto-dark'],
   content: [
     "./src/pages/**/*.{js,ts,jsx,tsx,mdx}",
     "./src/components/**/*.{js,ts,jsx,tsx,mdx}",
@@ -15,39 +16,39 @@ const config: Config = {
     extend: {
       fontFamily: {
         sans: [
+          'var(--font-sitto-sans)',
+          '"Plus Jakarta Sans"',
           '-apple-system',
           'BlinkMacSystemFont',
-          '"Plus Jakarta Sans"',
           '"Helvetica Neue"',
           'Helvetica',
           'Arial',
           'sans-serif',
         ],
         mono: [
-          '-apple-system',
-          'BlinkMacSystemFont',
-          '"Plus Jakarta Sans"',
-          '"Helvetica Neue"',
-          'Helvetica',
-          'Arial',
-          'sans-serif',
+          'var(--font-sitto-mono)',
+          '"JetBrains Mono"',
+          'ui-monospace',
+          'SFMono-Regular',
+          'Menlo',
+          'monospace',
         ],
       },
       colors: {
-        // Sitto 2.0 Core Tokens (Manual de Identidad de Marca MAN-01-BRANDSYSTEM_REV2.0)
-        tinta: "#0E1210",       // Obsidian Slate (Texto principal, blindaje corporativo)
-        papel: "#F6F5F0",       // Alabaster Canvas (Fondo general del viewport)
+        // Sitto 4.0 Precision Studio Tokens (Crisp Light + Obsidian Dark Studio)
+        tinta: "#0E1210",       // Obsidian Slate (Texto principal)
+        papel: "#F7F8FA",       // Crisp Light Canvas
         stone: {
-          50: "#F6F5F0",        // Alabaster
-          100: "#EFECE6",       // Warm Stone (Inputs, celdas secundarias)
-          200: "#E4E2DD",       // Stone Border (Bordes estructurales 1px)
-          300: "#CFCBC2",
-          400: "#9E9A90",       // Placeholders, disabled icons
-          500: "#6E6D68",       // Texto secundario y subtítulos
-          600: "#4F4E4A",
-          700: "#353734",
-          800: "#1F2421",
-          950: "#0E1210",       // Obsidian Slate
+          50: "#F7F8FA",
+          100: "#F3F4F6",
+          200: "#E5E7EB",
+          300: "#D1D5DB",
+          400: "#9CA3AF",
+          500: "#6B7280",
+          600: "#4B5563",
+          700: "#374151",
+          800: "#1F2937",
+          950: "#0E1210",
         },
         olive: {
           50: "#F7FAEB",        // Fondos de selección suave y hover
@@ -68,29 +69,29 @@ const config: Config = {
         lime: "#B4D927",        // Lime Pulse (Acentos sobre fondos oscuros)
         vino: "#B42318",        // Crimson Alert (Alertas y errores accesibles)
         crema: "#F7FAEB",       // Olive 50
-        borderStone: "#E4E2DD", // Borde neutro oficial
+        borderStone: "#E5E7EB", // Borde neutro Crisp Light Studio
         
-        // Semantic status tokens
+        // Semantic status tokens (armonizados con Sitto Olive-Moss)
         semantic: {
-          successText: "#1F7A4C",
-          successBg: "#E9F5EE",
-          successBorder: "#A6DEC0",
+          successText: "#495F08",
+          successBg: "#ECF4CE",
+          successBorder: "#C5DE7A",
           warningText: "#B45309",
           warningBg: "#FEF3C7",
           warningBorder: "#FCD34D",
           dangerText: "#B42318",
           dangerBg: "#FEE4E2",
           dangerBorder: "#FDA29B",
-          infoText: "#2E6F73",
-          infoBg: "#E6F2F3",
-          infoBorder: "#99C9CC",
+          infoText: "#334155",
+          infoBg: "#EFF1F4",
+          infoBorder: "#CBD5E1",
         },
 
         // Categorical 4 nodes
         nodoOficina: "#3B4D1F",
         nodoCafe: "#C8643B",
         nodoCoworking: "#D49B27",
-        nodoRemoto: "#2E6F73",
+        nodoRemoto: "#475569",
       },
       borderRadius: {
         card: "14px",
