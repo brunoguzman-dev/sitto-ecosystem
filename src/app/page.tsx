@@ -2,13 +2,19 @@
 
 import React, { useEffect } from 'react';
 import { SittoHomeView } from '@/components/home/SittoHomeView';
-import { asegurarRehidratacionSitto, useSittoOpsStore } from '@/store/useSittoOpsStore';
+import {
+  asegurarRehidratacionSitto,
+  sincronizarSesionServidorSiAplica,
+  useSittoOpsStore,
+} from '@/store/useSittoOpsStore';
 
 export default function SittoHomePage() {
   useEffect(() => {
     let activo = true;
-    void asegurarRehidratacionSitto().then(() => {
-      if (!activo || typeof window === 'undefined') return;
+    void asegurarRehidratacionSitto()
+      .then(() => sincronizarSesionServidorSiAplica(false))
+      .then(() => {
+        if (!activo || typeof window === 'undefined') return;
       const params = new URLSearchParams(window.location.search);
       const vistaParam = params.get('vista')?.toUpperCase();
       const sesionActual = useSittoOpsStore.getState().sesionAuthActiva;

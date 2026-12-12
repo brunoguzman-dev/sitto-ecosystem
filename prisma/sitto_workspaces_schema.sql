@@ -16,11 +16,48 @@ CREATE TABLE IF NOT EXISTS ws_projects (
     description         TEXT NOT NULL DEFAULT '',
     color               VARCHAR(16) NOT NULL DEFAULT '#6E8B14',
     budget_pyg          BIGINT NOT NULL DEFAULT 0 CHECK (budget_pyg >= 0),
-    status              VARCHAR(20) NOT NULL DEFAULT 'ACTIVE'
-                        CHECK (status IN ('ACTIVE', 'PAUSED', 'ARCHIVED')),
+    status              VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+    visibility          VARCHAR(20) NOT NULL DEFAULT 'PRIVATE',
+    start_date          DATE,
+    target_date         DATE,
+    milestones_json     JSONB NOT NULL DEFAULT '[]',
+    erp_project_ref     VARCHAR(64),
+    version             INT NOT NULL DEFAULT 1,
     created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE ws_projects ADD COLUMN IF NOT EXISTS visibility VARCHAR(20) NOT NULL DEFAULT 'PRIVATE';
+ALTER TABLE ws_projects ADD COLUMN IF NOT EXISTS start_date DATE;
+ALTER TABLE ws_projects ADD COLUMN IF NOT EXISTS target_date DATE;
+ALTER TABLE ws_projects ADD COLUMN IF NOT EXISTS milestones_json JSONB NOT NULL DEFAULT '[]';
+ALTER TABLE ws_projects ADD COLUMN IF NOT EXISTS erp_project_ref VARCHAR(64);
+ALTER TABLE ws_projects ADD COLUMN IF NOT EXISTS version INT NOT NULL DEFAULT 1;
+
+DO $$
+DECLARE
+    c RECORD;
+BEGIN
+    FOR c IN
+        SELECT conname, pg_get_constraintdef(oid) AS def
+          FROM pg_constraint
+         WHERE conrelid = 'ws_projects'::regclass
+           AND contype = 'c'
+    LOOP
+        IF c.def ~* '\mstatus\M' OR c.def ~* '\mvisibility\M' THEN
+            EXECUTE format('ALTER TABLE ws_projects DROP CONSTRAINT IF EXISTS %I', c.conname);
+        END IF;
+    END LOOP;
+
+    ALTER TABLE ws_projects
+        ADD CONSTRAINT chk_ws_projects_status
+        CHECK (status IN ('ACTIVE', 'PAUSED', 'COMPLETED', 'ARCHIVED'));
+    ALTER TABLE ws_projects
+        ADD CONSTRAINT chk_ws_projects_visibility
+        CHECK (visibility IN ('PRIVATE', 'TEAM', 'ORGANIZATION'));
+EXCEPTION
+    WHEN duplicate_object THEN NULL;
+END $$;
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_ws_projects_org_code
     ON ws_projects (org_id, LOWER(code)) WHERE org_id IS NOT NULL;
@@ -32,8 +69,7 @@ CREATE INDEX IF NOT EXISTS idx_ws_projects_owner ON ws_projects (owner_account_i
 CREATE TABLE IF NOT EXISTS ws_project_members (
     project_id            UUID NOT NULL REFERENCES ws_projects(project_id) ON DELETE CASCADE,
     sitto_account_id      UUID NOT NULL,
-    project_role          VARCHAR(20) NOT NULL DEFAULT 'MEMBER'
-                          CHECK (project_role IN ('LEAD', 'MEMBER', 'VIEWER')),
+    project_role          VARCHAR(20) NOT NULL DEFAULT 'MEMBER',
     work_modality         VARCHAR(20) NOT NULL DEFAULT 'HIBRIDO'
                           CHECK (work_modality IN ('OFICINA', 'REMOTO', 'COWORKING', 'HIBRIDO')),
     weekly_schedule_json  JSONB NOT NULL DEFAULT '{}',
@@ -42,12 +78,73 @@ CREATE TABLE IF NOT EXISTS ws_project_members (
     PRIMARY KEY (project_id, sitto_account_id)
 );
 
+DO $$
+DECLARE
+    c RECORD;
+BEGIN
+    FOR c IN
+        SELECT conname, pg_get_constraintdef(oid) AS def
+          FROM pg_constraint
+         WHERE conrelid = 'ws_project_members'::regclass
+           AND contype = 'c'
+    LOOP
+        IF c.def ~* '\mproject_role\M' THEN
+            EXECUTE format('ALTER TABLE ws_project_members DROP CONSTRAINT IF EXISTS %I', c.conname);
+        END IF;
+    END LOOP;
+
+    ALTER TABLE ws_project_members
+        ADD CONSTRAINT chk_ws_project_members_role
+        CHECK (project_role IN ('ADMIN', 'LEAD', 'EDITOR', 'COLLABORATOR', 'MEMBER', 'VIEWER'));
+EXCEPTION
+    WHEN duplicate_object THEN NULL;
+END $$;
+
 CREATE INDEX IF NOT EXISTS idx_ws_project_members_account ON ws_project_members (sitto_account_id);
 
--- 3. Tareas Kanban/Lista por proyecto
+-- 2B. Tableros Kanban por proyecto y columnas personalizables con WIP
+CREATE TABLE IF NOT EXISTS ws_kanban_boards (
+    board_id            UUID PRIMARY KEY,
+    project_id          UUID NOT NULL REFERENCES ws_projects(project_id) ON DELETE CASCADE,
+    name                VARCHAR(120) NOT NULL,
+    description         TEXT NOT NULL DEFAULT '',
+    is_default          BOOLEAN NOT NULL DEFAULT FALSE,
+    position            INT NOT NULL DEFAULT 0,
+    created_by          UUID NOT NULL,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ws_kanban_boards_project
+    ON ws_kanban_boards (project_id, position, created_at);
+
+CREATE TABLE IF NOT EXISTS ws_kanban_columns (
+    column_id           UUID PRIMARY KEY,
+    board_id            UUID NOT NULL REFERENCES ws_kanban_boards(board_id) ON DELETE CASCADE,
+    project_id          UUID NOT NULL REFERENCES ws_projects(project_id) ON DELETE CASCADE,
+    name                VARCHAR(80) NOT NULL,
+    mapped_status       VARCHAR(20) NOT NULL DEFAULT 'TODO'
+                        CHECK (mapped_status IN ('BACKLOG', 'TODO', 'IN_PROGRESS', 'IN_REVIEW', 'BLOCKED', 'DONE')),
+    color               VARCHAR(24) NOT NULL DEFAULT '#6E8B14',
+    wip_limit           INT CHECK (wip_limit IS NULL OR wip_limit > 0),
+    wip_mode            VARCHAR(12) NOT NULL DEFAULT 'WARN'
+                        CHECK (wip_mode IN ('WARN', 'STRICT')),
+    position            INT NOT NULL DEFAULT 0,
+    is_done_column      BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ws_kanban_columns_board ON ws_kanban_columns (board_id, position);
+CREATE INDEX IF NOT EXISTS idx_ws_kanban_columns_project ON ws_kanban_columns (project_id, mapped_status);
+
+-- 3. Tareas Kanban/Lista/Subtareas por proyecto
 CREATE TABLE IF NOT EXISTS ws_tasks (
     task_id           UUID PRIMARY KEY,
     project_id        UUID NOT NULL REFERENCES ws_projects(project_id) ON DELETE CASCADE,
+    parent_task_id    UUID REFERENCES ws_tasks(task_id) ON DELETE CASCADE,
+    board_id          UUID REFERENCES ws_kanban_boards(board_id) ON DELETE SET NULL,
+    column_id         UUID REFERENCES ws_kanban_columns(column_id) ON DELETE SET NULL,
     code              VARCHAR(24) NOT NULL,
     title             VARCHAR(200) NOT NULL,
     description       TEXT NOT NULL DEFAULT '',
@@ -56,16 +153,29 @@ CREATE TABLE IF NOT EXISTS ws_tasks (
     priority          VARCHAR(16) NOT NULL DEFAULT 'MEDIUM'
                       CHECK (priority IN ('URGENT', 'HIGH', 'MEDIUM', 'LOW')),
     area_tag          VARCHAR(60) NOT NULL DEFAULT 'General',
+    labels_json       JSONB NOT NULL DEFAULT '[]',
+    start_at          TIMESTAMPTZ,
     due_at            TIMESTAMPTZ,
     position          INT NOT NULL DEFAULT 0,
     checklist_json    JSONB NOT NULL DEFAULT '[]',
+    version           INT NOT NULL DEFAULT 1,
     created_by        UUID NOT NULL,
     created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (project_id, code)
 );
 
+ALTER TABLE ws_tasks ADD COLUMN IF NOT EXISTS parent_task_id UUID REFERENCES ws_tasks(task_id) ON DELETE CASCADE;
+ALTER TABLE ws_tasks ADD COLUMN IF NOT EXISTS board_id UUID REFERENCES ws_kanban_boards(board_id) ON DELETE SET NULL;
+ALTER TABLE ws_tasks ADD COLUMN IF NOT EXISTS column_id UUID REFERENCES ws_kanban_columns(column_id) ON DELETE SET NULL;
+ALTER TABLE ws_tasks ADD COLUMN IF NOT EXISTS labels_json JSONB NOT NULL DEFAULT '[]';
+ALTER TABLE ws_tasks ADD COLUMN IF NOT EXISTS start_at TIMESTAMPTZ;
+ALTER TABLE ws_tasks ADD COLUMN IF NOT EXISTS version INT NOT NULL DEFAULT 1;
+
 CREATE INDEX IF NOT EXISTS idx_ws_tasks_project_status ON ws_tasks (project_id, status, position);
+CREATE INDEX IF NOT EXISTS idx_ws_tasks_parent ON ws_tasks (parent_task_id) WHERE parent_task_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_ws_tasks_column_pos ON ws_tasks (column_id, position) WHERE column_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_ws_tasks_project_due ON ws_tasks (project_id, due_at);
 
 -- 4. Responsables asignados a cada tarea
 CREATE TABLE IF NOT EXISTS ws_task_assignees (
@@ -85,9 +195,20 @@ CREATE TABLE IF NOT EXISTS ws_task_attachments (
                       CHECK (kind IN ('LINK', 'FILE', 'IMAGE')),
     title             VARCHAR(180) NOT NULL,
     url               TEXT NOT NULL,
+    mime_type         VARCHAR(120),
+    size_bytes        INT CHECK (size_bytes IS NULL OR size_bytes >= 0),
+    original_size_bytes INT CHECK (original_size_bytes IS NULL OR original_size_bytes >= 0),
+    content_encoding  VARCHAR(16) NOT NULL DEFAULT 'identity',
+    file_data         BYTEA,
     created_by        UUID NOT NULL,
     created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE ws_task_attachments ADD COLUMN IF NOT EXISTS mime_type VARCHAR(120);
+ALTER TABLE ws_task_attachments ADD COLUMN IF NOT EXISTS size_bytes INT;
+ALTER TABLE ws_task_attachments ADD COLUMN IF NOT EXISTS original_size_bytes INT;
+ALTER TABLE ws_task_attachments ADD COLUMN IF NOT EXISTS content_encoding VARCHAR(16) NOT NULL DEFAULT 'identity';
+ALTER TABLE ws_task_attachments ADD COLUMN IF NOT EXISTS file_data BYTEA;
 
 -- 6. Foro / comentarios contextuales por tarea
 CREATE TABLE IF NOT EXISTS ws_task_comments (
@@ -268,3 +389,485 @@ CREATE TABLE IF NOT EXISTS wal_topup_requests (
     reviewed_at           TIMESTAMPTZ,
     created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- 16. Equipos operativos / áreas / células de trabajo
+CREATE TABLE IF NOT EXISTS ws_teams (
+    team_id             UUID PRIMARY KEY,
+    org_id              UUID,
+    owner_account_id    UUID NOT NULL,
+    code                VARCHAR(24) NOT NULL,
+    name                VARCHAR(120) NOT NULL,
+    area                VARCHAR(80) NOT NULL DEFAULT 'Operaciones',
+    description         TEXT NOT NULL DEFAULT '',
+    color               VARCHAR(16) NOT NULL DEFAULT '#6E8B14',
+    erp_department_ref  VARCHAR(64),
+    status              VARCHAR(20) NOT NULL DEFAULT 'ACTIVE'
+                        CHECK (status IN ('ACTIVE', 'ARCHIVED')),
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_ws_teams_org_code
+    ON ws_teams (org_id, LOWER(code)) WHERE org_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_ws_teams_owner_code
+    ON ws_teams (owner_account_id, LOWER(code)) WHERE org_id IS NULL;
+CREATE INDEX IF NOT EXISTS idx_ws_teams_owner ON ws_teams (owner_account_id, created_at DESC);
+
+-- 17. Miembros por equipo, rol y capacidad semanal de carga
+CREATE TABLE IF NOT EXISTS ws_team_members (
+    team_id               UUID NOT NULL REFERENCES ws_teams(team_id) ON DELETE CASCADE,
+    sitto_account_id      UUID NOT NULL,
+    team_role             VARCHAR(20) NOT NULL DEFAULT 'MEMBER'
+                          CHECK (team_role IN ('ADMIN', 'LEAD', 'MEMBER')),
+    work_modality         VARCHAR(20) NOT NULL DEFAULT 'HIBRIDO'
+                          CHECK (work_modality IN ('OFICINA', 'REMOTO', 'COWORKING', 'HIBRIDO')),
+    weekly_capacity_tasks INT NOT NULL DEFAULT 5
+                          CHECK (weekly_capacity_tasks BETWEEN 1 AND 50),
+    joined_at             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (team_id, sitto_account_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_ws_team_members_account ON ws_team_members (sitto_account_id);
+
+-- 18. Permisos de equipos sobre proyectos y tableros Kanban
+CREATE TABLE IF NOT EXISTS ws_project_teams (
+    project_id          UUID NOT NULL REFERENCES ws_projects(project_id) ON DELETE CASCADE,
+    team_id             UUID NOT NULL REFERENCES ws_teams(team_id) ON DELETE CASCADE,
+    access_role         VARCHAR(20) NOT NULL DEFAULT 'COLLABORATOR'
+                        CHECK (access_role IN ('ADMIN', 'EDITOR', 'COLLABORATOR', 'VIEWER')),
+    assigned_by         UUID NOT NULL,
+    assigned_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (project_id, team_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_ws_project_teams_team ON ws_project_teams (team_id);
+
+-- 19. Índices compuestos y parciales para consultas acotadas y multi-tenant
+CREATE INDEX IF NOT EXISTS idx_ws_projects_org_status_upd
+    ON ws_projects (org_id, status, updated_at DESC) WHERE org_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_ws_projects_owner_status_upd
+    ON ws_projects (owner_account_id, status, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_ws_tasks_project_root_status
+    ON ws_tasks (project_id, status, position) WHERE parent_task_id IS NULL;
+CREATE INDEX IF NOT EXISTS idx_ws_tasks_project_open_due
+    ON ws_tasks (project_id, due_at) WHERE status <> 'DONE' AND due_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_ws_task_attachments_task_created
+    ON ws_task_attachments (task_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_ws_task_assignees_account_task
+    ON ws_task_assignees (sitto_account_id, task_id);
+CREATE INDEX IF NOT EXISTS idx_ws_project_teams_project_role
+    ON ws_project_teams (project_id, access_role);
+CREATE INDEX IF NOT EXISTS idx_ws_teams_org_status
+    ON ws_teams (org_id, status, updated_at DESC) WHERE org_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_ws_teams_status_upd
+    ON ws_teams (status, updated_at DESC);
+
+-- 20. Suscripciones organizacionales (Chat + BD) y Planes de Asientos Corporativos
+CREATE TABLE IF NOT EXISTS ws_org_subscriptions (
+    subscription_id     UUID PRIMARY KEY,
+    org_id              UUID NOT NULL UNIQUE,
+    plan_code           VARCHAR(20) NOT NULL DEFAULT 'FREE'
+                        CHECK (plan_code IN ('FREE', 'CORE', 'PRO', 'ENTERPRISE')),
+    billing_cycle       VARCHAR(16) NOT NULL DEFAULT 'FREE'
+                        CHECK (billing_cycle IN ('FREE', 'MONTHLY', 'ANNUAL')),
+    status              VARCHAR(20) NOT NULL DEFAULT 'ACTIVE'
+                        CHECK (status IN ('ACTIVE', 'TRIAL', 'PAST_DUE', 'SUSPENDED', 'CANCELLED')),
+    seat_limit          INT NOT NULL DEFAULT 5 CHECK (seat_limit >= 1),
+    max_projects        INT NOT NULL DEFAULT 3 CHECK (max_projects >= 1),
+    price_per_seat_pyg  BIGINT NOT NULL DEFAULT 0 CHECK (price_per_seat_pyg >= 0),
+    valid_from          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    valid_until         TIMESTAMPTZ,
+    activation_channel  VARCHAR(24) NOT NULL DEFAULT 'SELF_FREE'
+                        CHECK (activation_channel IN ('SELF_FREE', 'CHAT_MANUAL', 'ADMIN_OVERRIDE')),
+    notes               TEXT NOT NULL DEFAULT '',
+    updated_by_actor    UUID,
+    version             INT NOT NULL DEFAULT 1,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ws_org_sub_status ON ws_org_subscriptions (status, plan_code);
+
+CREATE TABLE IF NOT EXISTS ws_subscription_events (
+    event_id        UUID PRIMARY KEY,
+    subscription_id UUID NOT NULL REFERENCES ws_org_subscriptions(subscription_id) ON DELETE CASCADE,
+    org_id          UUID NOT NULL,
+    event_type      VARCHAR(32) NOT NULL,
+    prev_plan_code  VARCHAR(20),
+    next_plan_code  VARCHAR(20),
+    prev_seat_limit INT,
+    next_seat_limit INT,
+    chat_reference  VARCHAR(120) NOT NULL DEFAULT '',
+    notes           TEXT NOT NULL DEFAULT '',
+    actor_label     VARCHAR(120) NOT NULL DEFAULT 'system',
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ws_sub_events_org_created
+    ON ws_subscription_events (org_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS ws_seat_plans (
+    plan_id                 UUID PRIMARY KEY,
+    org_id                  UUID NOT NULL,
+    team_id                 UUID REFERENCES ws_teams(team_id) ON DELETE SET NULL,
+    team_name               VARCHAR(120) NOT NULL,
+    seat_limit              INT NOT NULL CHECK (seat_limit >= 1),
+    monthly_credit_seat_pyg BIGINT NOT NULL DEFAULT 0 CHECK (monthly_credit_seat_pyg >= 0),
+    active                  BOOLEAN NOT NULL DEFAULT TRUE,
+    version                 INT NOT NULL DEFAULT 1,
+    created_by              UUID NOT NULL,
+    created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ws_seat_plans_org_active
+    ON ws_seat_plans (org_id, active, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS ws_seat_assignments (
+    assignment_id    UUID PRIMARY KEY,
+    plan_id          UUID NOT NULL REFERENCES ws_seat_plans(plan_id) ON DELETE CASCADE,
+    sitto_account_id UUID NOT NULL,
+    assigned_by      UUID NOT NULL,
+    assigned_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (plan_id, sitto_account_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_ws_seat_assign_account
+    ON ws_seat_assignments (sitto_account_id);
+
+-- 21. Evolución Motor Plane (5 State Groups, sequence_num, sort_order O(1), Etiquetas, Relaciones, Bitácora, Vistas)
+ALTER TABLE ws_kanban_columns
+    ADD COLUMN IF NOT EXISTS state_group VARCHAR(20) NOT NULL DEFAULT 'UNSTARTED',
+    ADD COLUMN IF NOT EXISTS description VARCHAR(200) NOT NULL DEFAULT '';
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'chk_ws_kanban_columns_state_group'
+    ) THEN
+        ALTER TABLE ws_kanban_columns
+            ADD CONSTRAINT chk_ws_kanban_columns_state_group
+            CHECK (state_group IN ('BACKLOG', 'UNSTARTED', 'STARTED', 'COMPLETED', 'CANCELLED'));
+    END IF;
+END $$;
+
+UPDATE ws_kanban_columns
+   SET state_group = CASE mapped_status
+       WHEN 'BACKLOG' THEN 'BACKLOG'
+       WHEN 'TODO' THEN 'UNSTARTED'
+       WHEN 'IN_PROGRESS' THEN 'STARTED'
+       WHEN 'IN_REVIEW' THEN 'STARTED'
+       WHEN 'BLOCKED' THEN 'STARTED'
+       WHEN 'DONE' THEN 'COMPLETED'
+       ELSE 'UNSTARTED'
+   END
+ WHERE state_group = 'UNSTARTED'
+   AND mapped_status <> 'TODO';
+
+ALTER TABLE ws_projects
+    ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ;
+
+CREATE INDEX IF NOT EXISTS idx_ws_projects_org_archived_upd
+    ON ws_projects (org_id, archived_at, updated_at DESC);
+
+ALTER TABLE ws_tasks
+    ADD COLUMN IF NOT EXISTS sequence_num INT,
+    ADD COLUMN IF NOT EXISTS sort_order DOUBLE PRECISION NOT NULL DEFAULT 65535,
+    ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ;
+
+CREATE INDEX IF NOT EXISTS idx_ws_tasks_col_sort_active
+    ON ws_tasks (column_id, sort_order ASC, created_at ASC)
+    WHERE column_id IS NOT NULL AND archived_at IS NULL;
+
+CREATE INDEX IF NOT EXISTS idx_ws_tasks_project_seq_num
+    ON ws_tasks (project_id, sequence_num)
+    WHERE sequence_num IS NOT NULL;
+
+UPDATE ws_tasks
+   SET sort_order = GREATEST(1, position + 1) * 65535.0
+ WHERE sort_order = 65535
+   AND position > 0;
+
+CREATE TABLE IF NOT EXISTS ws_project_labels (
+    label_id    UUID PRIMARY KEY,
+    project_id  UUID NOT NULL REFERENCES ws_projects(project_id) ON DELETE CASCADE,
+    name        VARCHAR(80) NOT NULL,
+    color       VARCHAR(24) NOT NULL DEFAULT '#6E8B14',
+    description VARCHAR(200) NOT NULL DEFAULT '',
+    sort_order  DOUBLE PRECISION NOT NULL DEFAULT 65535,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_ws_project_labels_proj_lower_name
+    ON ws_project_labels (project_id, LOWER(name));
+
+CREATE TABLE IF NOT EXISTS ws_task_relations (
+    relation_id    UUID PRIMARY KEY,
+    project_id     UUID NOT NULL REFERENCES ws_projects(project_id) ON DELETE CASCADE,
+    source_task_id UUID NOT NULL REFERENCES ws_tasks(task_id) ON DELETE CASCADE,
+    target_task_id UUID NOT NULL REFERENCES ws_tasks(task_id) ON DELETE CASCADE,
+    relation_type  VARCHAR(24) NOT NULL
+                   CHECK (relation_type IN ('BLOCKS', 'RELATES_TO', 'DUPLICATE_OF')),
+    created_by     UUID NOT NULL,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK (source_task_id <> target_task_id),
+    UNIQUE (source_task_id, target_task_id, relation_type)
+);
+
+CREATE INDEX IF NOT EXISTS idx_ws_task_relations_source ON ws_task_relations (source_task_id);
+CREATE INDEX IF NOT EXISTS idx_ws_task_relations_target ON ws_task_relations (target_task_id);
+
+CREATE TABLE IF NOT EXISTS ws_task_activity (
+    activity_id      BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    project_id       UUID NOT NULL REFERENCES ws_projects(project_id) ON DELETE CASCADE,
+    task_id          UUID NOT NULL REFERENCES ws_tasks(task_id) ON DELETE CASCADE,
+    actor_account_id UUID NOT NULL,
+    field_name       VARCHAR(40) NOT NULL,
+    verb             VARCHAR(24) NOT NULL
+                     CHECK (verb IN (
+                         'CREATED', 'UPDATED', 'MOVED', 'ASSIGNED',
+                         'UNASSIGNED', 'COMMENTED', 'ATTACHED', 'LINKED', 'ARCHIVED'
+                     )),
+    old_value        TEXT,
+    new_value        TEXT,
+    metadata_json    JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ws_task_activity_task_created
+    ON ws_task_activity (task_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS ws_saved_views (
+    view_id          UUID PRIMARY KEY,
+    project_id       UUID NOT NULL REFERENCES ws_projects(project_id) ON DELETE CASCADE,
+    owner_account_id UUID NOT NULL,
+    name             VARCHAR(120) NOT NULL,
+    description      VARCHAR(240) NOT NULL DEFAULT '',
+    layout           VARCHAR(20) NOT NULL DEFAULT 'KANBAN'
+                     CHECK (layout IN ('KANBAN', 'LISTA', 'TABLA', 'CRONOGRAMA')),
+    group_by         VARCHAR(24) NOT NULL DEFAULT 'STATUS'
+                     CHECK (group_by IN ('STATUS', 'STATE_GROUP', 'PRIORITY', 'ASSIGNEE', 'NONE')),
+    sub_group_by     VARCHAR(24) NOT NULL DEFAULT 'NONE'
+                     CHECK (sub_group_by IN ('NONE', 'PRIORITY', 'ASSIGNEE')),
+    filters_json     JSONB NOT NULL DEFAULT '{}'::jsonb,
+    display_props_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    visibility       VARCHAR(16) NOT NULL DEFAULT 'PROJECT'
+                     CHECK (visibility IN ('PRIVATE', 'PROJECT')),
+    sort_order       DOUBLE PRECISION NOT NULL DEFAULT 65535,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ws_saved_views_proj_vis
+    ON ws_saved_views (project_id, visibility, sort_order ASC);
+
+-- 22. Tipos de Trabajo, Propiedades Personalizadas, Flujos de Estado y Suscriptores (Work + Types & Workflows)
+CREATE TABLE IF NOT EXISTS ws_workflows (
+    workflow_id        UUID PRIMARY KEY,
+    project_id         UUID NOT NULL REFERENCES ws_projects(project_id) ON DELETE CASCADE,
+    name               VARCHAR(100) NOT NULL,
+    description        VARCHAR(240) NOT NULL DEFAULT '',
+    is_default         BOOLEAN NOT NULL DEFAULT FALSE,
+    enforce_transitions BOOLEAN NOT NULL DEFAULT FALSE,
+    created_by         UUID NOT NULL,
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ws_workflows_project
+    ON ws_workflows (project_id, is_default DESC, created_at ASC);
+
+CREATE TABLE IF NOT EXISTS ws_workflow_transitions (
+    transition_id      UUID PRIMARY KEY,
+    workflow_id        UUID NOT NULL REFERENCES ws_workflows(workflow_id) ON DELETE CASCADE,
+    project_id         UUID NOT NULL REFERENCES ws_projects(project_id) ON DELETE CASCADE,
+    from_column_id     UUID NOT NULL REFERENCES ws_kanban_columns(column_id) ON DELETE CASCADE,
+    to_column_id       UUID NOT NULL REFERENCES ws_kanban_columns(column_id) ON DELETE CASCADE,
+    label              VARCHAR(80) NOT NULL DEFAULT '',
+    allowed_roles_json JSONB NOT NULL DEFAULT '["ADMIN","LEAD","EDITOR","COLLABORATOR","MEMBER"]'::jsonb,
+    require_assignee   BOOLEAN NOT NULL DEFAULT FALSE,
+    require_estimate   BOOLEAN NOT NULL DEFAULT FALSE,
+    require_comment    BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (workflow_id, from_column_id, to_column_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_ws_wf_transitions_wf
+    ON ws_workflow_transitions (workflow_id, from_column_id);
+
+CREATE TABLE IF NOT EXISTS ws_work_item_types (
+    type_id            UUID PRIMARY KEY,
+    project_id         UUID NOT NULL REFERENCES ws_projects(project_id) ON DELETE CASCADE,
+    type_key           VARCHAR(32) NOT NULL,
+    name               VARCHAR(80) NOT NULL,
+    description        VARCHAR(240) NOT NULL DEFAULT '',
+    icon               VARCHAR(32) NOT NULL DEFAULT 'check-square',
+    color              VARCHAR(24) NOT NULL DEFAULT '#6E8B14',
+    is_default         BOOLEAN NOT NULL DEFAULT FALSE,
+    is_epic            BOOLEAN NOT NULL DEFAULT FALSE,
+    is_active          BOOLEAN NOT NULL DEFAULT TRUE,
+    workflow_id        UUID REFERENCES ws_workflows(workflow_id) ON DELETE SET NULL,
+    position           INT NOT NULL DEFAULT 0,
+    created_by         UUID NOT NULL,
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_ws_work_item_types_proj_key
+    ON ws_work_item_types (project_id, LOWER(type_key));
+CREATE INDEX IF NOT EXISTS idx_ws_work_item_types_proj_pos
+    ON ws_work_item_types (project_id, is_active, position ASC);
+
+CREATE TABLE IF NOT EXISTS ws_work_item_type_properties (
+    property_id        UUID PRIMARY KEY,
+    type_id            UUID NOT NULL REFERENCES ws_work_item_types(type_id) ON DELETE CASCADE,
+    project_id         UUID NOT NULL REFERENCES ws_projects(project_id) ON DELETE CASCADE,
+    prop_key           VARCHAR(48) NOT NULL,
+    display_name       VARCHAR(80) NOT NULL,
+    description        VARCHAR(200) NOT NULL DEFAULT '',
+    property_type      VARCHAR(20) NOT NULL
+                       CHECK (property_type IN ('TEXT', 'NUMBER', 'SELECT', 'MULTI_SELECT', 'DATE', 'BOOLEAN', 'URL')),
+    options_json       JSONB NOT NULL DEFAULT '[]'::jsonb,
+    is_required        BOOLEAN NOT NULL DEFAULT FALSE,
+    is_active          BOOLEAN NOT NULL DEFAULT TRUE,
+    position           INT NOT NULL DEFAULT 0,
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_ws_type_props_key
+    ON ws_work_item_type_properties (type_id, LOWER(prop_key));
+
+ALTER TABLE ws_tasks
+    ADD COLUMN IF NOT EXISTS work_item_type_id UUID REFERENCES ws_work_item_types(type_id) ON DELETE SET NULL,
+    ADD COLUMN IF NOT EXISTS estimate_points INT CHECK (estimate_points IS NULL OR (estimate_points >= 0 AND estimate_points <= 100)),
+    ADD COLUMN IF NOT EXISTS custom_properties_json JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+CREATE INDEX IF NOT EXISTS idx_ws_tasks_type
+    ON ws_tasks (project_id, work_item_type_id)
+    WHERE work_item_type_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS ws_task_subscribers (
+    task_id            UUID NOT NULL REFERENCES ws_tasks(task_id) ON DELETE CASCADE,
+    sitto_account_id   UUID NOT NULL,
+    subscribed_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (task_id, sitto_account_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_ws_task_subscribers_account
+    ON ws_task_subscribers (sitto_account_id, task_id);
+
+-- 23. Iniciativas Estratégicas y Dashboards Ejecutivos (Initiatives & Dashboards)
+CREATE TABLE IF NOT EXISTS ws_initiatives (
+    initiative_id      UUID PRIMARY KEY,
+    org_id             UUID,
+    owner_account_id   UUID NOT NULL,
+    lead_account_id    UUID,
+    code               VARCHAR(24) NOT NULL,
+    name               VARCHAR(160) NOT NULL,
+    description        TEXT NOT NULL DEFAULT '',
+    color              VARCHAR(24) NOT NULL DEFAULT '#6E8B14',
+    state              VARCHAR(20) NOT NULL DEFAULT 'PLANNED'
+                       CHECK (state IN ('DRAFT', 'PLANNED', 'ACTIVE', 'COMPLETED', 'PAUSED', 'CANCELLED')),
+    health             VARCHAR(20) NOT NULL DEFAULT 'ON_TRACK'
+                       CHECK (health IN ('ON_TRACK', 'AT_RISK', 'OFF_TRACK', 'COMPLETED')),
+    start_date         DATE,
+    target_date        DATE,
+    archived_at        TIMESTAMPTZ,
+    version            INT NOT NULL DEFAULT 1,
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_ws_initiatives_org_code
+    ON ws_initiatives (org_id, LOWER(code)) WHERE org_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_ws_initiatives_owner_code
+    ON ws_initiatives (owner_account_id, LOWER(code)) WHERE org_id IS NULL;
+CREATE INDEX IF NOT EXISTS idx_ws_initiatives_scope_upd
+    ON ws_initiatives (org_id, owner_account_id, archived_at, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS ws_initiative_projects (
+    initiative_id      UUID NOT NULL REFERENCES ws_initiatives(initiative_id) ON DELETE CASCADE,
+    project_id         UUID NOT NULL REFERENCES ws_projects(project_id) ON DELETE CASCADE,
+    linked_by          UUID NOT NULL,
+    linked_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (initiative_id, project_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_ws_initiative_projects_project
+    ON ws_initiative_projects (project_id);
+
+CREATE TABLE IF NOT EXISTS ws_initiative_updates (
+    update_id             UUID PRIMARY KEY,
+    initiative_id         UUID NOT NULL REFERENCES ws_initiatives(initiative_id) ON DELETE CASCADE,
+    author_account_id     UUID NOT NULL,
+    health                VARCHAR(20) NOT NULL DEFAULT 'ON_TRACK'
+                          CHECK (health IN ('ON_TRACK', 'AT_RISK', 'OFF_TRACK', 'COMPLETED')),
+    title                 VARCHAR(160) NOT NULL,
+    body                  TEXT NOT NULL DEFAULT '',
+    progress_snapshot_pct INT NOT NULL DEFAULT 0 CHECK (progress_snapshot_pct BETWEEN 0 AND 100),
+    created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ws_initiative_updates_init_created
+    ON ws_initiative_updates (initiative_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS ws_dashboards (
+    dashboard_id       UUID PRIMARY KEY,
+    org_id             UUID,
+    owner_account_id   UUID NOT NULL,
+    name               VARCHAR(140) NOT NULL,
+    description        VARCHAR(240) NOT NULL DEFAULT '',
+    visibility         VARCHAR(16) NOT NULL DEFAULT 'WORKSPACE'
+                       CHECK (visibility IN ('PRIVATE', 'WORKSPACE')),
+    is_default         BOOLEAN NOT NULL DEFAULT FALSE,
+    filters_json       JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ws_dashboards_scope
+    ON ws_dashboards (org_id, owner_account_id, is_default DESC, created_at ASC);
+
+CREATE TABLE IF NOT EXISTS ws_dashboard_widgets (
+    widget_id          UUID PRIMARY KEY,
+    dashboard_id       UUID NOT NULL REFERENCES ws_dashboards(dashboard_id) ON DELETE CASCADE,
+    widget_key         VARCHAR(48) NOT NULL,
+    title              VARCHAR(120) NOT NULL,
+    width_span         SMALLINT NOT NULL DEFAULT 6 CHECK (width_span IN (4, 6, 12)),
+    position           INT NOT NULL DEFAULT 0,
+    config_json        JSONB NOT NULL DEFAULT '{}'::jsonb,
+    is_visible         BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ws_dashboard_widgets_dash_pos
+    ON ws_dashboard_widgets (dashboard_id, position ASC);
+
+CREATE TABLE IF NOT EXISTS ws_project_invites (
+    project_invite_id  UUID PRIMARY KEY,
+    project_id         UUID NOT NULL REFERENCES ws_projects(project_id) ON DELETE CASCADE,
+    org_id             UUID,
+    token_hash_sha256  CHAR(64) NOT NULL UNIQUE,
+    token_hint         VARCHAR(24) NOT NULL,
+    target_email       VARCHAR(180),
+    target_handle      VARCHAR(32),
+    preset_role        VARCHAR(20) NOT NULL DEFAULT 'MEMBER'
+                       CHECK (preset_role IN ('ADMIN', 'LEAD', 'EDITOR', 'COLLABORATOR', 'MEMBER', 'VIEWER')),
+    status             VARCHAR(20) NOT NULL DEFAULT 'PENDING'
+                       CHECK (status IN ('PENDING', 'ACCEPTED', 'DECLINED', 'REVOKED', 'EXPIRED')),
+    invited_by         UUID NOT NULL,
+    expires_at         TIMESTAMPTZ NOT NULL,
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ws_project_invites_project
+    ON ws_project_invites (project_id, status);
+
+CREATE INDEX IF NOT EXISTS idx_ws_project_invites_target
+    ON ws_project_invites (LOWER(target_email), LOWER(target_handle))
+    WHERE status = 'PENDING';

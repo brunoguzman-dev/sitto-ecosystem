@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveDbSessionFromRequest } from '@/iam/iam-postgres.service';
+import { assertWorkspaceFeatureEnabled } from '@/lib/sitto-features';
 import {
   WorkspacesPgError,
   workspacesPgErrorResponse,
@@ -16,6 +17,7 @@ export async function GET(
   context: { params: { reservationId: string } }
 ) {
   try {
+    assertWorkspaceFeatureEnabled('spaces');
     const session = await resolveDbSessionFromRequest(req);
     const reservation = await getReservationDetail({
       reservationId: context.params.reservationId,
@@ -36,6 +38,7 @@ export async function PATCH(
   context: { params: { reservationId: string } }
 ) {
   try {
+    assertWorkspaceFeatureEnabled('spaces');
     const session = await resolveDbSessionFromRequest(req);
     const body = await req.json().catch(() => {
       throw new WorkspacesPgError(400, 'INVALID_JSON', 'Cuerpo JSON inválido.');

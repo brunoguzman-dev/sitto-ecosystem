@@ -89,7 +89,7 @@
     color: inherit;
   }
   code, kbd, samp, pre {
-    font-family: -apple-system, BlinkMacSystemFont, "Plus Jakarta Sans", "Helvetica Neue", Arial, sans-serif;
+    font-family: var(--font-sitto-mono, "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
     font-variant-numeric: tabular-nums;
   }
   :focus-visible {
@@ -573,4 +573,44 @@ html.sitto-compact .bento-cell,
 html.sitto-compact .card {
   padding-top: 0.75rem;
   padding-bottom: 0.75rem;
+}
+
+/* Escala tipográfica responsiva unificada (Precision Studio v4.0) */
+.sitto-h1 {
+  font-size: clamp(1.125rem, 0.96rem + 0.65vw, 1.5rem);
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+
+.sitto-h2 {
+  font-size: clamp(0.95rem, 0.9rem + 0.3vw, 1.125rem);
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.sitto-h3 {
+  font-size: clamp(0.875rem, 0.84rem + 0.15vw, 0.95rem);
+  line-height: 1.3;
+  font-weight: 600;
+}
+
+.sitto-kpi {
+  font-size: clamp(1.25rem, 1.12rem + 0.55vw, 1.625rem);
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.sitto-body {
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.sitto-meta {
+  font-size: 0.75rem;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
 }

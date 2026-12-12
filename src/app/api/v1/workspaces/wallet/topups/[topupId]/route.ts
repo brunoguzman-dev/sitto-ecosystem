@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveDbSessionFromRequest } from '@/iam/iam-postgres.service';
+import { assertWorkspaceFeatureEnabled } from '@/lib/sitto-features';
 import {
   WorkspacesPgError,
   workspacesPgErrorResponse,
@@ -16,6 +17,7 @@ export async function PATCH(
   context: { params: { topupId: string } }
 ) {
   try {
+    assertWorkspaceFeatureEnabled('wallet');
     const session = await resolveDbSessionFromRequest(req);
     const body = await req.json().catch(() => {
       throw new WorkspacesPgError(400, 'INVALID_JSON', 'Cuerpo JSON inválido.');

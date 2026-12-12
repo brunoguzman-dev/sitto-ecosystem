@@ -9,7 +9,11 @@ import {
   PATCH as iamProfilePatch,
 } from '@/app/api/v1/iam/profile/route';
 import { GET as iamPublicProfileGet } from '@/app/api/v1/iam/profile/[handle]/route';
-import { ensureWorkspacesPgSchema, getWorkspacesPgPool } from '@/modules/workspaces/workspaces-pg';
+import {
+  ensureWorkspacesPgSchema,
+  getWorkspacesPgPool,
+  seedCatalogSpacesIfEmpty,
+} from '@/modules/workspaces/workspaces-pg';
 import { resetIamPgRateLimiterForTest } from '@/iam/iam-postgres.service';
 
 const IAM_URL =
@@ -26,6 +30,7 @@ describe('Módulo 3.1 — Base PostgreSQL Workspaces (sitto_workspaces_db), Cat�
   it('crea de forma idempotente las 15 tablas ws_*/wal_* aisladas y expone catálogo con GPS real, fotos y tarifas', async () => {
     await ensureWorkspacesPgSchema();
     const wsPool = getWorkspacesPgPool();
+    await seedCatalogSpacesIfEmpty(wsPool);
 
     const tblRes = await wsPool.query<{ tablename: string }>(
       `SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename ASC`

@@ -17,6 +17,8 @@ import {
 } from 'lucide-react';
 import { AuthOnboardingModal } from '@/components/auth/AuthOnboardingModal';
 import { SittoLogo } from '@/components/brand/SittoLogo';
+import type { SittoProductEntitlementsDto } from '@/iam/sitto-id-domain';
+import { sittoIdFetch } from '@/lib/sitto-id-client';
 import { obtenerEmpresasYEquiposDeUsuario } from '@/lib/ops-logic';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
 
@@ -107,6 +109,32 @@ export function SittoErpGateView({
       m.setAttribute('content', color);
     });
   }, [temaVisual]);
+
+  const [entitlements, setEntitlements] = useState<SittoProductEntitlementsDto | null>(
+    null
+  );
+
+  useEffect(() => {
+    if (!sesionAuthActiva) {
+      setEntitlements(null);
+      return;
+    }
+    let cancelled = false;
+    void sittoIdFetch<{ entitlements?: SittoProductEntitlementsDto }>(
+      '/api/v1/iam/id/entitlements'
+    )
+      .then((res) => {
+        if (!cancelled && res.data?.entitlements) {
+          setEntitlements(res.data.entitlements);
+        }
+      })
+      .catch(() => {
+        // Silencioso en sesiones locales sin backend PostgreSQL activo
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sesionAuthActiva]);
 
   const misEmpresas = useMemo(() => {
     if (!sesionAuthActiva) return [];
@@ -457,6 +485,38 @@ export function SittoErpGateView({
       </header>
 
       <main className="flex-1 max-w-[1040px] w-full mx-auto px-4 sm:px-8 py-6 sm:py-10 space-y-6 sitto-hero-glow">
+        {entitlements && entitlements.erpAccess === false ? (
+          <section className="max-w-lg mx-auto rounded-[16px] studio-card p-6 space-y-4 text-center">
+            <div className="w-11 h-11 rounded-[12px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)] mx-auto flex items-center justify-center">
+              <Lock className="w-5 h-5" aria-hidden="true" />
+            </div>
+            <div className="space-y-1.5">
+              <h1 className="sitto-h1 text-[var(--studio-ink)]">
+                Sitto ERP requiere un plan pago activo
+              </h1>
+              <p className="text-[13px] text-[var(--studio-body)] leading-relaxed">
+                Tu cuenta Sitto ID (@<span className="font-mono">{sesionAuthActiva.username}</span>) está operando en plan{' '}
+                <strong className="font-mono">{entitlements.effectivePlanCode}</strong>. Activá un plan pago (CORE, PRO o ENTERPRISE) en tu Centro Sitto ID para operar Sitto ERP.
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+              <Link
+                href="/id?seccion=SUBSCRIPTIONS"
+                className="flex-1 min-h-[40px] px-4 py-2.5 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <span>Ver planes en Sitto ID</span>
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </Link>
+              <Link
+                href="/"
+                className="min-h-[40px] px-4 py-2.5 rounded-[10px] studio-elevated text-[var(--studio-ink)] text-[12.5px] font-semibold inline-flex items-center justify-center gap-1 transition-colors"
+              >
+                <span>Volver al inicio</span>
+              </Link>
+            </div>
+          </section>
+        ) : (
+        <>
         <div className="space-y-2 sitto-fade-up">
           <h1 className="text-[24px] sm:text-[34px] font-bold tracking-[-0.025em] leading-[1.12] text-[var(--studio-ink)]">
             Accedé a tu empresa en Sitto ERP
@@ -750,6 +810,8 @@ export function SittoErpGateView({
             </div>
           </section>
         </div>
+        </>
+        )}
       </main>
     </div>
   );

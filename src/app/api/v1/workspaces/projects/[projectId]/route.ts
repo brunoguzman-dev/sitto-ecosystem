@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { resolveDbSessionFromRequest } from '@/iam/iam-postgres.service';
+import {
+  parseJsonBody,
+  resolveVerifiedWorkspaceActor,
+  withWorkspacesRoute,
+} from '@/modules/workspaces/workspaces-http';
+import { listProjectBoards } from '@/modules/workspaces/workspaces-kanban-pg.service';
 import {
   getProjectDetail,
   updateProject,
-  WorkspacesPgError,
-  workspacesPgErrorResponse,
 } from '@/modules/workspaces/workspaces-projects-pg.service';
+import { listProjectTeams } from '@/modules/workspaces/workspaces-teams-pg.service';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,46 +17,54 @@ export async function GET(
   req: NextRequest,
   context: { params: { projectId: string } }
 ) {
-  try {
-    const session = await resolveDbSessionFromRequest(req);
-    const detail = await getProjectDetail({
-      projectId: context.params.projectId,
-      sittoAccountId: session.account.sittoAccountId,
-    });
+  return withWorkspacesRoute(req, { routeName: 'workspaces.projects.detail' }, async ({ requestId }) => {
+    const actor = await resolveVerifiedWorkspaceActor(req);
+    const [detail, teams, boards] = await Promise.all([
+      getProjectDetail({
+        projectId: context.params.projectId,
+        sittoAccountId: actor.sittoAccountId,
+      }),
+      listProjectTeams({
+        projectId: context.params.projectId,
+        sittoAccountId: actor.sittoAccountId,
+      }),
+      listProjectBoards({
+        projectId: context.params.projectId,
+        sittoAccountId: actor.sittoAccountId,
+      }),
+    ]);
     return NextResponse.json(
-      { ok: true, ...detail },
-      { status: 200, headers: { 'Cache-Control': 'no-store' } }
+      { ok: true, ...detail, teams, boards, meta: { requestId } },
+      { status: 200 }
     );
-  } catch (err) {
-    return workspacesPgErrorResponse(err);
-  }
+  });
 }
 
 export async function PATCH(
   req: NextRequest,
   context: { params: { projectId: string } }
 ) {
-  try {
-    const session = await resolveDbSessionFromRequest(req);
-    const body = await req.json().catch(() => {
-      throw new WorkspacesPgError(400, 'INVALID_JSON', 'Cuerpo JSON inválido.');
-    });
+  return withWorkspacesRoute(req, { routeName: 'workspaces.projects.update' }, async ({ requestId }) => {
+    const actor = await resolveVerifiedWorkspaceActor(req);
+    const body = await parseJsonBody<Record<string, unknown>>(req);
 
     const project = await updateProject({
       projectId: context.params.projectId,
-      sittoAccountId: session.account.sittoAccountId,
-      name: body?.name,
-      description: body?.description,
-      color: body?.color,
-      status: body?.status,
-      budgetPyg: body?.budgetPyg,
+      sittoAccountId: actor.sittoAccountId,
+      name: body?.name as string | undefined,
+      description: body?.description as string | undefined,
+      color: body?.color as string | undefined,
+      status: body?.status as never,
+      budgetPyg:
+        body?.budgetPyg !== undefined ? Number(body.budgetPyg) : undefined,
+      visibility: body?.visibility as never,
+      startDate: body?.startDate as string | null | undefined,
+      targetDate: body?.targetDate as string | null | undefined,
+      milestones: body?.milestones as never,
+      erpProjectRef: body?.erpProjectRef as string | null | undefined,
+      expectedVersion: body?.expectedVersion as number | undefined,
     });
 
-    return NextResponse.json(
-      { ok: true, project },
-      { status: 200, headers: { 'Cache-Control': 'no-store' } }
-    );
-  } catch (err) {
-    return workspacesPgErrorResponse(err);
-  }
+    return NextResponse.json({ ok: true, project, meta: { requestId } }, { status: 200 });
+  });
 }

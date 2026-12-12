@@ -3,7 +3,12 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { AuthOnboardingModal } from '@/components/auth/AuthOnboardingModal';
-import { useSittoOpsStore } from '@/store/useSittoOpsStore';
+import { isSittoErpEnabled } from '@/lib/sitto-public-flags';
+import {
+  asegurarRehidratacionSitto,
+  sincronizarSesionServidorSiAplica,
+  useSittoOpsStore,
+} from '@/store/useSittoOpsStore';
 import type { IdPlantillaEquipo } from '@/lib/ops-logic';
 import type { RolOperativo } from '@/types/sitto-ops';
 
@@ -15,8 +20,21 @@ function mapEscalaAPlantilla(escala: EscalaEmpresaSitto): IdPlantillaEquipo {
   return 'CORPORATIVO_ENTERPRISE';
 }
 
+const OAUTH_ERROR_MESSAGES: Record<string, string> = {
+  access_denied: 'Cancelaste el inicio de sesión con Google.',
+  state_mismatch: 'La sesión OAuth expiró por seguridad. Intentá de nuevo.',
+  email_unverified: 'Tu cuenta de Google necesita tener el correo verificado.',
+  account_blocked: 'Tu cuenta Sitto ID está suspendida o bloqueada.',
+  google_not_configured:
+    'Google OAuth2 aún no está configurado en el servidor (faltan GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET).',
+  token_exchange_failed: 'Google rechazó el intercambio de token. Verificá la URI autorizada.',
+  userinfo_failed: 'No se pudo obtener tu perfil de Google. Intentá nuevamente.',
+  google_oauth_failed: 'No se pudo completar el acceso con Google. Intentá nuevamente.',
+};
+
 export default function AccesoSittoPage() {
   const sesionAuthActiva = useSittoOpsStore((s) => s.sesionAuthActiva);
+  const erpEnabled = isSittoErpEnabled();
   const [inviteCode, setInviteCode] = useState('');
   const [requestedTab, setRequestedTab] = useState<'LOGIN' | 'REGISTRO' | undefined>(
     undefined
@@ -26,20 +44,33 @@ export default function AccesoSittoPage() {
   >(undefined);
   const [rolSugerido, setRolSugerido] = useState<RolOperativo | undefined>(undefined);
   const [pilotoRef, setPilotoRef] = useState('');
-  const [targetProduct, setTargetProduct] = useState<'HOME' | 'ERP' | 'WORKSPACES'>('HOME');
+  const [oauthErrorMsg, setOauthErrorMsg] = useState<string | null>(null);
+  const [targetProduct, setTargetProduct] = useState<'HOME' | 'ERP' | 'WORKSPACES'>(
+    erpEnabled ? 'HOME' : 'WORKSPACES'
+  );
 
   useEffect(() => {
-    useSittoOpsStore.persist.rehydrate();
+    void asegurarRehidratacionSitto().then(() =>
+      sincronizarSesionServidorSiAplica(false)
+    );
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       const code = params.get('invitacion')?.trim() || '';
       if (code) setInviteCode(code);
 
       const productoParam = params.get('producto')?.toLowerCase();
-      if (productoParam === 'erp') {
+      if (productoParam === 'erp' && erpEnabled) {
         setTargetProduct('ERP');
       } else if (productoParam === 'workspaces') {
         setTargetProduct('WORKSPACES');
+      }
+
+      const oauthErr = params.get('oauthError')?.trim();
+      if (oauthErr) {
+        setOauthErrorMsg(
+          OAUTH_ERROR_MESSAGES[oauthErr] ??
+            'No se pudo iniciar sesión con Google. Intentá nuevamente.'
+        );
       }
 
       const tabParam = params.get('tab')?.toLowerCase();
@@ -67,16 +98,16 @@ export default function AccesoSittoPage() {
         setRequestedTab('REGISTRO');
       }
     }
-  }, []);
+  }, [erpEnabled]);
 
   const tabInicial = inviteCode
     ? 'REGISTRO'
     : requestedTab ?? (sesionAuthActiva ? 'CUENTA' : 'LOGIN');
 
   const redirectTarget =
-    targetProduct === 'ERP'
+    targetProduct === 'ERP' && erpEnabled
       ? '/erp'
-      : targetProduct === 'WORKSPACES'
+      : targetProduct === 'WORKSPACES' || !erpEnabled
         ? '/workspaces'
         : '/';
 
@@ -88,9 +119,9 @@ export default function AccesoSittoPage() {
             href={redirectTarget}
             className="inline-flex items-center px-3.5 py-2 rounded-[10px] studio-card text-[12px] font-semibold text-[var(--studio-ink)] hover:border-[#6E8B14] transition-colors"
           >
-            {targetProduct === 'ERP'
+            {targetProduct === 'ERP' && erpEnabled
               ? 'Ir a Sitto ERP'
-              : targetProduct === 'WORKSPACES'
+              : targetProduct === 'WORKSPACES' || !erpEnabled
                 ? 'Ir a Sitto Workspaces'
                 : 'Volver a mi workspace'}
           </Link>
@@ -111,6 +142,7 @@ export default function AccesoSittoPage() {
         initialPlantillaId={plantillaSugerida}
         initialRol={rolSugerido}
         initialPilotoRef={pilotoRef}
+        initialOAuthError={oauthErrorMsg}
         onCerrar={() => {
           if (typeof window !== 'undefined') {
             window.location.assign(redirectTarget);

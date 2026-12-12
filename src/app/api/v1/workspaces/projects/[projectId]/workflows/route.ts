@@ -1,0 +1,48 @@
+import { NextRequest, NextResponse } from 'next/server';
+import {
+  parseJsonBody,
+  resolveVerifiedWorkspaceActor,
+  withWorkspacesRoute,
+} from '@/modules/workspaces/workspaces-http';
+import {
+  createWorkflow,
+  getProjectTypesAndWorkflows,
+} from '@/modules/workspaces/workspaces-workflows-pg.service';
+
+export const dynamic = 'force-dynamic';
+
+export async function GET(
+  req: NextRequest,
+  context: { params: { projectId: string } }
+) {
+  return withWorkspacesRoute(req, { routeName: 'workspaces.projects.workflows.list' }, async ({ requestId }) => {
+    const actor = await resolveVerifiedWorkspaceActor(req);
+    const data = await getProjectTypesAndWorkflows({
+      projectId: context.params.projectId,
+      sittoAccountId: actor.sittoAccountId,
+    });
+    return NextResponse.json(
+      { ok: true, workflows: data.workflows, columns: data.columns, canManage: data.canManage, meta: { requestId } },
+      { status: 200 }
+    );
+  });
+}
+
+export async function POST(
+  req: NextRequest,
+  context: { params: { projectId: string } }
+) {
+  return withWorkspacesRoute(req, { routeName: 'workspaces.projects.workflows.create' }, async ({ requestId }) => {
+    const actor = await resolveVerifiedWorkspaceActor(req);
+    const body = await parseJsonBody<Record<string, unknown>>(req);
+    const workflow = await createWorkflow({
+      projectId: context.params.projectId,
+      sittoAccountId: actor.sittoAccountId,
+      name: String(body?.name ?? ''),
+      description: typeof body?.description === 'string' ? body.description : undefined,
+      enforceTransitions: typeof body?.enforceTransitions === 'boolean' ? body.enforceTransitions : undefined,
+      isDefault: typeof body?.isDefault === 'boolean' ? body.isDefault : undefined,
+    });
+    return NextResponse.json({ ok: true, workflow, meta: { requestId } }, { status: 201 });
+  });
+}

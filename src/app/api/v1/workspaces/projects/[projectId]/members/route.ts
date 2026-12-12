@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { resolveDbSessionFromRequest } from '@/iam/iam-postgres.service';
+import {
+  parseJsonBody,
+  resolveVerifiedWorkspaceActor,
+  withWorkspacesRoute,
+} from '@/modules/workspaces/workspaces-http';
 import {
   addProjectMemberByIdentifier,
   listProjectMembers,
   removeProjectMember,
   updateProjectMember,
-  WorkspacesPgError,
-  workspacesPgErrorResponse,
 } from '@/modules/workspaces/workspaces-projects-pg.service';
 
 export const dynamic = 'force-dynamic';
@@ -15,100 +17,76 @@ export async function GET(
   req: NextRequest,
   context: { params: { projectId: string } }
 ) {
-  try {
-    const session = await resolveDbSessionFromRequest(req);
+  return withWorkspacesRoute(req, { routeName: 'workspaces.projects.members.list' }, async ({ requestId }) => {
+    const actor = await resolveVerifiedWorkspaceActor(req);
     const members = await listProjectMembers({
       projectId: context.params.projectId,
-      sittoAccountId: session.account.sittoAccountId,
+      sittoAccountId: actor.sittoAccountId,
     });
-    return NextResponse.json(
-      { ok: true, members },
-      { status: 200, headers: { 'Cache-Control': 'no-store' } }
-    );
-  } catch (err) {
-    return workspacesPgErrorResponse(err);
-  }
+    return NextResponse.json({ ok: true, members, meta: { requestId } }, { status: 200 });
+  });
 }
 
 export async function POST(
   req: NextRequest,
   context: { params: { projectId: string } }
 ) {
-  try {
-    const session = await resolveDbSessionFromRequest(req);
-    const body = await req.json().catch(() => {
-      throw new WorkspacesPgError(400, 'INVALID_JSON', 'Cuerpo JSON inválido.');
-    });
+  return withWorkspacesRoute(req, { routeName: 'workspaces.projects.members.add' }, async ({ requestId }) => {
+    const actor = await resolveVerifiedWorkspaceActor(req);
+    const body = await parseJsonBody<Record<string, unknown>>(req);
 
     const member = await addProjectMemberByIdentifier({
       projectId: context.params.projectId,
-      actorAccountId: session.account.sittoAccountId,
-      identifier: body?.identifier ?? body?.handle ?? body?.email,
-      projectRole: body?.projectRole,
-      workModality: body?.workModality,
-      weeklySchedule: body?.weeklySchedule,
+      actorAccountId: actor.sittoAccountId,
+      identifier: String(body?.identifier ?? body?.handle ?? body?.email ?? ''),
+      projectRole: body?.projectRole as never,
+      workModality: body?.workModality as never,
+      weeklySchedule: body?.weeklySchedule as never,
     });
 
-    return NextResponse.json(
-      { ok: true, member },
-      { status: 201, headers: { 'Cache-Control': 'no-store' } }
-    );
-  } catch (err) {
-    return workspacesPgErrorResponse(err);
-  }
+    return NextResponse.json({ ok: true, member, meta: { requestId } }, { status: 201 });
+  });
 }
 
 export async function PATCH(
   req: NextRequest,
   context: { params: { projectId: string } }
 ) {
-  try {
-    const session = await resolveDbSessionFromRequest(req);
-    const body = await req.json().catch(() => {
-      throw new WorkspacesPgError(400, 'INVALID_JSON', 'Cuerpo JSON inválido.');
-    });
+  return withWorkspacesRoute(req, { routeName: 'workspaces.projects.members.update' }, async ({ requestId }) => {
+    const actor = await resolveVerifiedWorkspaceActor(req);
+    const body = await parseJsonBody<Record<string, unknown>>(req);
 
     const member = await updateProjectMember({
       projectId: context.params.projectId,
-      actorAccountId: session.account.sittoAccountId,
-      targetAccountId: body?.sittoAccountId ?? session.account.sittoAccountId,
-      projectRole: body?.projectRole,
-      workModality: body?.workModality,
-      weeklySchedule: body?.weeklySchedule,
+      actorAccountId: actor.sittoAccountId,
+      targetAccountId: String(body?.sittoAccountId ?? actor.sittoAccountId),
+      projectRole: body?.projectRole as never,
+      workModality: body?.workModality as never,
+      weeklySchedule: body?.weeklySchedule as never,
     });
 
-    return NextResponse.json(
-      { ok: true, member },
-      { status: 200, headers: { 'Cache-Control': 'no-store' } }
-    );
-  } catch (err) {
-    return workspacesPgErrorResponse(err);
-  }
+    return NextResponse.json({ ok: true, member, meta: { requestId } }, { status: 200 });
+  });
 }
 
 export async function DELETE(
   req: NextRequest,
   context: { params: { projectId: string } }
 ) {
-  try {
-    const session = await resolveDbSessionFromRequest(req);
+  return withWorkspacesRoute(req, { routeName: 'workspaces.projects.members.remove' }, async ({ requestId }) => {
+    const actor = await resolveVerifiedWorkspaceActor(req);
     const body = await req.json().catch(() => ({}));
     const targetAccountId =
       req.nextUrl.searchParams.get('sittoAccountId') ??
-      body?.sittoAccountId ??
+      (body as Record<string, string>)?.sittoAccountId ??
       '';
 
     await removeProjectMember({
       projectId: context.params.projectId,
-      actorAccountId: session.account.sittoAccountId,
+      actorAccountId: actor.sittoAccountId,
       targetAccountId,
     });
 
-    return NextResponse.json(
-      { ok: true },
-      { status: 200, headers: { 'Cache-Control': 'no-store' } }
-    );
-  } catch (err) {
-    return workspacesPgErrorResponse(err);
-  }
+    return NextResponse.json({ ok: true, meta: { requestId } }, { status: 200 });
+  });
 }

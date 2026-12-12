@@ -2,10 +2,24 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Check } from 'lucide-react';
+import {
+  Box,
+  Boxes,
+  Check,
+  ImagePlus,
+  Layers,
+  Monitor,
+  Moon,
+  PenTool,
+  RefreshCw,
+  Rocket,
+  Sun,
+  X,
+} from 'lucide-react';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
 import {
   buscarCuentaRegistradaPorIdentificador,
+  calcularInicialesNombre,
   normalizarUsernameSitto,
   type IdPlantillaEquipo,
   type MiembroPorIdentificadorInput,
@@ -29,6 +43,7 @@ interface AuthOnboardingModalProps {
   initialPlantillaId?: IdPlantillaEquipo;
   initialRol?: RolOperativo;
   initialPilotoRef?: string;
+  initialOAuthError?: string | null;
   targetProduct?: 'HOME' | 'ERP' | 'WORKSPACES';
 }
 
@@ -42,11 +57,30 @@ const ETIQUETA_ROL: Record<RolOperativo, string> = {
   ADMIN_CORP: 'Administrador Corp.',
 };
 
+const AVATAR_ACCENTS = [
+  '#6E8B14',
+  '#B45309',
+  '#1D4ED8',
+  '#7C3AED',
+  '#0F766E',
+  '#334155',
+] as const;
+
+const ONBOARDING_ROLE_OPTIONS = [
+  { id: 'Product Manager', label: 'Product Manager', icon: Box },
+  { id: 'Engineering Manager', label: 'Engineering Manager', icon: Layers },
+  { id: 'Diseñador', label: 'Diseñador', icon: PenTool },
+  { id: 'Desarrollador', label: 'Desarrollador', icon: Monitor },
+  { id: 'Fundador / Dirección', label: 'Fundador / Dirección', icon: Rocket },
+  { id: 'Operaciones / Administración', label: 'Operaciones / Administración', icon: RefreshCw },
+  { id: 'Otro', label: 'Otro', icon: Boxes },
+] as const;
+
 const INPUT_CLASS =
-  'w-full px-3.5 py-2.5 rounded-[11px] bg-white border border-[#DEDBD4] text-[13px] text-stone-900 placeholder:text-stone-400 focus:outline-none focus:border-[#5A7500] focus:ring-2 focus:ring-[#5A7500]/15 transition-colors';
+  'w-full px-3.5 py-2.5 rounded-[11px] bg-[var(--studio-surface)] border border-[var(--studio-border)] text-[13px] text-[var(--studio-ink)] placeholder:text-[var(--studio-muted)] focus:outline-none focus:border-[#6E8B14] focus:ring-2 focus:ring-[#6E8B14]/15 transition-colors';
 
 const SELECT_CLASS =
-  'w-full appearance-none pl-3.5 pr-9 py-2.5 rounded-[11px] bg-white border border-[#DEDBD4] text-[13px] font-medium text-stone-900 focus:outline-none focus:border-[#5A7500] focus:ring-2 focus:ring-[#5A7500]/15 cursor-pointer transition-colors';
+  'w-full appearance-none pl-3.5 pr-9 py-2.5 rounded-[11px] bg-[var(--studio-surface)] border border-[var(--studio-border)] text-[13px] font-medium text-[var(--studio-ink)] focus:outline-none focus:border-[#6E8B14] focus:ring-2 focus:ring-[#6E8B14]/15 cursor-pointer transition-colors';
 
 function SelectChevron() {
   return (
@@ -62,6 +96,29 @@ function SelectChevron() {
         strokeWidth="1.75"
         strokeLinecap="round"
         strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function GoogleBrandIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="w-4 h-4 shrink-0">
+      <path
+        fill="#4285F4"
+        d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.45c-.28 1.5-1.12 2.77-2.38 3.62v3.01h3.85c2.25-2.07 3.57-5.13 3.57-8.66z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.85-3.01c-1.07.72-2.44 1.15-4.08 1.15-3.14 0-5.8-2.12-6.75-4.97H1.27v3.11C3.24 21.29 7.3 24 12 24z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.25 14.26A7.19 7.19 0 014.87 12c0-.79.14-1.55.38-2.26V6.63H1.27A11.98 11.98 0 000 12c0 1.93.46 3.76 1.27 5.37l3.98-3.11z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.77c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0 7.3 0 3.24 2.71 1.27 6.63l3.98 3.11c.95-2.85 3.61-4.97 6.75-4.97z"
       />
     </svg>
   );
@@ -110,10 +167,13 @@ export function AuthOnboardingModal({
   initialPlantillaId,
   initialRol,
   initialPilotoRef,
+  initialOAuthError,
   targetProduct = 'HOME',
 }: AuthOnboardingModalProps) {
   const {
     sesionAuthActiva,
+    temaVisual,
+    setTemaVisual,
     cuentasRegistradas,
     invitacionesEquipo,
     equipos,
@@ -137,24 +197,42 @@ export function AuthOnboardingModal({
   const [mostrarLoginPass, setMostrarLoginPass] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loginSubmitting, setLoginSubmitting] = useState(false);
+  const [mfaChallenge, setMfaChallenge] = useState<{
+    challengeToken: string;
+    handle: string;
+    fullName: string;
+  } | null>(null);
+  const [mfaCodeInput, setMfaCodeInput] = useState('');
+  const [recoveryOpen, setRecoveryOpen] = useState(false);
+  const [recoveryStep, setRecoveryStep] = useState<'REQUEST' | 'CONFIRM'>('REQUEST');
+  const [recoveryIdentifier, setRecoveryIdentifier] = useState('');
+  const [recoveryToken, setRecoveryToken] = useState('');
+  const [recoveryNewPassword, setRecoveryNewPassword] = useState('');
+  const [recoveryNotice, setRecoveryNotice] = useState<string | null>(null);
+  const [recoveryBusy, setRecoveryBusy] = useState(false);
 
-  // Estado Registro Secuencial
-  // Paso 1: Tu identidad personal (4 campos)
-  // Paso 2: Tu espacio en Sitto (Invitación / Crear Empresa-Equipo / Solo cuenta)
-  // Paso 3: Sumar integrantes iniciales (opcional, solo al crear espacio)
-  const [pasoWizard, setPasoWizard] = useState<1 | 2 | 3>(1);
+  // Estado Registro Secuencial estilo Plane (4 pasos)
+  // Paso 1: Tu perfil + credenciales Sitto ID
+  // Paso 2: Tu rol operativo (opcional / omitible)
+  // Paso 3: Tu espacio (Personal FREE Workspaces / Crear organización / Código invitación)
+  // Paso 4: Sumar integrantes iniciales (opcional, solo al crear espacio)
+  const [pasoWizard, setPasoWizard] = useState<1 | 2 | 3 | 4>(1);
   const [regNombre, setRegNombre] = useState('');
   const [regUsername, setRegUsername] = useState('');
   const [usernameEditadoManual, setUsernameEditadoManual] = useState(false);
   const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [mostrarRegPass, setMostrarRegPass] = useState(false);
+  const [regAvatarAccent, setRegAvatarAccent] = useState<string>('#6E8B14');
+  const [regAvatarUrl, setRegAvatarUrl] = useState<string>('');
+  const [regDisplayTitle, setRegDisplayTitle] = useState<string>('');
+  const [regMarketingConsent, setRegMarketingConsent] = useState(false);
 
   const modoInicialPorProps: ModoOnboarding = initialInviteCode
     ? 'INVITACION'
     : initialRol === 'COLABORADOR'
       ? 'CUENTA_SOLA'
-      : 'CREAR_ESPACIO';
+      : 'CUENTA_SOLA';
 
   const [modoOnboarding, setModoOnboarding] =
     useState<ModoOnboarding>(modoInicialPorProps);
@@ -197,6 +275,12 @@ export function AuthOnboardingModal({
   const [mZona, setMZona] = useState<ModalidadUbicacion>('COWORKING');
   const [mHorario, setMHorario] = useState('09:30 a 16:30');
   const [regError, setRegError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialOAuthError) {
+      setLoginError(initialOAuthError);
+    }
+  }, [initialOAuthError]);
 
   useEffect(() => {
     if (initialTab) {
@@ -300,10 +384,24 @@ export function AuthOnboardingModal({
       const data = (await response.json().catch(() => ({}))) as {
         ok?: boolean;
         error?: string;
+        code?: string;
+        mfaRequired?: boolean;
+        challengeToken?: string;
+        accountHint?: { handle?: string; fullName?: string };
         account?: Parameters<typeof hidratarSesionDesdeServidor>[0]['account'];
         companies?: Parameters<typeof hidratarSesionDesdeServidor>[0]['companies'];
         teammates?: Parameters<typeof hidratarSesionDesdeServidor>[0]['teammates'];
       };
+
+      if (response.ok && data.ok && data.mfaRequired && data.challengeToken) {
+        setMfaChallenge({
+          challengeToken: data.challengeToken,
+          handle: data.accountHint?.handle ?? '',
+          fullName: data.accountHint?.fullName ?? '',
+        });
+        setMfaCodeInput('');
+        return;
+      }
 
       if (response.ok && data.ok && data.account) {
         hidratarSesionDesdeServidor({
@@ -315,8 +413,14 @@ export function AuthOnboardingModal({
         return;
       }
 
-      // Nunca omitir bloqueos de seguridad o rate limiting con fallback local
-      if (response.status === 423 || response.status === 429) {
+      // Nunca omitir bloqueos de seguridad, estado de cuenta o rate limiting con fallback local
+      if (
+        response.status === 423 ||
+        response.status === 429 ||
+        (response.status === 403 &&
+          data.code &&
+          data.code.startsWith('IAM_ACCOUNT_'))
+      ) {
         setLoginError(data.error ?? 'Acceso bloqueado temporalmente por seguridad.');
         return;
       }
@@ -345,6 +449,141 @@ export function AuthOnboardingModal({
     } finally {
       setLoginSubmitting(false);
     }
+  };
+
+  const handleMfaLoginSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!mfaChallenge) return;
+    setLoginError(null);
+    setLoginSubmitting(true);
+    try {
+      const response = await fetch('/api/v1/iam/id/mfa-login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          challengeToken: mfaChallenge.challengeToken,
+          code: mfaCodeInput,
+        }),
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        account?: Parameters<typeof hidratarSesionDesdeServidor>[0]['account'];
+        companies?: Parameters<typeof hidratarSesionDesdeServidor>[0]['companies'];
+        teammates?: Parameters<typeof hidratarSesionDesdeServidor>[0]['teammates'];
+      };
+      if (response.ok && data.ok && data.account) {
+        hidratarSesionDesdeServidor({
+          account: data.account,
+          companies: data.companies ?? [],
+          teammates: data.teammates ?? [],
+        });
+        setMfaChallenge(null);
+        onCerrar?.();
+        return;
+      }
+      setLoginError(data.error ?? 'Código MFA inválido.');
+    } catch {
+      setLoginError('No se pudo verificar el segundo factor en este momento.');
+    } finally {
+      setLoginSubmitting(false);
+    }
+  };
+
+  const handleRequestPasswordReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError(null);
+    setRecoveryNotice(null);
+    setRecoveryBusy(true);
+    try {
+      const res = await fetch('/api/v1/iam/id/recovery', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'request-password-reset',
+          identifier: recoveryIdentifier,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+        devRecoveryToken?: string;
+      };
+      if (!res.ok || !data.ok) {
+        setLoginError(data.error ?? 'No se pudo iniciar la recuperación.');
+        return;
+      }
+      if (data.devRecoveryToken) {
+        setRecoveryToken(data.devRecoveryToken);
+      }
+      setRecoveryNotice(
+        data.message ??
+          'Token de recuperación generado. Ingresalo junto a tu nueva contraseña.'
+      );
+      setRecoveryStep('CONFIRM');
+    } catch {
+      setLoginError('Error de red al solicitar recuperación.');
+    } finally {
+      setRecoveryBusy(false);
+    }
+  };
+
+  const handleConfirmPasswordReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError(null);
+    setRecoveryNotice(null);
+    setRecoveryBusy(true);
+    try {
+      const res = await fetch('/api/v1/iam/id/recovery', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'confirm-password-reset',
+          token: recoveryToken,
+          newPassword: recoveryNewPassword,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        unlockedAccount?: boolean;
+      };
+      if (!res.ok || !data.ok) {
+        setLoginError(data.error ?? 'No se pudo restablecer la contraseña.');
+        return;
+      }
+      setRecoveryOpen(false);
+      setRecoveryStep('REQUEST');
+      setRecoveryNewPassword('');
+      setRecoveryToken('');
+      setRecoveryNotice(
+        data.unlockedAccount
+          ? 'Contraseña restablecida y cuenta desbloqueada. Ya podés iniciar sesión.'
+          : 'Contraseña restablecida. Ya podés iniciar sesión con tu nueva clave.'
+      );
+    } catch {
+      setLoginError('Error de red al confirmar recuperación.');
+    } finally {
+      setRecoveryBusy(false);
+    }
+  };
+
+  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 180 * 1024) {
+      setRegError('La imagen de perfil no puede superar 180 KB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setRegAvatarUrl(reader.result);
+        setRegError(null);
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
   const handlePaso1Continuar = (e: React.FormEvent) => {
@@ -409,12 +648,19 @@ export function AuthOnboardingModal({
             handle: usernameNormalizadoPreview,
             email: regEmail,
             password: regPassword,
-            especialidad: regEspecialidad.trim() || 'Colaborador operativo',
+            especialidad:
+              regEspecialidad.trim() ||
+              regDisplayTitle ||
+              'Colaborador operativo',
             rolOperativo: 'COLABORADOR',
             zonaPreferida: regZonaPreferida,
             horarioHabitual: '09:00 a 17:00',
             mode: conInvitacion ? 'INVITACION' : 'CUENTA_SOLA',
             inviteToken: conInvitacion ? regCodigoInvitacion.trim() : undefined,
+            avatarAccent: regAvatarAccent,
+            avatarUrl: regAvatarUrl || undefined,
+            displayTitle: regDisplayTitle || regEspecialidad.trim() || undefined,
+            marketingConsent: regMarketingConsent,
           }),
         });
         const dataDb = (await resDb.json().catch(() => ({}))) as {
@@ -479,9 +725,9 @@ export function AuthOnboardingModal({
     return true;
   };
 
-  const handlePaso2ASumarMiembros = () => {
+  const handlePaso3ASumarMiembros = () => {
     if (!validarEspacioPaso2()) return;
-    setPasoWizard(3);
+    setPasoWizard(4);
   };
 
   const handleSumarMiembroRegistrado = () => {
@@ -543,6 +789,7 @@ export function AuthOnboardingModal({
           password: regPassword,
           especialidad:
             regEspecialidad.trim() ||
+            regDisplayTitle ||
             (regRolCreador === 'ADMIN_CORP'
               ? 'Administrador Corporativo'
               : 'Líder de Equipo'),
@@ -552,6 +799,10 @@ export function AuthOnboardingModal({
           mode: 'CREAR_ESPACIO',
           organizationName: organizacionNombre,
           teamName: nombreEquipo,
+          avatarAccent: regAvatarAccent,
+          avatarUrl: regAvatarUrl || undefined,
+          displayTitle: regDisplayTitle || regEspecialidad.trim() || undefined,
+          marketingConsent: regMarketingConsent,
         }),
       });
       const dataDb = (await resDb.json().catch(() => ({}))) as {
@@ -613,227 +864,167 @@ export function AuthOnboardingModal({
     onCerrar?.();
   };
 
-  const totalPasosRegistro = modoOnboarding === 'CREAR_ESPACIO' ? 3 : 2;
+  const totalPasosRegistro = modoOnboarding === 'CREAR_ESPACIO' ? 4 : 3;
   const subtituloCabecera =
     tab === 'LOGIN'
-      ? 'Ingresá con tu cuenta personal de Sitto'
+      ? targetProduct === 'ERP'
+        ? 'Ingresá con tu cuenta personal de Sitto · Sitto ERP'
+        : targetProduct === 'WORKSPACES'
+          ? 'Ingresá con tu cuenta personal de Sitto · Workspaces'
+          : 'Ingresá con tu cuenta personal de Sitto'
       : tab === 'CUENTA' && sesionAuthActiva
         ? `Sesión activa: ${ETIQUETA_ROL[sesionAuthActiva.rol]}`
         : pasoWizard === 1
-          ? `Paso 1 de ${totalPasosRegistro}: Tu identidad Sitto ID`
+          ? 'Creá tu perfil y credenciales Sitto ID'
           : pasoWizard === 2
-            ? `Paso 2 de ${totalPasosRegistro}: ¿Cómo empezás en Sitto?`
-            : 'Paso 3 de 3: Sumar integrantes (opcional)';
+            ? '¿Cuál es tu rol principal?'
+            : pasoWizard === 3
+              ? 'Elegí cómo comenzar en Sitto'
+              : 'Sumá integrantes iniciales (opcional)';
 
-  const anchoModalClass = modoPantallaCompleta
-    ? 'max-w-[1040px]'
-    : tab === 'LOGIN' || (tab === 'REGISTRO' && pasoWizard === 1)
-      ? 'max-w-lg'
-      : 'max-w-2xl';
+  const anchoModalClass =
+    tab === 'CUENTA' ? 'max-w-2xl' : 'max-w-[408px]';
+
+  const googleNextDest =
+    targetProduct === 'ERP'
+      ? '/erp'
+      : targetProduct === 'WORKSPACES'
+        ? '/workspaces'
+        : '/workspaces';
+  const googleStartHref = `/api/v1/iam/google/start?next=${encodeURIComponent(
+    googleNextDest
+  )}`;
 
   const contenedorClase = modoPantallaCompleta
-    ? 'flex-1 studio-canvas flex items-start sm:items-center justify-center px-4 pt-[calc(env(safe-area-inset-top,0px)+1rem)] pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] sm:p-8'
-    : 'fixed inset-0 z-50 bg-[#0E1210]/65 flex items-start sm:items-center justify-center px-4 pt-[calc(env(safe-area-inset-top,0px)+1rem)] pb-[calc(env(safe-area-inset-bottom,0px)+1rem)] overflow-y-auto';
+    ? 'flex-1 studio-canvas flex flex-col items-center justify-center px-4 py-8 sm:p-8'
+    : 'fixed inset-0 z-50 bg-[#090A0C]/70 flex items-start sm:items-center justify-center px-4 pt-[calc(env(safe-area-inset-top,0px)+1rem)] pb-[calc(env(safe-area-inset-bottom,0px)+1rem)] overflow-y-auto';
 
-  const pasoVisualActual = tab === 'REGISTRO' ? pasoWizard : 1;
+  const initialsPreview = calcularInicialesNombre(regNombre || regUsername || 'ST');
 
   return (
     <div className={contenedorClase}>
-      <div
-        className={`w-full ${anchoModalClass} bg-white rounded-[22px] border border-[#E4E2DD] shadow-sm overflow-hidden my-auto transition-all ${
-          modoPantallaCompleta ? 'grid grid-cols-1 lg:grid-cols-[0.92fr_1.08fr]' : ''
-        }`}
-      >
-        {modoPantallaCompleta && (
-          <aside
-            aria-label="Presentación de plataforma Sitto"
-            className="hidden lg:flex flex-col justify-between p-8 xl:p-10 text-white border-r border-[#364720]"
-            style={{
-              background:
-                'linear-gradient(155deg, #243016 0%, #1B2410 55%, #141C0B 100%)',
-            }}
-          >
-            <div className="space-y-6">
-              <Link href="/" aria-label="Sitto Inicio" className="inline-block">
-                <SittoLogo variant="inverso" className="h-7 w-auto" />
-              </Link>
-
-              <div className="space-y-3 pt-4">
-                <h2 className="text-[28px] xl:text-[32px] font-bold leading-[1.1] tracking-[-0.03em] text-white">
-                  {targetProduct === 'ERP'
-                    ? 'Accedé a Sitto ERP para tu MiPyME'
-                    : targetProduct === 'WORKSPACES'
-                      ? 'Accedé a tu Workspace ideal en Central'
-                      : 'Empezá en minutos con tu equipo'}
-                </h2>
-                <p
-                  className="text-[14px] leading-relaxed max-w-[38ch]"
-                  style={{ color: '#CFE0D6' }}
-                >
-                  {targetProduct === 'ERP'
-                    ? 'Operá finanzas, contabilidad, compras, ventas, inventario y localización PY_SIFEN en una plataforma ERP ágil y trazable.'
-                    : targetProduct === 'WORKSPACES'
-                      ? 'Check-in en Cafeterías sin Wallet, reservas en Coworkings, Oficinas Privadas y Otros administrados por Sitto.'
-                      : 'Elegí Sitto ERP para gestionar tu empresa o Sitto Workspaces para acceder a espacios administrados por Sitto.'}
-                </p>
-              </div>
-            </div>
-
-            <div className="space-y-4 pt-8">
-              <div className="grid grid-cols-3 gap-2.5">
-                {[
-                  { n: 1, title: 'Creá tu cuenta', sub: 'Acceso personal' },
-                  { n: 2, title: 'Tu espacio', sub: 'ERP y Workspaces' },
-                  { n: 3, title: 'Tu equipo', sub: 'Asientos y roles' },
-                ].map((step) => {
-                  const active = pasoVisualActual === step.n;
-                  return (
-                    <div
-                      key={step.n}
-                      className="p-3.5 rounded-[14px] border flex flex-col justify-between min-h-[104px] transition-colors"
-                      style={
-                        active
-                          ? {
-                              backgroundColor: '#FFFFFF',
-                              borderColor: '#FFFFFF',
-                              color: '#0E1210',
-                            }
-                          : {
-                              backgroundColor: 'rgba(255, 255, 255, 0.08)',
-                              borderColor: 'rgba(255, 255, 255, 0.14)',
-                              color: '#EBF1DC',
-                            }
-                      }
-                    >
-                      <span
-                        className="w-6 h-6 rounded-full text-[11px] font-bold flex items-center justify-center tabular-nums"
-                        style={
-                          active
-                            ? { backgroundColor: '#0E1210', color: '#FFFFFF' }
-                            : {
-                                backgroundColor: 'rgba(255, 255, 255, 0.14)',
-                                color: '#FFFFFF',
-                              }
-                        }
-                      >
-                        {step.n}
-                      </span>
-                      <div className="pt-3">
-                        <p className="text-[12.5px] font-bold leading-tight">
-                          {step.title}
-                        </p>
-                        <p
-                          className="text-[11px] mt-0.5 leading-tight"
-                          style={{ color: active ? '#4B5563' : '#B8C9BF' }}
-                        >
-                          {step.sub}
-                        </p>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div
-                className="flex flex-wrap items-center gap-2 text-[11.5px]"
-                style={{ color: '#B8C9BF' }}
-              >
-                <span>Sitto ERP · MiPyMEs Paraguay</span>
-                <span>·</span>
-                <span>Sitto Workspaces &amp; Wallet</span>
-              </div>
-            </div>
-          </aside>
-        )}
-
-        <div className="flex flex-col min-w-0">
-          {/* Cabecera limpia de marca y selector de acceso */}
-          <div className="px-5 sm:px-6 py-4 sm:py-5 bg-[#FAF9F6] border-b border-[#E4E2DD] flex flex-wrap items-center justify-between gap-3">
-            <div className="space-y-1 min-w-0">
-              {modoPantallaCompleta ? (
-                <Link
-                  href="/"
-                  aria-label="Sitto Inicio"
-                  className="inline-block lg:hidden"
-                >
-                  <SittoLogo variant="color" className="h-6 sm:h-7 w-auto" />
-                </Link>
+      {modoPantallaCompleta && (
+        <div className={`w-full ${anchoModalClass} mb-4 flex items-center justify-between gap-3`}>
+          <Link href="/" aria-label="Sitto Inicio" className="inline-flex items-center">
+            <SittoLogo variant="color" className="h-6 w-auto" />
+          </Link>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setTemaVisual(temaVisual === 'OSCURO' ? 'CLARO' : 'OSCURO')}
+              aria-label={temaVisual === 'OSCURO' ? 'Modo Claro' : 'Modo Oscuro'}
+              className="w-8 h-8 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[var(--studio-body)] flex items-center justify-center cursor-pointer transition-colors"
+            >
+              {temaVisual === 'OSCURO' ? (
+                <Sun className="w-3.5 h-3.5" aria-hidden="true" />
               ) : (
-                <SittoLogo variant="color" className="h-6 sm:h-7 w-auto" />
+                <Moon className="w-3.5 h-3.5" aria-hidden="true" />
               )}
-              <p className="text-[12px] text-stone-500 truncate">{subtituloCabecera}</p>
-              {initialPilotoRef && !sesionAuthActiva && (
-                <p className="inline-block px-2.5 py-0.5 rounded-[6px] bg-[#ECF4CE] text-[11px] font-bold text-[#243016] tabular-nums">
-                  Piloto activo: {initialPilotoRef}
-                </p>
-              )}
-            </div>
+            </button>
+            <Link
+              href="/"
+              className="text-[12px] font-semibold text-[var(--studio-muted)] hover:text-[var(--studio-ink)] transition-colors"
+            >
+              Inicio
+            </Link>
+          </div>
+        </div>
+      )}
 
-          <div className="flex items-center gap-3">
-            {modoPantallaCompleta && !sesionAuthActiva && (
-              <Link
-                href="/"
-                className="text-[12px] font-semibold text-stone-500 hover:text-stone-900 transition-colors"
-              >
-                Inicio
-              </Link>
-            )}
-            <div className="inline-flex rounded-[12px] bg-[#EFECE6] p-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setTab('LOGIN');
-                  setLoginError(null);
-                }}
-                className={`px-3 py-1.5 rounded-[9px] text-[12px] font-semibold cursor-pointer transition-colors ${
-                  tab === 'LOGIN'
-                    ? 'bg-white text-stone-900 shadow-sm'
-                    : 'text-stone-600 hover:text-stone-900'
-                }`}
-              >
-                Iniciar sesión
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setTab('REGISTRO');
-                  setRegError(null);
-                }}
-                className={`px-3 py-1.5 rounded-[9px] text-[12px] font-semibold cursor-pointer transition-colors ${
-                  tab === 'REGISTRO'
-                    ? 'bg-white text-stone-900 shadow-sm'
-                    : 'text-stone-600 hover:text-stone-900'
-                }`}
-              >
-                Crear cuenta
-              </button>
-              {sesionAuthActiva && (
+      <div
+        className={`w-full ${anchoModalClass} bg-[var(--studio-surface)] rounded-[18px] border border-[var(--studio-border)] shadow-sm overflow-hidden my-auto transition-all`}
+      >
+        <div className="flex flex-col min-w-0">
+          {/* Cabecera limpia estilo Plane */}
+          <div className="px-5 sm:px-6 py-4 bg-[var(--studio-rail)] border-b border-[var(--studio-border)] space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                {!modoPantallaCompleta && (
+                  <SittoLogo variant="color" className="h-6 w-auto" />
+                )}
+                <h1 className="sitto-h2 text-[var(--studio-ink)]">
+                  {tab === 'LOGIN'
+                    ? 'Iniciá sesión en Sitto ID'
+                    : tab === 'REGISTRO'
+                      ? pasoWizard === 1
+                        ? 'Creá tu perfil.'
+                        : pasoWizard === 2
+                          ? '¿Cuál es tu rol?'
+                          : pasoWizard === 3
+                            ? 'Configurá tu acceso.'
+                            : 'Invitá a tu equipo.'
+                      : 'Cuenta Sitto ID'}
+                </h1>
+                <p className="text-[12px] text-[var(--studio-muted)] truncate">
+                  {subtituloCabecera}
+                </p>
+                {initialPilotoRef && !sesionAuthActiva && (
+                  <p className="inline-block px-2 py-0.5 rounded-[6px] bg-[#B4D927]/15 border border-[#6E8B14]/35 text-[11px] font-semibold text-[#495F08] dark:text-[#CBE766] tabular-nums">
+                    Piloto activo: {initialPilotoRef}
+                  </p>
+                )}
+              </div>
+
+              {onCerrar && !modoPantallaCompleta && sesionAuthActiva && (
                 <button
                   type="button"
-                  onClick={() => setTab('CUENTA')}
-                  className={`px-3 py-1.5 rounded-[9px] text-[12px] font-semibold cursor-pointer transition-colors ${
-                    tab === 'CUENTA'
-                      ? 'bg-white text-stone-900 shadow-sm'
-                      : 'text-stone-600 hover:text-stone-900'
-                  }`}
+                  onClick={onCerrar}
+                  className="w-8 h-8 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-muted)] hover:text-[var(--studio-ink)] flex items-center justify-center cursor-pointer shrink-0"
+                  aria-label="Cerrar"
                 >
-                  Mi cuenta
+                  <X className="w-4 h-4" aria-hidden="true" />
                 </button>
               )}
             </div>
 
-            {onCerrar && !modoPantallaCompleta && sesionAuthActiva && (
-              <button
-                type="button"
-                onClick={onCerrar}
-                className="w-8 h-8 rounded-[10px] border border-[#E4E2DD] bg-white text-stone-500 hover:text-stone-900 flex items-center justify-center cursor-pointer"
-                aria-label="Cerrar"
-              >
-                ✕
-              </button>
-            )}
+            <div className="flex items-center justify-between gap-2">
+              <div className="inline-flex rounded-[10px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] p-1 w-full">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab('LOGIN');
+                    setLoginError(null);
+                    setMfaChallenge(null);
+                    setRecoveryOpen(false);
+                  }}
+                  className={`flex-1 px-3 py-1.5 rounded-[8px] text-[12px] font-semibold cursor-pointer transition-colors ${
+                    tab === 'LOGIN'
+                      ? 'bg-[var(--studio-surface)] text-[var(--studio-ink)] shadow-sm'
+                      : 'text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
+                  }`}
+                >
+                  Iniciar sesión
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab('REGISTRO');
+                    setRegError(null);
+                  }}
+                  className={`flex-1 px-3 py-1.5 rounded-[8px] text-[12px] font-semibold cursor-pointer transition-colors ${
+                    tab === 'REGISTRO'
+                      ? 'bg-[var(--studio-surface)] text-[var(--studio-ink)] shadow-sm'
+                      : 'text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
+                  }`}
+                >
+                  Crear cuenta
+                </button>
+                {sesionAuthActiva && (
+                  <button
+                    type="button"
+                    onClick={() => setTab('CUENTA')}
+                    className={`flex-1 px-3 py-1.5 rounded-[8px] text-[12px] font-semibold cursor-pointer transition-colors ${
+                      tab === 'CUENTA'
+                        ? 'bg-[var(--studio-surface)] text-[var(--studio-ink)] shadow-sm'
+                        : 'text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
+                    }`}
+                  >
+                    Mi cuenta
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
-        </div>
 
         {/* Contenido Principal */}
         <div
@@ -844,53 +1035,62 @@ export function AuthOnboardingModal({
           {/* TAB 1: MI CUENTA ACTUAL */}
           {tab === 'CUENTA' && sesionAuthActiva && (
             <div className="space-y-5">
-              <div className="p-4 rounded-[16px] bg-[#FAF9F6] border border-[#E4E2DD] flex flex-wrap items-center justify-between gap-4">
+              <div className="p-4 rounded-[16px] bg-[var(--studio-rail)] border border-[var(--studio-border)] flex flex-wrap items-center justify-between gap-4">
                 <div>
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#EEF5D3] text-[#4C6400] text-[11px] font-bold">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#B4D927]/15 border border-[#6E8B14]/40 text-[#495F08] dark:text-[#CBE766] text-[11px] font-bold">
                     Sesión verificada · {ETIQUETA_ROL[sesionAuthActiva.rol]}
                   </span>
-                  <h3 className="text-[18px] font-bold text-stone-900 mt-2">
+                  <h3 className="text-[18px] font-bold text-[var(--studio-ink)] mt-2">
                     {sesionAuthActiva.nombre}
                   </h3>
-                  <p className="text-[13px] text-stone-600">
-                    <span className="font-semibold text-stone-800">
+                  <p className="text-[13px] text-[var(--studio-body)]">
+                    <span className="font-semibold font-mono text-[var(--studio-ink)]">
                       @{sesionAuthActiva.username}
                     </span>{' '}
                     · {sesionAuthActiva.email}
                   </p>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    void fetch('/api/v1/iam/db-logout', { method: 'POST' }).catch(() => {});
-                    cerrarSesionAuth();
-                    setTab('LOGIN');
-                  }}
-                  className="px-4 py-2 rounded-[11px] border border-red-200 bg-red-50 text-red-700 text-[12px] font-semibold hover:bg-red-100 cursor-pointer"
-                >
-                  Cerrar sesión
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link
+                    href="/id"
+                    onClick={() => onCerrar?.()}
+                    className="px-4 py-2 rounded-[11px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12px] font-semibold transition-colors"
+                  >
+                    Abrir Centro Sitto ID
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void fetch('/api/v1/iam/db-logout', { method: 'POST' }).catch(() => {});
+                      cerrarSesionAuth();
+                      setTab('LOGIN');
+                    }}
+                    className="px-4 py-2 rounded-[11px] border border-rose-500/40 bg-rose-500/10 text-[#B42318] dark:text-rose-300 text-[12px] font-semibold hover:opacity-90 cursor-pointer"
+                  >
+                    Cerrar sesión
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[12px]">
-                <div className="p-3.5 rounded-[14px] border border-[#E4E2DD] bg-white">
-                  <p className="text-stone-400 font-medium">Organización y Equipo</p>
-                  <p className="font-bold text-stone-900 mt-1">
+                <div className="p-3.5 rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-canvas)]">
+                  <p className="text-[var(--studio-muted)] font-medium">Organización y Equipo</p>
+                  <p className="font-bold text-[var(--studio-ink)] mt-1">
                     {politicaModalidad.organizacionNombre || 'Sin organización asignada'}
                   </p>
-                  <p className="text-stone-600">
+                  <p className="text-[var(--studio-body)]">
                     {politicaModalidad.nombreEquipo
                       ? `${politicaModalidad.nombreEquipo} · ${miembros.length} integrante(s)`
                       : 'Aún no estás vinculado a un equipo'}
                   </p>
                 </div>
-                <div className="p-3.5 rounded-[14px] border border-[#E4E2DD] bg-white">
-                  <p className="text-stone-400 font-medium">Token de sesión</p>
-                  <p className="font-mono text-[11px] text-stone-700 truncate mt-1">
+                <div className="p-3.5 rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-canvas)]">
+                  <p className="text-[var(--studio-muted)] font-medium">Token de sesión</p>
+                  <p className="font-mono text-[11px] text-[var(--studio-body)] truncate mt-1">
                     {sesionAuthActiva.tokenId}
                   </p>
-                  <p className="text-stone-500 mt-0.5">
+                  <p className="text-[var(--studio-muted)] mt-0.5 tabular-nums">
                     Expira: {new Date(sesionAuthActiva.expiraEnTs).toLocaleDateString()}
                   </p>
                 </div>
@@ -900,34 +1100,215 @@ export function AuthOnboardingModal({
             </div>
           )}
 
-          {/* TAB 2: INICIAR SESIÓN (Limpio y enfocado) */}
-          {tab === 'LOGIN' && (
-            <form onSubmit={handleLoginSubmit} className="space-y-4">
-              {cuentasRegistradas.length === 0 && (
-                <div className="px-3.5 py-2.5 rounded-[12px] bg-[#FAF9F6] border border-[#E4E2DD] flex items-center justify-between gap-3 text-[12px]">
-                  <span className="text-stone-600">
-                    Aún no hay cuentas registradas en este espacio.
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTab('REGISTRO');
-                      setPasoWizard(1);
-                    }}
-                    className="font-semibold text-[#5A7500] hover:underline shrink-0 cursor-pointer"
-                  >
-                    Crear la primera →
-                  </button>
+          {/* TAB 2: INICIAR SESIÓN + DESAFÍO 2FA TOTP + RECUPERACIÓN */}
+          {tab === 'LOGIN' && mfaChallenge && (
+            <form onSubmit={handleMfaLoginSubmit} className="space-y-4">
+              <div className="p-3.5 rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-rail)] space-y-1">
+                <p className="text-[13px] font-bold text-[var(--studio-ink)]">
+                  Verificación en dos pasos requerida
+                </p>
+                <p className="text-[12px] text-[var(--studio-muted)]">
+                  Ingresá el código de 6 dígitos de tu app autenticadora (o código de respaldo) para{' '}
+                  <strong className="font-mono text-[var(--studio-ink)]">
+                    @{mfaChallenge.handle}
+                  </strong>
+                  .
+                </p>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="sitto-login-mfa-code"
+                  className="block text-[11px] font-semibold text-[var(--studio-body)] mb-1.5"
+                >
+                  Código TOTP o de respaldo
+                </label>
+                <input
+                  id="sitto-login-mfa-code"
+                  type="text"
+                  required
+                  value={mfaCodeInput}
+                  onChange={(e) => setMfaCodeInput(e.target.value)}
+                  placeholder="000000 o XXXX-XXXX"
+                  className={`${INPUT_CLASS} font-mono tracking-wider`}
+                />
+              </div>
+
+              {loginError && (
+                <div className="p-3 rounded-[12px] bg-rose-500/10 border border-rose-500/40 text-[#B42318] dark:text-rose-300 text-[12px] font-medium">
+                  {loginError}
                 </div>
               )}
 
-              <div className="space-y-3.5">
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="submit"
+                  disabled={loginSubmitting}
+                  className="flex-1 py-2.5 px-5 rounded-[12px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[13px] font-semibold cursor-pointer transition-colors disabled:opacity-60"
+                >
+                  {loginSubmitting ? 'Validando MFA...' : 'Verificar y entrar'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMfaChallenge(null);
+                    setLoginError(null);
+                  }}
+                  className="px-4 py-2.5 rounded-[12px] border border-[var(--studio-border)] text-[var(--studio-body)] text-[12.5px] font-semibold cursor-pointer"
+                >
+                  Volver
+                </button>
+              </div>
+            </form>
+          )}
+
+          {tab === 'LOGIN' && !mfaChallenge && recoveryOpen && (
+            <div className="space-y-4">
+              {recoveryStep === 'REQUEST' ? (
+                <form onSubmit={handleRequestPasswordReset} className="space-y-3.5">
+                  <p className="text-[12.5px] text-[var(--studio-body)]">
+                    Recuperá acceso o desbloqueá tu Sitto ID con un token temporal.
+                  </p>
+                  <div>
+                    <label
+                      htmlFor="sitto-rec-ident"
+                      className="block text-[11px] font-semibold text-[var(--studio-body)] mb-1.5"
+                    >
+                      @usuario o correo electrónico
+                    </label>
+                    <input
+                      id="sitto-rec-ident"
+                      type="text"
+                      required
+                      value={recoveryIdentifier}
+                      onChange={(e) => setRecoveryIdentifier(e.target.value)}
+                      placeholder="@usuario o nombre@empresa.com"
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+                  {loginError && (
+                    <div className="p-3 rounded-[12px] bg-rose-500/10 border border-rose-500/40 text-[#B42318] dark:text-rose-300 text-[12px] font-medium">
+                      {loginError}
+                    </div>
+                  )}
+                  <div className="flex gap-2">
+                    <button
+                      type="submit"
+                      disabled={recoveryBusy}
+                      className="flex-1 py-2.5 px-4 rounded-[12px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[13px] font-semibold cursor-pointer"
+                    >
+                      {recoveryBusy ? 'Generando...' : 'Generar token de recuperación'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRecoveryOpen(false)}
+                      className="px-4 py-2.5 rounded-[12px] border border-[var(--studio-border)] text-[var(--studio-body)] text-[12.5px] font-semibold cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <form onSubmit={handleConfirmPasswordReset} className="space-y-3.5">
+                  {recoveryNotice && (
+                    <div className="p-3 rounded-[12px] border border-[#6E8B14]/40 bg-[#B4D927]/12 text-[#3B4F08] dark:text-[#CBE766] text-[12px]">
+                      {recoveryNotice}
+                    </div>
+                  )}
+                  <div>
+                    <label
+                      htmlFor="sitto-rec-token"
+                      className="block text-[11px] font-semibold text-[var(--studio-body)] mb-1.5"
+                    >
+                      Token de recuperación
+                    </label>
+                    <input
+                      id="sitto-rec-token"
+                      type="text"
+                      required
+                      value={recoveryToken}
+                      onChange={(e) => setRecoveryToken(e.target.value)}
+                      placeholder="REC-..."
+                      className={`${INPUT_CLASS} font-mono`}
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="sitto-rec-newpass"
+                      className="block text-[11px] font-semibold text-[var(--studio-body)] mb-1.5"
+                    >
+                      Nueva contraseña (mínimo 10 caracteres)
+                    </label>
+                    <input
+                      id="sitto-rec-newpass"
+                      type="password"
+                      required
+                      minLength={10}
+                      value={recoveryNewPassword}
+                      onChange={(e) => setRecoveryNewPassword(e.target.value)}
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+                  {loginError && (
+                    <div className="p-3 rounded-[12px] bg-rose-500/10 border border-rose-500/40 text-[#B42318] dark:text-rose-300 text-[12px] font-medium">
+                      {loginError}
+                    </div>
+                  )}
+                  <div className="flex gap-2">
+                    <button
+                      type="submit"
+                      disabled={recoveryBusy}
+                      className="flex-1 py-2.5 px-4 rounded-[12px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[13px] font-semibold cursor-pointer"
+                    >
+                      {recoveryBusy ? 'Guardando...' : 'Restablecer contraseña'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRecoveryOpen(false);
+                        setRecoveryStep('REQUEST');
+                      }}
+                      className="px-4 py-2.5 rounded-[12px] border border-[var(--studio-border)] text-[var(--studio-body)] text-[12.5px] font-semibold cursor-pointer"
+                    >
+                      Volver
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          )}
+
+          {tab === 'LOGIN' && !mfaChallenge && !recoveryOpen && (
+            <form onSubmit={handleLoginSubmit} className="space-y-4">
+              {recoveryNotice && (
+                <div className="p-3 rounded-[12px] border border-[#6E8B14]/40 bg-[#B4D927]/12 text-[#3B4F08] dark:text-[#CBE766] text-[12px]">
+                  {recoveryNotice}
+                </div>
+              )}
+
+              <a
+                href={googleStartHref}
+                className="w-full min-h-[42px] px-4 py-2.5 rounded-[11px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14] text-[13px] font-semibold text-[var(--studio-ink)] inline-flex items-center justify-center gap-2.5 transition-colors"
+              >
+                <GoogleBrandIcon />
+                <span>Continuar con Google</span>
+              </a>
+
+              <div className="flex items-center gap-3">
+                <span className="h-px flex-1 bg-[var(--studio-border)]" />
+                <span className="text-[11px] font-medium text-[var(--studio-muted)]">
+                  o continuá con tu cuenta
+                </span>
+                <span className="h-px flex-1 bg-[var(--studio-border)]" />
+              </div>
+
+              <div className="space-y-3">
                 <div>
                   <label
                     htmlFor="sitto-login-identificador"
-                    className="block text-[11px] font-semibold text-stone-600 mb-1.5"
+                    className="block text-[11.5px] font-semibold text-[var(--studio-body)] mb-1"
                   >
-                    Usuario único (@handle) o correo electrónico
+                    Correo electrónico o @usuario
                   </label>
                   <input
                     id="sitto-login-identificador"
@@ -935,19 +1316,33 @@ export function AuthOnboardingModal({
                     autoComplete="username"
                     value={loginIdentificador}
                     onChange={(e) => setLoginIdentificador(e.target.value)}
-                    placeholder="@usuario o nombre@empresa.com"
+                    placeholder="nombre@empresa.com o @usuario"
                     required
                     className={INPUT_CLASS}
                   />
                 </div>
 
                 <div>
-                  <label
-                    htmlFor="sitto-login-password"
-                    className="block text-[11px] font-semibold text-stone-600 mb-1.5"
-                  >
-                    Contraseña
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label
+                      htmlFor="sitto-login-password"
+                      className="text-[11.5px] font-semibold text-[var(--studio-body)]"
+                    >
+                      Contraseña
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRecoveryOpen(true);
+                        setRecoveryStep('REQUEST');
+                        setRecoveryIdentifier(loginIdentificador);
+                        setLoginError(null);
+                      }}
+                      className="text-[11px] font-semibold text-[#495F08] dark:text-[#B4D927] hover:underline cursor-pointer"
+                    >
+                      ¿Olvidaste tu contraseña?
+                    </button>
+                  </div>
                   <div className="relative">
                     <input
                       id="sitto-login-password"
@@ -967,7 +1362,7 @@ export function AuthOnboardingModal({
                           ? 'Ocultar contraseña'
                           : 'Mostrar contraseña'
                       }
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-stone-700 cursor-pointer"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer"
                     >
                       <EyeToggleIcon visible={mostrarLoginPass} />
                     </button>
@@ -976,7 +1371,7 @@ export function AuthOnboardingModal({
               </div>
 
               {loginError && (
-                <div className="p-3 rounded-[12px] bg-red-50 border border-red-200 text-red-700 text-[12px] font-medium">
+                <div className="p-3 rounded-[12px] bg-rose-500/10 border border-rose-500/40 text-[#B42318] dark:text-rose-300 text-[12px] font-medium">
                   {loginError}
                 </div>
               )}
@@ -984,22 +1379,13 @@ export function AuthOnboardingModal({
               <button
                 type="submit"
                 disabled={loginSubmitting}
-                className="w-full py-2.5 px-5 rounded-[12px] bg-[#668400] hover:bg-[#556E00] text-white text-[13px] font-semibold cursor-pointer transition-colors disabled:opacity-60"
+                className="w-full min-h-[42px] py-2.5 px-5 rounded-[11px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[13px] font-semibold cursor-pointer transition-colors disabled:opacity-60"
               >
-                {loginSubmitting ? 'Verificando en Sitto ID...' : 'Iniciar sesión'}
+                {loginSubmitting ? 'Verificando...' : 'Continuar'}
               </button>
 
-              <div className="px-3 py-2 rounded-[10px] bg-[#FAF9F6] border border-[#E4E2DD] text-[11px] text-stone-500">
-                <strong className="text-stone-700">Sitto ID único:</strong>{' '}
-                {targetProduct === 'WORKSPACES'
-                  ? 'Iniciá sesión con tu cuenta única para reservar y hacer check-in en tus espacios.'
-                  : targetProduct === 'ERP'
-                    ? 'Primero verificá tu Sitto ID; luego ingresarás con tu código o token de empresa.'
-                    : 'Una sola cuenta global segura con aislamiento total entre soluciones.'}
-              </div>
-
-              <div className="pt-2 border-t border-[#EAE8E2] flex items-center justify-between gap-2 text-[12px]">
-                <span className="text-stone-500">¿Primera vez en Sitto?</span>
+              <div className="pt-2 border-t border-[var(--studio-border)] flex items-center justify-between gap-2 text-[12px]">
+                <span className="text-[var(--studio-muted)]">¿Primera vez en Sitto?</span>
                 <button
                   type="button"
                   onClick={() => {
@@ -1007,7 +1393,7 @@ export function AuthOnboardingModal({
                     setPasoWizard(1);
                     setRegError(null);
                   }}
-                  className="font-semibold text-[#5A7500] hover:underline cursor-pointer"
+                  className="font-semibold text-[#495F08] dark:text-[#B4D927] hover:underline cursor-pointer"
                 >
                   Creá tu cuenta →
                 </button>
@@ -1015,25 +1401,25 @@ export function AuthOnboardingModal({
             </form>
           )}
 
-          {/* TAB 3: REGISTRO SECUENCIAL */}
+          {/* TAB 3: REGISTRO SECUENCIAL ESTILO PLANE */}
           {tab === 'REGISTRO' && (
-            <div className="space-y-5">
+            <div className="space-y-4">
               {/* Indicador secuencial limpio */}
               <div
                 aria-label="Progreso de registro"
-                className={`grid gap-2 ${
-                  modoOnboarding === 'CREAR_ESPACIO' ? 'grid-cols-3' : 'grid-cols-2'
-                }`}
+                className="flex flex-wrap items-center gap-1.5"
               >
                 {(modoOnboarding === 'CREAR_ESPACIO'
                   ? [
                       { n: 1 as const, label: '1. Tu cuenta' },
-                      { n: 2 as const, label: '2. Tu espacio' },
-                      { n: 3 as const, label: '3. Miembros' },
+                      { n: 2 as const, label: '2. Tu rol' },
+                      { n: 3 as const, label: '3. Tu espacio' },
+                      { n: 4 as const, label: '4. Miembros' },
                     ]
                   : [
                       { n: 1 as const, label: '1. Tu cuenta' },
-                      { n: 2 as const, label: '2. Tu espacio' },
+                      { n: 2 as const, label: '2. Tu rol' },
+                      { n: 3 as const, label: '3. Tu espacio' },
                     ]
                 ).map((s) => {
                   const activo = pasoWizard === s.n;
@@ -1049,15 +1435,15 @@ export function AuthOnboardingModal({
                           setPasoWizard(s.n);
                         }
                       }}
-                      className={`py-2 px-3 rounded-[10px] text-[12px] font-semibold text-left border transition-colors inline-flex items-center gap-1.5 ${
+                      className={`px-2.5 py-1 rounded-[8px] text-[11px] font-semibold border transition-colors inline-flex items-center gap-1 ${
                         activo
                           ? 'bg-[#243016] text-[#EBF1DC] border-[#364720]'
                           : completado
-                            ? 'bg-[#ECF4CE] dark:bg-[#B4D927]/15 text-[#3B4F08] dark:text-[#CBE766] border-[#C5DE7A] dark:border-[#6E8B14]/45 cursor-pointer hover:brightness-95'
-                            : 'studio-elevated text-[var(--studio-muted)]'
+                            ? 'bg-[#B4D927]/15 text-[#495F08] dark:text-[#CBE766] border-[#6E8B14]/40 cursor-pointer'
+                            : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-muted)]'
                       }`}
                     >
-                      {completado && <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
+                      {completado && <Check className="w-3 h-3 shrink-0" aria-hidden="true" />}
                       <span>{s.label}</span>
                     </button>
                   );
@@ -1065,19 +1451,92 @@ export function AuthOnboardingModal({
               </div>
 
               {regError && (
-                <div className="p-3 rounded-[12px] bg-red-50 border border-red-200 text-red-700 text-[12px] font-medium">
+                <div className="p-3 rounded-[11px] bg-rose-500/10 border border-rose-500/40 text-[#B42318] dark:text-rose-300 text-[12px] font-medium">
                   {regError}
                 </div>
               )}
 
-              {/* PASO 1: IDENTIDAD PERSONAL ÚNICA (SIN ROLES NI EMPRESA TODAVÍA) */}
+              {/* PASO 1: CREÁ TU PERFIL Y CREDENCIALES */}
               {pasoWizard === 1 && (
                 <form onSubmit={handlePaso1Continuar} className="space-y-4">
-                  <div className="space-y-3.5">
+                  <a
+                    href={googleStartHref}
+                    className="w-full min-h-[42px] px-4 py-2.5 rounded-[11px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14] text-[13px] font-semibold text-[var(--studio-ink)] inline-flex items-center justify-center gap-2.5 transition-colors"
+                  >
+                    <GoogleBrandIcon />
+                    <span>Continuar con Google</span>
+                  </a>
+
+                  <div className="flex items-center gap-3">
+                    <span className="h-px flex-1 bg-[var(--studio-border)]" />
+                    <span className="text-[11px] font-medium text-[var(--studio-muted)]">
+                      o creá tu cuenta con correo
+                    </span>
+                    <span className="h-px flex-1 bg-[var(--studio-border)]" />
+                  </div>
+                  <div className="flex items-center gap-3.5">
+                    <div
+                      className="w-14 h-14 rounded-full text-white font-bold text-[17px] flex items-center justify-center shrink-0 overflow-hidden border border-[var(--studio-border)]"
+                      style={{ backgroundColor: regAvatarAccent }}
+                    >
+                      {regAvatarUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={regAvatarUrl}
+                          alt="Vista previa de perfil"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <span>{initialsPreview}</span>
+                      )}
+                    </div>
+
+                    <div className="space-y-1.5 min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14] text-[11.5px] font-semibold text-[var(--studio-ink)] cursor-pointer transition-colors">
+                          <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Subir foto</span>
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            onChange={handleAvatarUpload}
+                            className="sr-only"
+                          />
+                        </label>
+                        {regAvatarUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setRegAvatarUrl('')}
+                            className="text-[11px] font-semibold text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer"
+                          >
+                            Quitar
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {AVATAR_ACCENTS.map((hex) => (
+                          <button
+                            key={hex}
+                            type="button"
+                            aria-label={`Color de avatar ${hex}`}
+                            onClick={() => setRegAvatarAccent(hex)}
+                            className={`w-4 h-4 rounded-full cursor-pointer transition-transform ${
+                              regAvatarAccent === hex
+                                ? 'ring-2 ring-offset-1 ring-[#6E8B14] scale-110'
+                                : 'opacity-80 hover:opacity-100'
+                            }`}
+                            style={{ backgroundColor: hex }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-3">
                     <div>
                       <label
                         htmlFor="sitto-reg-nombre"
-                        className="block text-[11px] font-semibold text-stone-600 mb-1.5"
+                        className="block text-[11.5px] font-semibold text-[var(--studio-body)] mb-1"
                       >
                         Nombre y apellido
                       </label>
@@ -1093,27 +1552,29 @@ export function AuthOnboardingModal({
                     </div>
 
                     <div>
-                      <div className="flex items-center justify-between mb-1.5">
+                      <div className="flex items-center justify-between mb-1">
                         <label
                           htmlFor="sitto-reg-username"
-                          className="text-[11px] font-semibold text-stone-600"
+                          className="text-[11.5px] font-semibold text-[var(--studio-body)]"
                         >
                           Usuario único (@handle)
                         </label>
                         {usernameNormalizadoPreview.length >= 3 && (
                           <span
                             className={`text-[10.5px] font-semibold ${
-                              usernameDuplicado ? 'text-red-600' : 'text-[#5A7500]'
+                              usernameDuplicado
+                                ? 'text-[#B42318] dark:text-rose-300'
+                                : 'text-[#495F08] dark:text-[#CBE766]'
                             }`}
                           >
                             {usernameDuplicado
                               ? `@${usernameNormalizadoPreview} ya está en uso`
-                              : `Disponible: @${usernameNormalizadoPreview}`}
+                              : `@${usernameNormalizadoPreview}`}
                           </span>
                         )}
                       </div>
                       <div className="relative">
-                        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[13px] font-bold text-stone-400">
+                        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[13px] font-bold text-[var(--studio-muted)]">
                           @
                         </span>
                         <input
@@ -1126,21 +1587,21 @@ export function AuthOnboardingModal({
                             setRegUsername(e.target.value);
                           }}
                           placeholder="carlos.vega"
-                          className={`${INPUT_CLASS} pl-8`}
+                          className={`${INPUT_CLASS} pl-8 font-mono`}
                         />
                       </div>
                     </div>
 
                     <div>
-                      <div className="flex items-center justify-between mb-1.5">
+                      <div className="flex items-center justify-between mb-1">
                         <label
                           htmlFor="sitto-reg-email"
-                          className="text-[11px] font-semibold text-stone-600"
+                          className="text-[11.5px] font-semibold text-[var(--studio-body)]"
                         >
                           Correo electrónico
                         </label>
                         {emailDuplicado && (
-                          <span className="text-[10.5px] font-semibold text-red-600">
+                          <span className="text-[10.5px] font-semibold text-[#B42318] dark:text-rose-300">
                             Correo ya registrado
                           </span>
                         )}
@@ -1159,7 +1620,7 @@ export function AuthOnboardingModal({
                     <div>
                       <label
                         htmlFor="sitto-reg-password"
-                        className="block text-[11px] font-semibold text-stone-600 mb-1.5"
+                        className="block text-[11.5px] font-semibold text-[var(--studio-body)] mb-1"
                       >
                         Contraseña (mínimo 10 caracteres)
                       </label>
@@ -1181,7 +1642,7 @@ export function AuthOnboardingModal({
                               ? 'Ocultar contraseña'
                               : 'Mostrar contraseña'
                           }
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-stone-700 cursor-pointer"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer"
                         >
                           <EyeToggleIcon visible={mostrarRegPass} />
                         </button>
@@ -1189,22 +1650,36 @@ export function AuthOnboardingModal({
                     </div>
                   </div>
 
+                  <label className="flex items-start gap-2.5 text-[12px] text-[var(--studio-body)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={regMarketingConsent}
+                      onChange={(e) => setRegMarketingConsent(e.target.checked)}
+                      className="mt-0.5 rounded border-[var(--studio-border)] accent-[#6E8B14]"
+                    />
+                    <span>Acepto recibir comunicaciones y novedades de Sitto.</span>
+                  </label>
+
+                  <div className="px-3 py-2 rounded-[10px] bg-[var(--studio-rail)] border border-[var(--studio-border)] text-[11px] text-[var(--studio-muted)] leading-snug">
+                    Plan inicial <strong className="text-[var(--studio-ink)]">FREE</strong>: incluye acceso a Sitto Workspaces. Para operar Sitto ERP podrás activar un plan pago en Centro Sitto ID.
+                  </div>
+
                   <button
                     type="submit"
-                    className="w-full py-2.5 px-5 rounded-[12px] bg-[#668400] hover:bg-[#556E00] text-white text-[13px] font-semibold cursor-pointer transition-colors"
+                    className="w-full min-h-[42px] py-2.5 px-5 rounded-[11px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[13px] font-semibold cursor-pointer transition-colors"
                   >
-                    Continuar →
+                    Continuar
                   </button>
 
-                  <div className="pt-2 border-t border-[#EAE8E2] flex items-center justify-between gap-2 text-[12px]">
-                    <span className="text-stone-500">¿Ya tenés una cuenta?</span>
+                  <div className="pt-2 border-t border-[var(--studio-border)] flex items-center justify-between gap-2 text-[12px]">
+                    <span className="text-[var(--studio-muted)]">¿Ya tenés una cuenta?</span>
                     <button
                       type="button"
                       onClick={() => {
                         setTab('LOGIN');
                         setRegError(null);
                       }}
-                      className="font-semibold text-[#5A7500] hover:underline cursor-pointer"
+                      className="font-semibold text-[#495F08] dark:text-[#B4D927] hover:underline cursor-pointer"
                     >
                       Iniciar sesión →
                     </button>
@@ -1212,19 +1687,95 @@ export function AuthOnboardingModal({
                 </form>
               )}
 
-              {/* PASO 2: ¿CÓMO QUERÉS EMPEZAR EN SITTO? */}
+              {/* PASO 2: ¿CUÁL ES TU ROL? (ESTILO PLANE) */}
               {pasoWizard === 2 && (
                 <div className="space-y-4">
-                  {/* Resumen compacto de identidad verificada en Paso 1 */}
-                  <div className="px-3.5 py-2.5 rounded-[12px] bg-[#FAF9F6] border border-[#E4E2DD] flex items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <p className="text-[12px] font-semibold text-[var(--studio-muted)]">
+                      Seleccioná una opción
+                    </p>
+                    <div className="space-y-2">
+                      {ONBOARDING_ROLE_OPTIONS.map((roleOpt) => {
+                        const RoleIcon = roleOpt.icon;
+                        const selected = regDisplayTitle === roleOpt.id;
+                        return (
+                          <button
+                            key={roleOpt.id}
+                            type="button"
+                            onClick={() => {
+                              setRegDisplayTitle(roleOpt.id);
+                              if (!regEspecialidad.trim()) {
+                                setRegEspecialidad(roleOpt.label);
+                              }
+                            }}
+                            className={`w-full px-3.5 py-2.5 rounded-[11px] border flex items-center gap-3 text-left cursor-pointer transition-colors ${
+                              selected
+                                ? 'border-[#6E8B14] bg-[var(--studio-elevated)]'
+                                : 'border-[var(--studio-border)] bg-[var(--studio-canvas)] hover:border-[var(--studio-muted)]'
+                            }`}
+                          >
+                            <span
+                              className={`w-4 h-4 rounded-[4px] border flex items-center justify-center shrink-0 ${
+                                selected
+                                  ? 'bg-[#6E8B14] border-[#6E8B14] text-white'
+                                  : 'border-[var(--studio-border)] bg-[var(--studio-surface)]'
+                              }`}
+                            >
+                              {selected && <Check className="w-3 h-3" aria-hidden="true" />}
+                            </span>
+                            <RoleIcon className="w-4 h-4 text-[var(--studio-muted)] shrink-0" aria-hidden="true" />
+                            <span className="text-[13px] font-medium text-[var(--studio-ink)]">
+                              {roleOpt.label}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={!regDisplayTitle}
+                      onClick={() => setPasoWizard(3)}
+                      className="w-full min-h-[42px] py-2.5 px-4 rounded-[11px] bg-[#6E8B14] hover:bg-[#556D10] disabled:opacity-45 text-white text-[13px] font-semibold cursor-pointer transition-colors"
+                    >
+                      Continuar
+                    </button>
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setPasoWizard(1)}
+                        className="text-[12px] font-semibold text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer py-1.5"
+                      >
+                        ← Atrás
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPasoWizard(3)}
+                        className="text-[12px] font-semibold text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer py-1.5"
+                      >
+                        Omitir
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* PASO 3: ¿CÓMO EMPEZÁS EN SITTO? */}
+              {pasoWizard === 3 && (
+                <div className="space-y-4">
+                  <div className="px-3.5 py-2.5 rounded-[11px] bg-[var(--studio-rail)] border border-[var(--studio-border)] flex items-center justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="text-[12px] font-bold text-stone-900 truncate">
+                      <p className="text-[12px] font-bold text-[var(--studio-ink)] truncate">
                         {regNombre} ·{' '}
-                        <span className="text-[#5A7500]">
+                        <span className="font-mono text-[#495F08] dark:text-[#CBE766]">
                           @{usernameNormalizadoPreview}
                         </span>
                       </p>
-                      <p className="text-[11px] text-stone-500 truncate">{regEmail}</p>
+                      <p className="text-[11px] text-[var(--studio-muted)] truncate">
+                        {regEmail}{regDisplayTitle ? ` · ${regDisplayTitle}` : ''}
+                      </p>
                     </div>
                     <button
                       type="button"
@@ -1232,339 +1783,19 @@ export function AuthOnboardingModal({
                         setRegError(null);
                         setPasoWizard(1);
                       }}
-                      className="text-[11.5px] font-semibold text-stone-600 hover:text-stone-900 underline shrink-0 cursor-pointer"
+                      className="text-[11.5px] font-semibold text-[var(--studio-body)] hover:text-[var(--studio-ink)] underline shrink-0 cursor-pointer"
                     >
-                      Editar datos
+                      Editar
                     </button>
                   </div>
 
                   <div className="space-y-2.5">
-                    {/* OPCIÓN A: UNIRME CON INVITACIÓN */}
+                    {/* OPCIÓN A: CUENTA PERSONAL FREE WORKSPACES */}
                     <div
-                      className={`rounded-[15px] border transition-colors ${
-                        modoOnboarding === 'INVITACION'
-                          ? 'border-[#668400] bg-[#FAFDF2]'
-                          : 'border-[#E4E2DD] bg-white'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setModoOnboarding('INVITACION');
-                          setRegError(null);
-                        }}
-                        className="w-full p-3.5 text-left flex items-start justify-between gap-3 cursor-pointer"
-                      >
-                        <div>
-                          <p className="text-[13px] font-bold text-stone-900">
-                            Tengo un código de invitación
-                          </p>
-                          <p className="text-[11.5px] text-stone-500 mt-0.5">
-                            Unite directo a una empresa o equipo existente en Sitto.
-                          </p>
-                        </div>
-                        <span
-                          className={`mt-0.5 w-4 h-4 rounded-full border-2 shrink-0 ${
-                            modoOnboarding === 'INVITACION'
-                              ? 'border-[#668400] bg-[#668400] ring-2 ring-[#EEF5D3]'
-                              : 'border-stone-300'
-                          }`}
-                        />
-                      </button>
-
-                      {modoOnboarding === 'INVITACION' && (
-                        <div className="px-3.5 pb-3.5 pt-1 space-y-3 border-t border-[#EAE8E2]/80">
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-                            <div>
-                              <label className="block text-[11px] font-semibold text-stone-600 mb-1">
-                                Código de invitación
-                              </label>
-                              <input
-                                type="text"
-                                value={regCodigoInvitacion}
-                                onChange={(e) => setRegCodigoInvitacion(e.target.value)}
-                                placeholder="Ej. SITTO-A1B2C3D4"
-                                className={INPUT_CLASS}
-                              />
-                            </div>
-                            <div>
-                              <label className="block text-[11px] font-semibold text-stone-600 mb-1">
-                                Cargo o especialidad (opcional)
-                              </label>
-                              <input
-                                type="text"
-                                value={regEspecialidad}
-                                onChange={(e) => setRegEspecialidad(e.target.value)}
-                                placeholder="Ej. Diseño UX, Backend"
-                                className={INPUT_CLASS}
-                              />
-                            </div>
-                          </div>
-
-                          {invitacionDetectada ? (
-                            <div className="px-3 py-2 rounded-[10px] bg-[#EEF5D3] border border-[#D8E99D] text-[12px] text-[#3E5200]">
-                              Invitación activa para{' '}
-                              <strong>{invitacionDetectada.empresaNombre}</strong> ·{' '}
-                              <strong>{invitacionDetectada.equipoNombre}</strong>
-                            </div>
-                          ) : regCodigoInvitacion.trim().length > 0 ? (
-                            <div className="px-3 py-2 rounded-[10px] bg-amber-50 border border-amber-200 text-[11.5px] text-amber-800">
-                              Código no detectado entre las invitaciones activas de este navegador.
-                            </div>
-                          ) : null}
-
-                          <div className="flex items-center justify-between gap-2 pt-1">
-                            <button
-                              type="button"
-                              onClick={() => setPasoWizard(1)}
-                              className="px-3.5 py-2 rounded-[10px] border border-[#E4E2DD] bg-white text-[12px] font-semibold text-stone-700 hover:bg-stone-50 cursor-pointer"
-                            >
-                              ← Atrás
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleFinalizarCuentaPersonal(true)}
-                              className="px-4 py-2.5 rounded-[11px] bg-[#668400] hover:bg-[#556E00] text-white text-[12.5px] font-semibold cursor-pointer"
-                            >
-                              Crear cuenta y unirme →
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* OPCIÓN B: CREAR EMPRESA O EQUIPO */}
-                    <div
-                      className={`rounded-[15px] border transition-colors ${
-                        modoOnboarding === 'CREAR_ESPACIO'
-                          ? 'border-[#668400] bg-[#FAFDF2]'
-                          : 'border-[#E4E2DD] bg-white'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setModoOnboarding('CREAR_ESPACIO');
-                          setRegError(null);
-                        }}
-                        className="w-full p-3.5 text-left flex items-start justify-between gap-3 cursor-pointer"
-                      >
-                        <div>
-                          <p className="text-[13px] font-bold text-stone-900">
-                            Crear mi empresa o equipo
-                          </p>
-                          <p className="text-[11.5px] text-stone-500 mt-0.5">
-                            Iniciá una organización nueva y configurá tu primer espacio de trabajo.
-                          </p>
-                        </div>
-                        <span
-                          className={`mt-0.5 w-4 h-4 rounded-full border-2 shrink-0 ${
-                            modoOnboarding === 'CREAR_ESPACIO'
-                              ? 'border-[#668400] bg-[#668400] ring-2 ring-[#EEF5D3]'
-                              : 'border-stone-300'
-                          }`}
-                        />
-                      </button>
-
-                      {modoOnboarding === 'CREAR_ESPACIO' && (
-                        <div className="px-3.5 pb-3.5 pt-2 space-y-3.5 border-t border-[#EAE8E2]/80">
-                          <div>
-                            <label className="block text-[11px] font-semibold text-stone-600 mb-1.5">
-                              Tu rol en esta organización
-                            </label>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                              {(
-                                [
-                                  {
-                                    rol: 'LIDER_EQUIPO' as const,
-                                    titulo: 'Líder de Equipo',
-                                    desc: 'Crea sesiones, tareas, objetivos y coordina personas.',
-                                  },
-                                  {
-                                    rol: 'ADMIN_CORP' as const,
-                                    titulo: 'Administrador Corp.',
-                                    desc: 'Gobernanza multi-equipo, presupuestos y BI ejecutivo.',
-                                  },
-                                ] as const
-                              ).map((item) => {
-                                const activo = regRolCreador === item.rol;
-                                return (
-                                  <button
-                                    key={item.rol}
-                                    type="button"
-                                    onClick={() => setRegRolCreador(item.rol)}
-                                    className={`p-2.5 rounded-[11px] border text-left cursor-pointer transition-colors ${
-                                      activo
-                                        ? 'border-[#668400] bg-white ring-1 ring-[#668400]'
-                                        : 'border-[#E4E2DD] bg-white hover:bg-[#FAF9F6]'
-                                    }`}
-                                  >
-                                    <p className="text-[12px] font-bold text-stone-900">
-                                      {item.titulo}
-                                    </p>
-                                    <p className="text-[10.5px] text-stone-500 mt-0.5 leading-snug">
-                                      {item.desc}
-                                    </p>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <div>
-                              <label className="block text-[11px] font-semibold text-stone-600 mb-1">
-                                Empresa u organización
-                              </label>
-                              <input
-                                type="text"
-                                value={organizacionNombre}
-                                onChange={(e) => setOrganizacionNombre(e.target.value)}
-                                placeholder="Ej. Estudio Norte S.A."
-                                className={INPUT_CLASS}
-                              />
-                            </div>
-                            <div>
-                              <label className="block text-[11px] font-semibold text-stone-600 mb-1">
-                                Primer equipo
-                              </label>
-                              <input
-                                type="text"
-                                value={nombreEquipo}
-                                onChange={(e) => setNombreEquipo(e.target.value)}
-                                placeholder="Ej. Producto Core"
-                                className={INPUT_CLASS}
-                              />
-                            </div>
-                          </div>
-
-                          {/* Ajustes avanzados colapsados para evitar sobrecarga */}
-                          <div>
-                            <button
-                              type="button"
-                              onClick={() => setMostrarAjustesAvanzados((v) => !v)}
-                              className="text-[11.5px] font-semibold text-[#5A7500] hover:underline cursor-pointer"
-                            >
-                              {mostrarAjustesAvanzados
-                                ? 'Ocultar configuración semanal y presupuesto'
-                                : 'Personalizar días de trabajo, horario y presupuesto (opcional)'}
-                            </button>
-
-                            {mostrarAjustesAvanzados && (
-                              <div className="mt-2.5 p-3.5 rounded-[13px] bg-white border border-[#E4E2DD] space-y-3">
-                                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                                  {DIAS_LABORALES.map((d) => (
-                                    <div key={d}>
-                                      <label className="block text-[10px] font-bold text-stone-500 uppercase mb-1">
-                                        {d}
-                                      </label>
-                                      <div className="relative">
-                                        <select
-                                          value={matrizCustom[d]}
-                                          onChange={(e) =>
-                                            setMatrizCustom((prev) => ({
-                                              ...prev,
-                                              [d]: e.target.value as ModalidadUbicacion,
-                                            }))
-                                          }
-                                          className="w-full appearance-none pl-2.5 pr-7 py-1.5 rounded-[8px] bg-white border border-[#DEDBD4] text-[11px] font-semibold text-stone-800 cursor-pointer"
-                                        >
-                                          {ORDEN_ZONAS.map((z) => (
-                                            <option key={z} value={z}>
-                                              {ZONAS[z].corto}
-                                            </option>
-                                          ))}
-                                        </select>
-                                        <SelectChevron />
-                                      </div>
-                                    </div>
-                                  ))}
-                                </div>
-
-                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                                  <div>
-                                    <label className="block text-[10.5px] font-semibold text-stone-600 mb-1">
-                                      Horario núcleo
-                                    </label>
-                                    <input
-                                      type="text"
-                                      value={horarioPersonalizado}
-                                      onChange={(e) =>
-                                        setHorarioPersonalizado(e.target.value)
-                                      }
-                                      className={INPUT_CLASS}
-                                    />
-                                  </div>
-                                  <div>
-                                    <label className="block text-[10.5px] font-semibold text-stone-600 mb-1">
-                                      Días presenciales / sem
-                                    </label>
-                                    <input
-                                      type="number"
-                                      min={0}
-                                      max={5}
-                                      value={diasMinimosPresenciales}
-                                      onChange={(e) =>
-                                        setDiasMinimosPresenciales(Number(e.target.value))
-                                      }
-                                      className={INPUT_CLASS}
-                                    />
-                                  </div>
-                                  <div>
-                                    <label className="block text-[10.5px] font-semibold text-stone-600 mb-1">
-                                      Presupuesto sesión (Gs.)
-                                    </label>
-                                    <input
-                                      type="number"
-                                      min={0}
-                                      step={50000}
-                                      value={presupuestoSugerido}
-                                      onChange={(e) =>
-                                        setPresupuestoSugerido(Number(e.target.value))
-                                      }
-                                      className={INPUT_CLASS}
-                                    />
-                                  </div>
-                                </div>
-                              </div>
-                            )}
-                          </div>
-
-                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                            <button
-                              type="button"
-                              onClick={() => setPasoWizard(1)}
-                              className="px-3.5 py-2 rounded-[10px] border border-[#E4E2DD] bg-white text-[12px] font-semibold text-stone-700 hover:bg-stone-50 cursor-pointer"
-                            >
-                              ← Atrás
-                            </button>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={handleFinalizarRegistroEquipo}
-                                className="px-3.5 py-2 rounded-[10px] border border-[#D8E99D] bg-white text-[#4C6400] text-[12px] font-semibold hover:bg-[#FAFDF2] cursor-pointer"
-                              >
-                                Crear espacio ahora
-                              </button>
-                              <button
-                                type="button"
-                                onClick={handlePaso2ASumarMiembros}
-                                className="px-4 py-2.5 rounded-[11px] bg-[#668400] hover:bg-[#556E00] text-white text-[12.5px] font-semibold cursor-pointer"
-                              >
-                                Sumar miembros (opcional) →
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* OPCIÓN C: SOLO CUENTA PERSONAL */}
-                    <div
-                      className={`rounded-[15px] border transition-colors ${
+                      className={`rounded-[13px] border transition-colors ${
                         modoOnboarding === 'CUENTA_SOLA'
-                          ? 'border-[#668400] bg-[#FAFDF2]'
-                          : 'border-[#E4E2DD] bg-white'
+                          ? 'border-[#6E8B14] bg-[var(--studio-elevated)]'
+                          : 'border-[var(--studio-border)] bg-[var(--studio-canvas)]'
                       }`}
                     >
                       <button
@@ -1576,28 +1807,28 @@ export function AuthOnboardingModal({
                         className="w-full p-3.5 text-left flex items-start justify-between gap-3 cursor-pointer"
                       >
                         <div>
-                          <p className="text-[13px] font-bold text-stone-900">
-                            Solo crear mi cuenta personal
+                          <p className="text-[13px] font-bold text-[var(--studio-ink)]">
+                            Empezar en Sitto Workspaces (Plan FREE)
                           </p>
-                          <p className="text-[11.5px] text-stone-500 mt-0.5">
-                            Activá tu perfil @{usernameNormalizadoPreview || 'usuario'} para que tu líder te sume luego.
+                          <p className="text-[11.5px] text-[var(--studio-muted)] mt-0.5">
+                            Activá tu perfil @{usernameNormalizadoPreview || 'usuario'} con tu espacio personal gratuito para proyectos y tareas.
                           </p>
                         </div>
                         <span
                           className={`mt-0.5 w-4 h-4 rounded-full border-2 shrink-0 ${
                             modoOnboarding === 'CUENTA_SOLA'
-                              ? 'border-[#668400] bg-[#668400] ring-2 ring-[#EEF5D3]'
-                              : 'border-stone-300'
+                              ? 'border-[#6E8B14] bg-[#6E8B14]'
+                              : 'border-[var(--studio-border)]'
                           }`}
                         />
                       </button>
 
                       {modoOnboarding === 'CUENTA_SOLA' && (
-                        <div className="px-3.5 pb-3.5 pt-2 space-y-3 border-t border-[#EAE8E2]/80">
+                        <div className="px-3.5 pb-3.5 pt-2 space-y-3 border-t border-[var(--studio-border)]">
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
-                              <label className="block text-[11px] font-semibold text-stone-600 mb-1">
-                                Cargo o especialidad (opcional)
+                              <label className="block text-[11px] font-semibold text-[var(--studio-body)] mb-1">
+                                Especialidad (opcional)
                               </label>
                               <input
                                 type="text"
@@ -1608,7 +1839,7 @@ export function AuthOnboardingModal({
                               />
                             </div>
                             <div>
-                              <label className="block text-[11px] font-semibold text-stone-600 mb-1">
+                              <label className="block text-[11px] font-semibold text-[var(--studio-body)] mb-1">
                                 Modalidad habitual
                               </label>
                               <div className="relative">
@@ -1635,18 +1866,337 @@ export function AuthOnboardingModal({
                           <div className="flex items-center justify-between gap-2 pt-1">
                             <button
                               type="button"
-                              onClick={() => setPasoWizard(1)}
-                              className="px-3.5 py-2 rounded-[10px] border border-[#E4E2DD] bg-white text-[12px] font-semibold text-stone-700 hover:bg-stone-50 cursor-pointer"
+                              onClick={() => setPasoWizard(2)}
+                              className="px-3.5 py-2 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[12px] font-semibold text-[var(--studio-body)] cursor-pointer"
                             >
                               ← Atrás
                             </button>
                             <button
                               type="button"
                               onClick={() => handleFinalizarCuentaPersonal(false)}
-                              className="px-4 py-2.5 rounded-[11px] bg-[#668400] hover:bg-[#556E00] text-white text-[12.5px] font-semibold cursor-pointer"
+                              className="px-4 py-2.5 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12.5px] font-semibold cursor-pointer"
                             >
-                              Crear mi cuenta personal →
+                              Crear cuenta gratuita →
                             </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* OPCIÓN B: UNIRME CON INVITACIÓN */}
+                    <div
+                      className={`rounded-[13px] border transition-colors ${
+                        modoOnboarding === 'INVITACION'
+                          ? 'border-[#6E8B14] bg-[var(--studio-elevated)]'
+                          : 'border-[var(--studio-border)] bg-[var(--studio-canvas)]'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setModoOnboarding('INVITACION');
+                          setRegError(null);
+                        }}
+                        className="w-full p-3.5 text-left flex items-start justify-between gap-3 cursor-pointer"
+                      >
+                        <div>
+                          <p className="text-[13px] font-bold text-[var(--studio-ink)]">
+                            Tengo un código de invitación
+                          </p>
+                          <p className="text-[11.5px] text-[var(--studio-muted)] mt-0.5">
+                            Unite directo a una organización, equipo o proyecto existente.
+                          </p>
+                        </div>
+                        <span
+                          className={`mt-0.5 w-4 h-4 rounded-full border-2 shrink-0 ${
+                            modoOnboarding === 'INVITACION'
+                              ? 'border-[#6E8B14] bg-[#6E8B14]'
+                              : 'border-[var(--studio-border)]'
+                          }`}
+                        />
+                      </button>
+
+                      {modoOnboarding === 'INVITACION' && (
+                        <div className="px-3.5 pb-3.5 pt-2 space-y-3 border-t border-[var(--studio-border)]">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                              <label className="block text-[11px] font-semibold text-[var(--studio-body)] mb-1">
+                                Código de invitación
+                              </label>
+                              <input
+                                type="text"
+                                value={regCodigoInvitacion}
+                                onChange={(e) => setRegCodigoInvitacion(e.target.value)}
+                                placeholder="Ej. INV-... o PRJ-..."
+                                className={`${INPUT_CLASS} font-mono`}
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-semibold text-[var(--studio-body)] mb-1">
+                                Cargo o especialidad
+                              </label>
+                              <input
+                                type="text"
+                                value={regEspecialidad}
+                                onChange={(e) => setRegEspecialidad(e.target.value)}
+                                placeholder="Ej. Diseño UX, Backend"
+                                className={INPUT_CLASS}
+                              />
+                            </div>
+                          </div>
+
+                          {invitacionDetectada ? (
+                            <div className="px-3 py-2 rounded-[10px] bg-[#B4D927]/15 border border-[#6E8B14]/40 text-[12px] text-[#495F08] dark:text-[#CBE766]">
+                              Invitación activa para{' '}
+                              <strong>{invitacionDetectada.empresaNombre}</strong> ·{' '}
+                              <strong>{invitacionDetectada.equipoNombre}</strong>
+                            </div>
+                          ) : regCodigoInvitacion.trim().length > 0 ? (
+                            <div className="px-3 py-2 rounded-[10px] bg-[var(--studio-surface)] border border-[var(--studio-border)] text-[11.5px] text-[var(--studio-muted)]">
+                              El token será validado directamente contra el servidor Sitto ID al completar el registro.
+                            </div>
+                          ) : null}
+
+                          <div className="flex items-center justify-between gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => setPasoWizard(2)}
+                              className="px-3.5 py-2 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[12px] font-semibold text-[var(--studio-body)] cursor-pointer"
+                            >
+                              ← Atrás
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleFinalizarCuentaPersonal(true)}
+                              className="px-4 py-2.5 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12.5px] font-semibold cursor-pointer"
+                            >
+                              Crear cuenta y unirme →
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* OPCIÓN C: CREAR ORGANIZACIÓN O EQUIPO */}
+                    <div
+                      className={`rounded-[13px] border transition-colors ${
+                        modoOnboarding === 'CREAR_ESPACIO'
+                          ? 'border-[#6E8B14] bg-[var(--studio-elevated)]'
+                          : 'border-[var(--studio-border)] bg-[var(--studio-canvas)]'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setModoOnboarding('CREAR_ESPACIO');
+                          setRegError(null);
+                        }}
+                        className="w-full p-3.5 text-left flex items-start justify-between gap-3 cursor-pointer"
+                      >
+                        <div>
+                          <p className="text-[13px] font-bold text-[var(--studio-ink)]">
+                            Crear mi organización o equipo
+                          </p>
+                          <p className="text-[11.5px] text-[var(--studio-muted)] mt-0.5">
+                            Iniciá una organización nueva y configurá tu primer espacio de trabajo.
+                          </p>
+                        </div>
+                        <span
+                          className={`mt-0.5 w-4 h-4 rounded-full border-2 shrink-0 ${
+                            modoOnboarding === 'CREAR_ESPACIO'
+                              ? 'border-[#6E8B14] bg-[#6E8B14]'
+                              : 'border-[var(--studio-border)]'
+                          }`}
+                        />
+                      </button>
+
+                      {modoOnboarding === 'CREAR_ESPACIO' && (
+                        <div className="px-3.5 pb-3.5 pt-2 space-y-3.5 border-t border-[var(--studio-border)]">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-[var(--studio-body)] mb-1.5">
+                              Tu rol organizacional
+                            </label>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              {(
+                                [
+                                  {
+                                    rol: 'LIDER_EQUIPO' as const,
+                                    titulo: 'Líder de Equipo',
+                                    desc: 'Crea proyectos, tareas y coordina personas.',
+                                  },
+                                  {
+                                    rol: 'ADMIN_CORP' as const,
+                                    titulo: 'Administrador Corp.',
+                                    desc: 'Gobernanza multi-equipo, permisos y accesos.',
+                                  },
+                                ] as const
+                              ).map((item) => {
+                                const activo = regRolCreador === item.rol;
+                                return (
+                                  <button
+                                    key={item.rol}
+                                    type="button"
+                                    onClick={() => setRegRolCreador(item.rol)}
+                                    className={`p-2.5 rounded-[10px] border text-left cursor-pointer transition-colors ${
+                                      activo
+                                        ? 'border-[#6E8B14] bg-[var(--studio-surface)] ring-1 ring-[#6E8B14]'
+                                        : 'border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[var(--studio-muted)]'
+                                    }`}
+                                  >
+                                    <p className="text-[12px] font-bold text-[var(--studio-ink)]">
+                                      {item.titulo}
+                                    </p>
+                                    <p className="text-[10.5px] text-[var(--studio-muted)] mt-0.5 leading-snug">
+                                      {item.desc}
+                                    </p>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                              <label className="block text-[11px] font-semibold text-[var(--studio-body)] mb-1">
+                                Empresa u organización
+                              </label>
+                              <input
+                                type="text"
+                                value={organizacionNombre}
+                                onChange={(e) => setOrganizacionNombre(e.target.value)}
+                                placeholder="Ej. Estudio Norte S.A."
+                                className={INPUT_CLASS}
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-semibold text-[var(--studio-body)] mb-1">
+                                Primer equipo
+                              </label>
+                              <input
+                                type="text"
+                                value={nombreEquipo}
+                                onChange={(e) => setNombreEquipo(e.target.value)}
+                                placeholder="Ej. Producto Core"
+                                className={INPUT_CLASS}
+                              />
+                            </div>
+                          </div>
+
+                          <div>
+                            <button
+                              type="button"
+                              onClick={() => setMostrarAjustesAvanzados((v) => !v)}
+                              className="text-[11.5px] font-semibold text-[#495F08] dark:text-[#B4D927] hover:underline cursor-pointer"
+                            >
+                              {mostrarAjustesAvanzados
+                                ? 'Ocultar configuración semanal'
+                                : 'Personalizar días y horario de trabajo (opcional)'}
+                            </button>
+
+                            {mostrarAjustesAvanzados && (
+                              <div className="mt-2.5 p-3 rounded-[11px] bg-[var(--studio-surface)] border border-[var(--studio-border)] space-y-3">
+                                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                                  {DIAS_LABORALES.map((d) => (
+                                    <div key={d}>
+                                      <label className="block text-[10px] font-bold text-[var(--studio-muted)] uppercase mb-1">
+                                        {d}
+                                      </label>
+                                      <div className="relative">
+                                        <select
+                                          value={matrizCustom[d]}
+                                          onChange={(e) =>
+                                            setMatrizCustom((prev) => ({
+                                              ...prev,
+                                              [d]: e.target.value as ModalidadUbicacion,
+                                            }))
+                                          }
+                                          className="w-full appearance-none pl-2.5 pr-7 py-1.5 rounded-[8px] bg-[var(--studio-canvas)] border border-[var(--studio-border)] text-[11px] font-semibold text-[var(--studio-ink)] cursor-pointer"
+                                        >
+                                          {ORDEN_ZONAS.map((z) => (
+                                            <option key={z} value={z}>
+                                              {ZONAS[z].corto}
+                                            </option>
+                                          ))}
+                                        </select>
+                                        <SelectChevron />
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                                  <div>
+                                    <label className="block text-[10.5px] font-semibold text-[var(--studio-body)] mb-1">
+                                      Horario núcleo
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={horarioPersonalizado}
+                                      onChange={(e) =>
+                                        setHorarioPersonalizado(e.target.value)
+                                      }
+                                      className={INPUT_CLASS}
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-[10.5px] font-semibold text-[var(--studio-body)] mb-1">
+                                      Días presenciales
+                                    </label>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      max={5}
+                                      value={diasMinimosPresenciales}
+                                      onChange={(e) =>
+                                        setDiasMinimosPresenciales(Number(e.target.value))
+                                      }
+                                      className={INPUT_CLASS}
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-[10.5px] font-semibold text-[var(--studio-body)] mb-1">
+                                      Presupuesto (Gs.)
+                                    </label>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      step={50000}
+                                      value={presupuestoSugerido}
+                                      onChange={(e) =>
+                                        setPresupuestoSugerido(Number(e.target.value))
+                                      }
+                                      className={INPUT_CLASS}
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => setPasoWizard(2)}
+                              className="px-3.5 py-2 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[12px] font-semibold text-[var(--studio-body)] cursor-pointer"
+                            >
+                              ← Atrás
+                            </button>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={handleFinalizarRegistroEquipo}
+                                className="px-3.5 py-2 rounded-[10px] border border-[#6E8B14]/45 bg-[var(--studio-surface)] text-[#495F08] dark:text-[#CBE766] text-[12px] font-semibold cursor-pointer"
+                              >
+                                Crear espacio ahora
+                              </button>
+                              <button
+                                type="button"
+                                onClick={handlePaso3ASumarMiembros}
+                                className="px-4 py-2 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12.5px] font-semibold cursor-pointer"
+                              >
+                                Miembros (opcional) →
+                              </button>
+                            </div>
                           </div>
                         </div>
                       )}
@@ -1655,28 +2205,27 @@ export function AuthOnboardingModal({
                 </div>
               )}
 
-              {/* PASO 3: SUMAR INTEGRANTES (SOLO AL CREAR ESPACIO, OPCIONAL) */}
-              {pasoWizard === 3 && modoOnboarding === 'CREAR_ESPACIO' && (
+              {/* PASO 4: SUMAR INTEGRANTES (SOLO AL CREAR ESPACIO, OPCIONAL) */}
+              {pasoWizard === 4 && modoOnboarding === 'CREAR_ESPACIO' && (
                 <div className="space-y-4">
-                  <div className="px-4 py-3 rounded-[13px] bg-[#FAF9F6] border border-[#E4E2DD] flex flex-wrap items-center justify-between gap-2">
+                  <div className="px-4 py-3 rounded-[12px] bg-[var(--studio-rail)] border border-[var(--studio-border)] flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <p className="text-[12.5px] font-bold text-stone-900">
+                      <p className="text-[12.5px] font-bold text-[var(--studio-ink)]">
                         {organizacionNombre} · {nombreEquipo}
                       </p>
-                      <p className="text-[11px] text-stone-500">
+                      <p className="text-[11px] text-[var(--studio-muted)]">
                         {ETIQUETA_ROL[regRolCreador]}
                       </p>
                     </div>
-                    <span className="text-[10.5px] font-semibold px-2.5 py-1 rounded-full bg-[#EEF5D3] text-[#4C6400]">
+                    <span className="text-[10.5px] font-semibold px-2.5 py-1 rounded-full bg-[#B4D927]/15 border border-[#6E8B14]/35 text-[#495F08] dark:text-[#CBE766]">
                       Paso opcional
                     </span>
                   </div>
 
-                  {/* Buscador compacto por @usuario / correo */}
-                  <div className="p-3.5 rounded-[15px] border border-[#E4E2DD] bg-white space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-                      <div className="sm:col-span-6">
-                        <label className="block text-[11px] font-semibold text-stone-600 mb-1">
+                  <div className="p-3.5 rounded-[13px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] space-y-3">
+                    <div className="space-y-2.5">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[var(--studio-body)] mb-1">
                           Buscar cuenta registrada (@usuario o correo)
                         </label>
                         <input
@@ -1688,33 +2237,33 @@ export function AuthOnboardingModal({
                         />
                       </div>
 
-                      <div className="sm:col-span-4">
-                        <label className="block text-[11px] font-semibold text-stone-600 mb-1">
-                          Modalidad inicial
-                        </label>
-                        <div className="relative">
-                          <select
-                            value={mZona}
-                            onChange={(e) =>
-                              setMZona(e.target.value as ModalidadUbicacion)
-                            }
-                            className={SELECT_CLASS}
-                          >
-                            {ORDEN_ZONAS.map((z) => (
-                              <option key={z} value={z}>
-                                {ZONAS[z].nombre}
-                              </option>
-                            ))}
-                          </select>
-                          <SelectChevron />
+                      <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2 items-end">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-[var(--studio-body)] mb-1">
+                            Modalidad inicial
+                          </label>
+                          <div className="relative">
+                            <select
+                              value={mZona}
+                              onChange={(e) =>
+                                setMZona(e.target.value as ModalidadUbicacion)
+                              }
+                              className={SELECT_CLASS}
+                            >
+                              {ORDEN_ZONAS.map((z) => (
+                                <option key={z} value={z}>
+                                  {ZONAS[z].nombre}
+                                </option>
+                              ))}
+                            </select>
+                            <SelectChevron />
+                          </div>
                         </div>
-                      </div>
 
-                      <div className="sm:col-span-2">
                         <button
                           type="button"
                           onClick={handleSumarMiembroRegistrado}
-                          className="w-full py-2.5 px-3 rounded-[11px] bg-stone-900 hover:bg-stone-800 text-white text-[12px] font-semibold cursor-pointer transition-colors"
+                          className="min-h-[40px] py-2 px-3.5 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[var(--studio-ink)] text-[12px] font-semibold cursor-pointer transition-colors"
                         >
                           + Añadir
                         </button>
@@ -1725,8 +2274,8 @@ export function AuthOnboardingModal({
                       <div
                         className={`px-3 py-2 rounded-[10px] text-[12px] ${
                           cuentaCoincidentePaso3
-                            ? 'bg-[#EEF5D3] text-[#3E5200] border border-[#D8E99D]'
-                            : 'bg-[#FAF9F6] text-stone-500 border border-[#E4E2DD]'
+                            ? 'bg-[#B4D927]/15 text-[#495F08] dark:text-[#CBE766] border border-[#6E8B14]/40'
+                            : 'bg-[var(--studio-elevated)] text-[var(--studio-muted)] border border-[var(--studio-border)]'
                         }`}
                       >
                         {cuentaCoincidentePaso3 ? (
@@ -1745,22 +2294,21 @@ export function AuthOnboardingModal({
                     )}
                   </div>
 
-                  {/* Lista compacta del equipo */}
                   <div className="space-y-2">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
+                    <p className="text-[11px] font-semibold text-[var(--studio-muted)]">
                       Integrantes iniciales ({miembrosDraft.length + 1})
                     </p>
                     <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-                      <div className="flex items-center justify-between gap-3 p-2.5 rounded-[11px] bg-[#EEF5D3] border border-[#D8E99D]">
+                      <div className="flex items-center justify-between gap-3 p-2.5 rounded-[10px] bg-[#B4D927]/15 border border-[#6E8B14]/40">
                         <div className="min-w-0">
-                          <p className="text-[12.5px] font-bold text-stone-900 truncate">
+                          <p className="text-[12.5px] font-bold text-[var(--studio-ink)] truncate">
                             {regNombre} · @{usernameNormalizadoPreview}
                           </p>
-                          <p className="text-[11px] text-stone-600">
+                          <p className="text-[11px] text-[var(--studio-body)]">
                             {ETIQUETA_ROL[regRolCreador]}
                           </p>
                         </div>
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white border border-[#D8E99D] text-[#4C6400] shrink-0">
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--studio-surface)] border border-[var(--studio-border)] text-[#495F08] dark:text-[#CBE766] shrink-0">
                           Titular
                         </span>
                       </div>
@@ -1768,16 +2316,16 @@ export function AuthOnboardingModal({
                       {miembrosDraft.map((m, idx) => (
                         <div
                           key={m.idUsuario}
-                          className="flex items-center justify-between gap-3 p-2.5 rounded-[11px] bg-[#FAF9F6] border border-[#E4E2DD]"
+                          className="flex items-center justify-between gap-3 p-2.5 rounded-[10px] bg-[var(--studio-canvas)] border border-[var(--studio-border)]"
                         >
                           <div className="min-w-0">
-                            <p className="text-[12.5px] font-bold text-stone-900 truncate">
+                            <p className="text-[12.5px] font-bold text-[var(--studio-ink)] truncate">
                               {m.nombre}{' '}
-                              <span className="text-stone-500 font-normal">
+                              <span className="text-[var(--studio-muted)] font-normal">
                                 (@{m.username})
                               </span>
                             </p>
-                            <p className="text-[11px] text-stone-500 truncate">
+                            <p className="text-[11px] text-[var(--studio-muted)] truncate">
                               {ZONAS[m.zonaActual ?? 'COWORKING'].corto} ·{' '}
                               {m.horarioHabitual}
                             </p>
@@ -1789,7 +2337,7 @@ export function AuthOnboardingModal({
                                 prev.filter((_, i) => i !== idx)
                               )
                             }
-                            className="text-[11px] font-semibold text-red-600 hover:underline cursor-pointer shrink-0"
+                            className="text-[11px] font-semibold text-[#B42318] dark:text-rose-300 hover:underline cursor-pointer shrink-0"
                           >
                             Quitar
                           </button>
@@ -1798,8 +2346,8 @@ export function AuthOnboardingModal({
                     </div>
                   </div>
 
-                  <div className="px-3 py-2.5 rounded-[11px] bg-stone-50 border border-[#E4E2DD] flex items-center gap-2 text-[11px] text-stone-600">
-                    <SittoIcon name="link" className="w-3.5 h-3.5 text-stone-500 shrink-0" />
+                  <div className="px-3 py-2.5 rounded-[10px] bg-[var(--studio-rail)] border border-[var(--studio-border)] flex items-center gap-2 text-[11px] text-[var(--studio-muted)]">
+                    <SittoIcon name="link" className="w-3.5 h-3.5 shrink-0" />
                     <span>
                       Al ingresar tendrás disponible un enlace de invitación para sumar más personas en cualquier momento.
                     </span>
@@ -1808,8 +2356,8 @@ export function AuthOnboardingModal({
                   <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                     <button
                       type="button"
-                      onClick={() => setPasoWizard(2)}
-                      className="px-4 py-2 rounded-[11px] border border-[#E4E2DD] text-[12px] font-semibold text-stone-700 hover:bg-stone-50 cursor-pointer"
+                      onClick={() => setPasoWizard(3)}
+                      className="px-4 py-2 rounded-[10px] border border-[var(--studio-border)] text-[12px] font-semibold text-[var(--studio-body)] hover:text-[var(--studio-ink)] cursor-pointer"
                     >
                       ← Atrás
                     </button>
@@ -1817,7 +2365,7 @@ export function AuthOnboardingModal({
                     <button
                       type="button"
                       onClick={handleFinalizarRegistroEquipo}
-                      className="px-5 py-2.5 rounded-[12px] bg-[#668400] hover:bg-[#556E00] text-white text-[13px] font-semibold cursor-pointer shadow-sm"
+                      className="px-5 py-2.5 rounded-[11px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[13px] font-semibold cursor-pointer shadow-sm"
                     >
                       {miembrosDraft.length === 0
                         ? 'Omitir y crear equipo →'

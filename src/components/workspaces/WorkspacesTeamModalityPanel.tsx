@@ -11,6 +11,10 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react';
+import {
+  WorkspacesClientError,
+  workspacesFetch,
+} from '@/lib/sitto-workspaces-client';
 import type {
   ProjectMemberDto,
   ProjectRole,
@@ -19,7 +23,6 @@ import type {
   WeeklyScheduleDto,
   WorkModality,
 } from '@/modules/workspaces/workspaces-projects-pg.service';
-import { useSittoOpsStore } from '@/store/useSittoOpsStore';
 import {
   WorkspaceEmptyState,
   WorkspaceFeedbackBanner,
@@ -40,7 +43,7 @@ const MODALITY_OPTIONS: { id: WorkModality; label: string; cls: string }[] = [
   },
   {
     id: 'COWORKING',
-    label: 'Coworking Sitto',
+    label: 'Coworking / Externa',
     cls: 'border-[#6E8B14]/40 bg-[#B4D927]/15 text-[#495F08] dark:text-[#CBE766]',
   },
   {
@@ -66,9 +69,12 @@ const MODALITY_CYCLE: WorkModality[] = ['OFICINA', 'COWORKING', 'REMOTO', 'HIBRI
 const DAYS: WeeklyDay[] = ['LUN', 'MAR', 'MIE', 'JUE', 'VIE', 'SAB'];
 
 const ROLE_LABELS: Record<ProjectRole, string> = {
+  ADMIN: 'Administrador',
   LEAD: 'Líder',
+  EDITOR: 'Editor',
+  COLLABORATOR: 'Colaborador',
   MEMBER: 'Miembro',
-  VIEWER: 'Observador',
+  VIEWER: 'Lector',
 };
 
 export function WorkspacesTeamModalityPanel({
@@ -76,9 +82,8 @@ export function WorkspacesTeamModalityPanel({
   onSelectProjectId,
 }: WorkspacesTeamModalityPanelProps) {
   const { mensaje, setMensaje } = useWorkspaceFeedback();
-  const { miembros: localMiembros } = useSittoOpsStore();
 
-  const [mode, setMode] = useState<'LOADING' | 'PG' | 'LOCAL'>('LOADING');
+  const [mode, setMode] = useState<'LOADING' | 'PG' | 'UNAUTH'>('LOADING');
   const [currentAccountId, setCurrentAccountId] = useState<string | null>(null);
   const [projects, setProjects] = useState<ProjectSummaryDto[]>([]);
   const [members, setMembers] = useState<ProjectMemberDto[]>([]);
@@ -91,49 +96,45 @@ export function WorkspacesTeamModalityPanel({
 
   const loadProjects = useCallback(async () => {
     try {
-      const res = await fetch('/api/v1/workspaces/projects', {
-        credentials: 'include',
-        cache: 'no-store',
-      });
-      if (res.status === 401) {
-        setMode('LOCAL');
-        return;
-      }
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !Array.isArray(data?.projects)) {
-        setMode('LOCAL');
-        return;
-      }
-      const list = data.projects as ProjectSummaryDto[];
+      const res = await workspacesFetch<{
+        projects?: ProjectSummaryDto[];
+        actorContext?: { sittoAccountId?: string };
+      }>('/api/v1/workspaces/projects?limit=50');
+      const list = Array.isArray(res.data.projects) ? res.data.projects : [];
       setMode('PG');
       setProjects(list);
-      setCurrentAccountId(data?.actorContext?.sittoAccountId ?? null);
+      setCurrentAccountId(res.data.actorContext?.sittoAccountId ?? null);
       if (list.length > 0) {
         const exists =
           selectedProjectId &&
           list.some((p) => p.projectId === selectedProjectId);
         if (!exists) onSelectProjectId(list[0].projectId);
       }
-    } catch {
-      setMode('LOCAL');
+    } catch (err) {
+      if (err instanceof WorkspacesClientError && err.status === 401) {
+        setMode('UNAUTH');
+        return;
+      }
+      setMode('UNAUTH');
     }
   }, [onSelectProjectId, selectedProjectId]);
 
   const loadMembers = useCallback(
     async (projId: string) => {
       try {
-        const res = await fetch(`/api/v1/workspaces/projects/${projId}/members`, {
-          credentials: 'include',
-          cache: 'no-store',
-        });
-        const data = await res.json().catch(() => ({}));
-        if (res.ok && Array.isArray(data?.members)) {
-          setMembers(data.members);
+        const res = await workspacesFetch<{ members?: ProjectMemberDto[] }>(
+          `/api/v1/workspaces/projects/${projId}/members`
+        );
+        if (Array.isArray(res.data.members)) {
+          setMembers(res.data.members);
         }
-      } catch {
+      } catch (err) {
         setMensaje({
           tipo: 'error',
-          texto: 'No se pudo cargar la nómina del proyecto.',
+          texto:
+            err instanceof Error
+              ? err.message
+              : 'No se pudo cargar la nómina del proyecto.',
         });
       }
     },
@@ -176,12 +177,10 @@ export function WorkspacesTeamModalityPanel({
     if (!activeProject || !inviteIdentifier.trim()) return;
     setBusy(true);
     try {
-      const res = await fetch(
+      const res = await workspacesFetch<{ member: { handle: string } }>(
         `/api/v1/workspaces/projects/${activeProject.projectId}/members`,
         {
           method: 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             identifier: inviteIdentifier.trim(),
             projectRole: inviteRole,
@@ -189,20 +188,20 @@ export function WorkspacesTeamModalityPanel({
           }),
         }
       );
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setMensaje({
-          tipo: 'error',
-          texto: data?.error || 'No se pudo agregar al integrante.',
-        });
-        return;
-      }
       setInviteIdentifier('');
       setMensaje({
         tipo: 'ok',
-        texto: `@${data.member.handle} agregado al proyecto ${activeProject.code}.`,
+        texto: `@${res.data.member.handle} agregado al proyecto ${activeProject.code}.`,
       });
       await Promise.all([loadProjects(), loadMembers(activeProject.projectId)]);
+    } catch (err) {
+      setMensaje({
+        tipo: 'error',
+        texto:
+          err instanceof Error
+            ? err.message
+            : 'No se pudo agregar al integrante.',
+      });
     } finally {
       setBusy(false);
     }
@@ -219,28 +218,26 @@ export function WorkspacesTeamModalityPanel({
     if (!activeProject) return;
     setBusy(true);
     try {
-      const res = await fetch(
+      await workspacesFetch(
         `/api/v1/workspaces/projects/${activeProject.projectId}/members`,
         {
           method: 'PATCH',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             sittoAccountId: targetAccountId,
             ...patch,
           }),
         }
       );
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setMensaje({
-          tipo: 'error',
-          texto: data?.error || 'No se pudo actualizar el integrante.',
-        });
-        return;
-      }
       setMensaje({ tipo: 'ok', texto: 'Modalidad / permiso actualizado.' });
       await loadMembers(activeProject.projectId);
+    } catch (err) {
+      setMensaje({
+        tipo: 'error',
+        texto:
+          err instanceof Error
+            ? err.message
+            : 'No se pudo actualizar el integrante.',
+      });
     } finally {
       setBusy(false);
     }
@@ -250,23 +247,23 @@ export function WorkspacesTeamModalityPanel({
     if (!activeProject) return;
     setBusy(true);
     try {
-      const res = await fetch(
+      await workspacesFetch(
         `/api/v1/workspaces/projects/${activeProject.projectId}/members?sittoAccountId=${encodeURIComponent(
           targetAccountId
         )}`,
-        { method: 'DELETE', credentials: 'include' }
+        { method: 'DELETE' }
       );
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setMensaje({
-          tipo: 'error',
-          texto: data?.error || 'No se pudo retirar al integrante.',
-        });
-        return;
-      }
       setConfirmRemoveId(null);
       setMensaje({ tipo: 'ok', texto: 'Integrante retirado del proyecto.' });
       await Promise.all([loadProjects(), loadMembers(activeProject.projectId)]);
+    } catch (err) {
+      setMensaje({
+        tipo: 'error',
+        texto:
+          err instanceof Error
+            ? err.message
+            : 'No se pudo retirar al integrante.',
+      });
     } finally {
       setBusy(false);
     }
@@ -278,41 +275,17 @@ export function WorkspacesTeamModalityPanel({
     );
   }
 
-  if (mode === 'LOCAL') {
+  if (mode === 'UNAUTH') {
     return (
-      <div className="space-y-4 max-w-6xl mx-auto">
-        <div className="studio-card rounded-2xl border border-[#6E8B14]/30 bg-[#B4D927]/10 px-4 py-3 text-xs text-[var(--studio-ink)]">
-          <span className="font-bold">Directorio de equipo (vista previa):</span>{' '}
-          Inicia sesión con Sitto ID para gestionar permisos por proyecto y calendario presencial/remoto/coworking en PostgreSQL.
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-          {localMiembros.map((m) => (
-            <div
-              key={m.id}
-              className="studio-card rounded-2xl border border-[var(--studio-border)] p-4 space-y-2"
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-bold text-[var(--studio-ink)]">
-                  {m.nombre}
-                </span>
-                <span className="rounded-md bg-[var(--studio-elevated)] px-2 py-0.5 text-[10px] font-semibold text-[#495F08] dark:text-[#CBE766]">
-                  {m.zonaActual}
-                </span>
-              </div>
-              <p className="text-xs text-[var(--studio-muted)]">
-                {m.especialidad} · {m.area || 'Operaciones'}
-              </p>
-              <p className="text-[11px] text-[var(--studio-muted)]">
-                Sede: {m.espacioActualNombre}
-              </p>
-            </div>
-          ))}
-        </div>
-      </div>
+      <WorkspaceEmptyState
+        title="Inicia sesión con Sitto ID"
+        description="Necesitas una sesión activa para consultar y actualizar la modalidad semanal de tus proyectos en PostgreSQL."
+      />
     );
   }
 
-  const isLead = activeProject?.myRole === 'LEAD';
+  const isLead =
+    activeProject?.myRole === 'LEAD' || activeProject?.myRole === 'ADMIN';
 
   return (
     <div className="space-y-4 max-w-7xl mx-auto">
@@ -333,7 +306,7 @@ export function WorkspacesTeamModalityPanel({
             </h2>
           </div>
           <p className="text-xs text-[var(--studio-muted)]">
-            Coordina presencialidad en oficina, coworkings Sitto y días remotos por proyecto.
+            Coordina presencialidad en oficina, jornada remota y calendario semanal por proyecto.
           </p>
         </div>
 
@@ -420,8 +393,11 @@ export function WorkspacesTeamModalityPanel({
                   className="w-full rounded-xl border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 py-2 text-xs text-[var(--studio-ink)]"
                 >
                   <option value="MEMBER">Miembro</option>
+                  <option value="COLLABORATOR">Colaborador</option>
+                  <option value="EDITOR">Editor</option>
                   <option value="LEAD">Líder</option>
-                  <option value="VIEWER">Observador</option>
+                  <option value="ADMIN">Administrador</option>
+                  <option value="VIEWER">Lector</option>
                 </select>
               </div>
               <div className="sm:col-span-3">
@@ -529,7 +505,7 @@ export function WorkspacesTeamModalityPanel({
                       </select>
                     </div>
 
-                    {isLead && (
+                    {isLead && m.source !== 'TEAM' && (
                       <div className="flex items-center gap-2">
                         <select
                           aria-label={`Rol en proyecto de @${m.handle}`}
@@ -542,9 +518,12 @@ export function WorkspacesTeamModalityPanel({
                           }
                           className="rounded-lg border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2 py-1 text-xs text-[var(--studio-ink)]"
                         >
+                          <option value="ADMIN">Administrador</option>
                           <option value="LEAD">Líder</option>
+                          <option value="EDITOR">Editor</option>
+                          <option value="COLLABORATOR">Colaborador</option>
                           <option value="MEMBER">Miembro</option>
-                          <option value="VIEWER">Observador</option>
+                          <option value="VIEWER">Lector</option>
                         </select>
 
                         {confirmRemoveId === m.sittoAccountId ? (

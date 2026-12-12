@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { resolveDbSessionFromRequest } from '@/iam/iam-postgres.service';
+import {
+  parseJsonBody,
+  resolveVerifiedWorkspaceActor,
+  withWorkspacesRoute,
+} from '@/modules/workspaces/workspaces-http';
 import {
   addTaskAttachment,
+  addTaskFileAttachment,
   deleteTaskAttachment,
   WorkspacesPgError,
-  workspacesPgErrorResponse,
 } from '@/modules/workspaces/workspaces-projects-pg.service';
 
 export const dynamic = 'force-dynamic';
@@ -13,50 +17,67 @@ export async function POST(
   req: NextRequest,
   context: { params: { taskId: string } }
 ) {
-  try {
-    const session = await resolveDbSessionFromRequest(req);
-    const body = await req.json().catch(() => {
-      throw new WorkspacesPgError(400, 'INVALID_JSON', 'Cuerpo JSON inválido.');
-    });
+  return withWorkspacesRoute(req, { routeName: 'workspaces.tasks.attachments.add' }, async ({ requestId }) => {
+    const actor = await resolveVerifiedWorkspaceActor(req);
+    const contentType = (req.headers.get('content-type') ?? '').toLowerCase();
+
+    if (contentType.includes('multipart/form-data')) {
+      const formData = await req.formData();
+      const file = formData.get('file');
+      if (!file || typeof file === 'string') {
+        throw new WorkspacesPgError(
+          422,
+          'MISSING_ATTACHMENT_FILE',
+          'Selecciona un archivo válido para adjuntar.'
+        );
+      }
+      const arrayBuf = await file.arrayBuffer();
+      const buffer = Buffer.from(arrayBuf);
+      const customTitle = formData.get('title');
+      const attachment = await addTaskFileAttachment({
+        taskId: context.params.taskId,
+        sittoAccountId: actor.sittoAccountId,
+        fileName: file.name || 'archivo',
+        mimeType: file.type || 'application/octet-stream',
+        buffer,
+        title: typeof customTitle === 'string' && customTitle.trim() ? customTitle.trim() : file.name,
+      });
+
+      return NextResponse.json({ ok: true, attachment, meta: { requestId } }, { status: 201 });
+    }
+
+    const body = await parseJsonBody<Record<string, unknown>>(req);
 
     const attachment = await addTaskAttachment({
       taskId: context.params.taskId,
-      sittoAccountId: session.account.sittoAccountId,
-      kind: body?.kind,
-      title: body?.title,
-      url: body?.url,
+      sittoAccountId: actor.sittoAccountId,
+      kind: body?.kind as never,
+      title: String(body?.title ?? ''),
+      url: String(body?.url ?? ''),
     });
 
-    return NextResponse.json(
-      { ok: true, attachment },
-      { status: 201, headers: { 'Cache-Control': 'no-store' } }
-    );
-  } catch (err) {
-    return workspacesPgErrorResponse(err);
-  }
+    return NextResponse.json({ ok: true, attachment, meta: { requestId } }, { status: 201 });
+  });
 }
 
 export async function DELETE(
   req: NextRequest,
   context: { params: { taskId: string } }
 ) {
-  try {
-    const session = await resolveDbSessionFromRequest(req);
+  return withWorkspacesRoute(req, { routeName: 'workspaces.tasks.attachments.delete' }, async ({ requestId }) => {
+    const actor = await resolveVerifiedWorkspaceActor(req);
     const body = await req.json().catch(() => ({}));
     const attachmentId =
-      req.nextUrl.searchParams.get('attachmentId') ?? body?.attachmentId ?? '';
+      req.nextUrl.searchParams.get('attachmentId') ??
+      (body as Record<string, string>)?.attachmentId ??
+      '';
 
     await deleteTaskAttachment({
       taskId: context.params.taskId,
       attachmentId,
-      sittoAccountId: session.account.sittoAccountId,
+      sittoAccountId: actor.sittoAccountId,
     });
 
-    return NextResponse.json(
-      { ok: true },
-      { status: 200, headers: { 'Cache-Control': 'no-store' } }
-    );
-  } catch (err) {
-    return workspacesPgErrorResponse(err);
-  }
+    return NextResponse.json({ ok: true, meta: { requestId } }, { status: 200 });
+  });
 }

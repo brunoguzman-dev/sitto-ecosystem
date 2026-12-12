@@ -12,9 +12,11 @@
     "test": "vitest run",
     "db:bootstrap": "node scripts/db-bootstrap-schemas.mjs --target=prod",
     "db:bootstrap:test": "node scripts/db-bootstrap-schemas.mjs --target=test",
+    "db:bootstrap:supabase": "node scripts/supabase-workspaces-init.mjs",
     "db:clean": "node scripts/db-reset-clean.mjs",
     "db:status": "node scripts/db-audit-counts.mjs",
     "db:seed:real": "node scripts/seed-sitto-real-db.mjs",
+    "ws:sub": "node scripts/ws-subscription-admin.mjs",
     "demo:seed": "node scripts/seed-demo-grupo-industrial-sur.mjs",
     "demo:reset": "node scripts/seed-demo-grupo-industrial-sur.mjs --reset"
   },

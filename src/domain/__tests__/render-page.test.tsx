@@ -107,7 +107,7 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
     expect(htmlWsLider).toContain('Sitto Workspaces');
     expect(htmlWsLider).toContain('Panel Ágil');
     expect(htmlWsLider).toContain('Proyectos');
-    expect(htmlWsLider).toContain('Equipo y Modalidad');
+    expect(htmlWsLider).toContain('Equipos y Modalidad');
     expect(htmlWsLider).not.toContain('Operación de Red Sitto');
     expect(htmlWsLider).not.toContain('Cambiar Rol');
 
@@ -134,7 +134,9 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
 
     const htmlWsAdmin = renderToString(<SittoWorkspacesPage />).replace(/<!-- -->/g, '');
     expect(htmlWsAdmin).toContain('Panel Ágil');
-    expect(htmlWsAdmin).toContain('Espacios y Mapa');
+    expect(htmlWsAdmin).toContain('Proyectos');
+    expect(htmlWsAdmin).toContain('Equipos y Modalidad');
+    expect(htmlWsAdmin).not.toContain('Espacios y Mapa');
   });
 
   it('Sprint 5 — Carga macro simulación 10 empresas (>50 usu.), preferencias Dark Mode, BI Dinámico y restauración virgen', () => {
@@ -283,7 +285,8 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
       <AuthOnboardingModal abierto={true} modoPantallaCompleta={true} initialTab="REGISTRO" />
     ).replace(/<!-- -->/g, '');
     expect(htmlRegistroPaso1).toContain('1. Tu cuenta');
-    expect(htmlRegistroPaso1).toContain('2. Tu espacio');
+    expect(htmlRegistroPaso1).toContain('2. Tu rol');
+    expect(htmlRegistroPaso1).toContain('3. Tu espacio');
     expect(htmlRegistroPaso1).toContain('Nombre y apellido');
     expect(htmlRegistroPaso1).toContain('Usuario único (@handle)');
     expect(htmlRegistroPaso1).toContain('Correo electrónico');
@@ -341,11 +344,12 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
     const htmlWsAnon = renderToString(<SittoWorkspacesPage />).replace(/<!-- -->/g, '');
     expect(htmlWsAnon).toContain('Iniciar sesión');
     expect(htmlWsAnon).toContain('Crear cuenta');
-    expect(htmlWsAnon).toContain('Coworkings');
-    expect(htmlWsAnon).toContain('Oficinas Privadas');
-    expect(htmlWsAnon).toContain('Cafeterías');
-    expect(htmlWsAnon).toContain('Otros');
-    expect(htmlWsAnon).toContain('Sitto Wallet');
+    expect(htmlWsAnon).toContain('Sitto Workspaces');
+    expect(htmlWsAnon).toContain('Panel Ágil');
+    expect(htmlWsAnon).not.toContain('Coworkings');
+    expect(htmlWsAnon).not.toContain('Oficinas Privadas');
+    expect(htmlWsAnon).not.toContain('Cafeterías');
+    expect(htmlWsAnon).not.toContain('Sitto Wallet');
     expect(htmlWsAnon).not.toContain('Croissant');
     expect(htmlWsAnon).not.toContain('WeWork');
 
@@ -747,14 +751,13 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
     }
 
     const htmlWsAdm = renderToString(<SittoWorkspacesPage />).replace(/<!-- -->/g, '');
-    expect(htmlWsAdm).toContain('Coworkings');
-    expect(htmlWsAdm).toContain('Oficinas Privadas');
-    expect(htmlWsAdm).toContain('Cafeterías');
-    expect(htmlWsAdm).toContain('Otros');
-    expect(htmlWsAdm).toContain('Sitto Wallet');
     expect(htmlWsAdm).toContain('Panel Ágil');
     expect(htmlWsAdm).toContain('Proyectos');
-    expect(htmlWsAdm).toContain('Espacios y Mapa');
+    expect(htmlWsAdm).toContain('Equipos y Modalidad');
+    expect(htmlWsAdm).toContain('Asientos y Suscripción');
+    expect(htmlWsAdm).not.toContain('Coworkings');
+    expect(htmlWsAdm).not.toContain('Espacios y Mapa');
+    expect(htmlWsAdm).not.toContain('Sitto Wallet');
     expect(htmlWsAdm).not.toContain('Sitto ERP');
     expect(htmlWsAdm).not.toContain('Fiscal PY_SIFEN');
     expect(htmlWsAdm).not.toContain('Explosión MRP');
@@ -778,22 +781,23 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
     expect(htmlErpColab).toContain('/workspaces');
 
     const htmlWsColab = renderToString(<SittoWorkspacesPage />).replace(/<!-- -->/g, '');
-    expect(htmlWsColab).toContain('Coworkings');
     expect(htmlWsColab).toContain('Panel Ágil');
     expect(htmlWsColab).toContain('Proyectos');
-    expect(htmlWsColab).toContain('Sitto Wallet');
+    expect(htmlWsColab).toContain('Equipos y Modalidad');
+    expect(htmlWsColab).not.toContain('Coworkings');
+    expect(htmlWsColab).not.toContain('Sitto Wallet');
     expect(htmlWsColab).not.toContain('Operación de Red Sitto');
     expect(htmlWsColab).not.toContain('Sitto ERP');
 
     useSittoOpsStore.getState().resetearDemo();
   });
 
-  it('Sitto ID y Gate ERP (/erp/gate) bloquean anónimos antes del código/token, usan acceso solo por credenciales y mínimo 10 caracteres', () => {
+  it('Sitto ID y Gate ERP (/erp/gate) bloquean anónimos antes del código/token, usan acceso Sitto ID (con Google OAuth2) y mínimo 10 caracteres', () => {
     const htmlLogin = renderToString(
       <AuthOnboardingModal abierto={true} modoPantallaCompleta={true} initialTab="LOGIN" targetProduct="ERP" />
     ).replace(/<!-- -->/g, '');
     expect(htmlLogin).toContain('Iniciar sesión');
-    expect(htmlLogin).not.toContain('Continuar con Google');
+    expect(htmlLogin).toContain('Continuar con Google');
     expect(htmlLogin).not.toContain('Continuar con Microsoft');
     expect(htmlLogin).not.toContain('Continuar con Atlassian');
 
@@ -801,7 +805,7 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
       <AuthOnboardingModal abierto={true} modoPantallaCompleta={true} initialTab="REGISTRO" targetProduct="ERP" />
     ).replace(/<!-- -->/g, '');
     expect(htmlRegistro).toContain('Contraseña (mínimo 10 caracteres)');
-    expect(htmlRegistro).not.toContain('Continuar con Google');
+    expect(htmlRegistro).toContain('Continuar con Google');
 
     // Sin sesión Sitto ID -> /erp/gate obliga autenticación y jamás muestra Código de Empresa ni Token
     const htmlGateAnon = renderToString(<SittoErpGatePage />).replace(/<!-- -->/g, '');

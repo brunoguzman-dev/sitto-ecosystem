@@ -1,0 +1,472 @@
+'use client';
+
+import React, { useState } from 'react';
+import {
+  Bookmark,
+  Calendar,
+  Columns3,
+  List,
+  Plus,
+  Search,
+  Settings2,
+  SlidersHorizontal,
+  Table2,
+  Trash2,
+} from 'lucide-react';
+import type { KanbanBoardDto } from '@/modules/workspaces/workspaces-kanban-pg.service';
+import type {
+  ProjectMemberDto,
+  TaskPriority,
+} from '@/modules/workspaces/workspaces-projects-pg.service';
+import type { DueFilter } from '@/modules/workspaces/workspaces-rbac';
+import type {
+  SavedViewDto,
+  SavedViewGroupBy,
+  SavedViewLayout,
+  SavedViewSubGroupBy,
+  SavedViewVisibility,
+} from '@/modules/workspaces/workspaces-views-pg.service';
+import type {
+  DisplayConfig,
+  DisplayPropertiesConfig,
+  ProjectViewTab,
+} from './types';
+
+export interface WorkspacesDisplayToolbarProps {
+  activeView: ProjectViewTab;
+  onSelectView: (view: ProjectViewTab) => void;
+  displayConfig: DisplayConfig;
+  onChangeDisplayConfig: (next: DisplayConfig) => void;
+  searchText: string;
+  onChangeSearchText: (val: string) => void;
+  priorityFilter: TaskPriority | 'ALL';
+  onChangePriorityFilter: (val: TaskPriority | 'ALL') => void;
+  dueFilter: DueFilter;
+  onChangeDueFilter: (val: DueFilter) => void;
+  assigneeFilter: string;
+  onChangeAssigneeFilter: (val: string) => void;
+  members: ProjectMemberDto[];
+  boards: KanbanBoardDto[];
+  activeBoardId: string | null;
+  onSelectBoard: (boardId: string) => void;
+  onOpenBoardSettings: () => void;
+  savedViews: SavedViewDto[];
+  onApplySavedView: (view: SavedViewDto) => void;
+  onSaveCurrentView: (params: {
+    name: string;
+    visibility: SavedViewVisibility;
+  }) => Promise<void>;
+  onDeleteSavedView: (viewId: string) => Promise<void>;
+  canMutate: boolean;
+  onNewTask: () => void;
+}
+
+const LAYOUT_TABS: Array<{
+  id: ProjectViewTab;
+  label: string;
+  icon: React.ReactNode;
+}> = [
+  { id: 'KANBAN', label: 'Board', icon: <Columns3 className="w-3.5 h-3.5" /> },
+  { id: 'LISTA', label: 'Lista', icon: <List className="w-3.5 h-3.5" /> },
+  { id: 'TABLA', label: 'Tabla', icon: <Table2 className="w-3.5 h-3.5" /> },
+  {
+    id: 'CRONOGRAMA',
+    label: 'Cronograma',
+    icon: <Calendar className="w-3.5 h-3.5" />,
+  },
+  {
+    id: 'AJUSTES',
+    label: 'Ajustes',
+    icon: <Settings2 className="w-3.5 h-3.5" />,
+  },
+];
+
+const PROP_TOGGLES: Array<{ key: keyof DisplayPropertiesConfig; label: string }> =
+  [
+    { key: 'code', label: 'Código' },
+    { key: 'priority', label: 'Prioridad' },
+    { key: 'labels', label: 'Etiquetas' },
+    { key: 'dueDate', label: 'Fecha límite' },
+    { key: 'subtasks', label: 'Subtareas' },
+    { key: 'checklists', label: 'Checklist' },
+    { key: 'assignees', label: 'Asignados' },
+    { key: 'blockers', label: 'Bloqueos' },
+  ];
+
+export function WorkspacesDisplayToolbar({
+  activeView,
+  onSelectView,
+  displayConfig,
+  onChangeDisplayConfig,
+  searchText,
+  onChangeSearchText,
+  priorityFilter,
+  onChangePriorityFilter,
+  dueFilter,
+  onChangeDueFilter,
+  assigneeFilter,
+  onChangeAssigneeFilter,
+  members,
+  boards,
+  activeBoardId,
+  onSelectBoard,
+  onOpenBoardSettings,
+  savedViews,
+  onApplySavedView,
+  onSaveCurrentView,
+  onDeleteSavedView,
+  canMutate,
+  onNewTask,
+}: WorkspacesDisplayToolbarProps) {
+  const [displayOpen, setDisplayOpen] = useState(false);
+  const [viewsOpen, setViewsOpen] = useState(false);
+  const [newViewName, setNewViewName] = useState('');
+  const [newViewVisibility, setNewViewVisibility] =
+    useState<SavedViewVisibility>('PROJECT');
+  const [savingView, setSavingView] = useState(false);
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newViewName.trim()) return;
+    setSavingView(true);
+    try {
+      await onSaveCurrentView({
+        name: newViewName.trim(),
+        visibility: newViewVisibility,
+      });
+      setNewViewName('');
+      setViewsOpen(false);
+    } finally {
+      setSavingView(false);
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      {/* Fila superior: Layouts + Display + Vistas Guardadas + Nueva Tarea */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {LAYOUT_TABS.map((t) => {
+            const active = activeView === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => onSelectView(t.id)}
+                className={`min-h-[38px] px-3 py-1.5 rounded-[10px] text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  active
+                    ? 'bg-[#6E8B14] text-white'
+                    : 'studio-elevated border border-[var(--studio-border)] text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
+                }`}
+              >
+                {t.icon}
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 relative">
+          {boards.length > 1 && activeView === 'KANBAN' && (
+            <select
+              aria-label="Seleccionar tablero Kanban"
+              value={activeBoardId ?? ''}
+              onChange={(e) => onSelectBoard(e.target.value)}
+              className="min-h-[38px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[12px] font-semibold text-[var(--studio-ink)]"
+            >
+              {boards.map((b) => (
+                <option key={b.boardId} value={b.boardId}>
+                  Tablero: {b.name}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {/* Popover Display */}
+          {activeView !== 'AJUSTES' && (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setDisplayOpen((v) => !v);
+                  setViewsOpen(false);
+                }}
+                className={`min-h-[38px] px-3 rounded-[10px] border text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                  displayOpen
+                    ? 'border-[#6E8B14] bg-[#B4D927]/15 text-[var(--studio-ink)]'
+                    : 'studio-elevated border-[var(--studio-border)] text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                Display
+              </button>
+
+              {displayOpen && (
+                <div className="absolute right-0 mt-2 w-72 z-30 studio-card rounded-[14px] border border-[var(--studio-border)] p-4 shadow-2xl space-y-3.5">
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-bold text-[var(--studio-muted)]">
+                      Agrupar por
+                    </label>
+                    <select
+                      aria-label="Agrupar por"
+                      value={displayConfig.groupBy}
+                      onChange={(e) =>
+                        onChangeDisplayConfig({
+                          ...displayConfig,
+                          groupBy: e.target.value as SavedViewGroupBy,
+                        })
+                      }
+                      className="w-full min-h-[36px] rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[12px] text-[var(--studio-ink)]"
+                    >
+                      <option value="STATUS">Columna / Estado</option>
+                      <option value="STATE_GROUP">Grupo de Estado (5)</option>
+                      <option value="PRIORITY">Prioridad</option>
+                      <option value="ASSIGNEE">Asignado</option>
+                      <option value="NONE">Sin agrupar</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-bold text-[var(--studio-muted)]">
+                      Sub-agrupar (swimlanes)
+                    </label>
+                    <select
+                      aria-label="Sub-agrupar por"
+                      value={displayConfig.subGroupBy}
+                      onChange={(e) =>
+                        onChangeDisplayConfig({
+                          ...displayConfig,
+                          subGroupBy: e.target.value as SavedViewSubGroupBy,
+                        })
+                      }
+                      className="w-full min-h-[36px] rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[12px] text-[var(--studio-ink)]"
+                    >
+                      <option value="NONE">Ninguno</option>
+                      <option value="PRIORITY">Prioridad</option>
+                      <option value="ASSIGNEE">Asignado</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1.5 pt-1 border-t border-[var(--studio-border)]">
+                    <div className="text-[11px] font-bold text-[var(--studio-muted)]">
+                      Propiedades visibles
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {PROP_TOGGLES.map((prop) => {
+                        const enabled = displayConfig.props[prop.key];
+                        return (
+                          <button
+                            key={prop.key}
+                            type="button"
+                            onClick={() =>
+                              onChangeDisplayConfig({
+                                ...displayConfig,
+                                props: {
+                                  ...displayConfig.props,
+                                  [prop.key]: !enabled,
+                                },
+                              })
+                            }
+                            className={`px-2 py-1 rounded-[7px] border text-[11px] font-semibold cursor-pointer ${
+                              enabled
+                                ? 'border-[#6E8B14] bg-[#B4D927]/15 text-[#495F08] dark:text-[#CBE766]'
+                                : 'border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-muted)]'
+                            }`}
+                          >
+                            {prop.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Vistas Guardadas */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setViewsOpen((v) => !v);
+                setDisplayOpen(false);
+              }}
+              className="min-h-[38px] px-3 rounded-[10px] studio-elevated border border-[var(--studio-border)] hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Bookmark className="w-3.5 h-3.5 text-[#6E8B14]" />
+              <span>Vistas</span>
+              <span className="tabular-nums font-mono text-[10.5px] text-[var(--studio-muted)]">
+                ({savedViews.length})
+              </span>
+            </button>
+
+            {viewsOpen && (
+              <div className="absolute right-0 mt-2 w-80 z-30 studio-card rounded-[14px] border border-[var(--studio-border)] p-4 shadow-2xl space-y-3">
+                <div className="text-[12px] font-bold text-[var(--studio-ink)]">
+                  Vistas Guardadas
+                </div>
+                {savedViews.length === 0 ? (
+                  <p className="text-[11.5px] text-[var(--studio-muted)]">
+                    Aún no guardaste vistas configuradas.
+                  </p>
+                ) : (
+                  <ul className="space-y-1.5 max-h-48 overflow-y-auto">
+                    {savedViews.map((v) => (
+                      <li
+                        key={v.viewId}
+                        className="flex items-center justify-between gap-2 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 py-1.5"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onApplySavedView(v);
+                            setViewsOpen(false);
+                          }}
+                          className="min-w-0 text-left flex-1 cursor-pointer"
+                        >
+                          <div className="text-[12px] font-semibold text-[var(--studio-ink)] truncate">
+                            {v.name}
+                          </div>
+                          <div className="text-[10px] font-mono text-[var(--studio-muted)]">
+                            {v.layout as SavedViewLayout} · {v.visibility}
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void onDeleteSavedView(v.viewId)}
+                          aria-label={`Eliminar vista ${v.name}`}
+                          className="text-[var(--studio-muted)] hover:text-rose-500"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                <form
+                  onSubmit={handleSave}
+                  className="pt-2 border-t border-[var(--studio-border)] space-y-2"
+                >
+                  <input
+                    type="text"
+                    required
+                    value={newViewName}
+                    onChange={(e) => setNewViewName(e.target.value)}
+                    placeholder="Nombre de esta vista..."
+                    className="w-full min-h-[36px] rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[12px] text-[var(--studio-ink)]"
+                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <select
+                      aria-label="Visibilidad de vista"
+                      value={newViewVisibility}
+                      onChange={(e) =>
+                        setNewViewVisibility(
+                          e.target.value as SavedViewVisibility
+                        )
+                      }
+                      className="min-h-[34px] rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2 text-[11.5px] text-[var(--studio-ink)]"
+                    >
+                      <option value="PROJECT">Proyecto</option>
+                      <option value="PRIVATE">Privada</option>
+                    </select>
+                    <button
+                      type="submit"
+                      disabled={savingView || !newViewName.trim()}
+                      className="min-h-[34px] px-3 rounded-[8px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[11.5px] font-bold disabled:opacity-50"
+                    >
+                      Guardar vista
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+          </div>
+
+          {activeView === 'KANBAN' && (
+            <button
+              type="button"
+              onClick={onOpenBoardSettings}
+              aria-label="Configurar columnas y WIP"
+              className="min-h-[38px] px-3 rounded-[10px] studio-elevated border border-[var(--studio-border)] hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Columns3 className="w-3.5 h-3.5 text-[#6E8B14]" />
+              <span className="hidden sm:inline">Columnas WIP</span>
+            </button>
+          )}
+
+          {canMutate && (
+            <button
+              type="button"
+              onClick={onNewTask}
+              className="min-h-[38px] px-3.5 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Nueva tarea
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Fila de filtros rápidos en una línea */}
+      {activeView !== 'AJUSTES' && (
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 min-w-[200px]">
+            <Search className="w-3.5 h-3.5 text-[var(--studio-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchText}
+              onChange={(e) => onChangeSearchText(e.target.value)}
+              placeholder="Filtrar por título, código o etiqueta..."
+              className="w-full min-h-[36px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] pl-8 pr-3 text-[12px] text-[var(--studio-ink)]"
+            />
+          </div>
+
+          <select
+            aria-label="Filtrar por prioridad"
+            value={priorityFilter}
+            onChange={(e) =>
+              onChangePriorityFilter(e.target.value as TaskPriority | 'ALL')
+            }
+            className="min-h-[36px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[12px] text-[var(--studio-ink)]"
+          >
+            <option value="ALL">Todas las prioridades</option>
+            <option value="URGENT">Urgente</option>
+            <option value="HIGH">Alta</option>
+            <option value="MEDIUM">Media</option>
+            <option value="LOW">Baja</option>
+          </select>
+
+          <select
+            aria-label="Filtrar por vencimiento"
+            value={dueFilter}
+            onChange={(e) => onChangeDueFilter(e.target.value as DueFilter)}
+            className="min-h-[36px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[12px] text-[var(--studio-ink)]"
+          >
+            <option value="ALL">Cualquier fecha</option>
+            <option value="OVERDUE">Vencidas</option>
+            <option value="TODAY">Para hoy</option>
+            <option value="THIS_WEEK">Esta semana</option>
+            <option value="NO_DUE_DATE">Sin fecha límite</option>
+          </select>
+
+          <select
+            aria-label="Filtrar por asignado"
+            value={assigneeFilter}
+            onChange={(e) => onChangeAssigneeFilter(e.target.value)}
+            className="min-h-[36px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[12px] text-[var(--studio-ink)]"
+          >
+            <option value="ALL">Todo el equipo</option>
+            <option value="UNASSIGNED">Sin asignar</option>
+            {members.map((m) => (
+              <option key={m.sittoAccountId} value={m.sittoAccountId}>
+                @{m.handle} · {m.fullName}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+    </div>
+  );
+}

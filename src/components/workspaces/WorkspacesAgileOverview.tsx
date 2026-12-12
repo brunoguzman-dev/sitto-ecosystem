@@ -1,39 +1,45 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   Building2,
-  CalendarCheck,
+  CalendarClock,
+  CheckCircle2,
   CheckSquare,
-  Compass,
   FolderKanban,
+  Laptop,
+  LayoutDashboard,
   MapPin,
   Plus,
-  UserCircle2,
   Users,
-  Wallet,
 } from 'lucide-react';
 import {
-  SITTO_MANAGED_SPACES,
-  WORKSPACE_CATEGORY_META,
-  type WorkspacePublicCategory,
-} from '@/data/sitto-workspaces-network';
-import { formatearGuaranies } from '@/lib/formatters';
-import type { WorkspacesOverviewDto } from '@/modules/workspaces/workspaces-pg';
+  WorkspacesClientError,
+  workspacesFetch,
+} from '@/lib/sitto-workspaces-client';
 import type {
-  AgileOverviewSnapshotDto,
+  AgileOverviewTaskRefDto,
+  MyWorkSnapshotDto,
   TaskPriority,
   TaskStatus,
 } from '@/modules/workspaces/workspaces-projects-pg.service';
+import type { WorkModality } from '@/modules/workspaces/workspaces-rbac';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
+import { emitSittoToast } from '@/components/common/ToastNotificacion';
+import {
+  PlanePopoverMenu,
+  PlaneToolbarHeader,
+} from '@/components/studio/PlaneOperatePrimitives';
+import {
+  WorkspaceEmptyState,
+  WorkspaceFeedbackBanner,
+  WorkspaceLoadingCard,
+  useWorkspaceFeedback,
+} from './WorkspacesUiPrimitives';
 
-export type SeccionDestinoPanel =
-  | 'PROYECTOS'
-  | 'EQUIPO'
-  | 'ESPACIOS'
-  | 'WALLET'
-  | 'PERFIL';
+export type SeccionDestinoPanel = 'PROYECTOS' | 'EQUIPO' | 'PERFIL' | 'ALL_WORK';
 
 interface WorkspacesAgileOverviewProps {
   onNavigate: (sec: SeccionDestinoPanel) => void;
@@ -43,27 +49,48 @@ interface WorkspacesAgileOverviewProps {
   refreshNonce?: number;
 }
 
-const CATEGORIAS_ORDEN: WorkspacePublicCategory[] = [
-  'COWORKINGS',
-  'OFICINAS_PRIVADAS',
-  'CAFETERIAS',
-  'OTROS',
-];
+type OverviewTab = 'RESUMEN' | 'MIS_TAREAS' | 'PROYECTOS' | 'PRESENCIA';
+type TaskSubFilter = 'ASIGNADAS' | 'VENCIDAS' | 'HOY' | 'CREADAS' | 'SUSCRITAS';
 
-const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
-  BACKLOG: 'Backlog',
-  TODO: 'Por hacer',
-  IN_PROGRESS: 'En curso',
-  IN_REVIEW: 'En revisión',
-  BLOCKED: 'Bloqueada',
-  DONE: 'Hecha',
-};
+const STATUS_OPTIONS: { id: TaskStatus; label: string; dotColor: string }[] = [
+  { id: 'BACKLOG', label: 'Backlog', dotColor: '#94A3B8' },
+  { id: 'TODO', label: 'Por hacer', dotColor: '#0EA5E9' },
+  { id: 'IN_PROGRESS', label: 'En curso', dotColor: '#6E8B14' },
+  { id: 'IN_REVIEW', label: 'En revisión', dotColor: '#D97706' },
+  { id: 'BLOCKED', label: 'Bloqueada', dotColor: '#DC2626' },
+  { id: 'DONE', label: 'Hecha', dotColor: '#16A34A' },
+];
 
 const PRIORITY_DOT: Record<TaskPriority, string> = {
   URGENT: 'bg-rose-500',
   HIGH: 'bg-amber-500',
   MEDIUM: 'bg-[#6E8B14]',
   LOW: 'bg-slate-400',
+};
+
+const MODALITY_META: Record<
+  WorkModality,
+  { label: string; badgeCls: string }
+> = {
+  OFICINA: {
+    label: 'Oficina',
+    badgeCls:
+      'border-[#243016]/40 bg-[#243016]/15 text-[#243016] dark:text-[#A7E6CC]',
+  },
+  COWORKING: {
+    label: 'Externa / Coworking',
+    badgeCls:
+      'border-[#6E8B14]/40 bg-[#B4D927]/15 text-[#495F08] dark:text-[#CBE766]',
+  },
+  REMOTO: {
+    label: 'Remoto',
+    badgeCls: 'border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300',
+  },
+  HIBRIDO: {
+    label: 'Híbrido',
+    badgeCls:
+      'border-amber-500/40 bg-amber-500/10 text-[#B45309] dark:text-amber-300',
+  },
 };
 
 export function WorkspacesAgileOverview({
@@ -73,480 +100,577 @@ export function WorkspacesAgileOverview({
   onOpenTask,
   refreshNonce = 0,
 }: WorkspacesAgileOverviewProps) {
-  const { sesionAuthActiva, tareas, miembros, politicaModalidad } =
-    useSittoOpsStore();
+  const { sesionAuthActiva } = useSittoOpsStore();
+  const { mensaje, setMensaje } = useWorkspaceFeedback();
 
-  const [overview, setOverview] = useState<WorkspacesOverviewDto | null>(null);
-  const [agileSnapshot, setAgileSnapshot] =
-    useState<AgileOverviewSnapshotDto | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [snapshot, setSnapshot] = useState<MyWorkSnapshotDto | null>(null);
+  const [activeTab, setActiveTab] = useState<OverviewTab>('MIS_TAREAS');
+  const [taskFilter, setTaskFilter] = useState<TaskSubFilter>('ASIGNADAS');
+  const [updatingTaskId, setUpdatingTaskId] = useState<string | null>(null);
+
+  const loadMyWork = useCallback(async () => {
+    try {
+      const res = await workspacesFetch<{ myWork: MyWorkSnapshotDto }>(
+        '/api/v1/workspaces/my-work'
+      );
+      setSnapshot(res.data.myWork);
+    } catch (err) {
+      if (err instanceof WorkspacesClientError && err.status === 401) {
+        setSnapshot(null);
+      } else {
+        setMensaje({
+          tipo: 'error',
+          texto:
+            err instanceof Error
+              ? err.message
+              : 'No se pudo cargar tu resumen operativo en PostgreSQL.',
+        });
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [setMensaje]);
 
   useEffect(() => {
-    let active = true;
-    fetch('/api/v1/workspaces/overview', {
-      credentials: 'include',
-      cache: 'no-store',
-    })
-      .then((res) => (res.ok ? res.json() : null))
-      .then(
-        (
-          data: {
-            ok?: boolean;
-            overview?: WorkspacesOverviewDto;
-            agileSnapshot?: AgileOverviewSnapshotDto;
-          } | null
-        ) => {
-          if (!active || !data?.ok) return;
-          if (data.overview) setOverview(data.overview);
-          if (data.agileSnapshot) setAgileSnapshot(data.agileSnapshot);
-        }
-      )
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [refreshNonce]);
+    void loadMyWork();
+  }, [loadMyWork, refreshNonce]);
+
+  const handleQuickStatusChange = async (
+    task: AgileOverviewTaskRefDto,
+    nextStatus: TaskStatus
+  ) => {
+    if (nextStatus === task.status) return;
+    setUpdatingTaskId(task.taskId);
+    setMensaje(null);
+    try {
+      await workspacesFetch(`/api/v1/workspaces/tasks/${task.taskId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      setMensaje({
+        tipo: 'ok',
+        texto: `${task.code} actualizada a ${
+          STATUS_OPTIONS.find((s) => s.id === nextStatus)?.label ?? nextStatus
+        }.`,
+      });
+      await loadMyWork();
+    } catch (err) {
+      setMensaje({
+        tipo: 'error',
+        texto:
+          err instanceof Error
+            ? err.message
+            : 'No se pudo actualizar el estado de la tarea.',
+      });
+    } finally {
+      setUpdatingTaskId(null);
+    }
+  };
 
   const esColaborador = sesionAuthActiva?.rol === 'COLABORADOR';
-  const localOpenTasks = Array.isArray(tareas)
-    ? tareas.filter((t) => t.estado !== 'COMPLETADA').length
-    : 0;
-  const localMembersCount = Array.isArray(miembros) ? miembros.length : 0;
 
-  const projectsCount =
-    agileSnapshot && agileSnapshot.totals.activeProjectCount > 0
-      ? agileSnapshot.totals.activeProjectCount
-      : overview
-        ? Math.max(overview.projectsCount, 1)
-        : 1;
-  const openTasksCount =
-    agileSnapshot && agileSnapshot.totals.openTaskCount > 0
-      ? agileSnapshot.totals.openTaskCount
-      : overview
-        ? Math.max(overview.openTasksCount, localOpenTasks)
-        : localOpenTasks;
-  const spacesCount = overview?.spacesCount ?? SITTO_MANAGED_SPACES.length;
-  const walletAvailable = overview?.walletAvailablePyg ?? 0;
+  const visibleTasks: AgileOverviewTaskRefDto[] = snapshot
+    ? taskFilter === 'VENCIDAS'
+      ? snapshot.overdueTasks
+      : taskFilter === 'HOY'
+      ? snapshot.dueTodayTasks
+      : taskFilter === 'CREADAS'
+      ? snapshot.createdTasks
+      : taskFilter === 'SUSCRITAS'
+      ? snapshot.subscribedTasks ?? []
+      : snapshot.assignedTasks
+    : [];
 
   return (
     <div className="space-y-5 max-w-6xl mx-auto">
-      {/* Cabecera Panel Ágil */}
-      <section className="relative overflow-hidden studio-card rounded-[16px] p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-28 sitto-hero-glow"
+      {mensaje && (
+        <WorkspaceFeedbackBanner
+          mensaje={mensaje}
+          onClose={() => setMensaje(null)}
         />
-        <div className="relative space-y-1">
-          <h1 className="text-[20px] sm:text-[23px] font-bold tracking-[-0.03em] text-[var(--studio-ink)] leading-tight">
-            Panel Ágil · {sesionAuthActiva?.nombre || 'Sitto Workspaces'}
-          </h1>
-          <p className="text-[13px] text-[var(--studio-body)] max-w-2xl">
-            {politicaModalidad?.organizacionNombre
-              ? `${politicaModalidad.organizacionNombre} · Control ágil de proyectos, equipo, espacios en Asunción y Central y Sitto Wallet.`
-              : 'Coordiná tus proyectos, tareas Kanban, reservas de espacios y créditos Sitto Wallet desde un solo lugar.'}
-          </p>
-        </div>
+      )}
 
-        <div className="relative flex flex-wrap items-center gap-2 shrink-0">
-          {!esColaborador && onNewTask && (
+      {/* Cabecera compacta estilo Plane Your Work */}
+      <PlaneToolbarHeader
+        headingLevel="h1"
+        icon={LayoutDashboard}
+        title={`Mi Trabajo · ${sesionAuthActiva?.nombre || 'Sitto Workspaces'}`}
+        subtitle="Prioridades del día, entregas pendientes, avance real de proyectos activos y modalidad del equipo."
+        count={snapshot?.totals.assignedOpenCount ?? 0}
+        countLabel="abiertas"
+        primaryAction={
+          !esColaborador && onNewTask
+            ? {
+                label: 'Nueva tarea',
+                icon: Plus,
+                onClick: onNewTask,
+              }
+            : undefined
+        }
+      />
+
+      {loading && !snapshot ? (
+        <WorkspaceLoadingCard text="Sincronizando tareas, proyectos y equipo desde PostgreSQL..." />
+      ) : (
+        <>
+          {/* Máximo 4 KPIs tabular-nums */}
+          <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <button
               type="button"
-              onClick={onNewTask}
-              className="min-h-[40px] px-3.5 py-2 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              onClick={() => {
+                setActiveTab('MIS_TAREAS');
+                setTaskFilter('ASIGNADAS');
+              }}
+              className="rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-3.5 text-left hover:border-[#6E8B14] transition-colors cursor-pointer"
             >
-              <Plus className="w-4 h-4" />
-              <span>Nueva tarea</span>
+              <div className="flex items-center justify-between text-[11.5px] font-semibold text-[var(--studio-muted)]">
+                <span>Asignadas abiertas</span>
+                <CheckSquare className="w-4 h-4 text-[#6E8B14]" />
+              </div>
+              <div className="mt-1.5 sitto-kpi text-[var(--studio-ink)]">
+                {snapshot?.totals.assignedOpenCount ?? 0}
+              </div>
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => onNavigate('ESPACIOS')}
-            className="min-h-[40px] px-3.5 py-2 rounded-[10px] studio-elevated hover:border-[#6E8B14] text-[var(--studio-ink)] text-[12.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-          >
-            <Compass className="w-4 h-4 text-[#495F08] dark:text-[#CBE766]" />
-            <span>Explorar Espacios</span>
-          </button>
-        </div>
-      </section>
 
-      {/* 4 KPIs Principales (tabular-nums) */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <button
-          type="button"
-          onClick={() => onNavigate('PROYECTOS')}
-          className="text-left p-4 rounded-[16px] studio-card hover:border-[#6E8B14] transition-colors cursor-pointer space-y-1"
-        >
-          <div className="flex items-center justify-between text-[11.5px] text-[var(--studio-muted)] font-semibold">
-            <span>Proyectos Activos</span>
-            <FolderKanban className="w-4 h-4 text-[#495F08] dark:text-[#CBE766]" />
-          </div>
-          <p className="text-[24px] font-extrabold text-[var(--studio-ink)] tabular-nums tracking-[-0.03em]">
-            {projectsCount}
-          </p>
-          <p className="text-[11px] text-[var(--studio-muted)] tabular-nums">
-            {openTasksCount} tareas abiertas
-          </p>
-        </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('MIS_TAREAS');
+                setTaskFilter('VENCIDAS');
+              }}
+              className="rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-3.5 text-left hover:border-[#6E8B14] transition-colors cursor-pointer"
+            >
+              <div className="flex items-center justify-between text-[11.5px] font-semibold text-[var(--studio-muted)]">
+                <span>Vencidas</span>
+                <AlertTriangle className="w-4 h-4 text-rose-500" />
+              </div>
+              <div className="mt-1.5 sitto-kpi text-[var(--studio-ink)]">
+                {snapshot?.totals.overdueCount ?? 0}
+              </div>
+            </button>
 
-        <button
-          type="button"
-          onClick={() => onNavigate('EQUIPO')}
-          className="text-left p-4 rounded-[16px] studio-card hover:border-[#6E8B14] transition-colors cursor-pointer space-y-1"
-        >
-          <div className="flex items-center justify-between text-[11.5px] text-[var(--studio-muted)] font-semibold">
-            <span>Equipo Vinculado</span>
-            <Users className="w-4 h-4 text-[#495F08] dark:text-[#CBE766]" />
-          </div>
-          <p className="text-[24px] font-extrabold text-[var(--studio-ink)] tabular-nums tracking-[-0.03em]">
-            {localMembersCount}
-          </p>
-          <p className="text-[11px] text-[var(--studio-muted)]">
-            Modalidad híbrida y horarios
-          </p>
-        </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('MIS_TAREAS');
+                setTaskFilter('HOY');
+              }}
+              className="rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-3.5 text-left hover:border-[#6E8B14] transition-colors cursor-pointer"
+            >
+              <div className="flex items-center justify-between text-[11.5px] font-semibold text-[var(--studio-muted)]">
+                <span>Para hoy</span>
+                <CalendarClock className="w-4 h-4 text-amber-500" />
+              </div>
+              <div className="mt-1.5 sitto-kpi text-[var(--studio-ink)]">
+                {snapshot?.totals.dueTodayCount ?? 0}
+              </div>
+            </button>
 
-        <button
-          type="button"
-          onClick={() => onNavigate('ESPACIOS')}
-          className="text-left p-4 rounded-[16px] studio-card hover:border-[#6E8B14] transition-colors cursor-pointer space-y-1"
-        >
-          <div className="flex items-center justify-between text-[11.5px] text-[var(--studio-muted)] font-semibold">
-            <span>Espacios en Red</span>
-            <MapPin className="w-4 h-4 text-[#495F08] dark:text-[#6E8B14]" />
-          </div>
-          <p className="text-[24px] font-extrabold text-[var(--studio-ink)] tabular-nums tracking-[-0.03em]">
-            {spacesCount}
-          </p>
-          <p className="text-[11px] text-[var(--studio-muted)] tabular-nums">
-            {overview?.upcomingReservationsCount ?? 0} reservas próximas
-          </p>
-        </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('PROYECTOS')}
+              className="rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-3.5 text-left hover:border-[#6E8B14] transition-colors cursor-pointer"
+            >
+              <div className="flex items-center justify-between text-[11.5px] font-semibold text-[var(--studio-muted)]">
+                <span>Proyectos activos</span>
+                <FolderKanban className="w-4 h-4 text-[#6E8B14]" />
+              </div>
+              <div className="mt-1.5 sitto-kpi text-[var(--studio-ink)]">
+                {snapshot?.totals.activeProjectCount ?? 0}
+              </div>
+            </button>
+          </section>
 
-        <button
-          type="button"
-          onClick={() => onNavigate('WALLET')}
-          className="text-left p-4 rounded-[16px] studio-card hover:border-[#6E8B14] transition-colors cursor-pointer space-y-1"
-        >
-          <div className="flex items-center justify-between text-[11.5px] text-[var(--studio-muted)] font-semibold">
-            <span>Sitto Wallet</span>
-            <Wallet className="w-4 h-4 text-[#495F08] dark:text-[#CBE766]" />
-          </div>
-          <p className="text-[22px] font-extrabold text-[var(--studio-ink)] tabular-nums tracking-[-0.02em] truncate">
-            Gs. {formatearGuaranies(walletAvailable)}
-          </p>
-          <p className="text-[11px] text-[var(--studio-muted)]">
-            Créditos para reservas y sedes
-          </p>
-        </button>
-      </section>
-
-      {/* Accesos Ágiles + Categorías de Espacios */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <section className="lg:col-span-5 studio-card rounded-[16px] p-5 space-y-3">
-          <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-            Accesos Rápidos de Operación
-          </h2>
-          <div className="space-y-2">
-            {(
-              [
-                {
-                  sec: 'PROYECTOS' as const,
-                  title: 'Tablero de Proyectos y Kanban',
-                  desc: 'Prioridades, entregables, checklists y foro por tarea.',
-                  icon: <CheckSquare className="w-4 h-4 text-[#495F08] dark:text-[#CBE766]" />,
-                },
-                {
-                  sec: 'EQUIPO' as const,
-                  title: 'Equipo y Modalidad Semanal',
-                  desc: 'Coordiná días presenciales, remotos y puestos en sede.',
-                  icon: <Users className="w-4 h-4 text-[#495F08] dark:text-[#CBE766]" />,
-                },
-                {
-                  sec: 'ESPACIOS' as const,
-                  title: 'Reservas, Mapa y Check-in',
-                  desc: 'Consultá tarifas habilitadas y reservá con Sitto Wallet.',
-                  icon: <CalendarCheck className="w-4 h-4 text-[#495F08] dark:text-[#6E8B14]" />,
-                },
-                {
-                  sec: 'PERFIL' as const,
-                  title: 'Mi Perfil Sitto ID',
-                  desc: 'Configurá tu perfil público en proyectos y datos privados.',
-                  icon: <UserCircle2 className="w-4 h-4 text-[#495F08] dark:text-[#CBE766]" />,
-                },
-              ] as const
-            ).map((item) => (
-              <button
-                key={item.sec}
-                type="button"
-                onClick={() => onNavigate(item.sec)}
-                className="w-full p-3 rounded-[12px] studio-elevated hover:border-[#6E8B14] flex items-center justify-between gap-3 text-left cursor-pointer transition-colors"
-              >
-                <div className="flex items-start gap-2.5 min-w-0">
-                  <span className="p-2 rounded-[8px] studio-card shrink-0">
-                    {item.icon}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-[13px] font-bold text-[var(--studio-ink)]">
-                      {item.title}
-                    </p>
-                    <p className="text-[11.5px] text-[var(--studio-muted)] truncate">
-                      {item.desc}
-                    </p>
-                  </div>
-                </div>
-                <ArrowRight className="w-4 h-4 text-[var(--studio-muted)] shrink-0" />
-              </button>
-            ))}
-          </div>
-        </section>
-
-        <section className="lg:col-span-7 studio-card rounded-[16px] p-5 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-                Red Sitto en Asunción y Central
-              </h2>
-              <p className="text-[11.5px] text-[var(--studio-muted)]">
-                4 categorías habilitadas con tarifas y disponibilidad verificadas.
-              </p>
+          {/* Tabs rápidas estilo Plane */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--studio-border)] pb-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'MIS_TAREAS', label: 'Mis Tareas' },
+                  { id: 'RESUMEN', label: 'Resumen' },
+                  { id: 'PROYECTOS', label: 'Proyectos Activos' },
+                  { id: 'PRESENCIA', label: 'Presencia del Equipo' },
+                ] as const
+              ).map((tab) => {
+                const active = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`min-h-[40px] px-3.5 py-2 rounded-[10px] text-[12.5px] font-semibold cursor-pointer transition-colors ${
+                      active
+                        ? 'bg-[#6E8B14] text-white'
+                        : 'studio-elevated border border-[var(--studio-border)] text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
             </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('ESPACIOS')}
-              className="text-[12px] font-bold text-[#495F08] dark:text-[#CBE766] hover:underline cursor-pointer"
-            >
-              Ver mapa →
-            </button>
+
+            {activeTab === 'MIS_TAREAS' && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    {
+                      id: 'ASIGNADAS',
+                      label: 'Asignadas',
+                      count: snapshot?.totals.assignedOpenCount ?? 0,
+                    },
+                    {
+                      id: 'VENCIDAS',
+                      label: 'Vencidas',
+                      count: snapshot?.totals.overdueCount ?? 0,
+                    },
+                    {
+                      id: 'HOY',
+                      label: 'Hoy',
+                      count: snapshot?.totals.dueTodayCount ?? 0,
+                    },
+                    {
+                      id: 'CREADAS',
+                      label: 'Creadas por mí',
+                      count: snapshot?.totals.createdOpenCount ?? 0,
+                    },
+                    {
+                      id: 'SUSCRITAS',
+                      label: 'Suscritas',
+                      count: snapshot?.totals.subscribedCount ?? 0,
+                    },
+                  ] as const
+                ).map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => setTaskFilter(sub.id)}
+                    className={`min-h-[34px] px-2.5 rounded-[8px] border text-[11.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      taskFilter === sub.id
+                        ? 'border-[#6E8B14] bg-[#B4D927]/15 text-[#495F08] dark:text-[#CBE766]'
+                        : 'border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-muted)] hover:text-[var(--studio-ink)]'
+                    }`}
+                  >
+                    <span>{sub.label}</span>
+                    <span className="tabular-nums font-mono text-[10.5px]">
+                      {sub.count}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {CATEGORIAS_ORDEN.map((cat) => {
-              const meta = WORKSPACE_CATEGORY_META[cat];
-              const count = SITTO_MANAGED_SPACES.filter(
-                (s) => s.publicCategory === cat
-              ).length;
-              return (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => onNavigate('ESPACIOS')}
-                  className="text-left p-3.5 rounded-[12px] studio-elevated hover:border-[#6E8B14] space-y-1.5 cursor-pointer transition-colors"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[13.5px] font-bold text-[var(--studio-ink)] flex items-center gap-1.5">
-                      <Building2 className="w-3.5 h-3.5 text-[#495F08] dark:text-[#CBE766]" />
-                      <span>{meta.plural}</span>
-                    </span>
-                    <span className="px-2 py-0.5 rounded-[6px] studio-card font-mono text-[10.5px] font-bold text-[#495F08] dark:text-[#CBE766] tabular-nums">
-                      {count} sedes
-                    </span>
-                  </div>
-                  <p className="text-[11.5px] text-[var(--studio-muted)] leading-snug">
-                    {meta.description}
+          {/* TAB 1: MIS TAREAS (Filas densas tipo Plane + Popover inline) */}
+          {activeTab === 'MIS_TAREAS' && (
+            <section className="rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] overflow-visible">
+              {visibleTasks.length === 0 ? (
+                <div className="p-6">
+                  <WorkspaceEmptyState
+                    title="Sin tareas en esta bandeja"
+                    description="No tienes tareas pendientes en este filtro. Abre un proyecto o crea una nueva tarea desde el botón superior."
+                  />
+                </div>
+              ) : (
+                <ul className="divide-y divide-[var(--studio-border)]/70">
+                  {visibleTasks.map((task) => {
+                    const currentStatusMeta =
+                      STATUS_OPTIONS.find((s) => s.id === task.status) ??
+                      STATUS_OPTIONS[1];
+                    return (
+                      <li
+                        key={task.taskId}
+                        className="px-3.5 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 hover:bg-[var(--studio-elevated)]/55 transition-colors"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onOpenTask?.(task.taskId, task.projectId)}
+                          className="flex-1 min-w-0 text-left flex items-center gap-2.5 cursor-pointer"
+                        >
+                          <span
+                            className={`w-2 h-2 rounded-full shrink-0 ${
+                              PRIORITY_DOT[task.priority] ?? PRIORITY_DOT.MEDIUM
+                            }`}
+                          />
+                          <span className="font-[family-name:var(--font-sitto-mono)] tabular-nums text-[11px] font-semibold text-[var(--studio-muted)] shrink-0 w-[68px]">
+                            {task.code}
+                          </span>
+                          <span className="text-[13px] font-medium text-[var(--studio-ink)] truncate">
+                            {task.title}
+                          </span>
+                          {task.workItemType && (
+                            <span
+                              className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[5px] border border-[var(--studio-border)] text-[10.5px] font-semibold text-[var(--studio-body)] shrink-0"
+                            >
+                              <span
+                                className="w-1.5 h-1.5 rounded-full"
+                                style={{ backgroundColor: task.workItemType.color }}
+                              />
+                              {task.workItemType.name}
+                            </span>
+                          )}
+                          {typeof task.estimatePoints === 'number' && (
+                            <span className="hidden sm:inline px-1.5 py-0.5 rounded-[5px] bg-[var(--studio-elevated)] text-[10.5px] font-mono tabular-nums text-[var(--studio-muted)] shrink-0">
+                              {task.estimatePoints} pts
+                            </span>
+                          )}
+                          <span className="hidden md:inline px-1.5 py-0.5 rounded-[5px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[10.5px] text-[var(--studio-muted)] shrink-0">
+                            {task.projectName}
+                          </span>
+                        </button>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          {task.dueAt && (
+                            <span className="text-[11px] font-[family-name:var(--font-sitto-mono)] tabular-nums text-[var(--studio-muted)]">
+                              {task.dueAt.slice(0, 10)}
+                            </span>
+                          )}
+                          <PlanePopoverMenu<TaskStatus>
+                            align="right"
+                            widthClass="w-44"
+                            ariaLabel={`Cambiar estado de ${task.code}`}
+                            disabled={updatingTaskId === task.taskId}
+                            value={task.status}
+                            options={STATUS_OPTIONS.map((opt) => ({
+                              value: opt.id,
+                              label: opt.label,
+                              dotColor: opt.dotColor,
+                            }))}
+                            onSelect={(nextStatus) => {
+                              void handleQuickStatusChange(task, nextStatus).then(() => {
+                                emitSittoToast({
+                                  titulo: `Estado actualizado (${task.code})`,
+                                  mensaje: `Movida a ${STATUS_OPTIONS.find((o) => o.id === nextStatus)?.label ?? nextStatus}`,
+                                  codigoReferencia: task.code,
+                                  nivel: 'success',
+                                });
+                              });
+                            }}
+                            trigger={
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14] text-[11.5px] font-medium text-[var(--studio-ink)] transition-colors">
+                                <span
+                                  className="w-2 h-2 rounded-full shrink-0"
+                                  style={{ backgroundColor: currentStatusMeta.dotColor }}
+                                />
+                                <span>{currentStatusMeta.label}</span>
+                              </span>
+                            }
+                          />
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+          )}
+
+          {/* TAB RESUMEN PERSONAL (5 State Groups estilo Plane Your Work) */}
+          {activeTab === 'RESUMEN' && snapshot && (
+            <section className="rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
+                    Resumen de tus asignaciones por etapa
+                  </h2>
+                  <p className="text-[12px] text-[var(--studio-muted)]">
+                    Distribución en tiempo real de tus elementos activos entre los 5 grupos de estado.
                   </p>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      </div>
-
-      {/* Resumen Operativo Real: Proyectos Activos + Mis Tareas + Presencia del Equipo */}
-      {agileSnapshot &&
-        (agileSnapshot.activeProjects.length > 0 ||
-          agileSnapshot.myAssignedTasks.length > 0 ||
-          agileSnapshot.urgentOrBlockedTasks.length > 0 ||
-          agileSnapshot.teamPresenceToday.length > 0) && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* Proyectos activos y progreso */}
-            <section className="lg:col-span-5 studio-card rounded-[16px] p-5 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-[15px] font-bold text-[var(--studio-ink)] flex items-center gap-1.5">
-                  <FolderKanban className="w-4 h-4 text-[#495F08] dark:text-[#CBE766]" />
-                  Proyectos Activos
-                </h2>
+                </div>
                 <button
                   type="button"
-                  onClick={() => onNavigate('PROYECTOS')}
-                  className="text-[12px] font-bold text-[#495F08] dark:text-[#CBE766] hover:underline cursor-pointer"
+                  onClick={() => onNavigate('ALL_WORK')}
+                  className="px-3 py-1.5 rounded-[8px] border border-[var(--studio-border)] hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  Ver tableros →
+                  <span>Explorar Todo el Trabajo</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
-
-              <div className="space-y-2.5">
-                {agileSnapshot.activeProjects.map((p) => (
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                {(
+                  [
+                    { key: 'BACKLOG', label: 'Backlog', color: '#94A3B8' },
+                    { key: 'UNSTARTED', label: 'Por iniciar', color: '#0EA5E9' },
+                    { key: 'STARTED', label: 'En curso', color: '#6E8B14' },
+                    { key: 'COMPLETED', label: 'Completado', color: '#16A34A' },
+                    { key: 'CANCELLED', label: 'Cancelado', color: '#64748B' },
+                  ] as const
+                ).map((sg) => (
                   <div
-                    key={p.projectId}
-                    className="studio-elevated rounded-[12px] border border-[var(--studio-border)] p-3 space-y-2"
+                    key={sg.key}
+                    className="p-3.5 rounded-[11px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] space-y-1.5"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-mono text-[11px] font-bold text-[#495F08] dark:text-[#CBE766] tabular-nums">
-                            {p.code}
-                          </span>
-                          <span className="text-[13px] font-bold text-[var(--studio-ink)] truncate">
-                            {p.name}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-[var(--studio-muted)] tabular-nums">
-                          {p.doneCount}/{p.taskCount} tareas · {p.memberCount}{' '}
-                          integrantes
-                          {p.blockedCount > 0
-                            ? ` · ${p.blockedCount} bloqueadas`
-                            : ''}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (onOpenProject) {
-                            onOpenProject(p.projectId);
-                          } else {
-                            onNavigate('PROYECTOS');
-                          }
-                        }}
-                        className="shrink-0 text-[11.5px] font-bold text-[#495F08] dark:text-[#CBE766] hover:underline cursor-pointer"
-                      >
-                        Abrir Kanban →
-                      </button>
+                    <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--studio-muted)]">
+                      <span className="w-2 h-2 rounded-full" style={{ backgroundColor: sg.color }} />
+                      <span>{sg.label}</span>
                     </div>
-                    <div className="h-1.5 w-full rounded-full bg-[var(--studio-surface)] overflow-hidden">
-                      <div
-                        className="h-full rounded-full transition-all"
-                        style={{
-                          width: `${p.progressPct}%`,
-                          backgroundColor: p.color || '#6E8B14',
-                        }}
-                      />
-                    </div>
+                    <p className="text-[20px] font-bold text-[var(--studio-ink)] tabular-nums">
+                      {snapshot.stateGroupSummary?.[sg.key] ?? 0}
+                    </p>
                   </div>
                 ))}
               </div>
             </section>
+          )}
 
-            {/* Mis Tareas y Bloqueos/Urgencias */}
-            <section className="lg:col-span-4 studio-card rounded-[16px] p-5 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-[15px] font-bold text-[var(--studio-ink)] flex items-center gap-1.5">
-                  <CheckSquare className="w-4 h-4 text-[#495F08] dark:text-[#CBE766]" />
-                  Mis Tareas y Urgencias
-                </h2>
-                <span className="px-2 py-0.5 rounded-[6px] studio-elevated text-[11px] font-bold text-[var(--studio-muted)] tabular-nums">
-                  {agileSnapshot.totals.myOpenTaskCount} asignadas
-                </span>
-              </div>
-
-              <div className="space-y-2">
-                {(agileSnapshot.myAssignedTasks.length > 0
-                  ? agileSnapshot.myAssignedTasks
-                  : agileSnapshot.urgentOrBlockedTasks
-                )
-                  .slice(0, 5)
-                  .map((t) => (
+          {/* TAB 2: PROYECTOS ACTIVOS (Progreso real por state_group) */}
+          {activeTab === 'PROYECTOS' && (
+            <section>
+              {!snapshot || snapshot.activeProjects.length === 0 ? (
+                <WorkspaceEmptyState
+                  title="Sin proyectos activos"
+                  description="Crea tu primer proyecto operativo para organizar tableros Kanban, vistas y fechas clave."
+                  action={
                     <button
-                      key={t.taskId}
+                      type="button"
+                      onClick={() => onNavigate('PROYECTOS')}
+                      className="min-h-[40px] px-4 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12.5px] font-bold cursor-pointer"
+                    >
+                      Abrir Proyectos
+                    </button>
+                  }
+                />
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {snapshot.activeProjects.map((proj) => (
+                    <button
+                      key={proj.projectId}
                       type="button"
                       onClick={() => {
-                        if (onOpenTask) {
-                          onOpenTask(t.taskId, t.projectId);
-                        } else {
-                          onNavigate('PROYECTOS');
-                        }
+                        onOpenProject?.(proj.projectId);
+                        onNavigate('PROYECTOS');
                       }}
-                      className="w-full text-left p-2.5 rounded-[12px] studio-elevated hover:border-[#6E8B14] flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                      className="studio-card rounded-[16px] p-4 text-left space-y-3 hover:border-[#6E8B14] transition-colors cursor-pointer"
                     >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span
-                          className={`w-2 h-2 rounded-full shrink-0 ${
-                            PRIORITY_DOT[t.priority]
-                          }`}
-                        />
+                      <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="text-[12.5px] font-semibold text-[var(--studio-ink)] truncate">
-                            <span className="font-mono text-[#495F08] dark:text-[#CBE766] mr-1.5 tabular-nums">
-                              {t.code}
-                            </span>
-                            {t.title}
-                          </p>
-                          <p className="text-[10.5px] text-[var(--studio-muted)]">
-                            {t.areaTag} · {TASK_STATUS_LABEL[t.status]}
-                          </p>
+                          <span className="font-mono text-[11px] font-bold text-[#495F08] dark:text-[#CBE766]">
+                            {proj.code}
+                          </span>
+                          <h3 className="text-[14.5px] font-bold text-[var(--studio-ink)] truncate mt-0.5">
+                            {proj.name}
+                          </h3>
+                        </div>
+                        <ArrowRight className="w-4 h-4 text-[var(--studio-muted)] shrink-0 mt-1" />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-[11.5px] text-[var(--studio-muted)]">
+                          <span>Avance (Completed / Activas)</span>
+                          <span className="font-mono font-bold tabular-nums text-[var(--studio-ink)]">
+                            {proj.progressPct}%
+                          </span>
+                        </div>
+                        <div className="h-2 rounded-full bg-[var(--studio-elevated)] border border-[var(--studio-border)] overflow-hidden">
+                          <div
+                            className="h-full bg-[#6E8B14] transition-all"
+                            style={{ width: `${proj.progressPct}%` }}
+                          />
                         </div>
                       </div>
-                      <ArrowRight className="w-3.5 h-3.5 text-[var(--studio-muted)] shrink-0" />
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--studio-muted)] tabular-nums pt-1 border-t border-[var(--studio-border)]">
+                        <span className="inline-flex items-center gap-1">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-[#6E8B14]" />
+                          {proj.doneCount}/{proj.taskCount} tareas
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <Users className="w-3.5 h-3.5" />
+                          {proj.memberCount} miembros
+                        </span>
+                      </div>
                     </button>
                   ))}
-                {agileSnapshot.myAssignedTasks.length === 0 &&
-                  agileSnapshot.urgentOrBlockedTasks.length === 0 && (
-                    <p className="text-xs text-[var(--studio-muted)] py-3">
-                      Sin pendientes críticos asignados.
-                    </p>
-                  )}
-              </div>
+                </div>
+              )}
             </section>
+          )}
 
-            {/* Presencia del Equipo Hoy */}
-            <section className="lg:col-span-3 studio-card rounded-[16px] p-5 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-[15px] font-bold text-[var(--studio-ink)] flex items-center gap-1.5">
-                  <Users className="w-4 h-4 text-[#495F08] dark:text-[#CBE766]" />
-                  Equipo Hoy
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('EQUIPO')}
-                  className="text-[11.5px] font-bold text-[#495F08] dark:text-[#CBE766] hover:underline cursor-pointer"
-                >
-                  Gestionar →
-                </button>
+          {/* TAB 3: PRESENCIA DEL EQUIPO */}
+          {activeTab === 'PRESENCIA' && (
+            <section className="space-y-4">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {(['OFICINA', 'REMOTO', 'HIBRIDO', 'COWORKING'] as WorkModality[]).map(
+                  (mod) => {
+                    const meta = MODALITY_META[mod];
+                    const Icon =
+                      mod === 'OFICINA'
+                        ? Building2
+                        : mod === 'REMOTO'
+                        ? Laptop
+                        : mod === 'COWORKING'
+                        ? MapPin
+                        : Users;
+                    return (
+                      <div
+                        key={mod}
+                        className="studio-card rounded-[14px] p-4 flex items-center justify-between"
+                      >
+                        <div>
+                          <div className="text-[11.5px] font-medium text-[var(--studio-muted)]">
+                            {meta.label}
+                          </div>
+                          <div className="text-[20px] font-bold text-[var(--studio-ink)] tabular-nums mt-0.5">
+                            {snapshot?.modalityBreakdown?.[mod] ?? 0}
+                          </div>
+                        </div>
+                        <Icon className="w-4 h-4 text-[#6E8B14]" />
+                      </div>
+                    );
+                  }
+                )}
               </div>
 
-              <div className="grid grid-cols-2 gap-1.5 text-[11px] tabular-nums">
-                <div className="studio-elevated rounded-lg px-2.5 py-1.5 flex justify-between">
-                  <span className="text-[var(--studio-muted)]">Oficina</span>
-                  <strong className="text-[var(--studio-ink)]">
-                    {agileSnapshot.modalityBreakdown.OFICINA}
-                  </strong>
+              {!snapshot || snapshot.teamPresenceToday.length === 0 ? (
+                <WorkspaceEmptyState
+                  title="Sin miembros registrados aún"
+                  description="Agrega integrantes a tus proyectos o células de trabajo para visualizar su modalidad diaria."
+                  action={
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('EQUIPO')}
+                      className="min-h-[40px] px-4 rounded-[10px] studio-elevated border border-[var(--studio-border)] hover:border-[#6E8B14] text-[12.5px] font-semibold text-[var(--studio-ink)] cursor-pointer"
+                    >
+                      Gestionar Equipos
+                    </button>
+                  }
+                />
+              ) : (
+                <div className="studio-card rounded-[16px] overflow-hidden">
+                  <ul className="divide-y divide-[var(--studio-border)]">
+                    {snapshot.teamPresenceToday.map((member) => {
+                      const meta =
+                        MODALITY_META[member.workModality] ??
+                        MODALITY_META.HIBRIDO;
+                      return (
+                        <li
+                          key={member.sittoAccountId}
+                          className="px-4 py-3 flex items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-[13px] font-semibold text-[var(--studio-ink)] truncate">
+                              {member.fullName}
+                            </div>
+                            <div className="text-[11.5px] font-mono text-[var(--studio-muted)] truncate">
+                              @{member.handle} · {member.projectName || member.projectCode || 'Equipo'}
+                            </div>
+                          </div>
+                          <span
+                            className={`px-2.5 py-0.5 rounded-[7px] border text-[11px] font-semibold shrink-0 ${meta.badgeCls}`}
+                          >
+                            {meta.label}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
                 </div>
-                <div className="studio-elevated rounded-lg px-2.5 py-1.5 flex justify-between">
-                  <span className="text-[var(--studio-muted)]">Cowork</span>
-                  <strong className="text-[var(--studio-ink)]">
-                    {agileSnapshot.modalityBreakdown.COWORKING}
-                  </strong>
-                </div>
-                <div className="studio-elevated rounded-lg px-2.5 py-1.5 flex justify-between">
-                  <span className="text-[var(--studio-muted)]">Remoto</span>
-                  <strong className="text-[var(--studio-ink)]">
-                    {agileSnapshot.modalityBreakdown.REMOTO}
-                  </strong>
-                </div>
-                <div className="studio-elevated rounded-lg px-2.5 py-1.5 flex justify-between">
-                  <span className="text-[var(--studio-muted)]">Híbrido</span>
-                  <strong className="text-[var(--studio-ink)]">
-                    {agileSnapshot.modalityBreakdown.HIBRIDO}
-                  </strong>
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                {agileSnapshot.teamPresenceToday.slice(0, 5).map((m) => (
-                  <div
-                    key={m.sittoAccountId}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 py-1.5 text-[11px]"
-                  >
-                    <span className="truncate font-mono font-medium text-[var(--studio-ink)]">
-                      @{m.handle}
-                    </span>
-                    <span className="shrink-0 font-bold text-[#495F08] dark:text-[#CBE766]">
-                      {m.workModality}
-                    </span>
-                  </div>
-                ))}
-              </div>
+              )}
             </section>
-          </div>
-        )}
+          )}
+        </>
+      )}
     </div>
   );
 }

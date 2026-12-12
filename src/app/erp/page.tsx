@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { ErpModuleScreenShell } from '@/components/erp/ErpModuleScreenShell';
+import { ErpRootDashboard } from '@/components/erp/ErpRootDashboard';
 import { ErpShellLayout } from '@/components/erp/ErpShellLayout';
 
 export default function SittoErpPage() {
@@ -10,7 +10,7 @@ export default function SittoErpPage() {
       pathname="/erp"
       breadcrumbCurrent="Centro de 16 Módulos"
     >
-      <ErpModuleScreenShell pathname="/erp" />
+      <ErpRootDashboard />
     </ErpShellLayout>
   );
 }

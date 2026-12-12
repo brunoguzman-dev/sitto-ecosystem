@@ -18,7 +18,9 @@ import {
   MoreHorizontal,
   PanelLeftClose,
   PanelLeftOpen,
+  Plus,
   Search,
+  ShieldCheck,
   Star,
   Sun,
   User,
@@ -29,10 +31,11 @@ import { SelectorContextoDinamico } from '@/components/common/SelectorContextoDi
 import { CommandPaletteSitto } from '@/components/common/CommandPaletteSitto';
 import { ToastNotificacion } from '@/components/common/ToastNotificacion';
 import { calcularInicialesNombre } from '@/lib/ops-logic';
+import { isSittoErpEnabled } from '@/lib/sitto-public-flags';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
 import type { RolOperativo } from '@/types/sitto-ops';
 
-export type StudioProductKey = 'HOME' | 'ERP' | 'WORKSPACES';
+export type StudioProductKey = 'HOME' | 'ERP' | 'WORKSPACES' | 'ID';
 
 export interface StudioNavItem {
   id: string;
@@ -61,11 +64,22 @@ export interface StudioMobileNavItem {
   icon: React.ReactNode;
 }
 
+export interface StudioSidebarPrimaryAction {
+  label: string;
+  onClick?: () => void;
+  href?: string;
+  icon?: React.ReactNode;
+  ariaLabel?: string;
+  disabled?: boolean;
+}
+
 interface StudioAppShellProps {
   product: StudioProductKey;
   breadcrumbCurrent: string;
   navGroups: StudioNavGroup[];
   headerActions?: React.ReactNode;
+  sidebarHeaderSlot?: React.ReactNode;
+  sidebarPrimaryAction?: StudioSidebarPrimaryAction;
   sidebarFooterCard?: React.ReactNode;
   mobilePrimaryItems?: StudioMobileNavItem[];
   hideSiblingLink?: boolean;
@@ -95,9 +109,15 @@ const PRODUCT_META: Record<
   },
   WORKSPACES: {
     name: 'Sitto Workspaces',
-    subtitle: 'Espacios & Sitto Wallet',
+    subtitle: 'Proyectos, Kanban y Equipos',
     href: '/workspaces',
     badge: 'WS',
+  },
+  ID: {
+    name: 'Sitto ID',
+    subtitle: 'Identidad, Perfil y Accesos',
+    href: '/id',
+    badge: 'ID',
   },
 };
 
@@ -112,9 +132,11 @@ export function StudioAppShell({
   breadcrumbCurrent,
   navGroups,
   headerActions,
+  sidebarHeaderSlot,
+  sidebarPrimaryAction,
   sidebarFooterCard,
   mobilePrimaryItems,
-  hideSiblingLink = false,
+  hideSiblingLink: _hideSiblingLink = false,
   enableUserMenuTabs = false,
   onOpenSearch,
   disableCommandPalette = false,
@@ -122,6 +144,7 @@ export function StudioAppShell({
   onOpenProfile,
   children,
 }: StudioAppShellProps) {
+  void _hideSiblingLink;
   const {
     sesionAuthActiva,
     temaVisual,
@@ -192,6 +215,14 @@ export function StudioAppShell({
 
   const productMenuRef = useRef<HTMLDivElement>(null);
   const profileMenuRef = useRef<HTMLDivElement>(null);
+
+  const openGlobalSearch = () => {
+    if (onOpenSearch) {
+      onOpenSearch();
+    } else if (!disableCommandPalette) {
+      setPaletaComandosAbierta(true);
+    }
+  };
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -277,17 +308,16 @@ export function StudioAppShell({
     ? calcularInicialesNombre(sesionAuthActiva.nombre)
     : 'ST';
 
-  const siblingLink =
-    product === 'ERP' || product === 'WORKSPACES'
-      ? { label: 'Sitto Home', href: '/' }
-      : { label: 'Abrir Sitto ERP', href: '/erp' };
-
-  const visibleProductKeys: StudioProductKey[] =
+  const erpEnabled = isSittoErpEnabled();
+  const baseKeys: StudioProductKey[] =
     product === 'ERP'
-      ? ['HOME', 'ERP']
+      ? ['HOME', 'ERP', 'ID']
       : product === 'WORKSPACES'
-        ? ['HOME', 'WORKSPACES']
-        : ['HOME', 'ERP', 'WORKSPACES'];
+        ? ['HOME', 'WORKSPACES', 'ID']
+        : ['HOME', 'ERP', 'WORKSPACES', 'ID'];
+  const visibleProductKeys: StudioProductKey[] = erpEnabled
+    ? baseKeys
+    : baseKeys.filter((k) => k !== 'ERP');
 
   const collectLeafItems = (items: StudioNavItem[]): StudioNavItem[] => {
     const leaves: StudioNavItem[] = [];
@@ -307,7 +337,7 @@ export function StudioAppShell({
     const isFav = favoriteNodeIds.includes(item.id);
     const childHighlight = !item.active && hasChildren && hasActiveDescendant(item);
 
-    const baseCls = `group flex items-center justify-between gap-1.5 w-full px-2.5 py-1.5 rounded-[9px] text-[12.5px] transition-colors cursor-pointer ${
+    const baseCls = `group flex items-center justify-between gap-1.5 w-full px-2 py-1.5 rounded-[7px] text-[12.5px] transition-colors cursor-pointer ${
       item.active
         ? 'studio-pill-active border font-semibold'
         : childHighlight
@@ -505,6 +535,8 @@ export function StudioAppShell({
                     <Home className="w-3.5 h-3.5" />
                   ) : product === 'ERP' ? (
                     <Building2 className="w-3.5 h-3.5" />
+                  ) : product === 'ID' ? (
+                    <ShieldCheck className="w-3.5 h-3.5" />
                   ) : (
                     <Layers className="w-3.5 h-3.5" />
                   )}
@@ -559,20 +591,47 @@ export function StudioAppShell({
           </div>
         </div>
 
-        {/* Buscador rápido */}
-        <div className="px-3.5 pt-3 pb-2 shrink-0 space-y-2">
-          {sesionAuthActiva ? (
+        {/* Selector de Workspace / cabecera contextual + Acción primaria */}
+        {sidebarHeaderSlot && (
+          <div className="px-3 pt-2.5 shrink-0">{sidebarHeaderSlot}</div>
+        )}
+        <div className="px-3 pt-2.5 pb-1.5 shrink-0 space-y-2">
+          {sidebarPrimaryAction && (
+            sidebarPrimaryAction.href ? (
+              <Link
+                href={sidebarPrimaryAction.href}
+                onClick={() => setDrawerOpen(false)}
+                aria-label={sidebarPrimaryAction.ariaLabel ?? sidebarPrimaryAction.label}
+                className="w-full px-2.5 py-1.5 rounded-[8px] bg-[#6E8B14] hover:bg-[#5B7410] text-white text-[12px] font-semibold flex items-center justify-center gap-1.5 transition-colors shadow-xs"
+              >
+                {sidebarPrimaryAction.icon ?? <Plus className="w-3.5 h-3.5" />}
+                <span className="truncate">{sidebarPrimaryAction.label}</span>
+              </Link>
+            ) : (
+              <button
+                type="button"
+                disabled={sidebarPrimaryAction.disabled}
+                onClick={() => {
+                  sidebarPrimaryAction.onClick?.();
+                  setDrawerOpen(false);
+                }}
+                aria-label={sidebarPrimaryAction.ariaLabel ?? sidebarPrimaryAction.label}
+                className="w-full px-2.5 py-1.5 rounded-[8px] bg-[#6E8B14] hover:bg-[#5B7410] disabled:opacity-50 disabled:cursor-not-allowed text-white text-[12px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-xs"
+              >
+                {sidebarPrimaryAction.icon ?? <Plus className="w-3.5 h-3.5" />}
+                <span className="truncate">{sidebarPrimaryAction.label}</span>
+              </button>
+            )
+          )}
+
+          {(sesionAuthActiva || onOpenSearch) && (
             <button
               type="button"
               onClick={() => {
-                if (onOpenSearch) {
-                  onOpenSearch();
-                } else {
-                  setPaletaComandosAbierta(true);
-                }
+                openGlobalSearch();
                 setDrawerOpen(false);
               }}
-              className="w-full px-2.5 py-1.5 rounded-[9px] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[12px] text-[var(--studio-muted)] flex items-center justify-between gap-2 cursor-pointer transition-colors"
+              className="md:hidden w-full px-2.5 py-1.5 rounded-[8px] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[12px] text-[var(--studio-muted)] flex items-center justify-between gap-2 cursor-pointer transition-colors"
             >
               <span className="inline-flex items-center gap-2">
                 <Search className="w-3.5 h-3.5" />
@@ -582,11 +641,13 @@ export function StudioAppShell({
                 ⌘K
               </kbd>
             </button>
-          ) : (
+          )}
+
+          {!sesionAuthActiva && !sidebarPrimaryAction && (
             <Link
               href="/acceso"
               onClick={() => setDrawerOpen(false)}
-              className="w-full px-2.5 py-1.5 rounded-[9px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12px] font-bold flex items-center justify-between gap-2 transition-colors"
+              className="w-full px-2.5 py-1.5 rounded-[8px] bg-[#6E8B14] hover:bg-[#5B7410] text-white text-[12px] font-semibold flex items-center justify-between gap-2 transition-colors"
             >
               <span>Iniciar sesión</span>
               <ArrowUpRight className="w-3.5 h-3.5" />
@@ -673,14 +734,175 @@ export function StudioAppShell({
         </nav>
       </div>
 
-      {/* Footer informativo del panel lateral */}
-      {sidebarFooterCard && (
-        <div className="p-3 border-t border-[var(--studio-border)] shrink-0">
-          {sidebarFooterCard}
+      {/* Footer informativo + cuenta + tema en sidebar único */}
+      <div className="shrink-0">
+        {sidebarFooterCard && (
+          <div className="p-3 border-t border-[var(--studio-border)]">
+            {sidebarFooterCard}
+          </div>
+        )}
+        <div
+          ref={!isMobileDrawer ? profileMenuRef : undefined}
+          className="relative px-3 py-2.5 border-t border-[var(--studio-border)] flex items-center justify-between gap-2"
+        >
+          <button
+            type="button"
+            onClick={() => setProfileMenuOpen((v) => !v)}
+            aria-expanded={profileMenuOpen}
+            aria-label="Perfil y cuenta"
+            title={`${userName} · ${userRole}`}
+            className="flex items-center gap-2 min-w-0 flex-1 text-left rounded-[8px] px-1.5 py-1 hover:bg-[var(--studio-elevated)] cursor-pointer transition-colors"
+          >
+            <span className="relative w-7 h-7 rounded-full bg-[#243016] text-[#EBF1DC] border border-[#364720] text-[10.5px] font-bold flex items-center justify-center shrink-0">
+              {initials}
+              <span
+                className={`w-2 h-2 rounded-full ring-2 ring-[var(--studio-rail)] absolute -bottom-0.5 -right-0.5 ${
+                  sesionAuthActiva ? 'bg-[#6E8B14]' : 'bg-[#F59E0B]'
+                }`}
+              />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[12px] font-semibold text-[var(--studio-ink)] truncate leading-tight">
+                {userName}
+              </span>
+              <span className="block text-[10.5px] text-[var(--studio-muted)] truncate leading-tight">
+                {userHandle}
+              </span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTemaVisual(esOscuro ? 'CLARO' : 'OSCURO')}
+            aria-label="Alternar Modo Oscuro"
+            title={esOscuro ? 'Cambiar a Crisp Light' : 'Cambiar a Obsidian Dark Studio'}
+            className="w-8 h-8 rounded-[8px] text-[var(--studio-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+          >
+            {esOscuro ? (
+              <Sun className="w-4 h-4" />
+            ) : (
+              <Moon className="w-4 h-4" />
+            )}
+          </button>
+
+          {!isMobileDrawer && profileMenuOpen && (
+            <div
+              role="menu"
+              className="fixed left-[12px] bottom-[58px] z-[80] w-64 rounded-[14px] studio-card p-2.5 shadow-pop space-y-2 animate-fade-up"
+            >
+              {renderProfileMenuBody()}
+            </div>
+          )}
         </div>
-      )}
+      </div>
     </div>
   );
+
+  const renderProfileMenuBody = () => (
+    <>
+      <div className="px-2 py-1.5 border-b border-[var(--studio-border)]">
+        <p className="text-[13px] font-bold text-[var(--studio-ink)] truncate">
+          {userName}
+        </p>
+        <p className="text-[11px] text-[var(--studio-muted)] truncate">
+          {userHandle} · {userRole}
+        </p>
+        {politicaModalidad.organizacionNombre && sesionAuthActiva && (
+          <p className="text-[11px] font-semibold text-[#495F08] dark:text-[#CBE766] truncate mt-0.5">
+            {politicaModalidad.organizacionNombre}
+          </p>
+        )}
+      </div>
+
+      <div className="grid grid-cols-2 gap-1.5">
+        {(
+          [
+            { id: 'OSCURO', label: 'Oscuro', icon: <Moon className="w-3.5 h-3.5" /> },
+            { id: 'CLARO', label: 'Claro', icon: <Sun className="w-3.5 h-3.5" /> },
+          ] as const
+        ).map((mode) => (
+          <button
+            key={mode.id}
+            type="button"
+            onClick={() => setTemaVisual(mode.id)}
+            aria-pressed={temaVisual === mode.id}
+            className={`py-1.5 px-2 rounded-[8px] text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+              temaVisual === mode.id
+                ? 'bg-[#6E8B14] text-white'
+                : 'bg-[var(--studio-elevated)] text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
+            }`}
+          >
+            {mode.icon}
+            <span>{mode.label}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="space-y-1 pt-1 border-t border-[var(--studio-border)]">
+        {sesionAuthActiva && (
+          <Link
+            href="/id"
+            onClick={() => setProfileMenuOpen(false)}
+            className="block w-full text-left px-2.5 py-1.5 rounded-[8px] text-[12px] font-semibold text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)]"
+          >
+            Centro Sitto ID
+          </Link>
+        )}
+
+        {onOpenProfile && sesionAuthActiva && (
+          <button
+            type="button"
+            onClick={() => {
+              setProfileMenuOpen(false);
+              onOpenProfile();
+            }}
+            className="w-full text-left px-2.5 py-1.5 rounded-[8px] text-[12px] font-semibold text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] cursor-pointer"
+          >
+            Mi Perfil Sitto ID
+          </button>
+        )}
+
+        {onOpenAuth ? (
+          <button
+            type="button"
+            onClick={() => {
+              setProfileMenuOpen(false);
+              onOpenAuth();
+            }}
+            className="w-full text-left px-2.5 py-1.5 rounded-[8px] text-[12px] font-semibold text-[var(--studio-body)] hover:bg-[var(--studio-elevated)] hover:text-[var(--studio-ink)] cursor-pointer"
+          >
+            Gestionar cuenta y accesos
+          </button>
+        ) : (
+          <Link
+            href="/acceso"
+            onClick={() => setProfileMenuOpen(false)}
+            className="block w-full text-left px-2.5 py-1.5 rounded-[8px] text-[12px] font-semibold text-[var(--studio-body)] hover:bg-[var(--studio-elevated)] hover:text-[var(--studio-ink)]"
+          >
+            {sesionAuthActiva
+              ? 'Gestionar cuenta y accesos'
+              : 'Iniciar sesión / Crear cuenta'}
+          </Link>
+        )}
+
+        {sesionAuthActiva && (
+          <button
+            type="button"
+            onClick={() => {
+              setProfileMenuOpen(false);
+              cerrarSesionAuth();
+            }}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-[8px] text-[12px] font-bold text-[#B42318] dark:text-rose-300 hover:bg-[#FEF3F2] dark:hover:bg-rose-950/50 cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>Cerrar sesión</span>
+          </button>
+        )}
+      </div>
+    </>
+  );
+
+  const collapsedNavItems = collectLeafItems(navGroups.flatMap((g) => g.items)).slice(0, 6);
 
   const defaultMobileItems: StudioMobileNavItem[] =
     mobilePrimaryItems && mobilePrimaryItems.length > 0
@@ -702,7 +924,7 @@ export function StudioAppShell({
           },
           {
             id: 'mob-ws',
-            label: 'Espacios',
+            label: 'Workspaces',
             href: '/workspaces',
             active: product === 'WORKSPACES',
             icon: <Layers className="w-4 h-4" />,
@@ -718,238 +940,120 @@ export function StudioAppShell({
 
   return (
     <div className="min-h-screen flex studio-canvas">
-      {/* Rail 1: Barra izquierda compacta de íconos (56px desktop) estilo IMG_1921 / IMG_1984 */}
-      <aside
-        aria-label="Selector rápido de productos Sitto"
-        className="hidden lg:flex flex-col items-center justify-between w-[56px] shrink-0 studio-rail border-r py-3.5 z-30 sticky top-0 h-screen"
-      >
-        <div className="flex flex-col items-center gap-3 w-full">
-          <Link
-            href="/"
-            aria-label="Ir a Sitto Home"
-            title="Sitto Home"
-            className="w-9 h-9 rounded-[10px] flex items-center justify-center hover:opacity-90 transition-opacity"
-          >
-            <SittoCelda tone={esOscuro ? 'oliva' : 'monte'} className="w-6 h-6" />
-          </Link>
+      {/* Sidebar único colapsable estilo Plane (244px expandido / 60px colapsado) */}
+      {railCollapsed ? (
+        <aside
+          aria-label={`Panel colapsado de ${currentMeta.name}`}
+          className="hidden lg:flex flex-col items-center justify-between w-[60px] shrink-0 studio-rail border-r py-3 z-30 sticky top-0 h-screen"
+        >
+          <div className="flex flex-col items-center gap-2 w-full px-1.5">
+            <Link
+              href="/"
+              aria-label="Ir a Sitto Home"
+              title="Sitto Home"
+              className="w-9 h-9 rounded-[9px] flex items-center justify-center hover:opacity-90 transition-opacity"
+            >
+              <SittoCelda tone={esOscuro ? 'oliva' : 'monte'} className="w-6 h-6" />
+            </Link>
 
-          <div className="w-6 h-px bg-[var(--studio-border)]" />
-
-          <div className="flex flex-col items-center gap-1.5 w-full">
-            {(
-              [
-                {
-                  key: 'HOME' as const,
-                  href: '/',
-                  label: 'Sitto Home',
-                  icon: <Home className="w-[18px] h-[18px]" />,
-                },
-                {
-                  key: 'ERP' as const,
-                  href: '/erp',
-                  label: 'Sitto ERP',
-                  icon: <Building2 className="w-[18px] h-[18px]" />,
-                },
-                {
-                  key: 'WORKSPACES' as const,
-                  href: '/workspaces',
-                  label: 'Sitto Workspaces',
-                  icon: <Layers className="w-[18px] h-[18px]" />,
-                },
-              ] as const
-            )
-              .filter((entry) => visibleProductKeys.includes(entry.key))
-              .map((entry) => {
-              const active = product === entry.key;
-              return (
-                <div
-                  key={entry.key}
-                  className="relative w-full flex items-center justify-center"
-                >
-                  {active && (
-                    <span className="absolute left-0 w-[2.5px] h-5 rounded-r-full bg-[#B4D927]" />
-                  )}
-                  <Link
-                    href={entry.href}
-                    title={entry.label}
-                    aria-label={entry.label}
-                    aria-current={active ? 'page' : undefined}
-                    className={`w-9 h-9 rounded-[10px] flex items-center justify-center transition-colors ${
-                      active
-                        ? 'studio-pill-active border'
-                        : 'text-[var(--studio-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)]'
-                    }`}
-                  >
-                    {entry.icon}
-                  </Link>
-                </div>
-              );
-            })}
-          </div>
-
-          {railCollapsed && (
             <button
               type="button"
               onClick={() => toggleRailCollapsed(false)}
               aria-label="Expandir barra lateral"
-              title="Expandir árbol contextual"
-              className="w-9 h-9 rounded-[10px] text-[var(--studio-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] flex items-center justify-center cursor-pointer transition-colors"
+              title="Expandir barra lateral"
+              className="w-9 h-9 rounded-[9px] text-[var(--studio-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] flex items-center justify-center cursor-pointer transition-colors"
             >
-              <PanelLeftOpen className="w-[18px] h-[18px]" />
+              <PanelLeftOpen className="w-4 h-4" />
             </button>
-          )}
-        </div>
 
-        <div
-          ref={profileMenuRef}
-          className="relative flex flex-col items-center gap-2 w-full"
-        >
-          {sesionAuthActiva && (
-            <button
-              type="button"
-              onClick={() => setPaletaComandosAbierta(true)}
-              title="Buscar / Comandos (⌘K)"
-              aria-label="Buscar o ejecutar comandos"
-              className="w-9 h-9 rounded-[10px] text-[var(--studio-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] flex items-center justify-center cursor-pointer transition-colors"
-            >
-              <Search className="w-[17px] h-[17px]" />
-            </button>
-          )}
+            <div className="w-6 h-px bg-[var(--studio-border)] my-0.5" />
 
-          <button
-            type="button"
-            onClick={() => setTemaVisual(esOscuro ? 'CLARO' : 'OSCURO')}
-            aria-label="Alternar Modo Oscuro"
-            title={esOscuro ? 'Cambiar a Crisp Light' : 'Cambiar a Obsidian Dark Studio'}
-            className="w-9 h-9 rounded-[10px] text-[var(--studio-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] flex items-center justify-center cursor-pointer transition-colors"
-          >
-            {esOscuro ? (
-              <Sun className="w-[17px] h-[17px]" />
-            ) : (
-              <Moon className="w-[17px] h-[17px]" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setProfileMenuOpen((v) => !v)}
-            aria-expanded={profileMenuOpen}
-            aria-label="Perfil y cuenta"
-            title={`${userName} · ${userRole}`}
-            className="relative w-9 h-9 rounded-full bg-[#243016] text-[#EBF1DC] border border-[#364720] text-[11.5px] font-bold flex items-center justify-center cursor-pointer hover:border-[#B4D927] transition-colors"
-          >
-            {initials}
-            <span
-              className={`w-2.5 h-2.5 rounded-full ring-2 ring-[var(--studio-rail)] absolute -bottom-0.5 -right-0.5 ${
-                sesionAuthActiva ? 'bg-[#6E8B14]' : 'bg-[#F59E0B]'
-              }`}
-            />
-          </button>
-
-          {profileMenuOpen && (
-            <div
-              role="menu"
-              className="fixed left-[64px] bottom-3.5 z-[80] w-64 rounded-[14px] studio-card p-2.5 shadow-pop space-y-2 animate-fade-up"
-            >
-              <div className="px-2 py-1.5 border-b border-[var(--studio-border)]">
-                <p className="text-[13px] font-bold text-[var(--studio-ink)] truncate">
-                  {userName}
-                </p>
-                <p className="text-[11px] text-[var(--studio-muted)] truncate">
-                  {userHandle} · {userRole}
-                </p>
-                {politicaModalidad.organizacionNombre && sesionAuthActiva && (
-                  <p className="text-[11px] font-semibold text-[#495F08] dark:text-[#CBE766] truncate mt-0.5">
-                    {politicaModalidad.organizacionNombre}
-                  </p>
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 gap-1.5">
-                {(
-                  [
-                    { id: 'OSCURO', label: 'Oscuro', icon: <Moon className="w-3.5 h-3.5" /> },
-                    { id: 'CLARO', label: 'Claro', icon: <Sun className="w-3.5 h-3.5" /> },
-                  ] as const
-                ).map((mode) => (
-                  <button
-                    key={mode.id}
-                    type="button"
-                    onClick={() => setTemaVisual(mode.id)}
-                    aria-pressed={temaVisual === mode.id}
-                    className={`py-1.5 px-2 rounded-[8px] text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                      temaVisual === mode.id
-                        ? 'bg-[#6E8B14] text-white'
-                        : 'bg-[var(--studio-elevated)] text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
+            <div className="flex flex-col items-center gap-1 w-full">
+              {collapsedNavItems.map((item) =>
+                item.href ? (
+                  <Link
+                    key={item.id}
+                    href={item.href}
+                    title={item.label}
+                    aria-label={item.label}
+                    aria-current={item.active ? 'page' : undefined}
+                    className={`w-9 h-9 rounded-[9px] flex items-center justify-center transition-colors ${
+                      item.active
+                        ? 'studio-pill-active border'
+                        : 'text-[var(--studio-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)]'
                     }`}
                   >
-                    {mode.icon}
-                    <span>{mode.label}</span>
-                  </button>
-                ))}
-              </div>
-
-              <div className="space-y-1 pt-1 border-t border-[var(--studio-border)]">
-                {onOpenProfile && sesionAuthActiva && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setProfileMenuOpen(false);
-                      onOpenProfile();
-                    }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-[8px] text-[12px] font-semibold text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] cursor-pointer"
-                  >
-                    Mi Perfil Sitto ID
-                  </button>
-                )}
-
-                {onOpenAuth ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setProfileMenuOpen(false);
-                      onOpenAuth();
-                    }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-[8px] text-[12px] font-semibold text-[var(--studio-body)] hover:bg-[var(--studio-elevated)] hover:text-[var(--studio-ink)] cursor-pointer"
-                  >
-                    Gestionar cuenta y accesos
-                  </button>
-                ) : (
-                  <Link
-                    href="/acceso"
-                    onClick={() => setProfileMenuOpen(false)}
-                    className="block w-full text-left px-2.5 py-1.5 rounded-[8px] text-[12px] font-semibold text-[var(--studio-body)] hover:bg-[var(--studio-elevated)] hover:text-[var(--studio-ink)]"
-                  >
-                    {sesionAuthActiva
-                      ? 'Gestionar cuenta y accesos'
-                      : 'Iniciar sesión / Crear cuenta'}
+                    {item.icon}
                   </Link>
-                )}
-
-                {sesionAuthActiva && (
+                ) : (
                   <button
+                    key={item.id}
                     type="button"
-                    onClick={() => {
-                      setProfileMenuOpen(false);
-                      cerrarSesionAuth();
-                    }}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-[8px] text-[12px] font-bold text-[#B42318] dark:text-rose-300 hover:bg-[#FEF3F2] dark:hover:bg-rose-950/50 cursor-pointer"
+                    onClick={item.onClick}
+                    title={item.label}
+                    aria-label={item.label}
+                    aria-current={item.active ? 'page' : undefined}
+                    className={`w-9 h-9 rounded-[9px] flex items-center justify-center cursor-pointer transition-colors ${
+                      item.active
+                        ? 'studio-pill-active border'
+                        : 'text-[var(--studio-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)]'
+                    }`}
                   >
-                    <LogOut className="w-3.5 h-3.5" />
-                    <span>Cerrar sesión</span>
+                    {item.icon}
                   </button>
-                )}
-              </div>
+                )
+              )}
             </div>
-          )}
-        </div>
-      </aside>
+          </div>
 
-      {/* Rail 2: Árbol contextual secundario (240px desktop) */}
-      {!railCollapsed && (
+          <div
+            ref={profileMenuRef}
+            className="relative flex flex-col items-center gap-2 w-full"
+          >
+            <button
+              type="button"
+              onClick={() => setTemaVisual(esOscuro ? 'CLARO' : 'OSCURO')}
+              aria-label="Alternar Modo Oscuro"
+              title={esOscuro ? 'Cambiar a Crisp Light' : 'Cambiar a Obsidian Dark Studio'}
+              className="w-9 h-9 rounded-[9px] text-[var(--studio-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] flex items-center justify-center cursor-pointer transition-colors"
+            >
+              {esOscuro ? (
+                <Sun className="w-4 h-4" />
+              ) : (
+                <Moon className="w-4 h-4" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setProfileMenuOpen((v) => !v)}
+              aria-expanded={profileMenuOpen}
+              aria-label="Perfil y cuenta"
+              title={`${userName} · ${userRole}`}
+              className="relative w-9 h-9 rounded-full bg-[#243016] text-[#EBF1DC] border border-[#364720] text-[11px] font-bold flex items-center justify-center cursor-pointer hover:border-[#B4D927] transition-colors"
+            >
+              {initials}
+              <span
+                className={`w-2.5 h-2.5 rounded-full ring-2 ring-[var(--studio-rail)] absolute -bottom-0.5 -right-0.5 ${
+                  sesionAuthActiva ? 'bg-[#6E8B14]' : 'bg-[#F59E0B]'
+                }`}
+              />
+            </button>
+
+            {profileMenuOpen && (
+              <div
+                role="menu"
+                className="fixed left-[68px] bottom-3.5 z-[80] w-64 rounded-[14px] studio-card p-2.5 shadow-pop space-y-2 animate-fade-up"
+              >
+                {renderProfileMenuBody()}
+              </div>
+            )}
+          </div>
+        </aside>
+      ) : (
         <aside
           aria-label={`Panel contextual de ${currentMeta.name}`}
-          className="hidden lg:flex flex-col w-[240px] shrink-0 studio-rail border-r sticky top-0 h-screen z-20"
+          className="hidden lg:flex flex-col w-[244px] shrink-0 studio-rail border-r sticky top-0 h-screen z-20"
         >
           {renderContextTree(false)}
         </aside>
@@ -977,75 +1081,86 @@ export function StudioAppShell({
 
       {/* Área Principal */}
       <div className="flex-1 min-w-0 flex flex-col min-h-screen">
-        {/* Top Breadcrumb Bar */}
+        {/* Top Global Header estilo Plane */}
         <header className="sticky top-0 z-10 sitto-safe-header border-b border-[var(--studio-border)] bg-[var(--studio-rail)] lg:bg-[var(--studio-rail)]/95 lg:backdrop-blur-sm">
-          <div className="h-14 px-4 sm:px-6 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <button
-              type="button"
-              onClick={() => setDrawerOpen(true)}
-              aria-label="Extraer menú lateral"
-              className="lg:hidden w-10 h-10 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-ink)] flex items-center justify-center cursor-pointer"
-            >
-              <Menu className="w-4 h-4" />
-            </button>
-
-            <nav
-              aria-label="Breadcrumb Studio"
-              className="flex items-center gap-1.5 text-[12.5px] min-w-0"
-            >
-              <Link
-                href="/"
-                className="font-semibold text-[var(--studio-muted)] hover:text-[var(--studio-ink)] shrink-0"
+          <div className="h-12 px-3.5 sm:px-5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(true)}
+                aria-label="Extraer menú lateral"
+                className="lg:hidden w-9 h-9 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-ink)] flex items-center justify-center cursor-pointer"
               >
-                Sitto
-              </Link>
-              <span className="text-[var(--studio-muted)]">/</span>
-              <Link
-                href={currentMeta.href}
-                className="font-semibold text-[var(--studio-muted)] hover:text-[var(--studio-ink)] truncate"
-              >
-                {currentMeta.name}
-              </Link>
-              <span className="text-[var(--studio-muted)] hidden sm:inline">/</span>
-              <span className="font-bold text-[var(--studio-ink)] truncate hidden sm:inline">
-                {breadcrumbCurrent}
-              </span>
-            </nav>
-          </div>
+                <Menu className="w-4 h-4" />
+              </button>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {sesionAuthActiva && (
-              <div className="hidden md:block">
-                <SelectorContextoDinamico compact />
-              </div>
+              <nav
+                aria-label="Breadcrumb Studio"
+                className="flex items-center gap-1.5 text-[12px] min-w-0"
+              >
+                <Link
+                  href="/"
+                  className="font-semibold text-[var(--studio-muted)] hover:text-[var(--studio-ink)] shrink-0"
+                >
+                  Sitto
+                </Link>
+                <span className="text-[var(--studio-muted)]">/</span>
+                <Link
+                  href={currentMeta.href}
+                  className="font-semibold text-[var(--studio-muted)] hover:text-[var(--studio-ink)] truncate"
+                >
+                  {currentMeta.name}
+                </Link>
+                <span className="text-[var(--studio-muted)] hidden sm:inline">/</span>
+                <span className="font-semibold text-[var(--studio-ink)] truncate hidden sm:inline">
+                  {breadcrumbCurrent}
+                </span>
+              </nav>
+            </div>
+
+            {(sesionAuthActiva || onOpenSearch || !disableCommandPalette) && (
+              <button
+                type="button"
+                onClick={openGlobalSearch}
+                aria-label="Abrir buscador rápido (Cmd+K)"
+                className="hidden md:flex items-center justify-between gap-3 w-full max-w-[300px] lg:max-w-[340px] h-8 px-2.5 rounded-[7px] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[12px] text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6E8B14]"
+              >
+                <span className="inline-flex items-center gap-2 truncate">
+                  <Search className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">
+                    {product === 'ERP'
+                      ? 'Buscar módulos, comprobantes, RUCs...'
+                      : 'Buscar proyectos, tareas o acciones...'}
+                  </span>
+                </span>
+                <kbd className="px-1.5 py-0.25 rounded-[4px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[10px] font-semibold text-[var(--studio-body)] shrink-0">
+                  ⌘K
+                </kbd>
+              </button>
             )}
 
-            {!hideSiblingLink && (
-              <Link
-                href={siblingLink.href}
-                className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[11.5px] font-semibold text-[var(--studio-body)] hover:text-[var(--studio-ink)] transition-colors"
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              {product === 'ERP' && sesionAuthActiva && (
+                <div className="hidden xl:block">
+                  <SelectorContextoDinamico compact />
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setTemaVisual(esOscuro ? 'CLARO' : 'OSCURO')}
+                aria-label={esOscuro ? 'Modo Claro' : 'Modo Oscuro'}
+                className="lg:hidden w-9 h-9 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[var(--studio-body)] flex items-center justify-center cursor-pointer transition-colors"
               >
-                <span>{siblingLink.label}</span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </Link>
-            )}
+                {esOscuro ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setTemaVisual(esOscuro ? 'CLARO' : 'OSCURO')}
-              aria-label={esOscuro ? 'Modo Claro' : 'Modo Oscuro'}
-              className="lg:hidden w-10 h-10 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[var(--studio-body)] flex items-center justify-center cursor-pointer transition-colors"
-            >
-              {esOscuro ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </button>
-
-            {headerActions}
-          </div>
+              {headerActions}
+            </div>
           </div>
         </header>
 
-        <main className="flex-1 min-w-0 w-full max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-[calc(6.5rem+env(safe-area-inset-bottom,0px))] lg:pb-12">
+        <main className="flex-1 min-w-0 w-full max-w-[1440px] mx-auto px-3.5 sm:px-5 lg:px-7 pt-4 pb-[calc(6.5rem+env(safe-area-inset-bottom,0px))] lg:pb-10">
           {children}
         </main>
       </div>

@@ -28,6 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { SittoLogo } from '@/components/brand/SittoLogo';
+import { isSittoErpEnabled } from '@/lib/sitto-public-flags';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
 
 type TabShowcaseHome = 'ERP' | 'WORKSPACES' | 'ECOSISTEMA' | 'GUIA';
@@ -431,7 +432,7 @@ const GUIDE_CONTENT: Record<TabShowcaseHome, GuideTopicItem[]> = {
       audience: 'Todos los colaboradores, líderes y administradores',
       roles: ['Colaboradores', 'Líderes', 'Admin Corp'],
       ctaLabel: 'Gestionar Sitto ID',
-      ctaHref: '/acceso',
+      ctaHref: '/id',
       icon: <ShieldCheck className="w-4 h-4" aria-hidden="true" />,
     },
     {
@@ -712,7 +713,7 @@ export function SittoHomeView() {
             </button>
 
             <Link
-              href={sesionAuthActiva ? '/acceso' : '/acceso?tab=login'}
+              href={sesionAuthActiva ? '/id' : '/acceso?tab=login'}
               className={`min-h-[40px] px-3.5 sm:px-4 py-2 rounded-full text-[12.5px] sm:text-[13px] font-semibold inline-flex items-center gap-2 transition-colors ${pillContrastClass}`}
             >
               <LogIn className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -819,25 +820,48 @@ export function SittoHomeView() {
               </p>
 
               <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3 pt-1">
-                <Link
-                  href="/erp"
-                  className={`min-h-[44px] px-5 py-2.5 rounded-full text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 transition-colors ${pillContrastClass}`}
-                >
-                  <Building2 className="w-4 h-4" aria-hidden="true" />
-                  <span>Abrir Sitto ERP</span>
-                </Link>
+                {isSittoErpEnabled() ? (
+                  <>
+                    <Link
+                      href="/erp"
+                      className={`min-h-[44px] px-5 py-2.5 rounded-full text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 transition-colors ${pillContrastClass}`}
+                    >
+                      <Building2 className="w-4 h-4" aria-hidden="true" />
+                      <span>Abrir Sitto ERP</span>
+                    </Link>
 
-                <Link
-                  href="/workspaces"
-                  className="min-h-[44px] px-5 py-2.5 rounded-full border border-[var(--studio-border-strong)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[var(--studio-ink)] text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 transition-colors"
-                >
-                  <Layers
-                    className="w-4 h-4 text-[#495F08] dark:text-[#CBE766]"
-                    aria-hidden="true"
-                  />
-                  <span>Explorar Sitto Workspaces</span>
-                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
-                </Link>
+                    <Link
+                      href="/workspaces"
+                      className="min-h-[44px] px-5 py-2.5 rounded-full border border-[var(--studio-border-strong)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[var(--studio-ink)] text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+                    >
+                      <Layers
+                        className="w-4 h-4 text-[#495F08] dark:text-[#CBE766]"
+                        aria-hidden="true"
+                      />
+                      <span>Explorar Sitto Workspaces</span>
+                      <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                    </Link>
+                  </>
+                ) : (
+                  <>
+                    <Link
+                      href="/workspaces"
+                      className={`min-h-[44px] px-5 py-2.5 rounded-full text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 transition-colors ${pillContrastClass}`}
+                    >
+                      <Layers className="w-4 h-4" aria-hidden="true" />
+                      <span>Entrar a Sitto Workspaces</span>
+                      <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                    </Link>
+
+                    <Link
+                      href="/acceso?producto=workspaces"
+                      className="min-h-[44px] px-5 py-2.5 rounded-full border border-[var(--studio-border-strong)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[var(--studio-ink)] text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+                    >
+                      <LogIn className="w-4 h-4 text-[#6E8B14]" aria-hidden="true" />
+                      <span>Iniciar sesión / Crear cuenta</span>
+                    </Link>
+                  </>
+                )}
               </div>
             </div>
 
@@ -865,19 +889,27 @@ export function SittoHomeView() {
                 </div>
 
                 <div className="relative flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[var(--studio-border)]">
-                  <Link
-                    href="/erp"
-                    className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#495F08] dark:text-[#CBE766] hover:underline"
-                  >
-                    <span>Ingresar a Sitto ERP</span>
-                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
-                  </Link>
-                  <Link
-                    href="/erp/gate"
-                    className="font-mono text-[12px] text-[var(--studio-muted)] hover:text-[var(--studio-ink)] transition-colors"
-                  >
-                    Gate corporativo →
-                  </Link>
+                  {isSittoErpEnabled() ? (
+                    <>
+                      <Link
+                        href="/erp"
+                        className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#495F08] dark:text-[#CBE766] hover:underline"
+                      >
+                        <span>Ingresar a Sitto ERP</span>
+                        <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                      </Link>
+                      <Link
+                        href="/erp/gate"
+                        className="font-mono text-[12px] text-[var(--studio-muted)] hover:text-[var(--studio-ink)] transition-colors"
+                      >
+                        Gate corporativo →
+                      </Link>
+                    </>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[11.5px] font-semibold text-[var(--studio-muted)]">
+                      Próximamente en producción
+                    </span>
+                  )}
                 </div>
               </div>
 

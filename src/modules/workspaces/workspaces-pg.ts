@@ -3,11 +3,10 @@
 // Totalmente desacoplado de sitto_erp_* y sitto_iam_db (solo UUIDs de referencia).
 // ============================================================================
 
-import fs from 'node:fs';
-import path from 'node:path';
 import { Pool } from 'pg';
 import { generateUuidV7 } from '@/iam/crypto';
 import { buildPgPoolConfig } from '@/lib/pg-ssl';
+import { validateProductionSecretsOrThrow } from '@/lib/sitto-env';
 import {
   SITTO_MANAGED_SPACES,
   mapPublicToAlliedCategory,
@@ -22,55 +21,23 @@ let schemaBootstrapPromise: Promise<void> | null = null;
 
 function getWorkspacesConnectionString(): string {
   return (
-    process.env.WORKSPACES_DATABASE_URL ??
+    process.env.WORKSPACES_DATABASE_URL?.trim() ||
+    process.env.DATABASE_URL?.trim() ||
     'postgresql://postgres:postgres@127.0.0.1:54322/sitto_workspaces_db'
   );
 }
 
 export function getWorkspacesPgPool(): Pool {
   if (!sharedWorkspacesPool) {
+    validateProductionSecretsOrThrow();
     sharedWorkspacesPool = new Pool({
       ...buildPgPoolConfig(getWorkspacesConnectionString()),
-      max: Number(process.env.PG_POOL_MAX ?? 6),
+      max: Number(process.env.PG_POOL_MAX ?? 5),
       idleTimeoutMillis: 15_000,
+      statement_timeout: Number(process.env.PG_STATEMENT_TIMEOUT_MS ?? 5000),
     });
   }
   return sharedWorkspacesPool;
-}
-
-async function ensureDatabaseExistsIfMissing(): Promise<void> {
-  const cs = getWorkspacesConnectionString();
-  let dbName = 'sitto_workspaces_db';
-  let adminUrl = cs;
-  try {
-    const parsed = new URL(cs);
-    const rawName = parsed.pathname.replace(/^\/+/, '').trim();
-    if (rawName && /^[a-zA-Z0-9_]+$/.test(rawName)) {
-      dbName = rawName;
-    }
-    parsed.pathname = '/postgres';
-    adminUrl = parsed.toString();
-  } catch {
-    return;
-  }
-
-  const adminPool = new Pool({
-    ...buildPgPoolConfig(adminUrl),
-    max: 1,
-    idleTimeoutMillis: 5_000,
-  });
-  try {
-    const existsRes = await adminPool.query<{ ok: number }>(
-      `SELECT 1 AS ok FROM pg_database WHERE datname = $1`,
-      [dbName]
-    );
-    if (existsRes.rows.length === 0) {
-      // CREATE DATABASE no puede correr dentro de una transacción
-      await adminPool.query(`CREATE DATABASE "${dbName}"`);
-    }
-  } finally {
-    await adminPool.end();
-  }
 }
 
 function sqlToPublicCategory(sqlCat: string): WorkspacePublicCategory {
@@ -170,28 +137,214 @@ export async function seedCatalogSpacesIfEmpty(pool: Pool): Promise<void> {
   }
 }
 
+export async function ensureWorkspacesPlaneExtendedSchema(pool: Pool): Promise<void> {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS ws_workflows (
+      workflow_id         UUID PRIMARY KEY,
+      project_id          UUID NOT NULL REFERENCES ws_projects(project_id) ON DELETE CASCADE,
+      name                VARCHAR(100) NOT NULL,
+      description         VARCHAR(240) NOT NULL DEFAULT '',
+      is_default          BOOLEAN NOT NULL DEFAULT FALSE,
+      enforce_transitions BOOLEAN NOT NULL DEFAULT FALSE,
+      created_by          UUID NOT NULL,
+      created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_ws_workflows_project
+      ON ws_workflows (project_id, is_default DESC, created_at ASC);
+
+    CREATE TABLE IF NOT EXISTS ws_workflow_transitions (
+      transition_id       UUID PRIMARY KEY,
+      workflow_id         UUID NOT NULL REFERENCES ws_workflows(workflow_id) ON DELETE CASCADE,
+      project_id          UUID NOT NULL REFERENCES ws_projects(project_id) ON DELETE CASCADE,
+      from_column_id      UUID NOT NULL REFERENCES ws_kanban_columns(column_id) ON DELETE CASCADE,
+      to_column_id        UUID NOT NULL REFERENCES ws_kanban_columns(column_id) ON DELETE CASCADE,
+      label               VARCHAR(80) NOT NULL DEFAULT '',
+      allowed_roles_json  JSONB NOT NULL DEFAULT '["ADMIN","LEAD","EDITOR","COLLABORATOR","MEMBER"]'::jsonb,
+      require_assignee    BOOLEAN NOT NULL DEFAULT FALSE,
+      require_estimate    BOOLEAN NOT NULL DEFAULT FALSE,
+      require_comment     BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (workflow_id, from_column_id, to_column_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_ws_wf_transitions_wf
+      ON ws_workflow_transitions (workflow_id, from_column_id);
+
+    CREATE TABLE IF NOT EXISTS ws_work_item_types (
+      type_id             UUID PRIMARY KEY,
+      project_id          UUID NOT NULL REFERENCES ws_projects(project_id) ON DELETE CASCADE,
+      type_key            VARCHAR(32) NOT NULL,
+      name                VARCHAR(80) NOT NULL,
+      description         VARCHAR(240) NOT NULL DEFAULT '',
+      icon                VARCHAR(32) NOT NULL DEFAULT 'check-square',
+      color               VARCHAR(24) NOT NULL DEFAULT '#6E8B14',
+      is_default          BOOLEAN NOT NULL DEFAULT FALSE,
+      is_epic             BOOLEAN NOT NULL DEFAULT FALSE,
+      is_active           BOOLEAN NOT NULL DEFAULT TRUE,
+      workflow_id         UUID REFERENCES ws_workflows(workflow_id) ON DELETE SET NULL,
+      position            INT NOT NULL DEFAULT 0,
+      created_by          UUID NOT NULL,
+      created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_ws_work_item_types_proj_key
+      ON ws_work_item_types (project_id, LOWER(type_key));
+    CREATE INDEX IF NOT EXISTS idx_ws_work_item_types_proj_pos
+      ON ws_work_item_types (project_id, is_active, position ASC);
+
+    CREATE TABLE IF NOT EXISTS ws_work_item_type_properties (
+      property_id         UUID PRIMARY KEY,
+      type_id             UUID NOT NULL REFERENCES ws_work_item_types(type_id) ON DELETE CASCADE,
+      project_id          UUID NOT NULL REFERENCES ws_projects(project_id) ON DELETE CASCADE,
+      prop_key            VARCHAR(48) NOT NULL,
+      display_name        VARCHAR(80) NOT NULL,
+      description         VARCHAR(200) NOT NULL DEFAULT '',
+      property_type       VARCHAR(20) NOT NULL
+                          CHECK (property_type IN ('TEXT', 'NUMBER', 'SELECT', 'MULTI_SELECT', 'DATE', 'BOOLEAN', 'URL')),
+      options_json        JSONB NOT NULL DEFAULT '[]'::jsonb,
+      is_required         BOOLEAN NOT NULL DEFAULT FALSE,
+      is_active           BOOLEAN NOT NULL DEFAULT TRUE,
+      position            INT NOT NULL DEFAULT 0,
+      created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_ws_type_props_key
+      ON ws_work_item_type_properties (type_id, LOWER(prop_key));
+
+    ALTER TABLE ws_tasks
+      ADD COLUMN IF NOT EXISTS work_item_type_id UUID REFERENCES ws_work_item_types(type_id) ON DELETE SET NULL,
+      ADD COLUMN IF NOT EXISTS estimate_points INT,
+      ADD COLUMN IF NOT EXISTS custom_properties_json JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+    ALTER TABLE ws_task_attachments
+      ADD COLUMN IF NOT EXISTS original_size_bytes INT,
+      ADD COLUMN IF NOT EXISTS content_encoding VARCHAR(16) NOT NULL DEFAULT 'identity';
+
+    CREATE INDEX IF NOT EXISTS idx_ws_tasks_type
+      ON ws_tasks (project_id, work_item_type_id)
+      WHERE work_item_type_id IS NOT NULL;
+
+    CREATE TABLE IF NOT EXISTS ws_task_subscribers (
+      task_id             UUID NOT NULL REFERENCES ws_tasks(task_id) ON DELETE CASCADE,
+      sitto_account_id    UUID NOT NULL,
+      subscribed_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (task_id, sitto_account_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_ws_task_subscribers_account
+      ON ws_task_subscribers (sitto_account_id, task_id);
+
+    CREATE TABLE IF NOT EXISTS ws_initiatives (
+      initiative_id       UUID PRIMARY KEY,
+      org_id              UUID,
+      owner_account_id    UUID NOT NULL,
+      lead_account_id     UUID,
+      code                VARCHAR(24) NOT NULL,
+      name                VARCHAR(160) NOT NULL,
+      description         TEXT NOT NULL DEFAULT '',
+      color               VARCHAR(24) NOT NULL DEFAULT '#6E8B14',
+      state               VARCHAR(20) NOT NULL DEFAULT 'PLANNED'
+                          CHECK (state IN ('DRAFT', 'PLANNED', 'ACTIVE', 'COMPLETED', 'PAUSED', 'CANCELLED')),
+      health              VARCHAR(20) NOT NULL DEFAULT 'ON_TRACK'
+                          CHECK (health IN ('ON_TRACK', 'AT_RISK', 'OFF_TRACK', 'COMPLETED')),
+      start_date          DATE,
+      target_date         DATE,
+      archived_at         TIMESTAMPTZ,
+      version             INT NOT NULL DEFAULT 1,
+      created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_ws_initiatives_org_code
+      ON ws_initiatives (org_id, LOWER(code)) WHERE org_id IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_ws_initiatives_owner_code
+      ON ws_initiatives (owner_account_id, LOWER(code)) WHERE org_id IS NULL;
+    CREATE INDEX IF NOT EXISTS idx_ws_initiatives_scope_upd
+      ON ws_initiatives (org_id, owner_account_id, archived_at, updated_at DESC);
+
+    CREATE TABLE IF NOT EXISTS ws_initiative_projects (
+      initiative_id       UUID NOT NULL REFERENCES ws_initiatives(initiative_id) ON DELETE CASCADE,
+      project_id          UUID NOT NULL REFERENCES ws_projects(project_id) ON DELETE CASCADE,
+      linked_by           UUID NOT NULL,
+      linked_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (initiative_id, project_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_ws_initiative_projects_project
+      ON ws_initiative_projects (project_id);
+
+    CREATE TABLE IF NOT EXISTS ws_initiative_updates (
+      update_id             UUID PRIMARY KEY,
+      initiative_id         UUID NOT NULL REFERENCES ws_initiatives(initiative_id) ON DELETE CASCADE,
+      author_account_id     UUID NOT NULL,
+      health                VARCHAR(20) NOT NULL DEFAULT 'ON_TRACK'
+                            CHECK (health IN ('ON_TRACK', 'AT_RISK', 'OFF_TRACK', 'COMPLETED')),
+      title                 VARCHAR(160) NOT NULL,
+      body                  TEXT NOT NULL DEFAULT '',
+      progress_snapshot_pct INT NOT NULL DEFAULT 0 CHECK (progress_snapshot_pct BETWEEN 0 AND 100),
+      created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_ws_initiative_updates_init_created
+      ON ws_initiative_updates (initiative_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS ws_dashboards (
+      dashboard_id        UUID PRIMARY KEY,
+      org_id              UUID,
+      owner_account_id    UUID NOT NULL,
+      name                VARCHAR(140) NOT NULL,
+      description         VARCHAR(240) NOT NULL DEFAULT '',
+      visibility          VARCHAR(16) NOT NULL DEFAULT 'WORKSPACE'
+                          CHECK (visibility IN ('PRIVATE', 'WORKSPACE')),
+      is_default          BOOLEAN NOT NULL DEFAULT FALSE,
+      filters_json        JSONB NOT NULL DEFAULT '{}'::jsonb,
+      created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_ws_dashboards_scope
+      ON ws_dashboards (org_id, owner_account_id, is_default DESC, created_at ASC);
+
+    CREATE TABLE IF NOT EXISTS ws_dashboard_widgets (
+      widget_id           UUID PRIMARY KEY,
+      dashboard_id        UUID NOT NULL REFERENCES ws_dashboards(dashboard_id) ON DELETE CASCADE,
+      widget_key          VARCHAR(48) NOT NULL,
+      title               VARCHAR(120) NOT NULL,
+      width_span          SMALLINT NOT NULL DEFAULT 6 CHECK (width_span IN (4, 6, 12)),
+      position            INT NOT NULL DEFAULT 0,
+      config_json         JSONB NOT NULL DEFAULT '{}'::jsonb,
+      is_visible          BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_ws_dashboard_widgets_dash_pos
+      ON ws_dashboard_widgets (dashboard_id, position ASC);
+
+    CREATE TABLE IF NOT EXISTS ws_project_invites (
+      project_invite_id  UUID PRIMARY KEY,
+      project_id         UUID NOT NULL REFERENCES ws_projects(project_id) ON DELETE CASCADE,
+      org_id             UUID,
+      token_hash_sha256  CHAR(64) NOT NULL UNIQUE,
+      token_hint         VARCHAR(24) NOT NULL,
+      target_email       VARCHAR(180),
+      target_handle      VARCHAR(32),
+      preset_role        VARCHAR(20) NOT NULL DEFAULT 'MEMBER'
+                         CHECK (preset_role IN ('ADMIN', 'LEAD', 'EDITOR', 'COLLABORATOR', 'MEMBER', 'VIEWER')),
+      status             VARCHAR(20) NOT NULL DEFAULT 'PENDING'
+                         CHECK (status IN ('PENDING', 'ACCEPTED', 'DECLINED', 'REVOKED', 'EXPIRED')),
+      invited_by         UUID NOT NULL,
+      expires_at         TIMESTAMPTZ NOT NULL,
+      created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_ws_project_invites_project
+      ON ws_project_invites (project_id, status);
+    CREATE INDEX IF NOT EXISTS idx_ws_project_invites_target
+      ON ws_project_invites (LOWER(target_email), LOWER(target_handle))
+      WHERE status = 'PENDING';
+  `);
+}
+
 export async function ensureWorkspacesPgSchema(): Promise<void> {
   if (!schemaBootstrapPromise) {
     schemaBootstrapPromise = (async () => {
       const pool = getWorkspacesPgPool();
-      try {
-        await pool.query('SELECT 1');
-      } catch (err) {
-        const pgErr = err as { code?: string };
-        if (pgErr?.code === '3D000') {
-          await ensureDatabaseExistsIfMissing();
-        } else {
-          throw err;
-        }
-      }
-
-      const ddlPath = path.resolve(process.cwd(), 'prisma/sitto_workspaces_schema.sql');
-      if (fs.existsSync(ddlPath)) {
-        const ddl = fs.readFileSync(ddlPath, 'utf8');
-        await pool.query(ddl);
-      }
-
-      await seedCatalogSpacesIfEmpty(pool);
+      await pool.query('SELECT 1');
+      await ensureWorkspacesPlaneExtendedSchema(pool);
     })().catch((err) => {
       schemaBootstrapPromise = null;
       throw err;

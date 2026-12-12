@@ -72,8 +72,8 @@ export function ErpEnterpriseSearchModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-2xl studio-card rounded-[16px] shadow-pop overflow-hidden">
-        <div className="flex items-center gap-2.5 px-4 py-3 border-b border-[var(--studio-border)]">
+      <div className="w-full max-w-2xl rounded-[12px] bg-[var(--studio-surface)] border border-[var(--studio-border)] shadow-2xl overflow-hidden animate-fade-up">
+        <div className="flex items-center gap-2.5 px-3.5 py-2.5 border-b border-[var(--studio-border)] bg-[var(--studio-rail)]">
           <Search className="w-4 h-4 text-[var(--studio-muted)] shrink-0" />
           <input
             ref={inputRef}
@@ -130,7 +130,7 @@ export function ErpEnterpriseSearchModal({
                   href={entry.path}
                   onMouseEnter={() => setSelectedIndex(idx)}
                   onClick={() => onClose()}
-                  className={`w-full text-left px-4 py-2.5 flex items-center justify-between gap-3 transition-colors ${
+                  className={`w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors ${
                     active
                       ? 'bg-[var(--studio-elevated)]'
                       : 'hover:bg-[var(--studio-elevated)]'
@@ -147,17 +147,17 @@ export function ErpEnterpriseSearchModal({
                         {entry.label}
                       </p>
                       <p className="text-[11.5px] text-[var(--studio-muted)] truncate">
-                        {entry.breadcrumb} · <span className="font-mono">{entry.path}</span>
+                        {entry.breadcrumb} · <span className="font-[family-name:var(--font-sitto-mono)]">{entry.path}</span>
                       </p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     {entry.objType !== undefined && (
-                      <span className="px-1.5 py-0.5 rounded-[6px] bg-[var(--studio-surface)] border border-[var(--studio-border)] text-[10.5px] font-mono font-semibold text-[var(--studio-body)]">
+                      <span className="px-1.5 py-0.5 rounded-[5px] bg-[var(--studio-rail)] border border-[var(--studio-border)] text-[10.5px] font-[family-name:var(--font-sitto-mono)] tabular-nums font-semibold text-[var(--studio-body)]">
                         #{entry.objType}
                       </span>
                     )}
-                    <span className="px-1.5 py-0.5 rounded-[6px] bg-[var(--studio-surface)] border border-[var(--studio-border)] text-[10.5px] font-mono font-bold text-[var(--studio-muted)]">
+                    <span className="px-1.5 py-0.5 rounded-[5px] bg-[var(--studio-rail)] border border-[var(--studio-border)] text-[10.5px] font-[family-name:var(--font-sitto-mono)] tabular-nums font-bold text-[var(--studio-muted)]">
                       {entry.targetSprint}
                     </span>
                     {active && <CornerDownLeft className="w-3.5 h-3.5 text-[#495F08] dark:text-[#CBE766]" aria-hidden="true" />}
@@ -166,6 +166,32 @@ export function ErpEnterpriseSearchModal({
               );
             })
           )}
+        </div>
+
+        <div className="px-3.5 py-2 border-t border-[var(--studio-border)] bg-[var(--studio-rail)] flex items-center justify-between gap-2 text-[11px] text-[var(--studio-muted)]">
+          <div className="flex items-center gap-3">
+            <span className="inline-flex items-center gap-1">
+              <kbd className="px-1 py-0.25 rounded bg-[var(--studio-surface)] border border-[var(--studio-border)] text-[10px]">
+                ↑↓
+              </kbd>
+              <span>Navegar</span>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <kbd className="px-1 py-0.25 rounded bg-[var(--studio-surface)] border border-[var(--studio-border)] text-[10px]">
+                ↵
+              </kbd>
+              <span>Abrir</span>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <kbd className="px-1 py-0.25 rounded bg-[var(--studio-surface)] border border-[var(--studio-border)] text-[10px]">
+                Esc
+              </kbd>
+              <span>Cerrar</span>
+            </span>
+          </div>
+          <span className="tabular-nums font-medium">
+            {results.length} resultado{results.length === 1 ? '' : 's'}
+          </span>
         </div>
       </div>
     </div>

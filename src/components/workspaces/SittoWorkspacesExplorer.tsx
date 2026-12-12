@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   Briefcase,
@@ -33,12 +34,31 @@ import type {
 } from '@/modules/workspaces/workspaces-reservations-pg.service';
 import type { WalletAccountDto } from '@/modules/workspaces/workspaces-wallet-pg.service';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
-import { SittoWorkspacesMap } from './SittoWorkspacesMap';
-import { WorkspacesQrPassCard } from './WorkspacesQrPassCard';
 import {
   WorkspaceFeedbackBanner,
+  WorkspaceLoadingCard,
   useWorkspaceFeedback,
 } from './WorkspacesUiPrimitives';
+
+const SittoWorkspacesMap = dynamic(
+  () => import('./SittoWorkspacesMap').then((m) => m.SittoWorkspacesMap),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-[360px] w-full rounded-2xl border border-[var(--studio-border)] bg-[var(--studio-elevated)] flex items-center justify-center text-xs text-[var(--studio-muted)]">
+        Cargando mapa interactivo...
+      </div>
+    ),
+  }
+);
+
+const WorkspacesQrPassCard = dynamic(
+  () => import('./WorkspacesQrPassCard').then((m) => m.WorkspacesQrPassCard),
+  {
+    ssr: false,
+    loading: () => <WorkspaceLoadingCard text="Generando pase QR Sitto..." />,
+  }
+);
 
 type FiltroCategoria = 'TODOS' | WorkspacePublicCategory;
 

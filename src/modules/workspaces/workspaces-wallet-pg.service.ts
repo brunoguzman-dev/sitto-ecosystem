@@ -374,23 +374,35 @@ function hasActiveCorpAdminRole(companies: IamCompanySummaryDto[]): boolean {
   );
 }
 
+function isPlatformOperatorAccount(accountId: string): boolean {
+  const raw = process.env.SITTO_PLATFORM_OPERATORS ?? '';
+  if (!raw.trim()) return false;
+  const target = accountId.trim().toLowerCase();
+  return raw
+    .split(',')
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean)
+    .includes(target);
+}
+
 async function resolveWalletAccess(
   wallet: Pick<RawWalletRow, 'owner_type' | 'owner_id'>,
   actorAccountId: string,
   companies: IamCompanySummaryDto[],
   client?: PoolClient
 ): Promise<WalletAccess> {
-  const isGlobalCorpAdmin = hasActiveCorpAdminRole(companies);
-
   if (wallet.owner_type === 'USER') {
     const isOwner = wallet.owner_id === actorAccountId;
     return {
       canView: isOwner,
       canRequestTopup: isOwner,
-      canApproveTopup: isGlobalCorpAdmin,
+      // SEC-06: solo operadores de plataforma verificados pueden aprobar recargas USER
+      canApproveTopup: isPlatformOperatorAccount(actorAccountId),
       canTransferOut: isOwner,
     };
   }
+
+  const isGlobalCorpAdmin = hasActiveCorpAdminRole(companies);
 
   if (wallet.owner_type === 'ORGANIZATION') {
     const company = companies.find(

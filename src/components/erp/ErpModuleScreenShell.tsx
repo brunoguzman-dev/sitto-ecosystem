@@ -5,12 +5,8 @@ import Link from 'next/link';
 import {
   ArrowLeft,
   ArrowRight,
-  Boxes,
-  Calculator,
   CheckCircle2,
   FileSpreadsheet,
-  FolderTree,
-  ShoppingBag,
 } from 'lucide-react';
 import {
   FormModeToolbar,
@@ -19,8 +15,8 @@ import {
   MarketingDocumentLayout,
   type FormMode,
 } from '@/components/erp/core';
+import { ErpRootDashboard } from '@/components/erp/ErpRootDashboard';
 import {
-  ERP_16_MODULES_TREE,
   findErpRouteNode,
   type ErpScreenCategory,
   type ErpSidebarNode,
@@ -122,138 +118,8 @@ export function ErpModuleScreenShell({ pathname }: ErpModuleScreenShellProps) {
   const cleanPathname = pathname.replace(/\/+$/, '') || '/erp';
   const activeCompany = empresas.find((e) => e.id === empresaActivaId);
 
-  // Vista raíz /erp -> Centro General de 16 Módulos + Accesos directos al flujo real
   if (cleanPathname === '/erp') {
-    const totalScreens = ERP_16_MODULES_TREE.reduce(
-      (acc, mod) => acc + flattenChildrenLeaves(mod.children).length,
-      0
-    );
-
-    return (
-      <div className="space-y-6">
-        <section className="studio-card sitto-hero-glow rounded-[16px] p-5 sm:p-6 space-y-5">
-          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-            <div className="space-y-1.5">
-              <h1 className="text-[22px] sm:text-[26px] font-bold tracking-tight text-[var(--studio-ink)]">
-                Centro General — Sitto ERP
-              </h1>
-              <p className="text-[13.5px] text-[var(--studio-body)] max-w-3xl leading-relaxed">
-                Gestión integral para {activeCompany?.nombre ?? 'tu sociedad activa'} con
-                contabilidad multimoneda, inventario en vivo y facturación PY_SIFEN.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[9px] bg-[#556D10] text-white text-[12px] font-bold">
-                <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Operación Activa</span>
-              </span>
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[9px] studio-elevated text-[12px] font-semibold text-[var(--studio-ink)] tabular-nums">
-                <FolderTree className="w-3.5 h-3.5 text-[#495F08] dark:text-[#CBE766]" aria-hidden="true" />
-                <span>16 módulos · <span className="font-mono">{totalScreens}</span> pantallas</span>
-              </span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
-            <Link
-              href="/erp/sales/quotations"
-              className="rounded-[12px] studio-elevated hover:border-[#6E8B14] p-4 flex items-center justify-between gap-3 transition-colors group"
-            >
-              <div className="space-y-1">
-                <div className="flex items-center gap-2 text-[13px] font-bold text-[var(--studio-ink)]">
-                  <ShoppingBag className="w-4 h-4 text-[#495F08] dark:text-[#CBE766]" aria-hidden="true" />
-                  <span>Ciclo Comercial (Oferta a Cobro)</span>
-                </div>
-                <p className="text-[12px] text-[var(--studio-muted)] leading-snug">
-                  Ofertas, pedidos, entregas con costo de ventas, facturas KuDE/XML y cobros.
-                </p>
-              </div>
-              <ArrowRight className="w-4 h-4 text-[#495F08] dark:text-[#CBE766] shrink-0 group-hover:translate-x-0.5 transition-transform" aria-hidden="true" />
-            </Link>
-
-            <Link
-              href="/erp/inventory/items"
-              className="rounded-[12px] studio-elevated hover:border-[#6E8B14] p-4 flex items-center justify-between gap-3 transition-colors group"
-            >
-              <div className="space-y-1">
-                <div className="flex items-center gap-2 text-[13px] font-bold text-[var(--studio-ink)]">
-                  <Boxes className="w-4 h-4 text-[#495F08] dark:text-[#CBE766]" aria-hidden="true" />
-                  <span>Socios e Inventario en Vivo</span>
-                </div>
-                <p className="text-[12px] text-[var(--studio-muted)] leading-snug">
-                  Clientes con RUC/CI, artículos, stock disponible, comprometido y costos.
-                </p>
-              </div>
-              <ArrowRight className="w-4 h-4 text-[#495F08] dark:text-[#CBE766] shrink-0 group-hover:translate-x-0.5 transition-transform" aria-hidden="true" />
-            </Link>
-
-            <Link
-              href="/erp/finance/journal-entries"
-              className="rounded-[12px] studio-elevated hover:border-[#6E8B14] p-4 flex items-center justify-between gap-3 transition-colors group"
-            >
-              <div className="space-y-1">
-                <div className="flex items-center gap-2 text-[13px] font-bold text-[var(--studio-ink)]">
-                  <Calculator className="w-4 h-4 text-[#495F08] dark:text-[#CBE766]" aria-hidden="true" />
-                  <span>Finanzas, Mayor e IVA RG 90</span>
-                </div>
-                <p className="text-[12px] text-[var(--studio-muted)] leading-snug">
-                  Plan de cuentas, asientos en PYG/USD, presupuestos, activos fijos y reportes.
-                </p>
-              </div>
-              <ArrowRight className="w-4 h-4 text-[#495F08] dark:text-[#CBE766] shrink-0 group-hover:translate-x-0.5 transition-transform" aria-hidden="true" />
-            </Link>
-          </div>
-        </section>
-
-        <section
-          aria-label="Catálogo completo de 16 módulos ERP"
-          className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4"
-        >
-          {ERP_16_MODULES_TREE.map((mod) => {
-            const leaves = flattenChildrenLeaves(mod.children);
-            const firstLeaf = leaves[0]?.path ?? mod.path;
-            return (
-              <div
-                key={mod.id}
-                className="studio-card rounded-[16px] p-4 flex flex-col justify-between gap-3 hover:border-[#6E8B14] transition-colors"
-              >
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-[15px] font-bold text-[var(--studio-ink)] leading-snug">
-                      {mod.label}
-                    </h2>
-                    <span className="text-[11px] font-mono font-semibold text-[var(--studio-muted)] tabular-nums shrink-0">
-                      {leaves.length} rutas
-                    </span>
-                  </div>
-
-                  <p className="text-[12px] text-[var(--studio-body)] leading-relaxed">
-                    {mod.summary}
-                  </p>
-                </div>
-
-                <div className="pt-2 border-t border-[var(--studio-border)] flex items-center justify-between gap-2">
-                  <Link
-                    href={mod.path}
-                    className="text-[12px] font-bold text-[var(--studio-ink)] hover:underline inline-flex items-center gap-1"
-                  >
-                    <span>Ver pantallas</span>
-                    <ArrowRight className="w-3.5 h-3.5 text-[#495F08] dark:text-[#CBE766]" aria-hidden="true" />
-                  </Link>
-                  <Link
-                    href={firstLeaf}
-                    className="px-2.5 py-1 rounded-[8px] studio-elevated hover:border-[#6E8B14] text-[11px] font-semibold text-[var(--studio-ink)] transition-colors"
-                  >
-                    Abrir
-                  </Link>
-                </div>
-              </div>
-            );
-          })}
-        </section>
-      </div>
-    );
+    return <ErpRootDashboard />;
   }
 
   const resolved = findErpRouteNode(cleanPathname);

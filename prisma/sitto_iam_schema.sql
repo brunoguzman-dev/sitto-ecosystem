@@ -205,6 +205,8 @@ CREATE TABLE IF NOT EXISTS iam_account_profiles (
     skills_json             JSONB NOT NULL DEFAULT '[]',
     phone_private           VARCHAR(40),
     privacy_settings_json   JSONB NOT NULL DEFAULT '{"showEmailInProjects":true,"showZoneInProjects":true,"showScheduleInProjects":true,"showBioInDirectory":true}',
+    active_org_id           UUID,
+    account_preferences_json JSONB NOT NULL DEFAULT '{}'::jsonb,
     updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -221,7 +223,7 @@ CREATE TABLE IF NOT EXISTS iam_sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_iam_sessions_account ON iam_sessions (sitto_account_id) WHERE revoked_at IS NULL;
 
--- 12. Entidades / Empresas Vinculadas al Ecosistema Sitto ID
+-- 12. Entidades / Empresas / Workspaces Vinculados al Ecosistema Sitto ID
 CREATE TABLE IF NOT EXISTS iam_organizations (
     org_id                  UUID PRIMARY KEY,
     org_slug                VARCHAR(64) NOT NULL UNIQUE,
@@ -229,6 +231,10 @@ CREATE TABLE IF NOT EXISTS iam_organizations (
     tax_id                  VARCHAR(40),
     sector_py               VARCHAR(40) NOT NULL DEFAULT 'SERVICIOS',
     erp_company_id          BIGINT,
+    organization_size       VARCHAR(32) NOT NULL DEFAULT '1-10',
+    timezone_iana           VARCHAR(60) NOT NULL DEFAULT 'America/Asuncion',
+    logo_url                VARCHAR(500),
+    workspace_settings_json JSONB NOT NULL DEFAULT '{}'::jsonb,
     status                  VARCHAR(20) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'SUSPENDED')),
     created_by              UUID REFERENCES iam_accounts(sitto_account_id) ON DELETE SET NULL,
     created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -236,12 +242,12 @@ CREATE TABLE IF NOT EXISTS iam_organizations (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_iam_org_slug_ci ON iam_organizations (LOWER(org_slug));
 
--- 13. Relación Miembro <-> Empresa y Roles Funcionales (Sitto ID)
+-- 13. Relación Miembro <-> Empresa y Roles Funcionales (Sitto ID + Plane Roles)
 CREATE TABLE IF NOT EXISTS iam_organization_members (
     org_id                  UUID NOT NULL REFERENCES iam_organizations(org_id) ON DELETE CASCADE,
     sitto_account_id        UUID NOT NULL REFERENCES iam_accounts(sitto_account_id) ON DELETE CASCADE,
     company_role            VARCHAR(25) NOT NULL DEFAULT 'COLABORADOR'
-                            CHECK (company_role IN ('ADMIN_CORP', 'LIDER_EQUIPO', 'COLABORADOR')),
+                            CHECK (company_role IN ('ADMIN_CORP', 'LIDER_EQUIPO', 'COLABORADOR', 'GUEST')),
     job_title               VARCHAR(120) NOT NULL DEFAULT 'Integrante',
     department              VARCHAR(120) NOT NULL DEFAULT 'Operaciones',
     team_name               VARCHAR(120) NOT NULL DEFAULT 'Equipo Principal',
@@ -263,12 +269,12 @@ CREATE TABLE IF NOT EXISTS iam_organization_invites (
     target_email            VARCHAR(180),
     target_handle           VARCHAR(32),
     preset_role             VARCHAR(25) NOT NULL DEFAULT 'COLABORADOR'
-                            CHECK (preset_role IN ('ADMIN_CORP', 'LIDER_EQUIPO', 'COLABORADOR')),
+                            CHECK (preset_role IN ('ADMIN_CORP', 'LIDER_EQUIPO', 'COLABORADOR', 'GUEST')),
     team_name               VARCHAR(120) NOT NULL DEFAULT 'Equipo Principal',
     max_uses                INT NOT NULL DEFAULT 5 CHECK (max_uses >= 1),
     current_uses            INT NOT NULL DEFAULT 0 CHECK (current_uses >= 0),
     status                  VARCHAR(20) NOT NULL DEFAULT 'PENDING'
-                            CHECK (status IN ('PENDING', 'REDEEMED', 'REVOKED', 'EXPIRED')),
+                            CHECK (status IN ('PENDING', 'REDEEMED', 'REVOKED', 'EXPIRED', 'DECLINED')),
     expires_at              TIMESTAMPTZ NOT NULL,
     created_by              UUID REFERENCES iam_accounts(sitto_account_id) ON DELETE SET NULL,
     created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -285,3 +291,304 @@ CREATE TABLE IF NOT EXISTS iam_org_audit_log (
     ip_address              INET,
     created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- 16. Evolución Idempotente Arquitectura de Cuenta & Workspaces estilo Plane
+ALTER TABLE iam_organizations ADD COLUMN IF NOT EXISTS organization_size VARCHAR(32) NOT NULL DEFAULT '1-10';
+ALTER TABLE iam_organizations ADD COLUMN IF NOT EXISTS timezone_iana VARCHAR(60) NOT NULL DEFAULT 'America/Asuncion';
+ALTER TABLE iam_organizations ADD COLUMN IF NOT EXISTS logo_url VARCHAR(500);
+ALTER TABLE iam_organizations ADD COLUMN IF NOT EXISTS workspace_settings_json JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS active_org_id UUID;
+ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS account_preferences_json JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+DO $$
+DECLARE
+    c RECORD;
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+         WHERE conrelid = 'iam_account_profiles'::regclass
+           AND conname = 'fk_iam_account_profiles_active_org'
+    ) THEN
+        ALTER TABLE iam_account_profiles
+            ADD CONSTRAINT fk_iam_account_profiles_active_org
+            FOREIGN KEY (active_org_id) REFERENCES iam_organizations(org_id) ON DELETE SET NULL;
+    END IF;
+
+    FOR c IN
+        SELECT conname, pg_get_constraintdef(oid) AS def
+          FROM pg_constraint
+         WHERE conrelid = 'iam_organization_members'::regclass
+           AND contype = 'c'
+    LOOP
+        IF c.def ILIKE '%company_role%' AND c.def NOT ILIKE '%GUEST%' THEN
+            EXECUTE format('ALTER TABLE iam_organization_members DROP CONSTRAINT IF EXISTS %I', c.conname);
+        END IF;
+    END LOOP;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+         WHERE conrelid = 'iam_organization_members'::regclass
+           AND contype = 'c'
+           AND pg_get_constraintdef(oid) ILIKE '%GUEST%'
+    ) THEN
+        ALTER TABLE iam_organization_members DROP CONSTRAINT IF EXISTS chk_iam_org_members_company_role;
+        ALTER TABLE iam_organization_members
+            ADD CONSTRAINT chk_iam_org_members_company_role
+            CHECK (company_role IN ('ADMIN_CORP', 'LIDER_EQUIPO', 'COLABORADOR', 'GUEST'));
+    END IF;
+
+    FOR c IN
+        SELECT conname, pg_get_constraintdef(oid) AS def
+          FROM pg_constraint
+         WHERE conrelid = 'iam_organization_invites'::regclass
+           AND contype = 'c'
+    LOOP
+        IF (c.def ILIKE '%preset_role%' AND c.def NOT ILIKE '%GUEST%')
+           OR (c.def ILIKE '%status%' AND c.def NOT ILIKE '%DECLINED%') THEN
+            EXECUTE format('ALTER TABLE iam_organization_invites DROP CONSTRAINT IF EXISTS %I', c.conname);
+        END IF;
+    END LOOP;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+         WHERE conrelid = 'iam_organization_invites'::regclass
+           AND contype = 'c'
+           AND pg_get_constraintdef(oid) ILIKE '%GUEST%'
+    ) THEN
+        ALTER TABLE iam_organization_invites DROP CONSTRAINT IF EXISTS chk_iam_org_invites_preset_role;
+        ALTER TABLE iam_organization_invites
+            ADD CONSTRAINT chk_iam_org_invites_preset_role
+            CHECK (preset_role IN ('ADMIN_CORP', 'LIDER_EQUIPO', 'COLABORADOR', 'GUEST'));
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+         WHERE conrelid = 'iam_organization_invites'::regclass
+           AND contype = 'c'
+           AND pg_get_constraintdef(oid) ILIKE '%DECLINED%'
+    ) THEN
+        ALTER TABLE iam_organization_invites DROP CONSTRAINT IF EXISTS chk_iam_org_invites_status;
+        ALTER TABLE iam_organization_invites
+            ADD CONSTRAINT chk_iam_org_invites_status
+            CHECK (status IN ('PENDING', 'REDEEMED', 'REVOKED', 'EXPIRED', 'DECLINED'));
+    END IF;
+END $$;
+
+-- 17. Evolución Idempotente Sitto ID Center (Estados, Perfil, Facturación PY, KYC, MFA, Privacidad 3 Ejes, Suscripciones)
+ALTER TABLE iam_accounts ADD COLUMN IF NOT EXISTS platform_role VARCHAR(25) NOT NULL DEFAULT 'USER';
+ALTER TABLE iam_accounts ADD COLUMN IF NOT EXISTS status_reason TEXT NOT NULL DEFAULT '';
+ALTER TABLE iam_accounts ADD COLUMN IF NOT EXISTS status_changed_at TIMESTAMPTZ;
+ALTER TABLE iam_accounts ADD COLUMN IF NOT EXISTS deactivated_at TIMESTAMPTZ;
+ALTER TABLE iam_accounts ADD COLUMN IF NOT EXISTS kyc_status VARCHAR(25) NOT NULL DEFAULT 'UNVERIFIED';
+ALTER TABLE iam_accounts ADD COLUMN IF NOT EXISTS kyc_level VARCHAR(25) NOT NULL DEFAULT 'BASIC';
+ALTER TABLE iam_accounts ADD COLUMN IF NOT EXISTS account_tier VARCHAR(25) NOT NULL DEFAULT 'PERSONAL';
+
+ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS display_title VARCHAR(120) NOT NULL DEFAULT '';
+ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS avatar_accent VARCHAR(20) NOT NULL DEFAULT '#6E8B14';
+ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS cover_style VARCHAR(30) NOT NULL DEFAULT 'OBSIDIAN_GRID';
+ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS ui_preferences_json JSONB NOT NULL DEFAULT '{"theme":"DARK","density":"COMFORTABLE","textScale":"NORMAL"}'::jsonb;
+ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS notification_preferences_json JSONB NOT NULL DEFAULT '{"securityEmails":true,"productUpdates":false,"orgInvites":true,"taskDigest":true}'::jsonb;
+
+CREATE TABLE IF NOT EXISTS iam_account_billing (
+    sitto_account_id        UUID PRIMARY KEY REFERENCES iam_accounts(sitto_account_id) ON DELETE CASCADE,
+    taxpayer_type           VARCHAR(25) NOT NULL DEFAULT 'NO_CONTRIBUYENTE'
+                            CHECK (taxpayer_type IN ('PERSONA_FISICA', 'PERSONA_JURIDICA', 'NO_CONTRIBUYENTE')),
+    legal_name              VARCHAR(180) NOT NULL DEFAULT '',
+    ruc                     VARCHAR(32),
+    ruc_dv                  VARCHAR(4),
+    fiscal_address          VARCHAR(240) NOT NULL DEFAULT '',
+    city                    VARCHAR(100) NOT NULL DEFAULT 'Asunción',
+    department              VARCHAR(100) NOT NULL DEFAULT 'Capital',
+    country_code            CHAR(2) NOT NULL DEFAULT 'PY',
+    billing_email           VARCHAR(180),
+    billing_phone           VARCHAR(40),
+    invoice_notes           TEXT NOT NULL DEFAULT '',
+    updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS iam_account_kyc (
+    kyc_id                  UUID PRIMARY KEY,
+    sitto_account_id        UUID NOT NULL UNIQUE REFERENCES iam_accounts(sitto_account_id) ON DELETE CASCADE,
+    document_type           VARCHAR(25) NOT NULL
+                            CHECK (document_type IN ('CI_PY', 'PASAPORTE', 'RUC_EMPRESA')),
+    document_number_enc     TEXT NOT NULL,
+    document_last4          VARCHAR(8) NOT NULL,
+    issuing_country         CHAR(2) NOT NULL DEFAULT 'PY',
+    full_legal_name         VARCHAR(180) NOT NULL,
+    birth_or_incorporation_date DATE,
+    requested_level         VARCHAR(25) NOT NULL DEFAULT 'VERIFIED_IDENTITY'
+                            CHECK (requested_level IN ('BASIC', 'VERIFIED_IDENTITY', 'VERIFIED_BUSINESS')),
+    status                  VARCHAR(25) NOT NULL DEFAULT 'PENDING_REVIEW'
+                            CHECK (status IN ('UNVERIFIED', 'PENDING_REVIEW', 'VERIFIED', 'REJECTED')),
+    rejection_reason        TEXT,
+    reviewed_by             UUID REFERENCES iam_accounts(sitto_account_id) ON DELETE SET NULL,
+    submitted_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    reviewed_at             TIMESTAMPTZ,
+    updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS iam_mfa_challenges (
+    challenge_id            UUID PRIMARY KEY,
+    token_hash_sha256       CHAR(64) NOT NULL UNIQUE,
+    sitto_account_id        UUID NOT NULL REFERENCES iam_accounts(sitto_account_id) ON DELETE CASCADE,
+    ip_address              INET,
+    user_agent              VARCHAR(300),
+    attempts                SMALLINT NOT NULL DEFAULT 0,
+    expires_at              TIMESTAMPTZ NOT NULL,
+    consumed_at             TIMESTAMPTZ,
+    created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_iam_mfa_challenges_account ON iam_mfa_challenges (sitto_account_id, expires_at DESC);
+
+CREATE TABLE IF NOT EXISTS iam_account_consents (
+    sitto_account_id        UUID NOT NULL REFERENCES iam_accounts(sitto_account_id) ON DELETE CASCADE,
+    consent_key             VARCHAR(60) NOT NULL,
+    granted                 BOOLEAN NOT NULL,
+    policy_version          VARCHAR(20) NOT NULL DEFAULT '2026.1',
+    source                  VARCHAR(30) NOT NULL DEFAULT 'SITTO_ID_CENTER',
+    ip_address              INET,
+    updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (sitto_account_id, consent_key)
+);
+
+CREATE TABLE IF NOT EXISTS iam_third_party_grants (
+    grant_id                UUID PRIMARY KEY,
+    sitto_account_id        UUID NOT NULL REFERENCES iam_accounts(sitto_account_id) ON DELETE CASCADE,
+    partner_key             VARCHAR(80) NOT NULL,
+    partner_name            VARCHAR(140) NOT NULL,
+    partner_category        VARCHAR(40) NOT NULL DEFAULT 'INTEGRATION',
+    scopes_json             JSONB NOT NULL DEFAULT '[]'::jsonb,
+    shared_fields_json      JSONB NOT NULL DEFAULT '[]'::jsonb,
+    status                  VARCHAR(20) NOT NULL DEFAULT 'ACTIVE'
+                            CHECK (status IN ('ACTIVE', 'REVOKED', 'EXPIRED')),
+    granted_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_accessed_at        TIMESTAMPTZ,
+    expires_at              TIMESTAMPTZ,
+    revoked_at              TIMESTAMPTZ,
+    revoked_reason          VARCHAR(160)
+);
+
+CREATE INDEX IF NOT EXISTS idx_iam_third_party_account_status ON iam_third_party_grants (sitto_account_id, status);
+
+CREATE TABLE IF NOT EXISTS iam_account_status_history (
+    history_id              BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    sitto_account_id        UUID NOT NULL REFERENCES iam_accounts(sitto_account_id) ON DELETE CASCADE,
+    prev_status             VARCHAR(25),
+    next_status             VARCHAR(25) NOT NULL,
+    reason                  TEXT NOT NULL DEFAULT '',
+    actor_account_id        UUID REFERENCES iam_accounts(sitto_account_id) ON DELETE SET NULL,
+    ip_address              INET,
+    created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_iam_status_history_account ON iam_account_status_history (sitto_account_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS iam_account_subscriptions (
+    account_sub_id          UUID PRIMARY KEY,
+    sitto_account_id        UUID NOT NULL UNIQUE REFERENCES iam_accounts(sitto_account_id) ON DELETE CASCADE,
+    plan_code               VARCHAR(25) NOT NULL DEFAULT 'FREE'
+                            CHECK (plan_code IN ('FREE', 'CORE', 'PRO', 'ENTERPRISE')),
+    status                  VARCHAR(25) NOT NULL DEFAULT 'ACTIVE'
+                            CHECK (status IN ('ACTIVE', 'TRIAL', 'PAST_DUE', 'SUSPENDED', 'CANCELLED')),
+    erp_access_enabled      BOOLEAN NOT NULL DEFAULT FALSE,
+    workspaces_access_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    valid_from              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    valid_until             TIMESTAMPTZ,
+    activation_channel      VARCHAR(30) NOT NULL DEFAULT 'SELF_FREE',
+    notes                   TEXT NOT NULL DEFAULT '',
+    updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+DO $$
+DECLARE
+    c RECORD;
+BEGIN
+    FOR c IN
+        SELECT conname, pg_get_constraintdef(oid) AS def
+          FROM pg_constraint
+         WHERE conrelid = 'iam_accounts'::regclass
+           AND contype = 'c'
+    LOOP
+        IF c.def ILIKE '%status%' AND c.def ILIKE '%PENDING_VERIFICATION%' AND c.def NOT ILIKE '%DEACTIVATED%' THEN
+            EXECUTE format('ALTER TABLE iam_accounts DROP CONSTRAINT IF EXISTS %I', c.conname);
+        END IF;
+    END LOOP;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+         WHERE conrelid = 'iam_accounts'::regclass
+           AND contype = 'c'
+           AND pg_get_constraintdef(oid) ILIKE '%DEACTIVATED%'
+    ) THEN
+        ALTER TABLE iam_accounts DROP CONSTRAINT IF EXISTS chk_iam_accounts_status;
+        ALTER TABLE iam_accounts
+            ADD CONSTRAINT chk_iam_accounts_status
+            CHECK (status IN ('ACTIVE', 'PENDING_VERIFICATION', 'LOCKED', 'SUSPENDED', 'DEACTIVATED', 'DELETED'));
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+         WHERE conrelid = 'iam_accounts'::regclass
+           AND conname = 'chk_iam_accounts_platform_role'
+    ) THEN
+        ALTER TABLE iam_accounts
+            ADD CONSTRAINT chk_iam_accounts_platform_role
+            CHECK (platform_role IN ('USER', 'PLATFORM_OPERATOR', 'PLATFORM_ADMIN'));
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+         WHERE conrelid = 'iam_accounts'::regclass
+           AND conname = 'chk_iam_accounts_kyc_status'
+    ) THEN
+        ALTER TABLE iam_accounts
+            ADD CONSTRAINT chk_iam_accounts_kyc_status
+            CHECK (kyc_status IN ('UNVERIFIED', 'PENDING_REVIEW', 'VERIFIED', 'REJECTED'));
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+         WHERE conrelid = 'iam_accounts'::regclass
+           AND conname = 'chk_iam_accounts_kyc_level'
+    ) THEN
+        ALTER TABLE iam_accounts
+            ADD CONSTRAINT chk_iam_accounts_kyc_level
+            CHECK (kyc_level IN ('BASIC', 'VERIFIED_IDENTITY', 'VERIFIED_BUSINESS'));
+    END IF;
+
+    FOR c IN
+        SELECT conname, pg_get_constraintdef(oid) AS def
+          FROM pg_constraint
+         WHERE conrelid = 'iam_security_audit_log'::regclass
+           AND contype = 'c'
+    LOOP
+        IF c.def ILIKE '%event_type%' AND c.def NOT ILIKE '%THIRD_PARTY_GRANT_REVOKED%' THEN
+            EXECUTE format('ALTER TABLE iam_security_audit_log DROP CONSTRAINT IF EXISTS %I', c.conname);
+        END IF;
+    END LOOP;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+         WHERE conrelid = 'iam_security_audit_log'::regclass
+           AND contype = 'c'
+           AND pg_get_constraintdef(oid) ILIKE '%THIRD_PARTY_GRANT_REVOKED%'
+    ) THEN
+        ALTER TABLE iam_security_audit_log DROP CONSTRAINT IF EXISTS chk_iam_security_audit_event_type;
+        ALTER TABLE iam_security_audit_log
+            ADD CONSTRAINT chk_iam_security_audit_event_type
+            CHECK (event_type IN (
+                'REGISTER', 'EMAIL_VERIFIED', 'LOGIN_SUCCESS', 'LOGIN_FAILED',
+                'OAUTH_LINKED', 'OAUTH_UNLINKED', 'PASSWORD_CHANGED', 'PASSWORD_RESET',
+                'MFA_ENABLED', 'MFA_VERIFIED', 'MFA_DISABLED',
+                'TOKEN_EXCHANGED', 'TOKEN_REUSE_DETECTED', 'LOGOUT_GLOBAL', 'ACCOUNT_LOCKED',
+                'ACCOUNT_STATUS_CHANGED', 'KYC_SUBMITTED', 'KYC_REVIEWED',
+                'BILLING_UPDATED', 'CONSENT_UPDATED', 'THIRD_PARTY_GRANT_CREATED',
+                'THIRD_PARTY_GRANT_REVOKED', 'DATA_EXPORTED', 'MFA_RECOVERY_USED', 'PROFILE_UPDATED'
+            ));
+    END IF;
+END $$;
+
+ALTER TABLE iam_account_subscriptions
+    ALTER COLUMN erp_access_enabled SET DEFAULT FALSE;

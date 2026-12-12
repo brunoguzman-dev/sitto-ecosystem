@@ -1,24 +1,75 @@
-import { NextResponse } from 'next/server';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import type { PoolClient } from 'pg';
 import { generateUuidV7 } from '@/iam/crypto';
-import { getIamPgPool, iamPgErrorResponse } from '@/iam/iam-postgres.service';
+import { getIamPgPool } from '@/iam/iam-postgres.service';
+import { recordTaskActivityTx } from '@/modules/workspaces/workspaces-activity-pg.service';
+import {
+  runWorkspacesQuery,
+  withWorkspacesTx,
+} from '@/modules/workspaces/workspaces-db';
+import {
+  assertUuid,
+  sanitizeProjectColor,
+  toDateStr,
+  toIso,
+  UUID_REGEX,
+  WorkspacesPgError,
+  workspacesPgErrorResponse,
+} from '@/modules/workspaces/workspaces-errors';
+import {
+  encodeTaskCursor,
+  type TaskCursorPayload,
+} from '@/modules/workspaces/workspaces-http';
 import {
   ensureWorkspacesPgSchema,
   getWorkspacesPgPool,
 } from '@/modules/workspaces/workspaces-pg';
+import {
+  computeProjectPermissions,
+  computeStateGroupProgress,
+  evaluateWipTransition,
+  isAdminOrLeadRole,
+  mapStatusToStateGroup,
+  resolveEffectiveProjectRole,
+  sanitizeLabels,
+  sanitizeMilestones,
+  SORT_ORDER_GAP,
+  validateUploadedAttachmentBinary,
+  type AttachmentKind,
+  type DueFilter,
+  type ProjectMilestoneDto,
+  type ProjectPermissionsDto,
+  type ProjectRole,
+  type ProjectStatus,
+  type ProjectVisibility,
+  type StateGroup,
+  type TaskPriority,
+  type TaskStatus,
+  type TeamAccessRole,
+  type WorkModality,
+} from '@/modules/workspaces/workspaces-rbac';
+import { assertOrgProjectLimitTx } from '@/modules/workspaces/workspaces-subscriptions-pg.service';
+import {
+  assertWorkflowTransitionAllowedTx,
+  hydrateTaskTypeBadgesMap,
+  resolveWorkItemTypeForProjectTx,
+  validateTaskCustomPropertiesTx,
+  type TaskTypeBadgeDto,
+} from '@/modules/workspaces/workspaces-workflow-guard';
 
-export type ProjectStatus = 'ACTIVE' | 'PAUSED' | 'ARCHIVED';
-export type ProjectRole = 'LEAD' | 'MEMBER' | 'VIEWER';
-export type WorkModality = 'OFICINA' | 'REMOTO' | 'COWORKING' | 'HIBRIDO';
-export type TaskStatus =
-  | 'BACKLOG'
-  | 'TODO'
-  | 'IN_PROGRESS'
-  | 'IN_REVIEW'
-  | 'BLOCKED'
-  | 'DONE';
-export type TaskPriority = 'URGENT' | 'HIGH' | 'MEDIUM' | 'LOW';
-export type AttachmentKind = 'LINK' | 'FILE' | 'IMAGE';
+export type {
+  AttachmentKind,
+  DueFilter,
+  ProjectMilestoneDto,
+  ProjectPermissionsDto,
+  ProjectRole,
+  ProjectStatus,
+  ProjectVisibility,
+  TaskPriority,
+  TaskStatus,
+  TeamAccessRole,
+  WorkModality,
+};
 export type WeeklyDay = 'LUN' | 'MAR' | 'MIE' | 'JUE' | 'VIE' | 'SAB';
 
 export interface ChecklistItemDto {
@@ -46,8 +97,18 @@ export interface ProjectMemberDto extends WorkspaceMemberProfileDto {
   projectRole: ProjectRole;
   workModality: WorkModality;
   weeklySchedule: WeeklyScheduleDto;
+  source?: 'DIRECT' | 'TEAM';
+  teamNames?: string[];
   joinedAt: string;
   updatedAt: string;
+}
+
+export interface ProjectStateGroupCountsDto {
+  backlogCount: number;
+  unstartedCount: number;
+  startedCount: number;
+  completedCount: number;
+  cancelledCount: number;
 }
 
 export interface ProjectSummaryDto {
@@ -61,14 +122,28 @@ export interface ProjectSummaryDto {
   color: string;
   budgetPyg: number;
   status: ProjectStatus;
+  visibility: ProjectVisibility;
+  startDate: string | null;
+  targetDate: string | null;
+  milestones: ProjectMilestoneDto[];
+  erpProjectRef: string | null;
+  version: number;
   myRole: ProjectRole;
   myModality: WorkModality;
+  permissions: ProjectPermissionsDto;
   memberCount: number;
+  teamsCount: number;
   taskCount: number;
   doneCount: number;
   blockedCount: number;
   urgentCount: number;
+  overdueCount: number;
+  subtaskCount: number;
+  subtaskDoneCount: number;
   progressPct: number;
+  stateGroupCounts?: ProjectStateGroupCountsDto;
+  defaultBoardId: string | null;
+  archivedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -79,6 +154,11 @@ export interface TaskAttachmentDto {
   kind: AttachmentKind;
   title: string;
   url: string;
+  mimeType: string | null;
+  sizeBytes: number | null;
+  originalSizeBytes?: number | null;
+  contentEncoding?: 'identity' | 'gzip';
+  hasBinaryData: boolean;
   createdBy: string;
   creatorHandle: string | null;
   createdAt: string;
@@ -105,9 +185,22 @@ export interface TaskAssigneeDto {
   workModality?: WorkModality;
 }
 
+export interface TaskSubtaskSummaryDto {
+  taskId: string;
+  code: string;
+  title: string;
+  status: TaskStatus;
+  priority: TaskPriority;
+  dueAt: string | null;
+  assignees: TaskAssigneeDto[];
+}
+
 export interface TaskSummaryDto {
   taskId: string;
   projectId: string;
+  parentTaskId: string | null;
+  boardId: string | null;
+  columnId: string | null;
   projectCode?: string;
   projectName?: string;
   projectColor?: string;
@@ -117,18 +210,37 @@ export interface TaskSummaryDto {
   status: TaskStatus;
   priority: TaskPriority;
   areaTag: string;
+  labels: string[];
+  startAt: string | null;
   dueAt: string | null;
+  sequenceNum?: number | null;
+  sortOrder: number;
+  stateGroup: StateGroup;
   position: number;
+  version: number;
   checklist: ChecklistItemDto[];
   assignees: TaskAssigneeDto[];
+  subtaskCount: number;
+  subtaskDoneCount: number;
+  subtasks?: TaskSubtaskSummaryDto[];
   attachmentCount: number;
   commentCount: number;
+  workItemTypeId?: string | null;
+  workItemType?: TaskTypeBadgeDto | null;
+  estimatePoints?: number | null;
+  customProperties?: Record<string, unknown>;
+  isSubscribed?: boolean;
+  subscriberCount?: number;
+  archivedAt?: string | null;
   createdBy: string;
   createdAt: string;
   updatedAt: string;
 }
 
 export interface TaskDetailDto extends TaskSummaryDto {
+  parentTask: { taskId: string; code: string; title: string } | null;
+  subtasks: TaskSummaryDto[];
+  columnName: string | null;
   attachments: TaskAttachmentDto[];
   comments: TaskCommentDto[];
 }
@@ -160,6 +272,8 @@ export interface AgileOverviewTaskRefDto {
   priority: TaskPriority;
   areaTag: string;
   dueAt: string | null;
+  workItemType?: TaskTypeBadgeDto | null;
+  estimatePoints?: number | null;
 }
 
 export interface AgilePresenceMemberDto {
@@ -186,35 +300,25 @@ export interface AgileOverviewSnapshotDto {
   };
 }
 
-export class WorkspacesPgError extends Error {
-  statusCode: number;
-  code: string;
-
-  constructor(statusCode: number, code: string, message: string) {
-    super(message);
-    this.name = 'WorkspacesPgError';
-    this.statusCode = statusCode;
-    this.code = code;
-  }
-}
-
-export function workspacesPgErrorResponse(err: unknown): Response {
-  if (err instanceof WorkspacesPgError) {
-    return NextResponse.json(
-      { ok: false, error: err.message, code: err.code },
-      { status: err.statusCode, headers: { 'Cache-Control': 'no-store' } }
-    );
-  }
-  return iamPgErrorResponse(err);
-}
-
-const UUID_REGEX =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export {
+  assertUuid,
+  sanitizeProjectColor,
+  toDateStr,
+  toIso,
+  UUID_REGEX,
+  WorkspacesPgError,
+  workspacesPgErrorResponse,
+};
 
 const VALID_PROJECT_STATUSES: ReadonlySet<ProjectStatus> =
-  new Set<ProjectStatus>(['ACTIVE', 'PAUSED', 'ARCHIVED']);
+  new Set<ProjectStatus>(['ACTIVE', 'PAUSED', 'COMPLETED', 'ARCHIVED']);
+const VALID_PROJECT_VISIBILITIES: ReadonlySet<ProjectVisibility> =
+  new Set<ProjectVisibility>(['PRIVATE', 'TEAM', 'ORGANIZATION']);
 const VALID_PROJECT_ROLES: ReadonlySet<ProjectRole> = new Set<ProjectRole>([
+  'ADMIN',
   'LEAD',
+  'EDITOR',
+  'COLLABORATOR',
   'MEMBER',
   'VIEWER',
 ]);
@@ -257,17 +361,8 @@ const DEFAULT_WEEKLY_SCHEDULE: WeeklyScheduleDto = {
   VIE: 'REMOTO',
 };
 
-function assertUuid(val: string, fieldLabel = 'ID'): string {
-  const trimmed = String(val ?? '').trim();
-  if (!UUID_REGEX.test(trimmed)) {
-    throw new WorkspacesPgError(
-      400,
-      'INVALID_UUID',
-      `${fieldLabel} con formato UUID inválido.`
-    );
-  }
-  return trimmed;
-}
+const VALID_MODALITY_SET = true;
+void VALID_MODALITY_SET;
 
 function sanitizeAttachmentUrl(raw: unknown): string {
   const trimmed = String(raw ?? '').trim();
@@ -315,11 +410,7 @@ function sanitizeAttachmentUrl(raw: unknown): string {
   return parsed.toString();
 }
 
-function sanitizeProjectColor(raw: unknown): string {
-  const val = String(raw ?? '').trim();
-  if (/^#[0-9a-f]{6}$/i.test(val)) return val.toUpperCase();
-  return '#6E8B14';
-}
+// sanitizeProjectColor importado de workspaces-errors.ts
 
 function normalizeProjectCode(rawCode: unknown, fallbackName: string): string {
   const candidate = String(rawCode ?? '').trim().toUpperCase();
@@ -367,6 +458,23 @@ function sanitizeWeeklySchedule(raw: unknown): WeeklyScheduleDto {
   return out;
 }
 
+function parseDateOnly(raw: unknown, label = 'Fecha'): string | null {
+  if (raw === null || raw === undefined || String(raw).trim() === '') return null;
+  const trimmed = String(raw).trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    throw new WorkspacesPgError(
+      422,
+      'INVALID_DATE',
+      `${label} inválida. Usa formato YYYY-MM-DD.`
+    );
+  }
+  const d = new Date(`${trimmed}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) {
+    throw new WorkspacesPgError(422, 'INVALID_DATE', `${label} inválida.`);
+  }
+  return trimmed;
+}
+
 function parseDueAt(raw: unknown): string | null {
   if (raw === null || raw === undefined || raw === '') return null;
   const d = new Date(String(raw));
@@ -380,12 +488,9 @@ function parseDueAt(raw: unknown): string | null {
   return d.toISOString();
 }
 
-function toIso(val: unknown): string {
-  if (val instanceof Date) return val.toISOString();
-  return String(val ?? new Date().toISOString());
-}
+// toIso y toDateStr importados de workspaces-errors.ts
 
-async function hydrateIamProfilesMap(
+export async function hydrateIamProfilesMap(
   accountIds: string[]
 ): Promise<Map<string, WorkspaceMemberProfileDto>> {
   const uniqueIds = Array.from(
@@ -443,7 +548,7 @@ async function hydrateIamProfilesMap(
   return map;
 }
 
-async function hydrateOrgNamesMap(
+export async function hydrateOrgNamesMap(
   orgIds: Array<string | null | undefined>
 ): Promise<Map<string, string>> {
   const uniqueIds = Array.from(
@@ -463,7 +568,7 @@ async function hydrateOrgNamesMap(
   return map;
 }
 
-async function resolveIamAccountByIdentifier(identifier: string): Promise<{
+export async function resolveIamAccountByIdentifier(identifier: string): Promise<{
   sittoAccountId: string;
   handle: string;
   fullName: string;
@@ -508,7 +613,7 @@ async function resolveIamAccountByIdentifier(identifier: string): Promise<{
   };
 }
 
-async function verifyOrgMembership(
+export async function verifyOrgMembership(
   orgId: string,
   sittoAccountId: string,
   errorStatus: 403 | 422 = 403
@@ -550,6 +655,13 @@ interface RawProjectRow {
   color: string;
   budget_pyg: string | number;
   status: ProjectStatus;
+  visibility?: ProjectVisibility;
+  start_date?: Date | string | null;
+  target_date?: Date | string | null;
+  milestones_json?: unknown;
+  erp_project_ref?: string | null;
+  version?: number;
+  archived_at?: Date | string | null;
   created_at: Date | string;
   updated_at: Date | string;
 }
@@ -564,17 +676,196 @@ interface RawMembershipRow {
   updated_at: Date | string;
 }
 
-async function assertProjectMembership(
+export const DEFAULT_KANBAN_COLUMNS: ReadonlyArray<{
+  name: string;
+  mappedStatus: TaskStatus;
+  stateGroup: StateGroup;
+  description: string;
+  color: string;
+  wipLimit: number | null;
+  wipMode: 'WARN' | 'STRICT';
+  position: number;
+  isDoneColumn: boolean;
+}> = [
+  { name: 'Backlog', mappedStatus: 'BACKLOG', stateGroup: 'BACKLOG', description: '', color: '#94A3B8', wipLimit: null, wipMode: 'WARN', position: 0, isDoneColumn: false },
+  { name: 'Pendiente', mappedStatus: 'TODO', stateGroup: 'UNSTARTED', description: '', color: '#0EA5E9', wipLimit: null, wipMode: 'WARN', position: 1, isDoneColumn: false },
+  { name: 'En progreso', mappedStatus: 'IN_PROGRESS', stateGroup: 'STARTED', description: '', color: '#6E8B14', wipLimit: null, wipMode: 'WARN', position: 2, isDoneColumn: false },
+  { name: 'En revisión', mappedStatus: 'IN_REVIEW', stateGroup: 'STARTED', description: '', color: '#D97706', wipLimit: null, wipMode: 'WARN', position: 3, isDoneColumn: false },
+  { name: 'Bloqueada', mappedStatus: 'BLOCKED', stateGroup: 'STARTED', description: '', color: '#B42318', wipLimit: null, wipMode: 'WARN', position: 4, isDoneColumn: false },
+  { name: 'Hecho', mappedStatus: 'DONE', stateGroup: 'COMPLETED', description: '', color: '#495F08', wipLimit: null, wipMode: 'WARN', position: 5, isDoneColumn: true },
+];
+
+export interface RawKanbanColumnRow {
+  column_id: string;
+  board_id: string;
+  project_id: string;
+  name: string;
+  mapped_status: TaskStatus;
+  state_group?: StateGroup;
+  description?: string;
+  color: string;
+  wip_limit: number | null;
+  wip_mode: 'WARN' | 'STRICT';
+  position: number;
+  is_done_column: boolean;
+}
+
+export async function ensureDefaultBoardForProjectTx(
+  client: PoolClient,
+  projectId: string,
+  actorAccountId: string
+): Promise<{ boardId: string; columns: RawKanbanColumnRow[] }> {
+  const existingBoard = await client.query<{ board_id: string }>(
+    `SELECT board_id
+       FROM ws_kanban_boards
+      WHERE project_id = $1
+      ORDER BY is_default DESC, position ASC, created_at ASC
+      LIMIT 1`,
+    [projectId]
+  );
+
+  let boardId: string;
+  if (existingBoard.rows.length > 0) {
+    boardId = existingBoard.rows[0].board_id;
+  } else {
+    boardId = generateUuidV7();
+    await client.query(
+      `INSERT INTO ws_kanban_boards (
+         board_id, project_id, name, description, is_default, position, created_by
+       ) VALUES ($1, $2, 'Tablero Principal', 'Flujo Kanban operativo del proyecto', TRUE, 0, $3)`,
+      [boardId, projectId, actorAccountId]
+    );
+  }
+
+  let colRes = await client.query<RawKanbanColumnRow>(
+    `SELECT column_id, board_id, project_id, name, mapped_status, state_group, description,
+            color, wip_limit, wip_mode, position, is_done_column
+       FROM ws_kanban_columns
+      WHERE board_id = $1
+      ORDER BY position ASC, created_at ASC`,
+    [boardId]
+  );
+
+  if (colRes.rows.length === 0) {
+    for (const def of DEFAULT_KANBAN_COLUMNS) {
+      await client.query(
+        `INSERT INTO ws_kanban_columns (
+           column_id, board_id, project_id, name, mapped_status, state_group, description,
+           color, wip_limit, wip_mode, position, is_done_column
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+        [
+          generateUuidV7(),
+          boardId,
+          projectId,
+          def.name,
+          def.mappedStatus,
+          def.stateGroup,
+          def.description,
+          def.color,
+          def.wipLimit,
+          def.wipMode,
+          def.position,
+          def.isDoneColumn,
+        ]
+      );
+    }
+    colRes = await client.query<RawKanbanColumnRow>(
+      `SELECT column_id, board_id, project_id, name, mapped_status, state_group, description,
+              color, wip_limit, wip_mode, position, is_done_column
+         FROM ws_kanban_columns
+        WHERE board_id = $1
+        ORDER BY position ASC, created_at ASC`,
+      [boardId]
+    );
+  }
+
+  // Backfill suave para tareas creadas antes de tableros/columnas
+  const colsByStatus = new Map<TaskStatus, string>();
+  for (const col of colRes.rows) {
+    if (!colsByStatus.has(col.mapped_status)) {
+      colsByStatus.set(col.mapped_status, col.column_id);
+    }
+  }
+  const fallbackColId = colRes.rows[0]?.column_id ?? null;
+  if (fallbackColId) {
+    for (const [st, colId] of Array.from(colsByStatus.entries())) {
+      await client.query(
+        `UPDATE ws_tasks
+            SET board_id = $1,
+                column_id = $2
+          WHERE project_id = $3
+            AND column_id IS NULL
+            AND status = $4`,
+        [boardId, colId, projectId, st]
+      );
+    }
+    await client.query(
+      `UPDATE ws_tasks
+          SET board_id = $1,
+              column_id = $2
+        WHERE project_id = $3
+          AND column_id IS NULL`,
+      [boardId, fallbackColId, projectId]
+    );
+  }
+
+  return { boardId, columns: colRes.rows };
+}
+
+async function hasActiveOrgMembershipSilent(
+  orgId: string,
+  sittoAccountId: string
+): Promise<boolean> {
+  if (!UUID_REGEX.test(orgId) || !UUID_REGEX.test(sittoAccountId)) return false;
+  const iamPool = getIamPgPool();
+  const res = await iamPool.query<{ ok: number }>(
+    `SELECT 1 AS ok
+       FROM iam_organization_members m
+       JOIN iam_organizations o ON o.org_id = m.org_id
+      WHERE m.org_id = $1
+        AND m.sitto_account_id = $2
+        AND m.status = 'ACTIVE'
+        AND o.status = 'ACTIVE'
+      LIMIT 1`,
+    [orgId, sittoAccountId]
+  );
+  return res.rows.length > 0;
+}
+
+async function listActiveOrgIdsForAccount(sittoAccountId: string): Promise<string[]> {
+  if (!UUID_REGEX.test(sittoAccountId)) return [];
+  const iamPool = getIamPgPool();
+  const res = await iamPool.query<{ org_id: string }>(
+    `SELECT m.org_id
+       FROM iam_organization_members m
+       JOIN iam_organizations o ON o.org_id = m.org_id
+      WHERE m.sitto_account_id = $1
+        AND m.status = 'ACTIVE'
+        AND o.status = 'ACTIVE'`,
+    [sittoAccountId]
+  );
+  return res.rows.map((r) => r.org_id);
+}
+
+export async function assertProjectAccess(
   projectId: string,
   sittoAccountId: string,
   client?: PoolClient
-): Promise<{ project: RawProjectRow; membership: RawMembershipRow }> {
+): Promise<{
+  project: RawProjectRow;
+  membership: RawMembershipRow;
+  directMembership: RawMembershipRow | null;
+  effectiveRole: ProjectRole;
+  permissions: ProjectPermissionsDto;
+}> {
   const validProjectId = assertUuid(projectId, 'projectId');
   await ensureWorkspacesPgSchema();
   const runner = client ?? getWorkspacesPgPool();
 
   const projRes = await runner.query<RawProjectRow>(
-    `SELECT project_id, org_id, owner_account_id, code, name, description, color, budget_pyg, status, created_at, updated_at
+    `SELECT project_id, org_id, owner_account_id, code, name, description, color, budget_pyg,
+            status, visibility, start_date, target_date, milestones_json, erp_project_ref, version,
+            created_at, updated_at
        FROM ws_projects
       WHERE project_id = $1
       LIMIT 1`,
@@ -589,15 +880,53 @@ async function assertProjectMembership(
     );
   }
 
-  const memRes = await runner.query<RawMembershipRow>(
-    `SELECT project_id, sitto_account_id, project_role, work_modality, weekly_schedule_json, joined_at, updated_at
-       FROM ws_project_members
-      WHERE project_id = $1 AND sitto_account_id = $2
-      LIMIT 1`,
-    [validProjectId, sittoAccountId]
+  const project = projRes.rows[0];
+  const [memRes, teamRes] = await Promise.all([
+    runner.query<RawMembershipRow>(
+      `SELECT project_id, sitto_account_id, project_role, work_modality, weekly_schedule_json, joined_at, updated_at
+         FROM ws_project_members
+        WHERE project_id = $1 AND sitto_account_id = $2
+        LIMIT 1`,
+      [validProjectId, sittoAccountId]
+    ),
+    runner.query<{
+      access_role: TeamAccessRole;
+      work_modality: WorkModality;
+      joined_at: Date | string;
+      updated_at: Date | string;
+    }>(
+      `SELECT pt.access_role, tm.work_modality, tm.joined_at, tm.updated_at
+         FROM ws_project_teams pt
+         JOIN ws_teams t ON t.team_id = pt.team_id AND t.status = 'ACTIVE'
+         JOIN ws_team_members tm ON tm.team_id = pt.team_id AND tm.sitto_account_id = $2
+        WHERE pt.project_id = $1`,
+      [validProjectId, sittoAccountId]
+    ),
+  ]);
+
+  const directMembership = memRes.rows[0] ?? null;
+  const teamRoles = teamRes.rows.map((r) => r.access_role);
+
+  let hasOrgVisibilityAccess = false;
+  if (
+    !directMembership &&
+    teamRoles.length === 0 &&
+    project.visibility === 'ORGANIZATION' &&
+    project.org_id
+  ) {
+    hasOrgVisibilityAccess = await hasActiveOrgMembershipSilent(
+      project.org_id,
+      sittoAccountId
+    );
+  }
+
+  const effectiveRole = resolveEffectiveProjectRole(
+    directMembership?.project_role ?? null,
+    teamRoles,
+    hasOrgVisibilityAccess
   );
 
-  if (memRes.rows.length === 0) {
+  if (!effectiveRole) {
     throw new WorkspacesPgError(
       403,
       'PROJECT_FORBIDDEN',
@@ -605,7 +934,35 @@ async function assertProjectMembership(
     );
   }
 
-  return { project: projRes.rows[0], membership: memRes.rows[0] };
+  const permissions = computeProjectPermissions(effectiveRole);
+  const synthesizedMembership: RawMembershipRow = directMembership
+    ? { ...directMembership, project_role: effectiveRole }
+    : {
+        project_id: project.project_id,
+        sitto_account_id: sittoAccountId,
+        project_role: effectiveRole,
+        work_modality: teamRes.rows[0]?.work_modality ?? 'HIBRIDO',
+        weekly_schedule_json: {},
+        joined_at: teamRes.rows[0]?.joined_at ?? project.created_at,
+        updated_at: teamRes.rows[0]?.updated_at ?? project.updated_at,
+      };
+
+  return {
+    project,
+    membership: synthesizedMembership,
+    directMembership,
+    effectiveRole,
+    permissions,
+  };
+}
+
+async function assertProjectMembership(
+  projectId: string,
+  sittoAccountId: string,
+  client?: PoolClient
+): Promise<{ project: RawProjectRow; membership: RawMembershipRow }> {
+  const res = await assertProjectAccess(projectId, sittoAccountId, client);
+  return { project: res.project, membership: res.membership };
 }
 
 async function assertProjectLead(
@@ -613,19 +970,19 @@ async function assertProjectLead(
   sittoAccountId: string,
   client?: PoolClient
 ): Promise<{ project: RawProjectRow; membership: RawMembershipRow }> {
-  const ctx = await assertProjectMembership(projectId, sittoAccountId, client);
-  if (ctx.membership.project_role !== 'LEAD') {
+  const ctx = await assertProjectAccess(projectId, sittoAccountId, client);
+  if (!ctx.permissions.canManageProject) {
     throw new WorkspacesPgError(
       403,
       'LEAD_ROLE_REQUIRED',
-      'Solo el Líder del proyecto puede realizar esta acción.'
+      'Solo el Líder o Administrador del proyecto puede realizar esta acción.'
     );
   }
-  return ctx;
+  return { project: ctx.project, membership: ctx.membership };
 }
 
 function assertNotViewer(membership: RawMembershipRow) {
-  if (membership.project_role === 'VIEWER') {
+  if (!computeProjectPermissions(membership.project_role).canMutateTasks) {
     throw new WorkspacesPgError(
       403,
       'VIEWER_READ_ONLY',
@@ -638,41 +995,103 @@ async function buildProjectSummaryById(
   projectId: string,
   sittoAccountId: string
 ): Promise<ProjectSummaryDto> {
+  const ctx = await assertProjectAccess(projectId, sittoAccountId);
   const wsPool = getWorkspacesPgPool();
   const res = await wsPool.query<
     RawProjectRow & {
-      my_role: ProjectRole;
-      my_modality: WorkModality;
       member_count: string | number;
+      teams_count: string | number;
       task_count: string | number;
       done_count: string | number;
       blocked_count: string | number;
       urgent_count: string | number;
+      overdue_count: string | number;
+      backlog_count: string | number;
+      unstarted_count: string | number;
+      started_count: string | number;
+      cancelled_count: string | number;
+      subtask_count: string | number;
+      subtask_done_count: string | number;
+      default_board_id: string | null;
     }
   >(
     `SELECT p.*,
-            me.project_role AS my_role,
-            me.work_modality AS my_modality,
-            (SELECT COUNT(*) FROM ws_project_members pm WHERE pm.project_id = p.project_id) AS member_count,
+            (
+              SELECT COUNT(DISTINCT u.acct_id)
+                FROM (
+                  SELECT pm.sitto_account_id AS acct_id
+                    FROM ws_project_members pm
+                   WHERE pm.project_id = p.project_id
+                  UNION
+                  SELECT tm.sitto_account_id AS acct_id
+                    FROM ws_project_teams pt
+                    JOIN ws_teams t ON t.team_id = pt.team_id AND t.status = 'ACTIVE'
+                    JOIN ws_team_members tm ON tm.team_id = pt.team_id
+                   WHERE pt.project_id = p.project_id
+                ) u
+            ) AS member_count,
+            (
+              SELECT COUNT(*)
+                FROM ws_project_teams pt
+                JOIN ws_teams t ON t.team_id = pt.team_id AND t.status = 'ACTIVE'
+               WHERE pt.project_id = p.project_id
+            ) AS teams_count,
             COALESCE(t.task_count, 0) AS task_count,
             COALESCE(t.done_count, 0) AS done_count,
             COALESCE(t.blocked_count, 0) AS blocked_count,
-            COALESCE(t.urgent_count, 0) AS urgent_count
+            COALESCE(t.urgent_count, 0) AS urgent_count,
+            COALESCE(t.overdue_count, 0) AS overdue_count,
+            COALESCE(t.backlog_count, 0) AS backlog_count,
+            COALESCE(t.unstarted_count, 0) AS unstarted_count,
+            COALESCE(t.started_count, 0) AS started_count,
+            COALESCE(t.cancelled_count, 0) AS cancelled_count,
+            COALESCE(st.subtask_count, 0) AS subtask_count,
+            COALESCE(st.subtask_done_count, 0) AS subtask_done_count,
+            (
+              SELECT b.board_id
+                FROM ws_kanban_boards b
+               WHERE b.project_id = p.project_id
+               ORDER BY b.is_default DESC, b.position ASC, b.created_at ASC
+               LIMIT 1
+            ) AS default_board_id
        FROM ws_projects p
-       JOIN ws_project_members me
-         ON me.project_id = p.project_id
-        AND me.sitto_account_id = $2
   LEFT JOIN LATERAL (
          SELECT COUNT(*) AS task_count,
-                COUNT(*) FILTER (WHERE status = 'DONE') AS done_count,
-                COUNT(*) FILTER (WHERE status = 'BLOCKED') AS blocked_count,
-                COUNT(*) FILTER (WHERE priority = 'URGENT' AND status <> 'DONE') AS urgent_count
+                COUNT(*) FILTER (
+                  WHERE COALESCE(kc.state_group, CASE tk.status WHEN 'BACKLOG' THEN 'BACKLOG' WHEN 'TODO' THEN 'UNSTARTED' WHEN 'DONE' THEN 'COMPLETED' ELSE 'STARTED' END) = 'COMPLETED'
+                ) AS done_count,
+                COUNT(*) FILTER (WHERE tk.status = 'BLOCKED') AS blocked_count,
+                COUNT(*) FILTER (WHERE tk.priority = 'URGENT' AND tk.status <> 'DONE') AS urgent_count,
+                COUNT(*) FILTER (WHERE tk.due_at IS NOT NULL AND tk.due_at < NOW() AND tk.status <> 'DONE') AS overdue_count,
+                COUNT(*) FILTER (
+                  WHERE COALESCE(kc.state_group, CASE tk.status WHEN 'BACKLOG' THEN 'BACKLOG' WHEN 'TODO' THEN 'UNSTARTED' WHEN 'DONE' THEN 'COMPLETED' ELSE 'STARTED' END) = 'BACKLOG'
+                ) AS backlog_count,
+                COUNT(*) FILTER (
+                  WHERE COALESCE(kc.state_group, CASE tk.status WHEN 'BACKLOG' THEN 'BACKLOG' WHEN 'TODO' THEN 'UNSTARTED' WHEN 'DONE' THEN 'COMPLETED' ELSE 'STARTED' END) = 'UNSTARTED'
+                ) AS unstarted_count,
+                COUNT(*) FILTER (
+                  WHERE COALESCE(kc.state_group, CASE tk.status WHEN 'BACKLOG' THEN 'BACKLOG' WHEN 'TODO' THEN 'UNSTARTED' WHEN 'DONE' THEN 'COMPLETED' ELSE 'STARTED' END) = 'STARTED'
+                ) AS started_count,
+                COUNT(*) FILTER (
+                  WHERE COALESCE(kc.state_group, CASE tk.status WHEN 'BACKLOG' THEN 'BACKLOG' WHEN 'TODO' THEN 'UNSTARTED' WHEN 'DONE' THEN 'COMPLETED' ELSE 'STARTED' END) = 'CANCELLED'
+                ) AS cancelled_count
+           FROM ws_tasks tk
+      LEFT JOIN ws_kanban_columns kc ON kc.column_id = tk.column_id
+          WHERE tk.project_id = p.project_id
+            AND tk.parent_task_id IS NULL
+            AND tk.archived_at IS NULL
+       ) t ON TRUE
+  LEFT JOIN LATERAL (
+         SELECT COUNT(*) AS subtask_count,
+                COUNT(*) FILTER (WHERE status = 'DONE') AS subtask_done_count
            FROM ws_tasks
           WHERE project_id = p.project_id
-       ) t ON TRUE
+            AND parent_task_id IS NOT NULL
+            AND archived_at IS NULL
+       ) st ON TRUE
       WHERE p.project_id = $1
       LIMIT 1`,
-    [projectId, sittoAccountId]
+    [projectId]
   );
 
   if (res.rows.length === 0) {
@@ -683,6 +1102,13 @@ async function buildProjectSummaryById(
   const orgNames = await hydrateOrgNamesMap([row.org_id]);
   const taskCount = Number(row.task_count ?? 0);
   const doneCount = Number(row.done_count ?? 0);
+  const stateGroupCounts: ProjectStateGroupCountsDto = {
+    backlogCount: Number(row.backlog_count ?? 0),
+    unstartedCount: Number(row.unstarted_count ?? 0),
+    startedCount: Number(row.started_count ?? 0),
+    completedCount: doneCount,
+    cancelledCount: Number(row.cancelled_count ?? 0),
+  };
 
   return {
     projectId: row.project_id,
@@ -695,59 +1121,203 @@ async function buildProjectSummaryById(
     color: row.color,
     budgetPyg: Number(row.budget_pyg ?? 0),
     status: row.status,
-    myRole: row.my_role,
-    myModality: row.my_modality,
+    visibility: (row.visibility ?? 'PRIVATE') as ProjectVisibility,
+    startDate: toDateStr(row.start_date),
+    targetDate: toDateStr(row.target_date),
+    milestones: sanitizeMilestones(row.milestones_json),
+    erpProjectRef: row.erp_project_ref ?? null,
+    version: Number(row.version ?? 1),
+    myRole: ctx.effectiveRole,
+    myModality: ctx.membership.work_modality,
+    permissions: ctx.permissions,
     memberCount: Number(row.member_count ?? 0),
+    teamsCount: Number(row.teams_count ?? 0),
     taskCount,
     doneCount,
     blockedCount: Number(row.blocked_count ?? 0),
     urgentCount: Number(row.urgent_count ?? 0),
-    progressPct: taskCount > 0 ? Math.round((doneCount / taskCount) * 100) : 0,
+    overdueCount: Number(row.overdue_count ?? 0),
+    subtaskCount: Number(row.subtask_count ?? 0),
+    subtaskDoneCount: Number(row.subtask_done_count ?? 0),
+    progressPct: computeStateGroupProgress({
+      backlog: stateGroupCounts.backlogCount,
+      unstarted: stateGroupCounts.unstartedCount,
+      started: stateGroupCounts.startedCount,
+      completed: stateGroupCounts.completedCount,
+      cancelled: stateGroupCounts.cancelledCount,
+    }),
+    stateGroupCounts,
+    defaultBoardId: row.default_board_id ?? null,
+    archivedAt: row.archived_at ? toIso(row.archived_at) : null,
     createdAt: toIso(row.created_at),
     updatedAt: toIso(row.updated_at),
   };
 }
 
 export async function listMyProjects(
-  sittoAccountId: string
+  sittoAccountId: string,
+  options?: { orgId?: string | null; personalOnly?: boolean; limit?: number; offset?: number }
 ): Promise<ProjectSummaryDto[]> {
   await ensureWorkspacesPgSchema();
   const wsPool = getWorkspacesPgPool();
+  const activeOrgIds = await listActiveOrgIdsForAccount(sittoAccountId);
+  const limit = Math.min(Math.max(1, Math.trunc(options?.limit ?? 50)), 100);
+  const offset = Math.max(0, Math.trunc(options?.offset ?? 0));
+  const filterOrgId =
+    options?.orgId && String(options.orgId).trim() !== ''
+      ? assertUuid(String(options.orgId), 'orgId')
+      : null;
 
-  const res = await wsPool.query<
+  const queryParams: unknown[] = [sittoAccountId, activeOrgIds, limit, offset];
+  const orgFilterSql = options?.personalOnly
+    ? `AND p.org_id IS NULL`
+    : filterOrgId
+    ? (() => {
+        queryParams.push(filterOrgId);
+        return `AND p.org_id = $${queryParams.length}`;
+      })()
+    : '';
+
+  const res = await runWorkspacesQuery<
     RawProjectRow & {
-      my_role: ProjectRole;
-      my_modality: WorkModality;
+      direct_role: ProjectRole | null;
+      direct_modality: WorkModality | null;
+      team_roles: TeamAccessRole[] | null;
+      team_modality: WorkModality | null;
       member_count: string | number;
+      teams_count: string | number;
       task_count: string | number;
       done_count: string | number;
       blocked_count: string | number;
       urgent_count: string | number;
+      overdue_count: string | number;
+      backlog_count: string | number;
+      unstarted_count: string | number;
+      started_count: string | number;
+      cancelled_count: string | number;
+      subtask_count: string | number;
+      subtask_done_count: string | number;
+      default_board_id: string | null;
     }
   >(
+    wsPool,
+    'ws_projects.listMyProjects',
     `SELECT p.*,
-            me.project_role AS my_role,
-            me.work_modality AS my_modality,
-            (SELECT COUNT(*) FROM ws_project_members pm WHERE pm.project_id = p.project_id) AS member_count,
+            me.project_role AS direct_role,
+            me.work_modality AS direct_modality,
+            (
+              SELECT ARRAY_AGG(pt.access_role)
+                FROM ws_project_teams pt
+                JOIN ws_teams t ON t.team_id = pt.team_id AND t.status = 'ACTIVE'
+                JOIN ws_team_members tm ON tm.team_id = pt.team_id AND tm.sitto_account_id = $1
+               WHERE pt.project_id = p.project_id
+            ) AS team_roles,
+            (
+              SELECT tm.work_modality
+                FROM ws_project_teams pt
+                JOIN ws_teams t ON t.team_id = pt.team_id AND t.status = 'ACTIVE'
+                JOIN ws_team_members tm ON tm.team_id = pt.team_id AND tm.sitto_account_id = $1
+               WHERE pt.project_id = p.project_id
+               LIMIT 1
+            ) AS team_modality,
+            (
+              SELECT COUNT(DISTINCT u.acct_id)
+                FROM (
+                  SELECT pm.sitto_account_id AS acct_id
+                    FROM ws_project_members pm
+                   WHERE pm.project_id = p.project_id
+                  UNION
+                  SELECT tm.sitto_account_id AS acct_id
+                    FROM ws_project_teams pt
+                    JOIN ws_teams t ON t.team_id = pt.team_id AND t.status = 'ACTIVE'
+                    JOIN ws_team_members tm ON tm.team_id = pt.team_id
+                   WHERE pt.project_id = p.project_id
+                ) u
+            ) AS member_count,
+            (
+              SELECT COUNT(*)
+                FROM ws_project_teams pt
+                JOIN ws_teams t ON t.team_id = pt.team_id AND t.status = 'ACTIVE'
+               WHERE pt.project_id = p.project_id
+            ) AS teams_count,
             COALESCE(t.task_count, 0) AS task_count,
             COALESCE(t.done_count, 0) AS done_count,
             COALESCE(t.blocked_count, 0) AS blocked_count,
-            COALESCE(t.urgent_count, 0) AS urgent_count
+            COALESCE(t.urgent_count, 0) AS urgent_count,
+            COALESCE(t.overdue_count, 0) AS overdue_count,
+            COALESCE(t.backlog_count, 0) AS backlog_count,
+            COALESCE(t.unstarted_count, 0) AS unstarted_count,
+            COALESCE(t.started_count, 0) AS started_count,
+            COALESCE(t.cancelled_count, 0) AS cancelled_count,
+            COALESCE(st.subtask_count, 0) AS subtask_count,
+            COALESCE(st.subtask_done_count, 0) AS subtask_done_count,
+            (
+              SELECT b.board_id
+                FROM ws_kanban_boards b
+               WHERE b.project_id = p.project_id
+               ORDER BY b.is_default DESC, b.position ASC, b.created_at ASC
+               LIMIT 1
+            ) AS default_board_id
        FROM ws_projects p
-       JOIN ws_project_members me
+  LEFT JOIN ws_project_members me
          ON me.project_id = p.project_id
         AND me.sitto_account_id = $1
   LEFT JOIN LATERAL (
          SELECT COUNT(*) AS task_count,
-                COUNT(*) FILTER (WHERE status = 'DONE') AS done_count,
-                COUNT(*) FILTER (WHERE status = 'BLOCKED') AS blocked_count,
-                COUNT(*) FILTER (WHERE priority = 'URGENT' AND status <> 'DONE') AS urgent_count
+                COUNT(*) FILTER (
+                  WHERE COALESCE(kc.state_group, CASE tk.status WHEN 'BACKLOG' THEN 'BACKLOG' WHEN 'TODO' THEN 'UNSTARTED' WHEN 'DONE' THEN 'COMPLETED' ELSE 'STARTED' END) = 'COMPLETED'
+                ) AS done_count,
+                COUNT(*) FILTER (WHERE tk.status = 'BLOCKED') AS blocked_count,
+                COUNT(*) FILTER (WHERE tk.priority = 'URGENT' AND tk.status <> 'DONE') AS urgent_count,
+                COUNT(*) FILTER (WHERE tk.due_at IS NOT NULL AND tk.due_at < NOW() AND tk.status <> 'DONE') AS overdue_count,
+                COUNT(*) FILTER (
+                  WHERE COALESCE(kc.state_group, CASE tk.status WHEN 'BACKLOG' THEN 'BACKLOG' WHEN 'TODO' THEN 'UNSTARTED' WHEN 'DONE' THEN 'COMPLETED' ELSE 'STARTED' END) = 'BACKLOG'
+                ) AS backlog_count,
+                COUNT(*) FILTER (
+                  WHERE COALESCE(kc.state_group, CASE tk.status WHEN 'BACKLOG' THEN 'BACKLOG' WHEN 'TODO' THEN 'UNSTARTED' WHEN 'DONE' THEN 'COMPLETED' ELSE 'STARTED' END) = 'UNSTARTED'
+                ) AS unstarted_count,
+                COUNT(*) FILTER (
+                  WHERE COALESCE(kc.state_group, CASE tk.status WHEN 'BACKLOG' THEN 'BACKLOG' WHEN 'TODO' THEN 'UNSTARTED' WHEN 'DONE' THEN 'COMPLETED' ELSE 'STARTED' END) = 'STARTED'
+                ) AS started_count,
+                COUNT(*) FILTER (
+                  WHERE COALESCE(kc.state_group, CASE tk.status WHEN 'BACKLOG' THEN 'BACKLOG' WHEN 'TODO' THEN 'UNSTARTED' WHEN 'DONE' THEN 'COMPLETED' ELSE 'STARTED' END) = 'CANCELLED'
+                ) AS cancelled_count
+           FROM ws_tasks tk
+      LEFT JOIN ws_kanban_columns kc ON kc.column_id = tk.column_id
+          WHERE tk.project_id = p.project_id
+            AND tk.parent_task_id IS NULL
+            AND tk.archived_at IS NULL
+       ) t ON TRUE
+  LEFT JOIN LATERAL (
+         SELECT COUNT(*) AS subtask_count,
+                COUNT(*) FILTER (WHERE status = 'DONE') AS subtask_done_count
            FROM ws_tasks
           WHERE project_id = p.project_id
-       ) t ON TRUE
-      ORDER BY CASE p.status WHEN 'ACTIVE' THEN 0 WHEN 'PAUSED' THEN 1 ELSE 2 END,
-               p.updated_at DESC`,
-    [sittoAccountId]
+            AND parent_task_id IS NOT NULL
+            AND archived_at IS NULL
+       ) st ON TRUE
+      WHERE p.archived_at IS NULL
+        AND (
+           me.sitto_account_id IS NOT NULL
+           OR EXISTS (
+             SELECT 1
+               FROM ws_project_teams pt
+               JOIN ws_teams tm_grp ON tm_grp.team_id = pt.team_id AND tm_grp.status = 'ACTIVE'
+               JOIN ws_team_members tm ON tm.team_id = pt.team_id AND tm.sitto_account_id = $1
+              WHERE pt.project_id = p.project_id
+           )
+           OR (
+             p.visibility = 'ORGANIZATION'
+             AND p.org_id IS NOT NULL
+             AND CARDINALITY($2::uuid[]) > 0
+             AND p.org_id = ANY($2::uuid[])
+           )
+      )
+      ${orgFilterSql}
+      ORDER BY CASE p.status WHEN 'ACTIVE' THEN 0 WHEN 'PAUSED' THEN 1 WHEN 'COMPLETED' THEN 2 ELSE 3 END,
+               p.updated_at DESC
+      LIMIT $3 OFFSET $4`,
+    queryParams
   );
 
   const orgNames = await hydrateOrgNamesMap(res.rows.map((r) => r.org_id));
@@ -755,6 +1325,19 @@ export async function listMyProjects(
   return res.rows.map((row) => {
     const taskCount = Number(row.task_count ?? 0);
     const doneCount = Number(row.done_count ?? 0);
+    const stateGroupCounts: ProjectStateGroupCountsDto = {
+      backlogCount: Number(row.backlog_count ?? 0),
+      unstartedCount: Number(row.unstarted_count ?? 0),
+      startedCount: Number(row.started_count ?? 0),
+      completedCount: doneCount,
+      cancelledCount: Number(row.cancelled_count ?? 0),
+    };
+    const effectiveRole =
+      resolveEffectiveProjectRole(
+        row.direct_role,
+        row.team_roles ?? [],
+        row.visibility === 'ORGANIZATION' && Boolean(row.org_id)
+      ) ?? 'VIEWER';
     return {
       projectId: row.project_id,
       orgId: row.org_id,
@@ -766,14 +1349,34 @@ export async function listMyProjects(
       color: row.color,
       budgetPyg: Number(row.budget_pyg ?? 0),
       status: row.status,
-      myRole: row.my_role,
-      myModality: row.my_modality,
+      visibility: (row.visibility ?? 'PRIVATE') as ProjectVisibility,
+      startDate: toDateStr(row.start_date),
+      targetDate: toDateStr(row.target_date),
+      milestones: sanitizeMilestones(row.milestones_json),
+      erpProjectRef: row.erp_project_ref ?? null,
+      version: Number(row.version ?? 1),
+      myRole: effectiveRole,
+      myModality: row.direct_modality ?? row.team_modality ?? 'HIBRIDO',
+      permissions: computeProjectPermissions(effectiveRole),
       memberCount: Number(row.member_count ?? 0),
+      teamsCount: Number(row.teams_count ?? 0),
       taskCount,
       doneCount,
       blockedCount: Number(row.blocked_count ?? 0),
       urgentCount: Number(row.urgent_count ?? 0),
-      progressPct: taskCount > 0 ? Math.round((doneCount / taskCount) * 100) : 0,
+      overdueCount: Number(row.overdue_count ?? 0),
+      subtaskCount: Number(row.subtask_count ?? 0),
+      subtaskDoneCount: Number(row.subtask_done_count ?? 0),
+      progressPct: computeStateGroupProgress({
+        backlog: stateGroupCounts.backlogCount,
+        unstarted: stateGroupCounts.unstartedCount,
+        started: stateGroupCounts.startedCount,
+        completed: stateGroupCounts.completedCount,
+        cancelled: stateGroupCounts.cancelledCount,
+      }),
+      stateGroupCounts,
+      defaultBoardId: row.default_board_id ?? null,
+      archivedAt: row.archived_at ? toIso(row.archived_at) : null,
       createdAt: toIso(row.created_at),
       updatedAt: toIso(row.updated_at),
     };
@@ -789,6 +1392,11 @@ export async function createProject(params: {
   color?: string;
   budgetPyg?: number;
   initialModality?: WorkModality;
+  visibility?: ProjectVisibility;
+  startDate?: string | null;
+  targetDate?: string | null;
+  milestones?: ProjectMilestoneDto[];
+  erpProjectRef?: string | null;
 }): Promise<ProjectSummaryDto> {
   await ensureWorkspacesPgSchema();
   const cleanName = String(params.name ?? '').trim();
@@ -819,6 +1427,32 @@ export async function createProject(params: {
     );
   }
 
+  let visibility: ProjectVisibility =
+    params.visibility && VALID_PROJECT_VISIBILITIES.has(params.visibility)
+      ? params.visibility
+      : validatedOrgId
+      ? 'TEAM'
+      : 'PRIVATE';
+  if (visibility === 'ORGANIZATION' && !validatedOrgId) {
+    visibility = 'PRIVATE';
+  }
+
+  const startDate = parseDateOnly(params.startDate, 'Fecha de inicio');
+  const targetDate = parseDateOnly(params.targetDate, 'Fecha objetivo');
+  if (startDate && targetDate && targetDate < startDate) {
+    throw new WorkspacesPgError(
+      422,
+      'INVALID_PROJECT_DATES',
+      'La fecha objetivo no puede ser anterior a la fecha de inicio.'
+    );
+  }
+
+  const milestones = sanitizeMilestones(params.milestones);
+  const erpProjectRef =
+    params.erpProjectRef && String(params.erpProjectRef).trim()
+      ? String(params.erpProjectRef).trim().slice(0, 64)
+      : null;
+
   const cleanCode = normalizeProjectCode(params.code, cleanName);
   const cleanDesc = String(params.description ?? '').trim().slice(0, 2000);
   const cleanColor = sanitizeProjectColor(params.color);
@@ -828,43 +1462,55 @@ export async function createProject(params: {
       : 'HIBRIDO';
 
   const projectId = generateUuidV7();
-  const wsPool = getWorkspacesPgPool();
-  const client = await wsPool.connect();
-  try {
-    await client.query('BEGIN');
-    await client.query(
-      `INSERT INTO ws_projects (
-         project_id, org_id, owner_account_id, code, name, description, color, budget_pyg, status
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'ACTIVE')`,
-      [
-        projectId,
-        validatedOrgId,
-        params.sittoAccountId,
-        cleanCode,
-        cleanName,
-        cleanDesc,
-        cleanColor,
-        budget,
-      ]
-    );
-    await client.query(
-      `INSERT INTO ws_project_members (
-         project_id, sitto_account_id, project_role, work_modality, weekly_schedule_json
-       ) VALUES ($1, $2, 'LEAD', $3, $4::jsonb)`,
-      [
-        projectId,
-        params.sittoAccountId,
-        modality,
-        JSON.stringify(DEFAULT_WEEKLY_SCHEDULE),
-      ]
-    );
-    await client.query('COMMIT');
-  } catch (err) {
-    await client.query('ROLLBACK').catch(() => undefined);
-    throw err;
-  } finally {
-    client.release();
-  }
+  await withWorkspacesTx(
+    {
+      sittoAccountId: params.sittoAccountId,
+      activeOrgIds: validatedOrgId ? [validatedOrgId] : undefined,
+    },
+    'projects.create_project',
+    async (client) => {
+      if (validatedOrgId) {
+        await assertOrgProjectLimitTx(client, validatedOrgId);
+      }
+      await runWorkspacesQuery(
+        client,
+        'projects.create.insert_project',
+        `INSERT INTO ws_projects (
+           project_id, org_id, owner_account_id, code, name, description, color, budget_pyg,
+           status, visibility, start_date, target_date, milestones_json, erp_project_ref, version
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'ACTIVE', $9, $10, $11, $12::jsonb, $13, 1)`,
+        [
+          projectId,
+          validatedOrgId,
+          params.sittoAccountId,
+          cleanCode,
+          cleanName,
+          cleanDesc,
+          cleanColor,
+          budget,
+          visibility,
+          startDate,
+          targetDate,
+          JSON.stringify(milestones),
+          erpProjectRef,
+        ]
+      );
+      await runWorkspacesQuery(
+        client,
+        'projects.create.insert_lead',
+        `INSERT INTO ws_project_members (
+           project_id, sitto_account_id, project_role, work_modality, weekly_schedule_json
+         ) VALUES ($1, $2, 'LEAD', $3, $4::jsonb)`,
+        [
+          projectId,
+          params.sittoAccountId,
+          modality,
+          JSON.stringify(DEFAULT_WEEKLY_SCHEDULE),
+        ]
+      );
+      await ensureDefaultBoardForProjectTx(client, projectId, params.sittoAccountId);
+    }
+  );
 
   return buildProjectSummaryById(projectId, params.sittoAccountId);
 }
@@ -878,21 +1524,71 @@ export async function listProjectMembers(params: {
     params.sittoAccountId
   );
   const wsPool = getWorkspacesPgPool();
-  const res = await wsPool.query<RawMembershipRow>(
-    `SELECT project_id, sitto_account_id, project_role, work_modality, weekly_schedule_json, joined_at, updated_at
-       FROM ws_project_members
-      WHERE project_id = $1
-      ORDER BY CASE project_role WHEN 'LEAD' THEN 0 WHEN 'MEMBER' THEN 1 ELSE 2 END,
-               joined_at ASC`,
-    [project.project_id]
-  );
+  const [directRes, teamRes] = await Promise.all([
+    wsPool.query<RawMembershipRow>(
+      `SELECT project_id, sitto_account_id, project_role, work_modality, weekly_schedule_json, joined_at, updated_at
+         FROM ws_project_members
+        WHERE project_id = $1
+        ORDER BY CASE project_role WHEN 'ADMIN' THEN 0 WHEN 'LEAD' THEN 0 WHEN 'EDITOR' THEN 1 WHEN 'COLLABORATOR' THEN 2 WHEN 'MEMBER' THEN 2 ELSE 3 END,
+                 joined_at ASC`,
+      [project.project_id]
+    ),
+    wsPool.query<{
+      sitto_account_id: string;
+      access_role: TeamAccessRole;
+      work_modality: WorkModality;
+      team_name: string;
+      joined_at: Date | string;
+      updated_at: Date | string;
+    }>(
+      `SELECT tm.sitto_account_id, pt.access_role, tm.work_modality, t.name AS team_name, tm.joined_at, tm.updated_at
+         FROM ws_project_teams pt
+         JOIN ws_teams t ON t.team_id = pt.team_id AND t.status = 'ACTIVE'
+         JOIN ws_team_members tm ON tm.team_id = pt.team_id
+        WHERE pt.project_id = $1
+        ORDER BY t.name ASC, tm.joined_at ASC`,
+      [project.project_id]
+    ),
+  ]);
 
-  const profiles = await hydrateIamProfilesMap(
-    res.rows.map((r) => r.sitto_account_id)
-  );
+  const directIds = new Set(directRes.rows.map((r) => r.sitto_account_id));
+  const teamExtrasByAccount = new Map<
+    string,
+    {
+      roles: TeamAccessRole[];
+      teamNames: string[];
+      workModality: WorkModality;
+      joinedAt: Date | string;
+      updatedAt: Date | string;
+    }
+  >();
 
-  return res.rows.map((r) => {
+  for (const row of teamRes.rows) {
+    const cur = teamExtrasByAccount.get(row.sitto_account_id) ?? {
+      roles: [],
+      teamNames: [],
+      workModality: row.work_modality,
+      joinedAt: row.joined_at,
+      updatedAt: row.updated_at,
+    };
+    cur.roles.push(row.access_role);
+    if (!cur.teamNames.includes(row.team_name)) {
+      cur.teamNames.push(row.team_name);
+    }
+    teamExtrasByAccount.set(row.sitto_account_id, cur);
+  }
+
+  const allIds = Array.from(
+    new Set([
+      ...directRes.rows.map((r) => r.sitto_account_id),
+      ...Array.from(teamExtrasByAccount.keys()),
+    ])
+  );
+  const profiles = await hydrateIamProfilesMap(allIds);
+
+  const directList: ProjectMemberDto[] = directRes.rows.map((r) => {
     const profile = profiles.get(r.sitto_account_id);
+    const teamExtra = teamExtrasByAccount.get(r.sitto_account_id);
     return {
       projectId: r.project_id,
       sittoAccountId: r.sitto_account_id,
@@ -907,10 +1603,41 @@ export async function listProjectMembers(params: {
       projectRole: r.project_role,
       workModality: r.work_modality,
       weeklySchedule: sanitizeWeeklySchedule(r.weekly_schedule_json),
+      source: 'DIRECT',
+      teamNames: teamExtra?.teamNames ?? [],
       joinedAt: toIso(r.joined_at),
       updatedAt: toIso(r.updated_at),
     };
   });
+
+  const teamOnlyList: ProjectMemberDto[] = [];
+  for (const [accountId, extra] of Array.from(teamExtrasByAccount.entries())) {
+    if (directIds.has(accountId)) continue;
+    const profile = profiles.get(accountId);
+    const effective =
+      resolveEffectiveProjectRole(null, extra.roles, false) ?? 'COLLABORATOR';
+    teamOnlyList.push({
+      projectId: project.project_id,
+      sittoAccountId: accountId,
+      handle: profile?.handle ?? 'usuario',
+      fullName: profile?.fullName ?? 'Integrante Sitto',
+      email: profile?.email ?? null,
+      avatarUrl: profile?.avatarUrl ?? null,
+      especialidad: profile?.especialidad ?? 'Integrante operativo',
+      area: profile?.area ?? 'Operaciones',
+      equipoNombre: extra.teamNames[0] ?? profile?.equipoNombre ?? 'Equipo',
+      horarioHabitual: profile?.horarioHabitual ?? null,
+      projectRole: effective,
+      workModality: extra.workModality,
+      weeklySchedule: {},
+      source: 'TEAM',
+      teamNames: extra.teamNames,
+      joinedAt: toIso(extra.joinedAt),
+      updatedAt: toIso(extra.updatedAt),
+    });
+  }
+
+  return [...directList, ...teamOnlyList];
 }
 
 export async function getProjectDetail(params: {
@@ -936,11 +1663,28 @@ export async function updateProject(params: {
   color?: string;
   status?: ProjectStatus;
   budgetPyg?: number;
+  visibility?: ProjectVisibility;
+  startDate?: string | null;
+  targetDate?: string | null;
+  milestones?: ProjectMilestoneDto[];
+  erpProjectRef?: string | null;
+  expectedVersion?: number;
 }): Promise<ProjectSummaryDto> {
   const { project } = await assertProjectLead(
     params.projectId,
     params.sittoAccountId
   );
+
+  if (
+    params.expectedVersion !== undefined &&
+    Number(params.expectedVersion) !== Number(project.version ?? 1)
+  ) {
+    throw new WorkspacesPgError(
+      409,
+      'VERSION_CONFLICT',
+      'El proyecto fue modificado por otro integrante. Recarga antes de guardar.'
+    );
+  }
 
   const nextName =
     params.name !== undefined ? String(params.name).trim() : project.name;
@@ -985,18 +1729,93 @@ export async function updateProject(params: {
     nextBudget = parsed;
   }
 
+  let nextVisibility = (project.visibility ?? 'PRIVATE') as ProjectVisibility;
+  if (params.visibility !== undefined) {
+    if (!VALID_PROJECT_VISIBILITIES.has(params.visibility)) {
+      throw new WorkspacesPgError(
+        422,
+        'INVALID_PROJECT_VISIBILITY',
+        'Visibilidad de proyecto inválida.'
+      );
+    }
+    if (params.visibility === 'ORGANIZATION' && !project.org_id) {
+      throw new WorkspacesPgError(
+        422,
+        'ORG_REQUIRED_FOR_VISIBILITY',
+        'Solo los proyectos vinculados a una empresa pueden usar visibilidad de organización.'
+      );
+    }
+    nextVisibility = params.visibility;
+  }
+
+  const nextStartDate =
+    params.startDate !== undefined
+      ? parseDateOnly(params.startDate, 'Fecha de inicio')
+      : toDateStr(project.start_date);
+  const nextTargetDate =
+    params.targetDate !== undefined
+      ? parseDateOnly(params.targetDate, 'Fecha objetivo')
+      : toDateStr(project.target_date);
+  if (nextStartDate && nextTargetDate && nextTargetDate < nextStartDate) {
+    throw new WorkspacesPgError(
+      422,
+      'INVALID_PROJECT_DATES',
+      'La fecha objetivo no puede ser anterior a la fecha de inicio.'
+    );
+  }
+
+  const nextMilestones =
+    params.milestones !== undefined
+      ? sanitizeMilestones(params.milestones)
+      : sanitizeMilestones(project.milestones_json);
+
+  const nextErpRef =
+    params.erpProjectRef !== undefined
+      ? params.erpProjectRef
+        ? String(params.erpProjectRef).trim().slice(0, 64)
+        : null
+      : project.erp_project_ref ?? null;
+
   const wsPool = getWorkspacesPgPool();
-  await wsPool.query(
+  const updRes = await wsPool.query(
     `UPDATE ws_projects
         SET name = $2,
             description = $3,
             color = $4,
             status = $5,
             budget_pyg = $6,
+            visibility = $7,
+            start_date = $8,
+            target_date = $9,
+            milestones_json = $10::jsonb,
+            erp_project_ref = $11,
+            version = version + 1,
             updated_at = NOW()
-      WHERE project_id = $1`,
-    [project.project_id, nextName, nextDesc, nextColor, nextStatus, nextBudget]
+      WHERE project_id = $1
+        AND version = $12`,
+    [
+      project.project_id,
+      nextName,
+      nextDesc,
+      nextColor,
+      nextStatus,
+      nextBudget,
+      nextVisibility,
+      nextStartDate,
+      nextTargetDate,
+      JSON.stringify(nextMilestones),
+      nextErpRef,
+      Number(project.version ?? 1),
+    ]
   );
+
+  if (updRes.rowCount === 0) {
+    throw new WorkspacesPgError(
+      409,
+      'VERSION_CONFLICT',
+      'El proyecto fue modificado simultáneamente. Intenta nuevamente.'
+    );
+  }
 
   return buildProjectSummaryById(project.project_id, params.sittoAccountId);
 }
@@ -1088,16 +1907,16 @@ export async function updateProjectMember(params: {
 }): Promise<ProjectMemberDto> {
   const validTargetId = assertUuid(params.targetAccountId, 'targetAccountId');
   await ensureWorkspacesPgSchema();
-  const wsPool = getWorkspacesPgPool();
-  const client = await wsPool.connect();
 
-  try {
-    await client.query('BEGIN');
-    const { project, membership: actorMembership } = await assertProjectMembership(
-      params.projectId,
-      params.actorAccountId,
-      client
-    );
+  await withWorkspacesTx(
+    { sittoAccountId: params.actorAccountId },
+    'projects.update_member',
+    async (client) => {
+      const { project, membership: actorMembership } = await assertProjectMembership(
+        params.projectId,
+        params.actorAccountId,
+        client
+      );
 
     const targetRes = await client.query<RawMembershipRow>(
       `SELECT project_id, sitto_account_id, project_role, work_modality, weekly_schedule_json, joined_at, updated_at
@@ -1127,18 +1946,21 @@ export async function updateProjectMember(params: {
         );
       }
       if (params.projectRole !== current.project_role) {
-        if (actorMembership.project_role !== 'LEAD') {
+        if (!isAdminOrLeadRole(actorMembership.project_role)) {
           throw new WorkspacesPgError(
             403,
             'ROLE_ESCALATION_FORBIDDEN',
-            'Solo un Líder del proyecto puede modificar roles.'
+            'Solo un Líder o Administrador del proyecto puede modificar roles.'
           );
         }
-        if (current.project_role === 'LEAD' && params.projectRole !== 'LEAD') {
+        if (
+          isAdminOrLeadRole(current.project_role) &&
+          !isAdminOrLeadRole(params.projectRole)
+        ) {
           const leadLockRes = await client.query<{ sitto_account_id: string }>(
             `SELECT sitto_account_id
                FROM ws_project_members
-              WHERE project_id = $1 AND project_role = 'LEAD'
+              WHERE project_id = $1 AND project_role IN ('LEAD', 'ADMIN')
               FOR UPDATE`,
             [project.project_id]
           );
@@ -1158,7 +1980,7 @@ export async function updateProjectMember(params: {
       params.workModality !== undefined || params.weeklySchedule !== undefined;
     if (
       wantsModalityOrScheduleChange &&
-      actorMembership.project_role !== 'LEAD' &&
+      !isAdminOrLeadRole(actorMembership.project_role) &&
       params.actorAccountId !== validTargetId
     ) {
       throw new WorkspacesPgError(
@@ -1192,25 +2014,21 @@ export async function updateProjectMember(params: {
               weekly_schedule_json = $5::jsonb,
               updated_at = NOW()
         WHERE project_id = $1 AND sitto_account_id = $2`,
-      [
+        [
         project.project_id,
         validTargetId,
         nextRole,
         nextModality,
         JSON.stringify(nextSchedule),
       ]
-    );
-    await client.query(
-      `UPDATE ws_projects SET updated_at = NOW() WHERE project_id = $1`,
-      [project.project_id]
-    );
-    await client.query('COMMIT');
-  } catch (err) {
-    await client.query('ROLLBACK').catch(() => undefined);
-    throw err;
-  } finally {
-    client.release();
-  }
+      );
+      await runWorkspacesQuery(
+        client,
+        'projects.update_member.touch_project',
+        `UPDATE ws_projects SET updated_at = NOW() WHERE project_id = $1`,
+        [project.project_id]
+      );
+    });
 
   const members = await listProjectMembers({
     projectId: params.projectId,
@@ -1230,19 +2048,19 @@ export async function removeProjectMember(params: {
 }): Promise<void> {
   const validTargetId = assertUuid(params.targetAccountId, 'targetAccountId');
   await ensureWorkspacesPgSchema();
-  const wsPool = getWorkspacesPgPool();
-  const client = await wsPool.connect();
 
-  try {
-    await client.query('BEGIN');
-    const { project, membership: actorMembership } = await assertProjectMembership(
-      params.projectId,
-      params.actorAccountId,
-      client
-    );
+  await withWorkspacesTx(
+    { sittoAccountId: params.actorAccountId },
+    'projects.remove_member',
+    async (client) => {
+      const { project, membership: actorMembership } = await assertProjectMembership(
+        params.projectId,
+        params.actorAccountId,
+        client
+      );
 
     if (
-      actorMembership.project_role !== 'LEAD' &&
+      !isAdminOrLeadRole(actorMembership.project_role) &&
       params.actorAccountId !== validTargetId
     ) {
       throw new WorkspacesPgError(
@@ -1268,11 +2086,11 @@ export async function removeProjectMember(params: {
       );
     }
 
-    if (targetRes.rows[0].project_role === 'LEAD') {
+    if (isAdminOrLeadRole(targetRes.rows[0].project_role)) {
       const leadLockRes = await client.query<{ sitto_account_id: string }>(
         `SELECT sitto_account_id
            FROM ws_project_members
-          WHERE project_id = $1 AND project_role = 'LEAD'
+          WHERE project_id = $1 AND project_role IN ('LEAD', 'ADMIN')
           FOR UPDATE`,
         [project.project_id]
       );
@@ -1293,42 +2111,52 @@ export async function removeProjectMember(params: {
           AND ta.sitto_account_id = $2`,
       [project.project_id, validTargetId]
     );
-    await client.query(
+    await runWorkspacesQuery(
+      client,
+      'projects.remove_member.delete',
       `DELETE FROM ws_project_members
         WHERE project_id = $1 AND sitto_account_id = $2`,
       [project.project_id, validTargetId]
     );
-    await client.query(
+    await runWorkspacesQuery(
+      client,
+      'projects.remove_member.touch_project',
       `UPDATE ws_projects SET updated_at = NOW() WHERE project_id = $1`,
       [project.project_id]
     );
-    await client.query('COMMIT');
-  } catch (err) {
-    await client.query('ROLLBACK').catch(() => undefined);
-    throw err;
-  } finally {
-    client.release();
-  }
+  });
 }
 
-interface RawTaskRow {
+export interface RawTaskRow {
   task_id: string;
   project_id: string;
+  parent_task_id: string | null;
+  board_id: string | null;
+  column_id: string | null;
   code: string;
+  sequence_num?: number | null;
+  sort_order?: number;
+  archived_at?: Date | string | null;
+  work_item_type_id?: string | null;
+  estimate_points?: number | null;
+  custom_properties_json?: Record<string, unknown> | null;
   title: string;
   description: string;
   status: TaskStatus;
   priority: TaskPriority;
   area_tag: string;
+  labels_json: unknown;
+  start_at: Date | string | null;
   due_at: Date | string | null;
   position: number;
   checklist_json: unknown;
+  version: number;
   created_by: string;
   created_at: Date | string;
   updated_at: Date | string;
 }
 
-async function validateAndDedupeProjectAssignees(
+export async function validateAndDedupeProjectAssignees(
   client: PoolClient,
   projectId: string,
   rawAssigneeIds: string[]
@@ -1349,10 +2177,20 @@ async function validateAndDedupeProjectAssignees(
   }
 
   const res = await client.query<{ sitto_account_id: string }>(
-    `SELECT sitto_account_id
-       FROM ws_project_members
-      WHERE project_id = $1
-        AND sitto_account_id = ANY($2::uuid[])`,
+    `SELECT DISTINCT sitto_account_id
+       FROM (
+         SELECT pm.sitto_account_id
+           FROM ws_project_members pm
+          WHERE pm.project_id = $1
+            AND pm.sitto_account_id = ANY($2::uuid[])
+         UNION
+         SELECT tm.sitto_account_id
+           FROM ws_project_teams pt
+           JOIN ws_teams t ON t.team_id = pt.team_id AND t.status = 'ACTIVE'
+           JOIN ws_team_members tm ON tm.team_id = pt.team_id
+          WHERE pt.project_id = $1
+            AND tm.sitto_account_id = ANY($2::uuid[])
+       ) eligible`,
     [projectId, uniqueIds]
   );
 
@@ -1360,30 +2198,69 @@ async function validateAndDedupeProjectAssignees(
     throw new WorkspacesPgError(
       422,
       'INVALID_TASK_ASSIGNEE',
-      'Todos los responsables asignados deben pertenecer al equipo del proyecto.'
+      'Todos los responsables asignados deben pertenecer al proyecto o a un equipo vinculado.'
     );
   }
 
   return uniqueIds;
 }
 
-async function hydrateTasksList(
+export interface PaginatedTasksResultDto {
+  tasks: TaskSummaryDto[];
+  total: number;
+  limit: number;
+  offset: number;
+  hasMore: boolean;
+  nextCursor: string | null;
+}
+
+async function hydrateTasksInternal(
   projectId: string,
   taskIds?: string[],
   filters?: {
     status?: TaskStatus;
     priority?: TaskPriority;
     assigneeId?: string;
+    label?: string;
+    dueFilter?: DueFilter;
+    boardId?: string;
+    columnId?: string;
+    parentTaskId?: string | null;
+    includeSubtasks?: boolean;
+    includeArchived?: boolean;
+    workItemTypeId?: string;
+    viewerAccountId?: string;
     search?: string;
+    limit?: number;
+    offset?: number;
+    cursor?: TaskCursorPayload | null;
   }
-): Promise<TaskSummaryDto[]> {
+): Promise<PaginatedTasksResultDto> {
   const wsPool = getWorkspacesPgPool();
   const clauses: string[] = ['t.project_id = $1'];
   const values: unknown[] = [projectId];
 
+  if (!filters?.includeArchived) {
+    clauses.push(`t.archived_at IS NULL`);
+  }
+
   if (taskIds && taskIds.length > 0) {
     values.push(taskIds);
     clauses.push(`t.task_id = ANY($${values.length}::uuid[])`);
+  } else if (filters?.parentTaskId) {
+    values.push(assertUuid(filters.parentTaskId, 'parentTaskId'));
+    clauses.push(`t.parent_task_id = $${values.length}`);
+  } else if (!filters?.includeSubtasks) {
+    clauses.push(`t.parent_task_id IS NULL`);
+  }
+
+  if (filters?.boardId && UUID_REGEX.test(filters.boardId)) {
+    values.push(filters.boardId);
+    clauses.push(`t.board_id = $${values.length}`);
+  }
+  if (filters?.columnId && UUID_REGEX.test(filters.columnId)) {
+    values.push(filters.columnId);
+    clauses.push(`t.column_id = $${values.length}`);
   }
   if (filters?.status && VALID_TASK_STATUSES.has(filters.status)) {
     values.push(filters.status);
@@ -1393,11 +2270,43 @@ async function hydrateTasksList(
     values.push(filters.priority);
     clauses.push(`t.priority = $${values.length}`);
   }
-  if (filters?.assigneeId && UUID_REGEX.test(filters.assigneeId)) {
+  if (filters?.workItemTypeId && UUID_REGEX.test(filters.workItemTypeId)) {
+    values.push(filters.workItemTypeId);
+    clauses.push(`t.work_item_type_id = $${values.length}`);
+  }
+  if (filters?.assigneeId === 'UNASSIGNED') {
+    clauses.push(
+      `NOT EXISTS (SELECT 1 FROM ws_task_assignees ta_u WHERE ta_u.task_id = t.task_id)`
+    );
+  } else if (filters?.assigneeId && UUID_REGEX.test(filters.assigneeId)) {
     values.push(filters.assigneeId);
     clauses.push(
       `EXISTS (SELECT 1 FROM ws_task_assignees ta_f WHERE ta_f.task_id = t.task_id AND ta_f.sitto_account_id = $${values.length})`
     );
+  }
+  if (filters?.label && filters.label.trim()) {
+    const cleanLabel = filters.label.trim();
+    values.push(cleanLabel);
+    clauses.push(
+      `(LOWER(t.area_tag) = LOWER($${values.length}) OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(t.labels_json) lbl WHERE LOWER(lbl) = LOWER($${values.length})))`
+    );
+  }
+  if (filters?.dueFilter && filters.dueFilter !== 'ALL') {
+    if (filters.dueFilter === 'NO_DUE_DATE') {
+      clauses.push(`t.due_at IS NULL`);
+    } else if (filters.dueFilter === 'OVERDUE') {
+      clauses.push(
+        `t.status <> 'DONE' AND t.due_at IS NOT NULL AND t.due_at < DATE_TRUNC('day', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`
+      );
+    } else if (filters.dueFilter === 'TODAY') {
+      clauses.push(
+        `t.due_at IS NOT NULL AND t.due_at >= DATE_TRUNC('day', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AND t.due_at < (DATE_TRUNC('day', NOW() AT TIME ZONE 'UTC') + INTERVAL '1 day') AT TIME ZONE 'UTC'`
+      );
+    } else if (filters.dueFilter === 'THIS_WEEK') {
+      clauses.push(
+        `t.due_at IS NOT NULL AND t.due_at >= DATE_TRUNC('day', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AND t.due_at < (DATE_TRUNC('day', NOW() AT TIME ZONE 'UTC') + INTERVAL '8 days') AT TIME ZONE 'UTC'`
+      );
+    }
   }
   if (filters?.search && filters.search.trim()) {
     values.push(`%${filters.search.trim()}%`);
@@ -1406,45 +2315,165 @@ async function hydrateTasksList(
     );
   }
 
-  const tasksRes = await wsPool.query<
+  const limit = Math.min(Math.max(1, Math.trunc(filters?.limit ?? 100)), 100);
+  const cursor = filters?.cursor ?? null;
+  const offset = cursor ? 0 : Math.max(0, Math.trunc(filters?.offset ?? 0));
+
+  if (cursor) {
+    values.push(cursor.sortOrder, cursor.createdAt, cursor.taskId);
+    const sIdx = values.length - 2;
+    const cIdx = values.length - 1;
+    const tIdx = values.length;
+    clauses.push(
+      `(t.sort_order > $${sIdx} OR (t.sort_order = $${sIdx} AND (t.created_at > $${cIdx}::timestamptz OR (t.created_at = $${cIdx}::timestamptz AND t.task_id > $${tIdx}::uuid))))`
+    );
+  }
+
+  values.push(limit + 1, offset);
+
+  const tasksRes = await runWorkspacesQuery<
     RawTaskRow & {
+      col_state_group: StateGroup | null;
+      total_count: string | number;
       attachment_count: string | number;
       comment_count: string | number;
+      subscriber_count: string | number;
+      subtask_count: string | number;
+      subtask_done_count: string | number;
     }
   >(
+    wsPool,
+    'ws_tasks.listProjectTasks',
     `SELECT t.*,
-            (SELECT COUNT(*) FROM ws_task_attachments a WHERE a.task_id = t.task_id) AS attachment_count,
-            (SELECT COUNT(*) FROM ws_task_comments c WHERE c.task_id = t.task_id) AS comment_count
+            kc.state_group AS col_state_group,
+            COUNT(*) OVER()::int AS total_count,
+            COALESCE(att.cnt, 0) AS attachment_count,
+            COALESCE(com.cnt, 0) AS comment_count,
+            COALESCE(sub.cnt, 0) AS subscriber_count,
+            COALESCE(st.total_cnt, 0) AS subtask_count,
+            COALESCE(st.done_cnt, 0) AS subtask_done_count
        FROM ws_tasks t
+  LEFT JOIN ws_kanban_columns kc ON kc.column_id = t.column_id
+  LEFT JOIN LATERAL (
+         SELECT COUNT(*) AS cnt FROM ws_task_attachments a WHERE a.task_id = t.task_id
+       ) att ON TRUE
+  LEFT JOIN LATERAL (
+         SELECT COUNT(*) AS cnt FROM ws_task_comments c WHERE c.task_id = t.task_id
+       ) com ON TRUE
+  LEFT JOIN LATERAL (
+         SELECT COUNT(*) AS cnt FROM ws_task_subscribers sb WHERE sb.task_id = t.task_id
+       ) sub ON TRUE
+  LEFT JOIN LATERAL (
+         SELECT COUNT(*) AS total_cnt,
+                COUNT(*) FILTER (WHERE status = 'DONE') AS done_cnt
+           FROM ws_tasks s
+          WHERE s.parent_task_id = t.task_id
+            AND s.archived_at IS NULL
+       ) st ON TRUE
       WHERE ${clauses.join(' AND ')}
-      ORDER BY t.position ASC, t.created_at DESC`,
+      ORDER BY t.sort_order ASC, t.created_at ASC, t.task_id ASC
+      LIMIT $${values.length - 1} OFFSET $${values.length}`,
     values
   );
 
-  if (tasksRes.rows.length === 0) return [];
+  const hasMore = tasksRes.rows.length > limit;
+  const filteredRows = hasMore ? tasksRes.rows.slice(0, limit) : tasksRes.rows;
+  const total =
+    tasksRes.rows.length > 0
+      ? Number(tasksRes.rows[0].total_count ?? filteredRows.length)
+      : 0;
 
-  const loadedTaskIds = tasksRes.rows.map((r) => r.task_id);
-  const assigneesRes = await wsPool.query<{
-    task_id: string;
-    sitto_account_id: string;
-    work_modality: WorkModality | null;
-  }>(
-    `SELECT ta.task_id, ta.sitto_account_id, pm.work_modality
-       FROM ws_task_assignees ta
-  LEFT JOIN ws_project_members pm
-         ON pm.project_id = $1
-        AND pm.sitto_account_id = ta.sitto_account_id
-      WHERE ta.task_id = ANY($2::uuid[])
-      ORDER BY ta.assigned_at ASC`,
-    [projectId, loadedTaskIds]
-  );
+  if (filteredRows.length === 0) {
+    return {
+      tasks: [],
+      total: 0,
+      limit,
+      offset,
+      hasMore: false,
+      nextCursor: null,
+    };
+  }
 
-  const profileMap = await hydrateIamProfilesMap(
-    assigneesRes.rows.map((r) => r.sitto_account_id)
-  );
+  const loadedTaskIds = filteredRows.map((r) => r.task_id);
+  const [assigneesRes, subtasksPreviewRes] = await Promise.all([
+    runWorkspacesQuery<{
+      task_id: string;
+      sitto_account_id: string;
+      work_modality: WorkModality | null;
+    }>(
+      wsPool,
+      'ws_tasks.hydrateAssignees',
+      `SELECT ta.task_id, ta.sitto_account_id, pm.work_modality
+         FROM ws_task_assignees ta
+    LEFT JOIN ws_project_members pm
+           ON pm.project_id = $1
+          AND pm.sitto_account_id = ta.sitto_account_id
+        WHERE ta.task_id = ANY($2::uuid[])
+        ORDER BY ta.assigned_at ASC`,
+      [projectId, loadedTaskIds]
+    ),
+    runWorkspacesQuery<{
+      task_id: string;
+      parent_task_id: string;
+      code: string;
+      title: string;
+      status: TaskStatus;
+      priority: TaskPriority;
+      due_at: Date | string | null;
+    }>(
+      wsPool,
+      'ws_tasks.hydrateSubtasksPreview',
+      `SELECT task_id, parent_task_id, code, title, status, priority, due_at
+         FROM ws_tasks
+        WHERE parent_task_id = ANY($1::uuid[])
+        ORDER BY position ASC, created_at ASC`,
+      [loadedTaskIds]
+    ),
+  ]);
+
+  const subtaskIds = subtasksPreviewRes.rows.map((s) => s.task_id);
+  const subAssigneesRes =
+    subtaskIds.length > 0
+      ? await runWorkspacesQuery<{
+          task_id: string;
+          sitto_account_id: string;
+          work_modality: WorkModality | null;
+        }>(
+          wsPool,
+          'ws_tasks.hydrateSubtaskAssignees',
+          `SELECT ta.task_id, ta.sitto_account_id, pm.work_modality
+             FROM ws_task_assignees ta
+        LEFT JOIN ws_project_members pm
+               ON pm.project_id = $1
+              AND pm.sitto_account_id = ta.sitto_account_id
+            WHERE ta.task_id = ANY($2::uuid[])`,
+          [projectId, subtaskIds]
+        )
+      : { rows: [] };
+
+  const [profileMap, typeBadgeMap, mySubRes] = await Promise.all([
+    hydrateIamProfilesMap([
+      ...assigneesRes.rows.map((r) => r.sitto_account_id),
+      ...subAssigneesRes.rows.map((r) => r.sitto_account_id),
+    ]),
+    hydrateTaskTypeBadgesMap(
+      filteredRows
+        .map((r) => r.work_item_type_id)
+        .filter((id): id is string => Boolean(id))
+    ),
+    filters?.viewerAccountId
+      ? runWorkspacesQuery<{ task_id: string }>(
+          wsPool,
+          'ws_tasks.mySubscriptions',
+          `SELECT task_id FROM ws_task_subscribers WHERE sitto_account_id = $1 AND task_id = ANY($2::uuid[])`,
+          [filters.viewerAccountId, loadedTaskIds]
+        )
+      : Promise.resolve({ rows: [] as Array<{ task_id: string }> }),
+  ]);
+  const subscribedSet = new Set(mySubRes.rows.map((r) => r.task_id));
 
   const assigneesByTask = new Map<string, TaskAssigneeDto[]>();
-  for (const row of assigneesRes.rows) {
+  for (const row of [...assigneesRes.rows, ...subAssigneesRes.rows]) {
     const profile = profileMap.get(row.sitto_account_id);
     const list = assigneesByTask.get(row.task_id) ?? [];
     list.push({
@@ -1457,25 +2486,162 @@ async function hydrateTasksList(
     assigneesByTask.set(row.task_id, list);
   }
 
-  return tasksRes.rows.map((t) => ({
+  const subtasksByParent = new Map<string, TaskSubtaskSummaryDto[]>();
+  for (const s of subtasksPreviewRes.rows) {
+    const list = subtasksByParent.get(s.parent_task_id) ?? [];
+    list.push({
+      taskId: s.task_id,
+      code: s.code,
+      title: s.title,
+      status: s.status,
+      priority: s.priority,
+      dueAt: s.due_at ? toIso(s.due_at) : null,
+      assignees: assigneesByTask.get(s.task_id) ?? [],
+    });
+    subtasksByParent.set(s.parent_task_id, list);
+  }
+
+  const tasks: TaskSummaryDto[] = filteredRows.map((t) => ({
     taskId: t.task_id,
     projectId: t.project_id,
+    parentTaskId: t.parent_task_id ?? null,
+    boardId: t.board_id ?? null,
+    columnId: t.column_id ?? null,
     code: t.code,
     title: t.title,
     description: t.description,
     status: t.status,
     priority: t.priority,
     areaTag: t.area_tag,
+    labels: sanitizeLabels(t.labels_json),
+    startAt: t.start_at ? toIso(t.start_at) : null,
     dueAt: t.due_at ? toIso(t.due_at) : null,
+    sequenceNum:
+      t.sequence_num !== null && t.sequence_num !== undefined
+        ? Number(t.sequence_num)
+        : null,
+    sortOrder: Number(t.sort_order ?? SORT_ORDER_GAP),
+    stateGroup: t.col_state_group ?? mapStatusToStateGroup(t.status),
     position: Number(t.position ?? 0),
+    version: Number(t.version ?? 1),
     checklist: sanitizeChecklist(t.checklist_json),
     assignees: assigneesByTask.get(t.task_id) ?? [],
+    subtaskCount: Number(t.subtask_count ?? 0),
+    subtaskDoneCount: Number(t.subtask_done_count ?? 0),
+    subtasks: subtasksByParent.get(t.task_id) ?? [],
     attachmentCount: Number(t.attachment_count ?? 0),
     commentCount: Number(t.comment_count ?? 0),
+    workItemTypeId: t.work_item_type_id ?? null,
+    workItemType: t.work_item_type_id ? typeBadgeMap.get(t.work_item_type_id) ?? null : null,
+    estimatePoints:
+      t.estimate_points !== null && t.estimate_points !== undefined
+        ? Number(t.estimate_points)
+        : null,
+    customProperties:
+      t.custom_properties_json && typeof t.custom_properties_json === 'object'
+        ? t.custom_properties_json
+        : {},
+    isSubscribed: filters?.viewerAccountId ? subscribedSet.has(t.task_id) : undefined,
+    subscriberCount: Number(t.subscriber_count ?? 0),
+    archivedAt: t.archived_at ? toIso(t.archived_at) : null,
     createdBy: t.created_by,
     createdAt: toIso(t.created_at),
     updatedAt: toIso(t.updated_at),
   }));
+
+  const lastTask = tasks[tasks.length - 1];
+  const nextCursor =
+    hasMore && lastTask
+      ? encodeTaskCursor({
+          sortOrder: lastTask.sortOrder,
+          createdAt: lastTask.createdAt,
+          taskId: lastTask.taskId,
+        })
+      : null;
+
+  return {
+    tasks,
+    total,
+    limit,
+    offset,
+    hasMore,
+    nextCursor,
+  };
+}
+
+export async function hydrateTasksList(
+  projectId: string,
+  taskIds?: string[],
+  filters?: {
+    status?: TaskStatus;
+    priority?: TaskPriority;
+    assigneeId?: string;
+    label?: string;
+    dueFilter?: DueFilter;
+    boardId?: string;
+    columnId?: string;
+    parentTaskId?: string | null;
+    includeSubtasks?: boolean;
+    workItemTypeId?: string;
+    viewerAccountId?: string;
+    search?: string;
+    limit?: number;
+    offset?: number;
+  }
+): Promise<TaskSummaryDto[]> {
+  const res = await hydrateTasksInternal(projectId, taskIds, filters);
+  return res.tasks;
+}
+
+export async function listProjectTasksPaginated(params: {
+  projectId: string;
+  sittoAccountId: string;
+  status?: TaskStatus;
+  priority?: TaskPriority;
+  assigneeId?: string;
+  label?: string;
+  dueFilter?: DueFilter;
+  boardId?: string;
+  columnId?: string;
+  parentTaskId?: string | null;
+  includeSubtasks?: boolean;
+  includeArchived?: boolean;
+  workItemTypeId?: string;
+  search?: string;
+  limit?: number;
+  offset?: number;
+  cursor?: TaskCursorPayload | null;
+}): Promise<PaginatedTasksResultDto> {
+  const { project } = await assertProjectMembership(
+    params.projectId,
+    params.sittoAccountId
+  );
+  const wsPool = getWorkspacesPgPool();
+  const client = await wsPool.connect();
+  try {
+    await ensureDefaultBoardForProjectTx(client, project.project_id, params.sittoAccountId);
+  } finally {
+    client.release();
+  }
+
+  return hydrateTasksInternal(project.project_id, undefined, {
+    status: params.status,
+    priority: params.priority,
+    assigneeId: params.assigneeId,
+    label: params.label,
+    dueFilter: params.dueFilter,
+    boardId: params.boardId,
+    columnId: params.columnId,
+    parentTaskId: params.parentTaskId,
+    includeSubtasks: params.includeSubtasks,
+    includeArchived: params.includeArchived,
+    workItemTypeId: params.workItemTypeId,
+    viewerAccountId: params.sittoAccountId,
+    search: params.search,
+    limit: params.limit,
+    offset: params.offset,
+    cursor: params.cursor,
+  });
 }
 
 export async function listProjectTasks(params: {
@@ -1484,18 +2650,18 @@ export async function listProjectTasks(params: {
   status?: TaskStatus;
   priority?: TaskPriority;
   assigneeId?: string;
+  label?: string;
+  dueFilter?: DueFilter;
+  boardId?: string;
+  columnId?: string;
+  parentTaskId?: string | null;
+  includeSubtasks?: boolean;
   search?: string;
+  limit?: number;
+  offset?: number;
 }): Promise<TaskSummaryDto[]> {
-  const { project } = await assertProjectMembership(
-    params.projectId,
-    params.sittoAccountId
-  );
-  return hydrateTasksList(project.project_id, undefined, {
-    status: params.status,
-    priority: params.priority,
-    assigneeId: params.assigneeId,
-    search: params.search,
-  });
+  const res = await listProjectTasksPaginated(params);
+  return res.tasks;
 }
 
 export async function createProjectTask(params: {
@@ -1506,9 +2672,17 @@ export async function createProjectTask(params: {
   status?: TaskStatus;
   priority?: TaskPriority;
   areaTag?: string;
+  labels?: string[];
+  startAt?: string | null;
   dueAt?: string | null;
+  parentTaskId?: string | null;
+  boardId?: string | null;
+  columnId?: string | null;
   checklist?: ChecklistItemDto[];
   assigneeIds?: string[];
+  workItemTypeId?: string | null;
+  estimatePoints?: number | null;
+  customProperties?: Record<string, unknown>;
 }): Promise<TaskDetailDto> {
   const cleanTitle = String(params.title ?? '').trim();
   if (cleanTitle.length < 2 || cleanTitle.length > 200) {
@@ -1519,36 +2693,143 @@ export async function createProjectTask(params: {
     );
   }
 
-  const status: TaskStatus =
+  let status: TaskStatus =
     params.status && VALID_TASK_STATUSES.has(params.status) ? params.status : 'TODO';
   const priority: TaskPriority =
     params.priority && VALID_TASK_PRIORITIES.has(params.priority)
       ? params.priority
       : 'MEDIUM';
   const areaTag = String(params.areaTag ?? 'General').trim().slice(0, 60) || 'General';
+  const labels = sanitizeLabels(params.labels);
   const description = String(params.description ?? '').trim().slice(0, 4000);
+  const startAt = params.startAt ? parseDueAt(params.startAt) : null;
   const dueAt = parseDueAt(params.dueAt);
+  if (startAt && dueAt && dueAt < startAt) {
+    throw new WorkspacesPgError(
+      422,
+      'INVALID_TASK_DATES',
+      'La fecha límite no puede ser anterior a la fecha de inicio.'
+    );
+  }
   const checklist = sanitizeChecklist(params.checklist);
 
   await ensureWorkspacesPgSchema();
-  const wsPool = getWorkspacesPgPool();
-  const client = await wsPool.connect();
   const taskId = generateUuidV7();
 
-  try {
-    await client.query('BEGIN');
-    const { project, membership } = await assertProjectMembership(
-      params.projectId,
-      params.sittoAccountId,
-      client
-    );
+  await withWorkspacesTx(
+    { sittoAccountId: params.sittoAccountId },
+    'projects.create_task',
+    async (client) => {
+      const { project, membership } = await assertProjectMembership(
+        params.projectId,
+        params.sittoAccountId,
+        client
+      );
     assertNotViewer(membership);
 
-    // Serializa numeración de código de tarea por proyecto
+    // Serializa numeración de código de tarea y validación de tablero por proyecto
     await client.query(
       `SELECT project_id FROM ws_projects WHERE project_id = $1 FOR UPDATE`,
       [project.project_id]
     );
+
+    let validatedParentId: string | null = null;
+    if (params.parentTaskId && String(params.parentTaskId).trim() !== '') {
+      const parentId = assertUuid(String(params.parentTaskId), 'parentTaskId');
+      const pRes = await client.query<{ task_id: string; project_id: string; parent_task_id: string | null }>(
+        `SELECT task_id, project_id, parent_task_id
+           FROM ws_tasks
+          WHERE task_id = $1
+          LIMIT 1`,
+        [parentId]
+      );
+      if (
+        pRes.rows.length === 0 ||
+        pRes.rows[0].project_id !== project.project_id ||
+        pRes.rows[0].parent_task_id !== null
+      ) {
+        throw new WorkspacesPgError(
+          422,
+          'INVALID_PARENT_TASK',
+          'La tarea padre debe pertenecer al mismo proyecto y ser de primer nivel.'
+        );
+      }
+      validatedParentId = parentId;
+    }
+
+    const defaultBoard = await ensureDefaultBoardForProjectTx(
+      client,
+      project.project_id,
+      params.sittoAccountId
+    );
+
+    let targetBoardId: string = defaultBoard.boardId;
+    let targetColumn: RawKanbanColumnRow | null = null;
+
+    if (params.columnId && String(params.columnId).trim() !== '') {
+      const colId = assertUuid(String(params.columnId), 'columnId');
+      const colRes = await client.query<RawKanbanColumnRow>(
+        `SELECT column_id, board_id, project_id, name, mapped_status, color, wip_limit, wip_mode, position, is_done_column
+           FROM ws_kanban_columns
+          WHERE column_id = $1 AND project_id = $2
+          LIMIT 1`,
+        [colId, project.project_id]
+      );
+      if (colRes.rows.length === 0) {
+        throw new WorkspacesPgError(
+          422,
+          'INVALID_COLUMN',
+          'La columna Kanban seleccionada no pertenece a este proyecto.'
+        );
+      }
+      targetColumn = colRes.rows[0];
+      targetBoardId = targetColumn.board_id;
+      status = targetColumn.mapped_status;
+    } else {
+      let cols = defaultBoard.columns;
+      if (params.boardId && String(params.boardId).trim() !== '') {
+        const bId = assertUuid(String(params.boardId), 'boardId');
+        const bCols = await client.query<RawKanbanColumnRow>(
+          `SELECT column_id, board_id, project_id, name, mapped_status, color, wip_limit, wip_mode, position, is_done_column
+             FROM ws_kanban_columns
+            WHERE board_id = $1 AND project_id = $2
+            ORDER BY position ASC`,
+          [bId, project.project_id]
+        );
+        if (bCols.rows.length > 0) {
+          targetBoardId = bId;
+          cols = bCols.rows;
+        }
+      }
+      targetColumn =
+        cols.find((c) => c.mapped_status === status) ?? cols[0] ?? null;
+      if (targetColumn) {
+        status = targetColumn.mapped_status;
+      }
+    }
+
+    if (!validatedParentId && targetColumn && targetColumn.wip_limit !== null) {
+      const cntRes = await client.query<{ cnt: string | number }>(
+        `SELECT COUNT(*) AS cnt
+           FROM ws_tasks
+          WHERE column_id = $1
+            AND parent_task_id IS NULL`,
+        [targetColumn.column_id]
+      );
+      const wipCheck = evaluateWipTransition({
+        currentCountInTarget: Number(cntRes.rows[0]?.cnt ?? 0),
+        wipLimit: targetColumn.wip_limit,
+        wipMode: targetColumn.wip_mode,
+        isSameColumn: false,
+      });
+      if (wipCheck.blocked) {
+        throw new WorkspacesPgError(
+          422,
+          'WIP_LIMIT_EXCEEDED',
+          `La columna "${targetColumn.name}" alcanzó su límite estricto de ${targetColumn.wip_limit} tarjetas en curso.`
+        );
+      }
+    }
 
     const validatedAssignees = await validateAndDedupeProjectAssignees(
       client,
@@ -1556,70 +2837,136 @@ export async function createProjectTask(params: {
       params.assigneeIds ?? []
     );
 
-    const codesRes = await client.query<{ code: string }>(
-      `SELECT code FROM ws_tasks WHERE project_id = $1`,
+    const resolvedType = await resolveWorkItemTypeForProjectTx(
+      client,
+      project.project_id,
+      params.workItemTypeId,
+      params.sittoAccountId
+    );
+    const estimatePoints =
+      params.estimatePoints !== undefined &&
+      params.estimatePoints !== null &&
+      String(params.estimatePoints).trim() !== ''
+        ? Math.max(0, Math.min(100, Math.trunc(Number(params.estimatePoints))))
+        : null;
+    if (estimatePoints !== null && !Number.isFinite(estimatePoints)) {
+      throw new WorkspacesPgError(422, 'INVALID_ESTIMATE', 'Los puntos de estimación deben estar entre 0 y 100.');
+    }
+    const sanitizedCustomProps = await validateTaskCustomPropertiesTx(client, {
+      projectId: project.project_id,
+      workItemTypeId: resolvedType.typeId,
+      rawCustomProperties: params.customProperties,
+      enforceRequired: Boolean(params.workItemTypeId),
+    });
+
+    await runWorkspacesQuery(
+      client,
+      'ws_tasks.advisory_lock',
+      `SELECT pg_advisory_xact_lock(hashtext('ws_task_seq:' || $1::text))`,
       [project.project_id]
     );
-    let maxSeq = 0;
     const prefix = `${project.code}-`;
-    for (const row of codesRes.rows) {
-      if (row.code.startsWith(prefix)) {
-        const suffix = Number.parseInt(row.code.slice(prefix.length), 10);
-        if (Number.isFinite(suffix) && suffix > maxSeq) maxSeq = suffix;
-      }
-    }
-    const nextCode = `${project.code}-${maxSeq + 1}`.slice(0, 24);
+    const seqRes = await runWorkspacesQuery<{ max_seq: string | number }>(
+      client,
+      'ws_tasks.nextCodeSeq',
+      `SELECT COALESCE(MAX(COALESCE(
+                sequence_num,
+                CASE
+                  WHEN LEFT(code, LENGTH($2)) = $2 AND SUBSTRING(code FROM LENGTH($2) + 1) ~ '^[0-9]+$'
+                  THEN SUBSTRING(code FROM LENGTH($2) + 1)::int
+                  ELSE 0
+                END
+              )), 0) AS max_seq
+         FROM ws_tasks
+        WHERE project_id = $1`,
+      [project.project_id, prefix]
+    );
+    const maxSeq = Number(seqRes.rows[0]?.max_seq ?? 0);
+    const nextSeq = maxSeq + 1;
+    const nextCode = `${project.code}-${nextSeq}`.slice(0, 24);
 
-    const posRes = await client.query<{ max_pos: number | null }>(
-      `SELECT MAX(position) AS max_pos FROM ws_tasks WHERE project_id = $1 AND status = $2`,
-      [project.project_id, status]
+    const posRes = await runWorkspacesQuery<{
+      max_pos: number | null;
+      max_sort: number | null;
+    }>(
+      client,
+      'ws_tasks.nextSortOrder',
+      targetColumn
+        ? `SELECT MAX(position)::int AS max_pos, MAX(sort_order)::double precision AS max_sort
+             FROM ws_tasks WHERE column_id = $1 AND archived_at IS NULL`
+        : `SELECT MAX(position)::int AS max_pos, MAX(sort_order)::double precision AS max_sort
+             FROM ws_tasks WHERE project_id = $1 AND status = $2 AND archived_at IS NULL`,
+      targetColumn ? [targetColumn.column_id] : [project.project_id, status]
     );
     const nextPosition = Number(posRes.rows[0]?.max_pos ?? -1) + 1;
+    const nextSortOrder = Number(posRes.rows[0]?.max_sort ?? 0) + SORT_ORDER_GAP;
 
-    await client.query(
+    await runWorkspacesQuery(
+      client,
+      'projects.create_task.insert',
       `INSERT INTO ws_tasks (
-         task_id, project_id, code, title, description, status, priority, area_tag, due_at, position, checklist_json, created_by
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12)`,
+         task_id, project_id, parent_task_id, board_id, column_id, code, sequence_num, sort_order,
+         title, description, status, priority, area_tag, labels_json, start_at, due_at,
+         position, checklist_json, work_item_type_id, estimate_points, custom_properties_json,
+         version, created_by
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb, $15, $16, $17, $18::jsonb, $19, $20, $21::jsonb, 1, $22)`,
       [
         taskId,
         project.project_id,
+        validatedParentId,
+        targetBoardId,
+        targetColumn?.column_id ?? null,
         nextCode,
+        nextSeq,
+        nextSortOrder,
         cleanTitle,
         description,
         status,
         priority,
         areaTag,
+        JSON.stringify(labels),
+        startAt,
         dueAt,
         nextPosition,
         JSON.stringify(checklist),
+        resolvedType.typeId,
+        estimatePoints,
+        JSON.stringify(sanitizedCustomProps),
         params.sittoAccountId,
       ]
     );
 
     for (const assigneeId of validatedAssignees) {
-      await client.query(
+      await runWorkspacesQuery(
+        client,
+        'projects.create_task.insert_assignee',
         `INSERT INTO ws_task_assignees (task_id, sitto_account_id)
          VALUES ($1, $2) ON CONFLICT DO NOTHING`,
         [taskId, assigneeId]
       );
     }
 
-    await client.query(
+    await recordTaskActivityTx(client, {
+      projectId: project.project_id,
+      taskId,
+      actorAccountId: params.sittoAccountId,
+      fieldName: 'task',
+      verb: 'CREATED',
+      newValue: `${nextCode}: ${cleanTitle}`,
+    });
+
+    await runWorkspacesQuery(
+      client,
+      'projects.create_task.touch_project',
       `UPDATE ws_projects SET updated_at = NOW() WHERE project_id = $1`,
       [project.project_id]
     );
-    await client.query('COMMIT');
-  } catch (err) {
-    await client.query('ROLLBACK').catch(() => undefined);
-    throw err;
-  } finally {
-    client.release();
-  }
+  });
 
   return getTaskDetail({ taskId, sittoAccountId: params.sittoAccountId });
 }
 
-async function resolveTaskProjectMembership(
+export async function resolveTaskProjectMembership(
   taskId: string,
   sittoAccountId: string,
   client?: PoolClient
@@ -1658,26 +3005,40 @@ export async function getTaskDetail(params: {
     params.sittoAccountId
   );
 
-  const [summaries, wsPool] = [
-    await hydrateTasksList(project.project_id, [task.task_id]),
-    getWorkspacesPgPool(),
-  ];
+  const [summaries, subtasks, wsPool] = await Promise.all([
+    hydrateTasksList(project.project_id, [task.task_id], {
+      viewerAccountId: params.sittoAccountId,
+    }),
+    hydrateTasksList(project.project_id, undefined, {
+      parentTaskId: task.task_id,
+      includeSubtasks: true,
+      viewerAccountId: params.sittoAccountId,
+    }),
+    Promise.resolve(getWorkspacesPgPool()),
+  ]);
   const summary = summaries[0];
   if (!summary) {
     throw new WorkspacesPgError(404, 'TASK_NOT_FOUND', 'Tarea no encontrada.');
   }
 
-  const [attRes, comRes] = await Promise.all([
+  const [attRes, comRes, parentRes, colRes] = await Promise.all([
     wsPool.query<{
       attachment_id: string;
       task_id: string;
       kind: AttachmentKind;
       title: string;
       url: string;
+      mime_type: string | null;
+      size_bytes: number | null;
+      original_size_bytes: number | null;
+      content_encoding: string | null;
+      has_binary: boolean;
       created_by: string;
       created_at: Date | string;
     }>(
-      `SELECT attachment_id, task_id, kind, title, url, created_by, created_at
+      `SELECT attachment_id, task_id, kind, title, url, mime_type, size_bytes,
+              original_size_bytes, content_encoding,
+              (file_data IS NOT NULL) AS has_binary, created_by, created_at
          FROM ws_task_attachments
         WHERE task_id = $1
         ORDER BY created_at DESC`,
@@ -1698,6 +3059,18 @@ export async function getTaskDetail(params: {
         ORDER BY created_at ASC`,
       [task.task_id]
     ),
+    task.parent_task_id
+      ? wsPool.query<{ task_id: string; code: string; title: string }>(
+          `SELECT task_id, code, title FROM ws_tasks WHERE task_id = $1 LIMIT 1`,
+          [task.parent_task_id]
+        )
+      : Promise.resolve({ rows: [] as Array<{ task_id: string; code: string; title: string }> }),
+    task.column_id
+      ? wsPool.query<{ name: string }>(
+          `SELECT name FROM ws_kanban_columns WHERE column_id = $1 LIMIT 1`,
+          [task.column_id]
+        )
+      : Promise.resolve({ rows: [] as Array<{ name: string }> }),
   ]);
 
   const profileMap = await hydrateIamProfilesMap([
@@ -1705,17 +3078,36 @@ export async function getTaskDetail(params: {
     ...comRes.rows.map((c) => c.author_account_id),
   ]);
 
+  const parentRow = parentRes.rows[0] ?? null;
+
   return {
     ...summary,
     projectCode: project.code,
     projectName: project.name,
     projectColor: project.color,
+    parentTask: parentRow
+      ? {
+          taskId: parentRow.task_id,
+          code: parentRow.code,
+          title: parentRow.title,
+        }
+      : null,
+    subtasks,
+    columnName: colRes.rows[0]?.name ?? null,
     attachments: attRes.rows.map((a) => ({
       attachmentId: a.attachment_id,
       taskId: a.task_id,
       kind: a.kind,
       title: a.title,
       url: a.url,
+      mimeType: a.mime_type ?? null,
+      sizeBytes: a.size_bytes !== null && a.size_bytes !== undefined ? Number(a.size_bytes) : null,
+      originalSizeBytes:
+        a.original_size_bytes !== null && a.original_size_bytes !== undefined
+          ? Number(a.original_size_bytes)
+          : null,
+      contentEncoding: a.content_encoding === 'gzip' ? 'gzip' : 'identity',
+      hasBinaryData: Boolean(a.has_binary),
       createdBy: a.created_by,
       creatorHandle: profileMap.get(a.created_by)?.handle ?? null,
       createdAt: toIso(a.created_at),
@@ -1746,23 +3138,42 @@ export async function updateProjectTask(params: {
   status?: TaskStatus;
   priority?: TaskPriority;
   areaTag?: string;
+  labels?: string[];
+  startAt?: string | null;
   dueAt?: string | null;
+  boardId?: string | null;
+  columnId?: string | null;
   position?: number;
   checklist?: ChecklistItemDto[];
   assigneeIds?: string[];
+  workItemTypeId?: string | null;
+  estimatePoints?: number | null;
+  customProperties?: Record<string, unknown>;
+  archived?: boolean;
+  expectedVersion?: number;
 }): Promise<TaskDetailDto> {
   await ensureWorkspacesPgSchema();
-  const wsPool = getWorkspacesPgPool();
-  const client = await wsPool.connect();
-
-  try {
-    await client.query('BEGIN');
-    const { task, project, membership } = await resolveTaskProjectMembership(
-      params.taskId,
-      params.sittoAccountId,
-      client
-    );
+  await withWorkspacesTx(
+    { sittoAccountId: params.sittoAccountId },
+    'projects.update_task',
+    async (client) => {
+      const { task, project, membership } = await resolveTaskProjectMembership(
+        params.taskId,
+        params.sittoAccountId,
+        client
+      );
     assertNotViewer(membership);
+
+    if (
+      params.expectedVersion !== undefined &&
+      Number(params.expectedVersion) !== Number(task.version ?? 1)
+    ) {
+      throw new WorkspacesPgError(
+        409,
+        'VERSION_CONFLICT',
+        'La tarea fue modificada por otro integrante. Actualiza antes de guardar.'
+      );
+    }
 
     const nextTitle =
       params.title !== undefined ? String(params.title).trim() : task.title;
@@ -1780,7 +3191,52 @@ export async function updateProjectTask(params: {
         : task.description;
 
     let nextStatus = task.status;
-    if (params.status !== undefined) {
+    let nextBoardId = task.board_id ?? null;
+    let nextColumnId = task.column_id ?? null;
+
+    if (params.columnId !== undefined && params.columnId !== null && String(params.columnId).trim() !== '') {
+      const colId = assertUuid(String(params.columnId), 'columnId');
+      const colRes = await client.query<RawKanbanColumnRow>(
+        `SELECT column_id, board_id, project_id, name, mapped_status, color, wip_limit, wip_mode, position, is_done_column
+           FROM ws_kanban_columns
+          WHERE column_id = $1 AND project_id = $2
+          LIMIT 1`,
+        [colId, project.project_id]
+      );
+      if (colRes.rows.length === 0) {
+        throw new WorkspacesPgError(
+          422,
+          'INVALID_COLUMN',
+          'La columna Kanban no pertenece al proyecto.'
+        );
+      }
+      const targetCol = colRes.rows[0];
+      const isSameCol = targetCol.column_id === task.column_id;
+      if (!isSameCol && !task.parent_task_id && targetCol.wip_limit !== null) {
+        const cntRes = await client.query<{ cnt: string | number }>(
+          `SELECT COUNT(*) AS cnt
+             FROM ws_tasks
+            WHERE column_id = $1 AND parent_task_id IS NULL`,
+          [targetCol.column_id]
+        );
+        const wip = evaluateWipTransition({
+          currentCountInTarget: Number(cntRes.rows[0]?.cnt ?? 0),
+          wipLimit: targetCol.wip_limit,
+          wipMode: targetCol.wip_mode,
+          isSameColumn: false,
+        });
+        if (wip.blocked) {
+          throw new WorkspacesPgError(
+            422,
+            'WIP_LIMIT_EXCEEDED',
+            `La columna "${targetCol.name}" alcanzó su límite estricto WIP (${targetCol.wip_limit}).`
+          );
+        }
+      }
+      nextColumnId = targetCol.column_id;
+      nextBoardId = targetCol.board_id;
+      nextStatus = targetCol.mapped_status;
+    } else if (params.status !== undefined) {
       if (!VALID_TASK_STATUSES.has(params.status)) {
         throw new WorkspacesPgError(
           422,
@@ -1789,6 +3245,48 @@ export async function updateProjectTask(params: {
         );
       }
       nextStatus = params.status;
+      if (nextStatus !== task.status) {
+        const boardToSearch =
+          (params.boardId && UUID_REGEX.test(params.boardId)
+            ? params.boardId
+            : task.board_id) ?? null;
+        if (boardToSearch) {
+          const colRes = await client.query<RawKanbanColumnRow>(
+            `SELECT column_id, board_id, project_id, name, mapped_status, color, wip_limit, wip_mode, position, is_done_column
+               FROM ws_kanban_columns
+              WHERE board_id = $1 AND mapped_status = $2
+              ORDER BY position ASC
+              LIMIT 1`,
+            [boardToSearch, nextStatus]
+          );
+          if (colRes.rows.length > 0) {
+            const targetCol = colRes.rows[0];
+            if (targetCol.column_id !== task.column_id && !task.parent_task_id && targetCol.wip_limit !== null) {
+              const cntRes = await client.query<{ cnt: string | number }>(
+                `SELECT COUNT(*) AS cnt
+                   FROM ws_tasks
+                  WHERE column_id = $1 AND parent_task_id IS NULL`,
+                [targetCol.column_id]
+              );
+              const wip = evaluateWipTransition({
+                currentCountInTarget: Number(cntRes.rows[0]?.cnt ?? 0),
+                wipLimit: targetCol.wip_limit,
+                wipMode: targetCol.wip_mode,
+                isSameColumn: false,
+              });
+              if (wip.blocked) {
+                throw new WorkspacesPgError(
+                  422,
+                  'WIP_LIMIT_EXCEEDED',
+                  `La columna "${targetCol.name}" alcanzó su límite estricto WIP (${targetCol.wip_limit}).`
+                );
+              }
+            }
+            nextColumnId = targetCol.column_id;
+            nextBoardId = targetCol.board_id;
+          }
+        }
+      }
     }
 
     let nextPriority = task.priority;
@@ -1808,12 +3306,34 @@ export async function updateProjectTask(params: {
         ? String(params.areaTag).trim().slice(0, 60) || 'General'
         : task.area_tag;
 
+    const nextLabels =
+      params.labels !== undefined
+        ? sanitizeLabels(params.labels)
+        : sanitizeLabels(task.labels_json);
+
+    const nextStart =
+      params.startAt !== undefined
+        ? params.startAt
+          ? parseDueAt(params.startAt)
+          : null
+        : task.start_at
+        ? toIso(task.start_at)
+        : null;
+
     const nextDue =
       params.dueAt !== undefined
         ? parseDueAt(params.dueAt)
         : task.due_at
         ? toIso(task.due_at)
         : null;
+
+    if (nextStart && nextDue && nextDue < nextStart) {
+      throw new WorkspacesPgError(
+        422,
+        'INVALID_TASK_DATES',
+        'La fecha límite no puede ser anterior a la fecha de inicio.'
+      );
+    }
 
     const nextPos =
       params.position !== undefined && Number.isFinite(Number(params.position))
@@ -1843,18 +3363,107 @@ export async function updateProjectTask(params: {
       }
     }
 
-    await client.query(
+    const nextArchivedAt =
+      params.archived === true
+        ? task.archived_at ?? new Date().toISOString()
+        : params.archived === false
+        ? null
+        : task.archived_at ?? null;
+
+    let nextWorkItemTypeId = task.work_item_type_id ?? null;
+    if (params.workItemTypeId !== undefined) {
+      if (params.workItemTypeId === null || params.workItemTypeId === '') {
+        nextWorkItemTypeId = null;
+      } else {
+        const resolved = await resolveWorkItemTypeForProjectTx(
+          client,
+          project.project_id,
+          params.workItemTypeId,
+          params.sittoAccountId
+        );
+        nextWorkItemTypeId = resolved.typeId;
+      }
+    }
+
+    let nextEstimate =
+      task.estimate_points !== undefined && task.estimate_points !== null
+        ? Number(task.estimate_points)
+        : null;
+    if (params.estimatePoints !== undefined) {
+      if (params.estimatePoints === null || String(params.estimatePoints).trim() === '') {
+        nextEstimate = null;
+      } else {
+        const num = Math.trunc(Number(params.estimatePoints));
+        if (!Number.isFinite(num) || num < 0 || num > 100) {
+          throw new WorkspacesPgError(
+            422,
+            'INVALID_ESTIMATE',
+            'Los puntos de estimación deben estar entre 0 y 100.'
+          );
+        }
+        nextEstimate = num;
+      }
+    }
+
+    const baseCustomProps =
+      task.custom_properties_json && typeof task.custom_properties_json === 'object'
+        ? task.custom_properties_json
+        : {};
+    const nextCustomProperties =
+      params.customProperties !== undefined
+        ? await validateTaskCustomPropertiesTx(client, {
+            projectId: project.project_id,
+            workItemTypeId: nextWorkItemTypeId,
+            rawCustomProperties: { ...baseCustomProps, ...params.customProperties },
+            enforceRequired: Boolean(nextWorkItemTypeId && params.workItemTypeId !== undefined),
+          })
+        : baseCustomProps;
+
+    if (nextColumnId && task.column_id && nextColumnId !== task.column_id) {
+      const [assCntRes, comCntRes] = await Promise.all([
+        client.query<{ cnt: number }>(`SELECT COUNT(*)::int AS cnt FROM ws_task_assignees WHERE task_id = $1`, [
+          task.task_id,
+        ]),
+        client.query<{ cnt: number }>(`SELECT COUNT(*)::int AS cnt FROM ws_task_comments WHERE task_id = $1`, [
+          task.task_id,
+        ]),
+      ]);
+      await assertWorkflowTransitionAllowedTx(client, {
+        projectId: project.project_id,
+        workItemTypeId: nextWorkItemTypeId,
+        fromColumnId: task.column_id,
+        toColumnId: nextColumnId,
+        actorRole: membership.project_role,
+        hasAssignee: Number(assCntRes.rows[0]?.cnt ?? 0) > 0,
+        hasEstimate: nextEstimate !== null,
+        commentCount: Number(comCntRes.rows[0]?.cnt ?? 0),
+      });
+    }
+
+    const updRes = await runWorkspacesQuery(
+      client,
+      'projects.update_task.save',
       `UPDATE ws_tasks
           SET title = $2,
               description = $3,
               status = $4,
               priority = $5,
               area_tag = $6,
-              due_at = $7,
-              position = $8,
-              checklist_json = $9::jsonb,
+              labels_json = $7::jsonb,
+              start_at = $8,
+              due_at = $9,
+              board_id = $10,
+              column_id = $11,
+              position = $12,
+              checklist_json = $13::jsonb,
+              archived_at = $14,
+              work_item_type_id = $15,
+              estimate_points = $16,
+              custom_properties_json = $17::jsonb,
+              version = version + 1,
               updated_at = NOW()
-        WHERE task_id = $1`,
+        WHERE task_id = $1
+          AND version = $18`,
       [
         task.task_id,
         nextTitle,
@@ -1862,22 +3471,94 @@ export async function updateProjectTask(params: {
         nextStatus,
         nextPriority,
         nextArea,
+        JSON.stringify(nextLabels),
+        nextStart,
         nextDue,
+        nextBoardId,
+        nextColumnId,
         nextPos,
         JSON.stringify(nextChecklist),
+        nextArchivedAt,
+        nextWorkItemTypeId,
+        nextEstimate,
+        JSON.stringify(nextCustomProperties),
+        Number(task.version ?? 1),
       ]
     );
-    await client.query(
+    if (updRes.rowCount === 0) {
+      throw new WorkspacesPgError(
+        409,
+        'VERSION_CONFLICT',
+        'La tarea fue modificada simultáneamente.'
+      );
+    }
+
+    if (nextTitle !== task.title) {
+      await recordTaskActivityTx(client, {
+        projectId: project.project_id,
+        taskId: task.task_id,
+        actorAccountId: params.sittoAccountId,
+        fieldName: 'title',
+        verb: 'UPDATED',
+        oldValue: task.title,
+        newValue: nextTitle,
+      });
+    }
+    if (nextStatus !== task.status) {
+      await recordTaskActivityTx(client, {
+        projectId: project.project_id,
+        taskId: task.task_id,
+        actorAccountId: params.sittoAccountId,
+        fieldName: 'status',
+        verb: 'MOVED',
+        oldValue: task.status,
+        newValue: nextStatus,
+      });
+    }
+    if (nextPriority !== task.priority) {
+      await recordTaskActivityTx(client, {
+        projectId: project.project_id,
+        taskId: task.task_id,
+        actorAccountId: params.sittoAccountId,
+        fieldName: 'priority',
+        verb: 'UPDATED',
+        oldValue: task.priority,
+        newValue: nextPriority,
+      });
+    }
+    const prevDueIso = task.due_at ? toIso(task.due_at) : null;
+    if (nextDue !== prevDueIso) {
+      await recordTaskActivityTx(client, {
+        projectId: project.project_id,
+        taskId: task.task_id,
+        actorAccountId: params.sittoAccountId,
+        fieldName: 'dueAt',
+        verb: 'UPDATED',
+        oldValue: prevDueIso,
+        newValue: nextDue,
+      });
+    }
+    if (params.archived !== undefined) {
+      const wasArchived = Boolean(task.archived_at);
+      if (params.archived !== wasArchived) {
+        await recordTaskActivityTx(client, {
+          projectId: project.project_id,
+          taskId: task.task_id,
+          actorAccountId: params.sittoAccountId,
+          fieldName: 'archivedAt',
+          verb: 'ARCHIVED',
+          oldValue: String(wasArchived),
+          newValue: String(params.archived),
+        });
+      }
+    }
+    await runWorkspacesQuery(
+      client,
+      'projects.update_task.touch_project',
       `UPDATE ws_projects SET updated_at = NOW() WHERE project_id = $1`,
       [project.project_id]
     );
-    await client.query('COMMIT');
-  } catch (err) {
-    await client.query('ROLLBACK').catch(() => undefined);
-    throw err;
-  } finally {
-    client.release();
-  }
+  });
 
   return getTaskDetail({
     taskId: params.taskId,
@@ -1893,15 +3574,19 @@ export async function deleteProjectTask(params: {
     params.taskId,
     params.sittoAccountId
   );
-  assertNotViewer(membership);
-  if (
-    membership.project_role !== 'LEAD' &&
-    task.created_by !== params.sittoAccountId
-  ) {
+  const perms = computeProjectPermissions(membership.project_role);
+  if (!perms.canMutateTasks) {
+    throw new WorkspacesPgError(
+      403,
+      'VIEWER_READ_ONLY',
+      'Tu rol en este proyecto es Observador (solo lectura).'
+    );
+  }
+  if (!perms.canDeleteAnyTask && task.created_by !== params.sittoAccountId) {
     throw new WorkspacesPgError(
       403,
       'TASK_DELETE_FORBIDDEN',
-      'Solo el Líder del proyecto o quien creó la tarea puede eliminarla.'
+      'Solo el Líder/Editor del proyecto o quien creó la tarea puede eliminarla.'
     );
   }
 
@@ -1946,12 +3631,14 @@ export async function addTaskAttachment(params: {
     kind: AttachmentKind;
     title: string;
     url: string;
+    mime_type: string | null;
+    size_bytes: number | null;
     created_by: string;
     created_at: Date | string;
   }>(
     `INSERT INTO ws_task_attachments (attachment_id, task_id, kind, title, url, created_by)
      VALUES ($1, $2, $3, $4, $5, $6)
-     RETURNING attachment_id, task_id, kind, title, url, created_by, created_at`,
+     RETURNING attachment_id, task_id, kind, title, url, mime_type, size_bytes, created_by, created_at`,
     [attachmentId, task.task_id, kind, cleanTitle, cleanUrl, params.sittoAccountId]
   );
   await wsPool.query(
@@ -1971,9 +3658,175 @@ export async function addTaskAttachment(params: {
     kind: row.kind,
     title: row.title,
     url: row.url,
+    mimeType: row.mime_type ?? null,
+    sizeBytes: row.size_bytes !== null && row.size_bytes !== undefined ? Number(row.size_bytes) : null,
+    hasBinaryData: false,
     createdBy: row.created_by,
     creatorHandle: profiles.get(row.created_by)?.handle ?? null,
     createdAt: toIso(row.created_at),
+  };
+}
+
+export async function addTaskFileAttachment(params: {
+  taskId: string;
+  sittoAccountId: string;
+  fileName: string;
+  mimeType: string;
+  buffer: Buffer;
+  title?: string;
+}): Promise<TaskAttachmentDto> {
+  const { task, project, membership } = await resolveTaskProjectMembership(
+    params.taskId,
+    params.sittoAccountId
+  );
+  assertNotViewer(membership);
+
+  const validation = validateUploadedAttachmentBinary({
+    fileName: params.fileName,
+    mimeType: params.mimeType,
+    buffer: params.buffer,
+  });
+  if (!validation.ok) {
+    throw new WorkspacesPgError(422, validation.code, validation.message);
+  }
+
+  const cleanTitle =
+    String(params.title ?? params.fileName ?? 'archivo').trim().slice(0, 180) ||
+    'archivo';
+  const attachmentId = generateUuidV7();
+  const downloadUrl = `/api/v1/workspaces/tasks/${task.task_id}/attachments/${attachmentId}`;
+
+  // Compresión gzip en servidor cuando reduce el tamaño almacenado en PostgreSQL
+  const originalSizeBytes = params.buffer.byteLength;
+  const gzipped = gzipSync(params.buffer, { level: 9 });
+  const useGzip = gzipped.byteLength < originalSizeBytes;
+  const storedBuffer = useGzip ? gzipped : params.buffer;
+  const storedSizeBytes = storedBuffer.byteLength;
+  const contentEncoding: 'gzip' | 'identity' = useGzip ? 'gzip' : 'identity';
+
+  await ensureWorkspacesPgSchema();
+  const wsPool = getWorkspacesPgPool();
+  const res = await wsPool.query<{
+    attachment_id: string;
+    task_id: string;
+    kind: AttachmentKind;
+    title: string;
+    url: string;
+    mime_type: string | null;
+    size_bytes: number | null;
+    original_size_bytes: number | null;
+    content_encoding: string | null;
+    created_by: string;
+    created_at: Date | string;
+  }>(
+    `INSERT INTO ws_task_attachments (
+       attachment_id, task_id, kind, title, url, mime_type, size_bytes,
+       original_size_bytes, content_encoding, file_data, created_by
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+     RETURNING attachment_id, task_id, kind, title, url, mime_type, size_bytes,
+               original_size_bytes, content_encoding, created_by, created_at`,
+    [
+      attachmentId,
+      task.task_id,
+      validation.kind,
+      cleanTitle,
+      downloadUrl,
+      validation.mimeType,
+      storedSizeBytes,
+      originalSizeBytes,
+      contentEncoding,
+      storedBuffer,
+      params.sittoAccountId,
+    ]
+  );
+
+  await wsPool.query(
+    `UPDATE ws_tasks SET updated_at = NOW() WHERE task_id = $1`,
+    [task.task_id]
+  );
+  await wsPool.query(
+    `UPDATE ws_projects SET updated_at = NOW() WHERE project_id = $1`,
+    [project.project_id]
+  );
+
+  const profiles = await hydrateIamProfilesMap([params.sittoAccountId]);
+  const row = res.rows[0];
+  return {
+    attachmentId: row.attachment_id,
+    taskId: row.task_id,
+    kind: row.kind,
+    title: row.title,
+    url: row.url,
+    mimeType: row.mime_type ?? validation.mimeType,
+    sizeBytes: Number(row.size_bytes ?? storedSizeBytes),
+    originalSizeBytes: Number(row.original_size_bytes ?? originalSizeBytes),
+    contentEncoding: row.content_encoding === 'gzip' ? 'gzip' : 'identity',
+    hasBinaryData: true,
+    createdBy: row.created_by,
+    creatorHandle: profiles.get(row.created_by)?.handle ?? null,
+    createdAt: toIso(row.created_at),
+  };
+}
+
+export async function getTaskAttachmentBinary(params: {
+  taskId: string;
+  attachmentId: string;
+  sittoAccountId: string;
+}): Promise<{
+  title: string;
+  mimeType: string;
+  sizeBytes: number;
+  storedSizeBytes: number;
+  fileData: Buffer;
+}> {
+  const validAttachmentId = assertUuid(params.attachmentId, 'attachmentId');
+  const { task } = await resolveTaskProjectMembership(
+    params.taskId,
+    params.sittoAccountId
+  );
+
+  await ensureWorkspacesPgSchema();
+  const wsPool = getWorkspacesPgPool();
+  const res = await wsPool.query<{
+    title: string;
+    mime_type: string | null;
+    size_bytes: number | null;
+    original_size_bytes: number | null;
+    content_encoding: string | null;
+    file_data: Buffer | null;
+  }>(
+    `SELECT title, mime_type, size_bytes, original_size_bytes, content_encoding, file_data
+       FROM ws_task_attachments
+      WHERE attachment_id = $1 AND task_id = $2
+      LIMIT 1`,
+    [validAttachmentId, task.task_id]
+  );
+
+  if (res.rows.length === 0 || !res.rows[0].file_data) {
+    throw new WorkspacesPgError(
+      404,
+      'ATTACHMENT_NOT_FOUND',
+      'Archivo adjunto no encontrado.'
+    );
+  }
+
+  const row = res.rows[0];
+  const storedData = row.file_data;
+  if (!storedData) {
+    throw new WorkspacesPgError(
+      404,
+      'ATTACHMENT_NOT_FOUND',
+      'Archivo adjunto no encontrado.'
+    );
+  }
+  const fileData =
+    row.content_encoding === 'gzip' ? gunzipSync(storedData) : storedData;
+  return {
+    title: row.title,
+    mimeType: row.mime_type ?? 'application/octet-stream',
+    sizeBytes: fileData.byteLength,
+    storedSizeBytes: Number(row.size_bytes ?? storedData.byteLength),
+    fileData,
   };
 }
 
@@ -1987,7 +3840,14 @@ export async function deleteTaskAttachment(params: {
     params.taskId,
     params.sittoAccountId
   );
-  assertNotViewer(membership);
+  const perms = computeProjectPermissions(membership.project_role);
+  if (!perms.canMutateTasks) {
+    throw new WorkspacesPgError(
+      403,
+      'VIEWER_READ_ONLY',
+      'Tu rol en este proyecto es Observador (solo lectura).'
+    );
+  }
 
   const wsPool = getWorkspacesPgPool();
   const attRes = await wsPool.query<{ attachment_id: string; created_by: string }>(
@@ -2006,14 +3866,11 @@ export async function deleteTaskAttachment(params: {
     );
   }
 
-  if (
-    membership.project_role !== 'LEAD' &&
-    attRes.rows[0].created_by !== params.sittoAccountId
-  ) {
+  if (!perms.canDeleteAnyTask && attRes.rows[0].created_by !== params.sittoAccountId) {
     throw new WorkspacesPgError(
       403,
       'ATTACHMENT_DELETE_FORBIDDEN',
-      'Solo el Líder del proyecto o quien adjuntó el recurso puede eliminarlo.'
+      'Solo el Líder/Editor del proyecto o quien adjuntó el recurso puede eliminarlo.'
     );
   }
 
@@ -2296,6 +4153,657 @@ export async function getAgileOverviewSnapshot(params: {
       openTaskCount: Number(totalsRow?.open_count ?? 0),
       blockedTaskCount: Number(totalsRow?.blocked_count ?? 0),
       myOpenTaskCount: Number(totalsRow?.my_open_count ?? 0),
+    },
+  };
+}
+
+export async function bulkUpdateProjectTasks(params: {
+  projectId: string;
+  sittoAccountId: string;
+  taskIds: string[];
+  status?: TaskStatus;
+  columnId?: string;
+  priority?: TaskPriority;
+  assigneeIds?: string[];
+  dueAt?: string | null;
+  archived?: boolean;
+}): Promise<{ updatedCount: number; taskIds: string[] }> {
+  const uniqueIds = Array.from(
+    new Set(
+      (params.taskIds ?? [])
+        .map((id) => String(id ?? '').trim())
+        .filter((id) => UUID_REGEX.test(id))
+    )
+  );
+  if (uniqueIds.length === 0) {
+    throw new WorkspacesPgError(
+      422,
+      'BULK_TASKS_REQUIRED',
+      'Selecciona al menos una tarea válida.'
+    );
+  }
+  if (uniqueIds.length > 50) {
+    throw new WorkspacesPgError(
+      422,
+      'BULK_LIMIT_EXCEEDED',
+      'Puedes actualizar hasta 50 tareas en una sola operación.'
+    );
+  }
+
+  if (params.status !== undefined && !VALID_TASK_STATUSES.has(params.status)) {
+    throw new WorkspacesPgError(422, 'INVALID_TASK_STATUS', 'Estado inválido.');
+  }
+  if (
+    params.priority !== undefined &&
+    !VALID_TASK_PRIORITIES.has(params.priority)
+  ) {
+    throw new WorkspacesPgError(
+      422,
+      'INVALID_TASK_PRIORITY',
+      'Prioridad inválida.'
+    );
+  }
+  const nextDue =
+    params.dueAt !== undefined ? parseDueAt(params.dueAt) : undefined;
+
+  await ensureWorkspacesPgSchema();
+
+  return withWorkspacesTx(
+    { sittoAccountId: params.sittoAccountId },
+    'projects.bulk_update_tasks',
+    async (client) => {
+      const access = await assertProjectAccess(
+        params.projectId,
+        params.sittoAccountId,
+        client
+      );
+      if (!access.permissions.canMutateTasks) {
+        throw new WorkspacesPgError(
+          403,
+          'VIEWER_READ_ONLY',
+          'Tu rol en este proyecto es Observador (solo lectura).'
+        );
+      }
+
+      let targetCol: RawKanbanColumnRow | null = null;
+      if (params.columnId) {
+        const validColId = assertUuid(params.columnId, 'columnId');
+        const colRes = await runWorkspacesQuery<RawKanbanColumnRow>(
+          client,
+          'projects.bulk.target_col',
+          `SELECT column_id, board_id, project_id, name, mapped_status, state_group, description, color, wip_limit, wip_mode, position, is_done_column
+             FROM ws_kanban_columns
+            WHERE column_id = $1 AND project_id = $2
+            LIMIT 1`,
+          [validColId, access.project.project_id]
+        );
+        if (colRes.rows.length === 0) {
+          throw new WorkspacesPgError(
+            422,
+            'INVALID_COLUMN',
+            'La columna destino no pertenece a este proyecto.'
+          );
+        }
+        targetCol = colRes.rows[0];
+      } else if (params.status) {
+        const colRes = await runWorkspacesQuery<RawKanbanColumnRow>(
+          client,
+          'projects.bulk.target_col_status',
+          `SELECT kc.column_id, kc.board_id, kc.project_id, kc.name, kc.mapped_status, kc.state_group, kc.description, kc.color, kc.wip_limit, kc.wip_mode, kc.position, kc.is_done_column
+             FROM ws_kanban_columns kc
+             JOIN ws_kanban_boards kb ON kb.board_id = kc.board_id
+            WHERE kc.project_id = $1 AND kc.mapped_status = $2
+            ORDER BY kb.is_default DESC, kc.position ASC
+            LIMIT 1`,
+          [access.project.project_id, params.status]
+        );
+        targetCol = colRes.rows[0] ?? null;
+      }
+
+      const validatedAssignees =
+        params.assigneeIds !== undefined
+          ? await validateAndDedupeProjectAssignees(
+              client,
+              access.project.project_id,
+              params.assigneeIds
+            )
+          : null;
+
+      const lockRes = await runWorkspacesQuery<{
+        task_id: string;
+        status: TaskStatus;
+        priority: TaskPriority;
+        column_id: string | null;
+      }>(
+        client,
+        'projects.bulk.lock_tasks',
+        `SELECT task_id, status, priority, column_id
+           FROM ws_tasks
+          WHERE project_id = $1
+            AND task_id = ANY($2::uuid[])
+          ORDER BY task_id ASC
+          FOR UPDATE`,
+        [access.project.project_id, uniqueIds]
+      );
+      if (lockRes.rows.length === 0) {
+        throw new WorkspacesPgError(
+          404,
+          'TASKS_NOT_FOUND',
+          'No se encontraron tareas coincidentes en este proyecto.'
+        );
+      }
+
+      const matchedIds = lockRes.rows.map((r) => r.task_id);
+      const nextStatus = targetCol ? targetCol.mapped_status : params.status ?? null;
+      const nextColId = targetCol ? targetCol.column_id : null;
+      const nextBoardId = targetCol ? targetCol.board_id : null;
+
+      await runWorkspacesQuery(
+        client,
+        'projects.bulk.update_rows',
+        `UPDATE ws_tasks
+            SET status = COALESCE($3, status),
+                column_id = COALESCE($4, column_id),
+                board_id = COALESCE($5, board_id),
+                priority = COALESCE($6, priority),
+                due_at = CASE WHEN $7::boolean THEN $8::timestamptz ELSE due_at END,
+                archived_at = CASE
+                  WHEN $9::boolean IS TRUE THEN COALESCE(archived_at, NOW())
+                  WHEN $9::boolean IS FALSE THEN NULL
+                  ELSE archived_at
+                END,
+                version = version + 1,
+                updated_at = NOW()
+          WHERE project_id = $1
+            AND task_id = ANY($2::uuid[])`,
+        [
+          access.project.project_id,
+          matchedIds,
+          nextStatus,
+          nextColId,
+          nextBoardId,
+          params.priority ?? null,
+          params.dueAt !== undefined,
+          nextDue ?? null,
+          params.archived ?? null,
+        ]
+      );
+
+      if (validatedAssignees !== null) {
+        await runWorkspacesQuery(
+          client,
+          'projects.bulk.clear_assignees',
+          `DELETE FROM ws_task_assignees WHERE task_id = ANY($1::uuid[])`,
+          [matchedIds]
+        );
+        for (const accId of validatedAssignees) {
+          await runWorkspacesQuery(
+            client,
+            'projects.bulk.insert_assignees',
+            `INSERT INTO ws_task_assignees (task_id, sitto_account_id)
+             SELECT unnest($1::uuid[]), $2::uuid
+             ON CONFLICT DO NOTHING`,
+            [matchedIds, accId]
+          );
+        }
+      }
+
+      for (const tRow of lockRes.rows) {
+        if (nextStatus && nextStatus !== tRow.status) {
+          await recordTaskActivityTx(client, {
+            projectId: access.project.project_id,
+            taskId: tRow.task_id,
+            actorAccountId: params.sittoAccountId,
+            fieldName: 'status',
+            verb: 'MOVED',
+            oldValue: tRow.status,
+            newValue: nextStatus,
+            metadata: { bulk: true },
+          });
+        } else if (params.priority && params.priority !== tRow.priority) {
+          await recordTaskActivityTx(client, {
+            projectId: access.project.project_id,
+            taskId: tRow.task_id,
+            actorAccountId: params.sittoAccountId,
+            fieldName: 'priority',
+            verb: 'UPDATED',
+            oldValue: tRow.priority,
+            newValue: params.priority,
+            metadata: { bulk: true },
+          });
+        } else if (params.archived !== undefined) {
+          await recordTaskActivityTx(client, {
+            projectId: access.project.project_id,
+            taskId: tRow.task_id,
+            actorAccountId: params.sittoAccountId,
+            fieldName: 'archivedAt',
+            verb: 'ARCHIVED',
+            newValue: String(params.archived),
+            metadata: { bulk: true },
+          });
+        }
+      }
+
+      await runWorkspacesQuery(
+        client,
+        'projects.bulk.touch_project',
+        `UPDATE ws_projects SET updated_at = NOW() WHERE project_id = $1`,
+        [access.project.project_id]
+      );
+
+      return { updatedCount: matchedIds.length, taskIds: matchedIds };
+    }
+  );
+}
+
+export interface WorkspaceSearchResultDto {
+  projects: Array<{
+    projectId: string;
+    code: string;
+    name: string;
+    color: string;
+    status: ProjectStatus;
+  }>;
+  tasks: Array<{
+    taskId: string;
+    projectId: string;
+    projectCode: string;
+    code: string;
+    title: string;
+    status: TaskStatus;
+    priority: TaskPriority;
+  }>;
+  teams: Array<{
+    teamId: string;
+    code: string;
+    name: string;
+    area: string;
+    color: string;
+  }>;
+}
+
+export async function searchWorkspacesEntities(params: {
+  sittoAccountId: string;
+  orgIds: string[];
+  query: string;
+  limit?: number;
+}): Promise<WorkspaceSearchResultDto> {
+  await ensureWorkspacesPgSchema();
+  const cleanQ = String(params.query ?? '').trim();
+  if (!cleanQ) {
+    return { projects: [], tasks: [], teams: [] };
+  }
+  const limit = Math.min(Math.max(1, Math.trunc(params.limit ?? 12)), 20);
+  const like = `%${cleanQ}%`;
+  const wsPool = getWorkspacesPgPool();
+
+  const [projRes, taskRes, teamRes] = await Promise.all([
+    runWorkspacesQuery<{
+      project_id: string;
+      code: string;
+      name: string;
+      color: string;
+      status: ProjectStatus;
+    }>(
+      wsPool,
+      'search.projects',
+      `SELECT p.project_id, p.code, p.name, p.color, p.status
+         FROM ws_projects p
+        WHERE p.archived_at IS NULL
+          AND (p.name ILIKE $3 OR p.code ILIKE $3)
+          AND (
+            EXISTS (SELECT 1 FROM ws_project_members pm WHERE pm.project_id = p.project_id AND pm.sitto_account_id = $1)
+            OR EXISTS (
+              SELECT 1 FROM ws_project_teams pt
+              JOIN ws_teams t ON t.team_id = pt.team_id AND t.status = 'ACTIVE'
+              JOIN ws_team_members tm ON tm.team_id = pt.team_id AND tm.sitto_account_id = $1
+              WHERE pt.project_id = p.project_id
+            )
+            OR (p.visibility = 'ORGANIZATION' AND p.org_id IS NOT NULL AND CARDINALITY($2::uuid[]) > 0 AND p.org_id = ANY($2::uuid[]))
+          )
+        ORDER BY p.updated_at DESC
+        LIMIT $4`,
+      [params.sittoAccountId, params.orgIds, like, limit]
+    ),
+    runWorkspacesQuery<{
+      task_id: string;
+      project_id: string;
+      project_code: string;
+      code: string;
+      title: string;
+      status: TaskStatus;
+      priority: TaskPriority;
+    }>(
+      wsPool,
+      'search.tasks',
+      `SELECT tk.task_id, tk.project_id, p.code AS project_code,
+              tk.code, tk.title, tk.status, tk.priority
+         FROM ws_tasks tk
+         JOIN ws_projects p ON p.project_id = tk.project_id
+        WHERE p.archived_at IS NULL
+          AND tk.archived_at IS NULL
+          AND (tk.code ILIKE $3 OR tk.title ILIKE $3 OR tk.area_tag ILIKE $3)
+          AND (
+            EXISTS (SELECT 1 FROM ws_project_members pm WHERE pm.project_id = p.project_id AND pm.sitto_account_id = $1)
+            OR EXISTS (
+              SELECT 1 FROM ws_project_teams pt
+              JOIN ws_teams t ON t.team_id = pt.team_id AND t.status = 'ACTIVE'
+              JOIN ws_team_members tm ON tm.team_id = pt.team_id AND tm.sitto_account_id = $1
+              WHERE pt.project_id = p.project_id
+            )
+            OR (p.visibility = 'ORGANIZATION' AND p.org_id IS NOT NULL AND CARDINALITY($2::uuid[]) > 0 AND p.org_id = ANY($2::uuid[]))
+          )
+        ORDER BY tk.updated_at DESC
+        LIMIT $4`,
+      [params.sittoAccountId, params.orgIds, like, limit]
+    ),
+    runWorkspacesQuery<{
+      team_id: string;
+      code: string;
+      name: string;
+      area: string;
+      color: string;
+    }>(
+      wsPool,
+      'search.teams',
+      `SELECT t.team_id, t.code, t.name, t.area, t.color
+         FROM ws_teams t
+         JOIN ws_team_members tm ON tm.team_id = t.team_id AND tm.sitto_account_id = $1
+        WHERE t.status = 'ACTIVE'
+          AND (t.name ILIKE $2 OR t.code ILIKE $2 OR t.area ILIKE $2)
+        ORDER BY t.updated_at DESC
+        LIMIT $3`,
+      [params.sittoAccountId, like, limit]
+    ),
+  ]);
+
+  return {
+    projects: projRes.rows.map((p) => ({
+      projectId: p.project_id,
+      code: p.code,
+      name: p.name,
+      color: p.color,
+      status: p.status,
+    })),
+    tasks: taskRes.rows.map((t) => ({
+      taskId: t.task_id,
+      projectId: t.project_id,
+      projectCode: t.project_code,
+      code: t.code,
+      title: t.title,
+      status: t.status,
+      priority: t.priority,
+    })),
+    teams: teamRes.rows.map((tm) => ({
+      teamId: tm.team_id,
+      code: tm.code,
+      name: tm.name,
+      area: tm.area,
+      color: tm.color,
+    })),
+  };
+}
+
+export interface MyWorkSnapshotDto {
+  assignedTasks: AgileOverviewTaskRefDto[];
+  createdTasks: AgileOverviewTaskRefDto[];
+  overdueTasks: AgileOverviewTaskRefDto[];
+  dueTodayTasks: AgileOverviewTaskRefDto[];
+  subscribedTasks?: AgileOverviewTaskRefDto[];
+  stateGroupSummary?: Record<StateGroup, number>;
+  activeProjects: Array<
+    AgileOverviewProjectDto & {
+      stateGroupCounts?: ProjectStateGroupCountsDto;
+    }
+  >;
+  teamPresenceToday: AgileOverviewSnapshotDto['teamPresenceToday'];
+  modalityBreakdown: Record<WorkModality, number>;
+  totals: {
+    activeProjectCount: number;
+    assignedOpenCount: number;
+    createdOpenCount: number;
+    overdueCount: number;
+    dueTodayCount: number;
+    subscribedCount?: number;
+  };
+}
+
+export async function getMyWorkSnapshot(params: {
+  sittoAccountId: string;
+  orgIds: string[];
+  scopeOrgId?: string | null;
+  personalOnly?: boolean;
+}): Promise<MyWorkSnapshotDto> {
+  const [projects, baseOverview] = await Promise.all([
+    listMyProjects(params.sittoAccountId, {
+      orgId: params.scopeOrgId ?? undefined,
+      personalOnly: params.personalOnly,
+      limit: 50,
+    }),
+    getAgileOverviewSnapshot(params),
+  ]);
+  const activeProjectsFull = projects.filter((p) => p.status === 'ACTIVE');
+  const activeIds = activeProjectsFull.map((p) => p.projectId);
+
+  if (activeIds.length === 0) {
+    return {
+      assignedTasks: [],
+      createdTasks: [],
+      overdueTasks: [],
+      dueTodayTasks: [],
+      subscribedTasks: [],
+      stateGroupSummary: {
+        BACKLOG: 0,
+        UNSTARTED: 0,
+        STARTED: 0,
+        COMPLETED: 0,
+        CANCELLED: 0,
+      },
+      activeProjects: [],
+      teamPresenceToday: baseOverview.teamPresenceToday,
+      modalityBreakdown: baseOverview.modalityBreakdown,
+      totals: {
+        activeProjectCount: 0,
+        assignedOpenCount: 0,
+        createdOpenCount: 0,
+        overdueCount: 0,
+        dueTodayCount: 0,
+        subscribedCount: 0,
+      },
+    };
+  }
+
+  const wsPool = getWorkspacesPgPool();
+  type RawRef = {
+    task_id: string;
+    project_id: string;
+    project_code: string;
+    project_name: string;
+    project_color: string;
+    code: string;
+    title: string;
+    status: TaskStatus;
+    priority: TaskPriority;
+    area_tag: string;
+    due_at: Date | string | null;
+    work_item_type_id: string | null;
+    estimate_points: number | null;
+  };
+
+  const [createdRes, overdueRes, dueTodayRes, subscribedRes, assignedScopedRes, sgSummaryRes] =
+    await Promise.all([
+      runWorkspacesQuery<RawRef>(
+        wsPool,
+        'my_work.created',
+        `SELECT t.task_id, t.project_id, p.code AS project_code, p.name AS project_name, p.color AS project_color,
+                t.code, t.title, t.status, t.priority, t.area_tag, t.due_at, t.work_item_type_id, t.estimate_points
+           FROM ws_tasks t
+           JOIN ws_projects p ON p.project_id = t.project_id
+          WHERE t.project_id = ANY($1::uuid[])
+            AND t.created_by = $2
+            AND t.archived_at IS NULL
+            AND t.status <> 'DONE'
+          ORDER BY t.created_at DESC
+          LIMIT 16`,
+        [activeIds, params.sittoAccountId]
+      ),
+      runWorkspacesQuery<RawRef>(
+        wsPool,
+        'my_work.overdue',
+        `SELECT t.task_id, t.project_id, p.code AS project_code, p.name AS project_name, p.color AS project_color,
+                t.code, t.title, t.status, t.priority, t.area_tag, t.due_at, t.work_item_type_id, t.estimate_points
+           FROM ws_tasks t
+           JOIN ws_projects p ON p.project_id = t.project_id
+           JOIN ws_task_assignees ta ON ta.task_id = t.task_id AND ta.sitto_account_id = $2
+          WHERE t.project_id = ANY($1::uuid[])
+            AND t.archived_at IS NULL
+            AND t.status <> 'DONE'
+            AND t.due_at IS NOT NULL
+            AND t.due_at < DATE_TRUNC('day', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+          ORDER BY t.due_at ASC
+          LIMIT 16`,
+        [activeIds, params.sittoAccountId]
+      ),
+      runWorkspacesQuery<RawRef>(
+        wsPool,
+        'my_work.due_today',
+        `SELECT t.task_id, t.project_id, p.code AS project_code, p.name AS project_name, p.color AS project_color,
+                t.code, t.title, t.status, t.priority, t.area_tag, t.due_at, t.work_item_type_id, t.estimate_points
+           FROM ws_tasks t
+           JOIN ws_projects p ON p.project_id = t.project_id
+           JOIN ws_task_assignees ta ON ta.task_id = t.task_id AND ta.sitto_account_id = $2
+          WHERE t.project_id = ANY($1::uuid[])
+            AND t.archived_at IS NULL
+            AND t.status <> 'DONE'
+            AND t.due_at >= DATE_TRUNC('day', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+            AND t.due_at < (DATE_TRUNC('day', NOW() AT TIME ZONE 'UTC') + INTERVAL '1 day') AT TIME ZONE 'UTC'
+          ORDER BY t.due_at ASC
+          LIMIT 16`,
+        [activeIds, params.sittoAccountId]
+      ),
+      runWorkspacesQuery<RawRef>(
+        wsPool,
+        'my_work.subscribed',
+        `SELECT t.task_id, t.project_id, p.code AS project_code, p.name AS project_name, p.color AS project_color,
+                t.code, t.title, t.status, t.priority, t.area_tag, t.due_at, t.work_item_type_id, t.estimate_points
+           FROM ws_tasks t
+           JOIN ws_projects p ON p.project_id = t.project_id
+           JOIN ws_task_subscribers sb ON sb.task_id = t.task_id AND sb.sitto_account_id = $2
+          WHERE t.project_id = ANY($1::uuid[])
+            AND t.archived_at IS NULL
+          ORDER BY t.updated_at DESC
+          LIMIT 20`,
+        [activeIds, params.sittoAccountId]
+      ),
+      runWorkspacesQuery<RawRef>(
+        wsPool,
+        'my_work.assigned_scoped',
+        `SELECT t.task_id, t.project_id, p.code AS project_code, p.name AS project_name, p.color AS project_color,
+                t.code, t.title, t.status, t.priority, t.area_tag, t.due_at, t.work_item_type_id, t.estimate_points
+           FROM ws_tasks t
+           JOIN ws_projects p ON p.project_id = t.project_id
+           JOIN ws_task_assignees ta ON ta.task_id = t.task_id AND ta.sitto_account_id = $2
+          WHERE t.project_id = ANY($1::uuid[])
+            AND t.archived_at IS NULL
+            AND t.status <> 'DONE'
+          ORDER BY t.updated_at DESC
+          LIMIT 25`,
+        [activeIds, params.sittoAccountId]
+      ),
+      runWorkspacesQuery<{ sg: StateGroup; cnt: number }>(
+        wsPool,
+        'my_work.state_group_summary',
+        `SELECT COALESCE(kc.state_group, CASE t.status
+                  WHEN 'BACKLOG' THEN 'BACKLOG'
+                  WHEN 'TODO' THEN 'UNSTARTED'
+                  WHEN 'DONE' THEN 'COMPLETED'
+                  ELSE 'STARTED'
+                END) AS sg,
+                COUNT(*)::int AS cnt
+           FROM ws_tasks t
+           JOIN ws_task_assignees ta ON ta.task_id = t.task_id AND ta.sitto_account_id = $2
+      LEFT JOIN ws_kanban_columns kc ON kc.column_id = t.column_id
+          WHERE t.project_id = ANY($1::uuid[])
+            AND t.archived_at IS NULL
+          GROUP BY 1`,
+        [activeIds, params.sittoAccountId]
+      ),
+    ]);
+
+  const allTypeIds = [
+    ...createdRes.rows,
+    ...overdueRes.rows,
+    ...dueTodayRes.rows,
+    ...subscribedRes.rows,
+    ...assignedScopedRes.rows,
+  ]
+    .map((r) => r.work_item_type_id)
+    .filter((id): id is string => Boolean(id));
+  const typeBadgeMap = await hydrateTaskTypeBadgesMap(allTypeIds);
+
+  const mapRef = (row: RawRef): AgileOverviewTaskRefDto => ({
+    taskId: row.task_id,
+    projectId: row.project_id,
+    projectCode: row.project_code,
+    projectName: row.project_name,
+    projectColor: row.project_color,
+    code: row.code,
+    title: row.title,
+    status: row.status,
+    priority: row.priority,
+    areaTag: row.area_tag,
+    dueAt: row.due_at ? toIso(row.due_at) : null,
+    workItemType: row.work_item_type_id ? typeBadgeMap.get(row.work_item_type_id) ?? null : null,
+    estimatePoints:
+      row.estimate_points !== null && row.estimate_points !== undefined
+        ? Number(row.estimate_points)
+        : null,
+  });
+
+  const stateGroupSummary: Record<StateGroup, number> = {
+    BACKLOG: 0,
+    UNSTARTED: 0,
+    STARTED: 0,
+    COMPLETED: 0,
+    CANCELLED: 0,
+  };
+  for (const r of sgSummaryRes.rows) {
+    if (r.sg in stateGroupSummary) {
+      stateGroupSummary[r.sg] = Number(r.cnt ?? 0);
+    }
+  }
+
+  return {
+    assignedTasks: assignedScopedRes.rows.map(mapRef),
+    createdTasks: createdRes.rows.map(mapRef),
+    overdueTasks: overdueRes.rows.map(mapRef),
+    dueTodayTasks: dueTodayRes.rows.map(mapRef),
+    subscribedTasks: subscribedRes.rows.map(mapRef),
+    stateGroupSummary,
+    activeProjects: activeProjectsFull.slice(0, 6).map((p) => ({
+      projectId: p.projectId,
+      code: p.code,
+      name: p.name,
+      color: p.color,
+      orgName: p.orgName,
+      taskCount: p.taskCount,
+      doneCount: p.doneCount,
+      blockedCount: p.blockedCount,
+      urgentCount: p.urgentCount,
+      memberCount: p.memberCount,
+      progressPct: p.progressPct,
+      myRole: p.myRole,
+      stateGroupCounts: p.stateGroupCounts,
+    })),
+    teamPresenceToday: baseOverview.teamPresenceToday,
+    modalityBreakdown: baseOverview.modalityBreakdown,
+    totals: {
+      activeProjectCount: activeProjectsFull.length,
+      assignedOpenCount: assignedScopedRes.rows.length,
+      createdOpenCount: createdRes.rows.length,
+      overdueCount: overdueRes.rows.length,
+      dueTodayCount: dueTodayRes.rows.length,
+      subscribedCount: subscribedRes.rows.length,
     },
   };
 }

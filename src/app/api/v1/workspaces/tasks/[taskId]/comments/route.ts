@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { resolveDbSessionFromRequest } from '@/iam/iam-postgres.service';
 import {
-  addTaskComment,
-  WorkspacesPgError,
-  workspacesPgErrorResponse,
-} from '@/modules/workspaces/workspaces-projects-pg.service';
+  parseJsonBody,
+  resolveVerifiedWorkspaceActor,
+  withWorkspacesRoute,
+} from '@/modules/workspaces/workspaces-http';
+import { addTaskComment } from '@/modules/workspaces/workspaces-projects-pg.service';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,24 +12,17 @@ export async function POST(
   req: NextRequest,
   context: { params: { taskId: string } }
 ) {
-  try {
-    const session = await resolveDbSessionFromRequest(req);
-    const body = await req.json().catch(() => {
-      throw new WorkspacesPgError(400, 'INVALID_JSON', 'Cuerpo JSON inválido.');
-    });
+  return withWorkspacesRoute(req, { routeName: 'workspaces.tasks.comments.add' }, async ({ requestId }) => {
+    const actor = await resolveVerifiedWorkspaceActor(req);
+    const body = await parseJsonBody<Record<string, unknown>>(req);
 
     const comment = await addTaskComment({
       taskId: context.params.taskId,
-      sittoAccountId: session.account.sittoAccountId,
-      body: body?.body,
-      parentCommentId: body?.parentCommentId ?? null,
+      sittoAccountId: actor.sittoAccountId,
+      body: String(body?.body ?? ''),
+      parentCommentId: (body?.parentCommentId as string | null | undefined) ?? null,
     });
 
-    return NextResponse.json(
-      { ok: true, comment },
-      { status: 201, headers: { 'Cache-Control': 'no-store' } }
-    );
-  } catch (err) {
-    return workspacesPgErrorResponse(err);
-  }
+    return NextResponse.json({ ok: true, comment, meta: { requestId } }, { status: 201 });
+  });
 }

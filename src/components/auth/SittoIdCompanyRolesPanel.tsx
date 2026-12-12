@@ -21,18 +21,20 @@ import type {
   IamOrgMemberDto,
 } from '@/iam/iam-postgres.service';
 
-type CompanyRole = 'ADMIN_CORP' | 'LIDER_EQUIPO' | 'COLABORADOR';
+type CompanyRole = 'ADMIN_CORP' | 'LIDER_EQUIPO' | 'COLABORADOR' | 'GUEST';
 
 const ROLE_LABELS: Record<CompanyRole, string> = {
   ADMIN_CORP: 'Administrador Corporativo',
   LIDER_EQUIPO: 'Líder de Equipo',
   COLABORADOR: 'Colaborador',
+  GUEST: 'Invitado (Guest)',
 };
 
 const ROLE_BADGE_CLASSES: Record<CompanyRole, string> = {
   ADMIN_CORP: 'bg-[#0E1210] text-white border-[#0E1210]',
   LIDER_EQUIPO: 'bg-[#ECF4CE] text-[#243016] border-[#96B828]',
   COLABORADOR: 'bg-[#F4F2ED] text-stone-700 border-[#DEDBD4]',
+  GUEST: 'bg-stone-100 text-stone-600 border-stone-300',
 };
 
 interface SessionSnapshot {
@@ -558,6 +560,7 @@ export function SittoIdCompanyRolesPanel({
                           )}
                           <option value="LIDER_EQUIPO">Líder de Equipo</option>
                           <option value="COLABORADOR">Colaborador</option>
+                          <option value="GUEST">Invitado (Guest)</option>
                         </select>
                         <button
                           type="button"
@@ -630,6 +633,7 @@ export function SittoIdCompanyRolesPanel({
                     )}
                     <option value="LIDER_EQUIPO">Líder</option>
                     <option value="COLABORADOR">Colaborador</option>
+                    <option value="GUEST">Invitado (Guest)</option>
                   </select>
                   <input
                     type="text"
@@ -665,6 +669,7 @@ export function SittoIdCompanyRolesPanel({
                     )}
                     <option value="LIDER_EQUIPO">Líder</option>
                     <option value="COLABORADOR">Colaborador</option>
+                    <option value="GUEST">Invitado (Guest)</option>
                   </select>
                   <input
                     type="text"

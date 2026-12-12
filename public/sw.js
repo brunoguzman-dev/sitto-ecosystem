@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sitto-ops-cache-v3';
+const CACHE_NAME = 'sitto-ops-cache-v4';
 const OFFLINE_URLS = [
   '/',
   '/manifest.json',
@@ -43,9 +43,14 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Nunca interceptar chunks de Next.js / HMR / JS / CSS en desarrollo para evitar bundles obsoletos
+  // Nunca interceptar chunks de Next.js, rutas de API ni superficies autenticadas / transaccionales
   if (
     url.pathname.startsWith('/_next/') ||
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/acceso') ||
+    url.pathname.startsWith('/erp') ||
+    url.pathname.startsWith('/gate') ||
+    url.pathname.startsWith('/workspaces') ||
     url.pathname.includes('webpack') ||
     url.pathname.includes('hot-update') ||
     url.pathname.endsWith('.js') ||

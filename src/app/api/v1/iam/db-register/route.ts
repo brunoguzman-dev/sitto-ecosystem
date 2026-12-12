@@ -7,6 +7,10 @@ import {
   extractIamRequestMeta,
   iamPgErrorResponse,
 } from '@/iam/iam-postgres.service';
+import {
+  updateMyPlatformConsents,
+  updateSittoIdProfileAndPreferences,
+} from '@/iam/sitto-id-center-pg.service';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,6 +33,10 @@ export async function POST(req: NextRequest) {
       sectorPy?: string;
       teamName?: string;
       inviteToken?: string;
+      avatarAccent?: string;
+      avatarUrl?: string | null;
+      displayTitle?: string;
+      marketingConsent?: boolean;
     };
 
     const { clientIp, userAgent } = extractIamRequestMeta(req);
@@ -52,6 +60,30 @@ export async function POST(req: NextRequest) {
       clientIp,
       userAgent,
     });
+
+    if (
+      body.avatarAccent ||
+      body.avatarUrl !== undefined ||
+      body.displayTitle
+    ) {
+      await updateSittoIdProfileAndPreferences({
+        sittoAccountId: result.account.sittoAccountId,
+        avatarAccent: body.avatarAccent,
+        avatarUrl: body.avatarUrl,
+        displayTitle: body.displayTitle,
+        clientIp,
+        userAgent,
+      }).catch(() => undefined);
+    }
+
+    if (typeof body.marketingConsent === 'boolean') {
+      await updateMyPlatformConsents({
+        sittoAccountId: result.account.sittoAccountId,
+        updates: { product_communications: body.marketingConsent },
+        clientIp,
+        userAgent,
+      }).catch(() => undefined);
+    }
 
     const isHttps =
       req.headers.get('x-forwarded-proto') === 'https' ||

@@ -11,6 +11,7 @@
 import { NextRequest } from 'next/server';
 import { Pool, type PoolClient } from 'pg';
 import {
+  bytesToHex,
   executeDummyPasswordWork,
   generateUuidV7,
   hashIamPassword,
@@ -20,10 +21,14 @@ import {
   verifyIamPassword,
 } from '@/iam/crypto';
 import { normalizeIamHandle, validateIamHandle } from '@/iam/handle';
+import {
+  ACCOUNT_STATUS_META,
+  normalizeAccountStatus,
+} from '@/iam/sitto-id-domain';
 import type { IamPasswordDigest } from '@/iam/types';
 import { buildPgPoolConfig } from '@/lib/pg-ssl';
 
-export type CompanyRoleDto = 'ADMIN_CORP' | 'LIDER_EQUIPO' | 'COLABORADOR';
+export type CompanyRoleDto = 'ADMIN_CORP' | 'LIDER_EQUIPO' | 'COLABORADOR' | 'GUEST';
 export type ZonaDto = 'OFICINA_PROPIA' | 'COWORKING' | 'HOME';
 
 export interface IamAccountDto {
@@ -48,6 +53,10 @@ export interface IamCompanySummaryDto {
   legalName: string;
   taxId?: string | null;
   sectorPy?: string;
+  organizationSize?: string;
+  timezoneIana?: string;
+  logoUrl?: string | null;
+  memberCount?: number;
   roleInCompany: CompanyRoleDto;
   teamName?: string;
   memberStatus?: 'ACTIVE' | 'INVITED' | 'SUSPENDED';
@@ -144,14 +153,28 @@ export function resetIamPgRateLimiterForTest(): void {
   ipRateBuckets.clear();
 }
 
+export function isErpDbSyncAvailable(): boolean {
+  if ((process.env.NEXT_PUBLIC_SITTO_ERP_ENABLED ?? '').trim().toLowerCase() === 'false') {
+    return false;
+  }
+  if (
+    process.env.NODE_ENV === 'production' &&
+    !process.env.ERP_GATE_DATABASE_URL?.trim()
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export function getIamPgPool(): Pool {
   if (!sharedIamPool) {
     const url =
-      process.env.IAM_DATABASE_URL ??
+      process.env.IAM_DATABASE_URL?.trim() ||
+      process.env.DATABASE_URL?.trim() ||
       'postgresql://postgres:postgres@127.0.0.1:54322/sitto_iam_db';
     sharedIamPool = new Pool({
       ...buildPgPoolConfig(url),
-      max: Number(process.env.PG_POOL_MAX ?? 6),
+      max: Number(process.env.PG_POOL_MAX ?? 5),
       idleTimeoutMillis: 15_000,
     });
   }
@@ -161,11 +184,11 @@ export function getIamPgPool(): Pool {
 export function getErpGatePgPool(): Pool {
   if (!sharedErpGatePool) {
     const url =
-      process.env.ERP_GATE_DATABASE_URL ??
+      process.env.ERP_GATE_DATABASE_URL?.trim() ||
       'postgresql://postgres:postgres@127.0.0.1:54322/sitto_erp_db';
     sharedErpGatePool = new Pool({
       ...buildPgPoolConfig(url),
-      max: Number(process.env.PG_POOL_MAX ?? 6),
+      max: Number(process.env.PG_POOL_MAX ?? 5),
       idleTimeoutMillis: 15_000,
     });
   }
@@ -194,7 +217,7 @@ function sanitizeIpForPgInet(raw: string | null | undefined): string | null {
   return null;
 }
 
-function enforceIpSlidingWindow(bucketKey: string, maxRequests = 40, windowMs = 60_000): void {
+export function enforceIpSlidingWindow(bucketKey: string, maxRequests = 40, windowMs = 60_000): void {
   const now = Date.now();
   const cutoff = now - windowMs;
   const entries = (ipRateBuckets.get(bucketKey) ?? []).filter((ts) => ts > cutoff);
@@ -214,7 +237,12 @@ function enforceIpSlidingWindow(bucketKey: string, maxRequests = 40, windowMs = 
 }
 
 export function normalizeCompanyRole(raw?: string | null): CompanyRoleDto {
-  if (raw === 'ADMIN_CORP' || raw === 'COLABORADOR' || raw === 'LIDER_EQUIPO') {
+  if (
+    raw === 'ADMIN_CORP' ||
+    raw === 'COLABORADOR' ||
+    raw === 'LIDER_EQUIPO' ||
+    raw === 'GUEST'
+  ) {
     return raw;
   }
   return 'COLABORADOR';
@@ -414,6 +442,134 @@ export async function ensureIamOrgSchema(): Promise<void> {
           ip_address        INET,
           created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
+
+        ALTER TABLE iam_accounts ADD COLUMN IF NOT EXISTS platform_role VARCHAR(25) NOT NULL DEFAULT 'USER';
+        ALTER TABLE iam_accounts ADD COLUMN IF NOT EXISTS status_reason TEXT NOT NULL DEFAULT '';
+        ALTER TABLE iam_accounts ADD COLUMN IF NOT EXISTS status_changed_at TIMESTAMPTZ;
+        ALTER TABLE iam_accounts ADD COLUMN IF NOT EXISTS deactivated_at TIMESTAMPTZ;
+        ALTER TABLE iam_accounts ADD COLUMN IF NOT EXISTS kyc_status VARCHAR(25) NOT NULL DEFAULT 'UNVERIFIED';
+        ALTER TABLE iam_accounts ADD COLUMN IF NOT EXISTS kyc_level VARCHAR(25) NOT NULL DEFAULT 'BASIC';
+        ALTER TABLE iam_accounts ADD COLUMN IF NOT EXISTS account_tier VARCHAR(25) NOT NULL DEFAULT 'PERSONAL';
+
+        ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS display_title VARCHAR(120) NOT NULL DEFAULT '';
+        ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS avatar_accent VARCHAR(20) NOT NULL DEFAULT '#6E8B14';
+        ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS cover_style VARCHAR(30) NOT NULL DEFAULT 'OBSIDIAN_GRID';
+        ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS ui_preferences_json JSONB NOT NULL DEFAULT '{"theme":"DARK","density":"COMFORTABLE","textScale":"NORMAL"}'::jsonb;
+        ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS notification_preferences_json JSONB NOT NULL DEFAULT '{"securityEmails":true,"productUpdates":false,"orgInvites":true,"taskDigest":true}'::jsonb;
+
+        CREATE TABLE IF NOT EXISTS iam_account_billing (
+          sitto_account_id UUID PRIMARY KEY REFERENCES iam_accounts(sitto_account_id) ON DELETE CASCADE,
+          taxpayer_type    VARCHAR(25) NOT NULL DEFAULT 'NO_CONTRIBUYENTE',
+          legal_name       VARCHAR(180) NOT NULL DEFAULT '',
+          ruc              VARCHAR(32),
+          ruc_dv           VARCHAR(4),
+          fiscal_address   VARCHAR(240) NOT NULL DEFAULT '',
+          city             VARCHAR(100) NOT NULL DEFAULT 'Asunción',
+          department       VARCHAR(100) NOT NULL DEFAULT 'Capital',
+          country_code     CHAR(2) NOT NULL DEFAULT 'PY',
+          billing_email    VARCHAR(180),
+          billing_phone    VARCHAR(40),
+          invoice_notes    TEXT NOT NULL DEFAULT '',
+          updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        CREATE TABLE IF NOT EXISTS iam_account_kyc (
+          kyc_id           UUID PRIMARY KEY,
+          sitto_account_id UUID NOT NULL UNIQUE REFERENCES iam_accounts(sitto_account_id) ON DELETE CASCADE,
+          document_type    VARCHAR(25) NOT NULL,
+          document_number_enc TEXT NOT NULL,
+          document_last4   VARCHAR(8) NOT NULL,
+          issuing_country  CHAR(2) NOT NULL DEFAULT 'PY',
+          full_legal_name  VARCHAR(180) NOT NULL,
+          birth_or_incorporation_date DATE,
+          requested_level  VARCHAR(25) NOT NULL DEFAULT 'VERIFIED_IDENTITY',
+          status           VARCHAR(25) NOT NULL DEFAULT 'PENDING_REVIEW',
+          rejection_reason TEXT,
+          reviewed_by      UUID REFERENCES iam_accounts(sitto_account_id) ON DELETE SET NULL,
+          submitted_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          reviewed_at      TIMESTAMPTZ,
+          updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        CREATE TABLE IF NOT EXISTS iam_mfa_challenges (
+          challenge_id     UUID PRIMARY KEY,
+          token_hash_sha256 CHAR(64) NOT NULL UNIQUE,
+          sitto_account_id UUID NOT NULL REFERENCES iam_accounts(sitto_account_id) ON DELETE CASCADE,
+          ip_address       INET,
+          user_agent       VARCHAR(300),
+          attempts         SMALLINT NOT NULL DEFAULT 0,
+          expires_at       TIMESTAMPTZ NOT NULL,
+          consumed_at      TIMESTAMPTZ,
+          created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        CREATE TABLE IF NOT EXISTS iam_account_consents (
+          sitto_account_id UUID NOT NULL REFERENCES iam_accounts(sitto_account_id) ON DELETE CASCADE,
+          consent_key      VARCHAR(60) NOT NULL,
+          granted          BOOLEAN NOT NULL,
+          policy_version   VARCHAR(20) NOT NULL DEFAULT '2026.1',
+          source           VARCHAR(30) NOT NULL DEFAULT 'SITTO_ID_CENTER',
+          ip_address       INET,
+          updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (sitto_account_id, consent_key)
+        );
+
+        CREATE TABLE IF NOT EXISTS iam_third_party_grants (
+          grant_id         UUID PRIMARY KEY,
+          sitto_account_id UUID NOT NULL REFERENCES iam_accounts(sitto_account_id) ON DELETE CASCADE,
+          partner_key      VARCHAR(80) NOT NULL,
+          partner_name     VARCHAR(140) NOT NULL,
+          partner_category VARCHAR(40) NOT NULL DEFAULT 'INTEGRATION',
+          scopes_json      JSONB NOT NULL DEFAULT '[]'::jsonb,
+          shared_fields_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+          status           VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+          granted_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          last_accessed_at TIMESTAMPTZ,
+          expires_at       TIMESTAMPTZ,
+          revoked_at       TIMESTAMPTZ,
+          revoked_reason   VARCHAR(160)
+        );
+
+        CREATE TABLE IF NOT EXISTS iam_account_status_history (
+          history_id       BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+          sitto_account_id UUID NOT NULL REFERENCES iam_accounts(sitto_account_id) ON DELETE CASCADE,
+          prev_status      VARCHAR(25),
+          next_status      VARCHAR(25) NOT NULL,
+          reason           TEXT NOT NULL DEFAULT '',
+          actor_account_id UUID REFERENCES iam_accounts(sitto_account_id) ON DELETE SET NULL,
+          ip_address       INET,
+          created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        CREATE TABLE IF NOT EXISTS iam_account_subscriptions (
+          account_sub_id   UUID PRIMARY KEY,
+          sitto_account_id UUID NOT NULL UNIQUE REFERENCES iam_accounts(sitto_account_id) ON DELETE CASCADE,
+          plan_code        VARCHAR(25) NOT NULL DEFAULT 'FREE',
+          status           VARCHAR(25) NOT NULL DEFAULT 'ACTIVE',
+          erp_access_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+          workspaces_access_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+          valid_from       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          valid_until      TIMESTAMPTZ,
+          activation_channel VARCHAR(30) NOT NULL DEFAULT 'SELF_FREE',
+          notes            TEXT NOT NULL DEFAULT '',
+          updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE TABLE IF NOT EXISTS iam_federated_identities (
+          fed_id                 BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+          sitto_account_id       UUID NOT NULL REFERENCES iam_accounts(sitto_account_id) ON DELETE CASCADE,
+          provider               VARCHAR(25) NOT NULL
+                                 CHECK (provider IN ('GOOGLE', 'MICROSOFT_ENTRA', 'ATLASSIAN')),
+          provider_tenant_id     VARCHAR(120),
+          provider_subject_id    VARCHAR(255) NOT NULL,
+          provider_email         VARCHAR(180) NOT NULL,
+          email_verified_at_link BOOLEAN NOT NULL DEFAULT TRUE,
+          linked_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          last_used_at           TIMESTAMPTZ,
+          UNIQUE (provider, provider_subject_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_iam_fed_account ON iam_federated_identities (sitto_account_id);
+
+        ALTER TABLE iam_account_subscriptions ALTER COLUMN erp_access_enabled SET DEFAULT FALSE;
       `);
     })().catch((err) => {
       schemaEnsurePromise = null;
@@ -423,15 +579,9 @@ export async function ensureIamOrgSchema(): Promise<void> {
   await schemaEnsurePromise;
 }
 
-async function writeSecurityAuditLog(params: {
+export async function writeSecurityAuditLog(params: {
   sittoAccountId?: string | null;
-  eventType:
-    | 'REGISTER'
-    | 'LOGIN_SUCCESS'
-    | 'LOGIN_FAILED'
-    | 'ACCOUNT_LOCKED'
-    | 'LOGOUT_GLOBAL'
-    | 'PASSWORD_CHANGED';
+  eventType: string;
   clientIp: string | null;
   userAgent: string;
   metadata?: Record<string, unknown>;
@@ -454,7 +604,7 @@ async function writeSecurityAuditLog(params: {
   }
 }
 
-async function issueDbSession(
+export async function issueDbSession(
   sittoAccountId: string,
   clientIp: string | null,
   userAgent: string
@@ -483,108 +633,113 @@ async function issueDbSession(
  * hacia las relaciones `iam_organizations` e `iam_organization_members` en `sitto_iam_db`,
  * devolviendo compañías y compañeros estrictamente aislados.
  */
-async function syncAndLoadAccountOrgs(sittoAccountId: string, fallbackProfile: IamAccountDto): Promise<{
+export async function syncAndLoadAccountOrgs(sittoAccountId: string, fallbackProfile: IamAccountDto): Promise<{
   companies: IamCompanySummaryDto[];
   teammates: IamTeammateDto[];
 }> {
   const iamPool = getIamPgPool();
-  const erpPool = getErpGatePgPool();
 
-  // 1. Leer adm_companies y membresías del usuario desde sitto_erp_db (con RLS estricto por company_id)
-  const erpClient = await erpPool.connect();
-  try {
-    await erpClient.query('BEGIN');
-    const allCompRes = await erpClient.query<{
-      company_id: number;
-      company_code: string;
-      legal_name: string;
-      tax_id: string | null;
-      status: string;
-    }>(
-      `SELECT company_id, company_code, legal_name, tax_id, status
-       FROM adm_companies
-       WHERE status = 'ACTIVE'
-       ORDER BY company_id ASC`
-    );
-
-    for (const comp of allCompRes.rows) {
-      await erpClient.query(`SELECT set_config('app.current_company_id', $1, true)`, [
-        String(comp.company_id),
-      ]);
-      const memRes = await erpClient.query<{
-        sitto_account_id: string;
-        is_superuser: boolean;
-        is_active: boolean;
+  // 1. Leer adm_companies y membresías del usuario desde sitto_erp_db si está habilitado
+  if (isErpDbSyncAvailable()) {
+    const erpPool = getErpGatePgPool();
+    let erpClient: PoolClient | null = null;
+    try {
+      erpClient = await erpPool.connect();
+      await erpClient.query('BEGIN');
+      const allCompRes = await erpClient.query<{
+        company_id: number;
+        company_code: string;
+        legal_name: string;
+        tax_id: string | null;
+        status: string;
       }>(
-        `SELECT sitto_account_id, is_superuser, is_active
-         FROM adm_users
-         WHERE company_id = $1 AND sitto_account_id IS NOT NULL`,
-        [comp.company_id]
+        `SELECT company_id, company_code, legal_name, tax_id, status
+         FROM adm_companies
+         WHERE status = 'ACTIVE'
+         ORDER BY company_id ASC`
       );
 
-      const belongs = memRes.rows.some((m) => String(m.sitto_account_id) === sittoAccountId);
-      if (!belongs) continue;
-
-      // Garantizar existencia de iam_organizations y membresía para esta compañía
-      const orgId = generateUuidV7();
-      const orgUpsert = await iamPool.query<{ org_id: string }>(
-        `INSERT INTO iam_organizations (org_id, org_slug, legal_name, tax_id, erp_company_id, status)
-         VALUES ($1, $2, $3, $4, $5, 'ACTIVE')
-         ON CONFLICT (org_slug) DO UPDATE
-         SET legal_name = EXCLUDED.legal_name,
-             tax_id = COALESCE(EXCLUDED.tax_id, iam_organizations.tax_id),
-             erp_company_id = EXCLUDED.erp_company_id,
-             updated_at = NOW()
-         RETURNING org_id`,
-        [orgId, comp.company_code, comp.legal_name, comp.tax_id, comp.company_id]
-      );
-      const resolvedOrgId = String(orgUpsert.rows[0].org_id);
-
-      const memberUuids = memRes.rows.map((m) => String(m.sitto_account_id));
-      const profMapRes = await iamPool.query<{
-        sitto_account_id: string;
-        rol_operativo: string | null;
-        area: string | null;
-        equipo_nombre: string | null;
-        especialidad: string | null;
-      }>(
-        `SELECT a.sitto_account_id, p.rol_operativo, p.area, p.equipo_nombre, p.especialidad
-         FROM iam_accounts a
-         LEFT JOIN iam_account_profiles p ON p.sitto_account_id = a.sitto_account_id
-         WHERE a.sitto_account_id = ANY($1::uuid[]) AND a.status = 'ACTIVE'`,
-        [memberUuids]
-      );
-      const profMap = new Map(profMapRes.rows.map((r) => [String(r.sitto_account_id), r]));
-
-      for (const m of memRes.rows) {
-        const uid = String(m.sitto_account_id);
-        if (!profMap.has(uid)) continue;
-        const prof = profMap.get(uid);
-        const inferredRole: CompanyRoleDto = m.is_superuser
-          ? 'ADMIN_CORP'
-          : normalizeCompanyRole(prof?.rol_operativo);
-        await iamPool.query(
-          `INSERT INTO iam_organization_members (
-             org_id, sitto_account_id, company_role, job_title, department, team_name, status
-           ) VALUES ($1, $2, $3, $4, $5, $6, $7)
-           ON CONFLICT (org_id, sitto_account_id) DO NOTHING`,
-          [
-            resolvedOrgId,
-            uid,
-            inferredRole,
-            prof?.especialidad ?? 'Integrante operativo',
-            prof?.area ?? 'Operaciones',
-            prof?.equipo_nombre ?? 'Equipo Principal',
-            m.is_active ? 'ACTIVE' : 'SUSPENDED',
-          ]
+      for (const comp of allCompRes.rows) {
+        await erpClient.query(`SELECT set_config('app.current_company_id', $1, true)`, [
+          String(comp.company_id),
+        ]);
+        const memRes = await erpClient.query<{
+          sitto_account_id: string;
+          is_superuser: boolean;
+          is_active: boolean;
+        }>(
+          `SELECT sitto_account_id, is_superuser, is_active
+           FROM adm_users
+           WHERE company_id = $1 AND sitto_account_id IS NOT NULL`,
+          [comp.company_id]
         );
+
+        const belongs = memRes.rows.some((m) => String(m.sitto_account_id) === sittoAccountId);
+        if (!belongs) continue;
+
+        // Garantizar existencia de iam_organizations y membresía para esta compañía
+        const orgId = generateUuidV7();
+        const orgUpsert = await iamPool.query<{ org_id: string }>(
+          `INSERT INTO iam_organizations (org_id, org_slug, legal_name, tax_id, erp_company_id, status)
+           VALUES ($1, $2, $3, $4, $5, 'ACTIVE')
+           ON CONFLICT (org_slug) DO UPDATE
+           SET legal_name = EXCLUDED.legal_name,
+               tax_id = COALESCE(EXCLUDED.tax_id, iam_organizations.tax_id),
+               erp_company_id = EXCLUDED.erp_company_id,
+               updated_at = NOW()
+           RETURNING org_id`,
+          [orgId, comp.company_code, comp.legal_name, comp.tax_id, comp.company_id]
+        );
+        const resolvedOrgId = String(orgUpsert.rows[0].org_id);
+
+        const memberUuids = memRes.rows.map((m) => String(m.sitto_account_id));
+        const profMapRes = await iamPool.query<{
+          sitto_account_id: string;
+          rol_operativo: string | null;
+          area: string | null;
+          equipo_nombre: string | null;
+          especialidad: string | null;
+        }>(
+          `SELECT a.sitto_account_id, p.rol_operativo, p.area, p.equipo_nombre, p.especialidad
+           FROM iam_accounts a
+           LEFT JOIN iam_account_profiles p ON p.sitto_account_id = a.sitto_account_id
+           WHERE a.sitto_account_id = ANY($1::uuid[]) AND a.status = 'ACTIVE'`,
+          [memberUuids]
+        );
+        const profMap = new Map(profMapRes.rows.map((r) => [String(r.sitto_account_id), r]));
+
+        for (const m of memRes.rows) {
+          const uid = String(m.sitto_account_id);
+          if (!profMap.has(uid)) continue;
+          const prof = profMap.get(uid);
+          const inferredRole: CompanyRoleDto = m.is_superuser
+            ? 'ADMIN_CORP'
+            : normalizeCompanyRole(prof?.rol_operativo);
+          await iamPool.query(
+            `INSERT INTO iam_organization_members (
+               org_id, sitto_account_id, company_role, job_title, department, team_name, status
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+             ON CONFLICT (org_id, sitto_account_id) DO NOTHING`,
+            [
+              resolvedOrgId,
+              uid,
+              inferredRole,
+              prof?.especialidad ?? 'Integrante operativo',
+              prof?.area ?? 'Operaciones',
+              prof?.equipo_nombre ?? 'Equipo Principal',
+              m.is_active ? 'ACTIVE' : 'SUSPENDED',
+            ]
+          );
+        }
       }
+      await erpClient.query('COMMIT');
+    } catch {
+      if (erpClient) {
+        await erpClient.query('ROLLBACK').catch(() => {});
+      }
+    } finally {
+      erpClient?.release();
     }
-    await erpClient.query('COMMIT');
-  } catch {
-    await erpClient.query('ROLLBACK').catch(() => {});
-  } finally {
-    erpClient.release();
   }
 
   // 2. Leer compañías y compañeros reales desde iam_organizations + iam_organization_members
@@ -595,11 +750,20 @@ async function syncAndLoadAccountOrgs(sittoAccountId: string, fallbackProfile: I
     legal_name: string;
     tax_id: string | null;
     sector_py: string;
+    organization_size: string | null;
+    timezone_iana: string | null;
+    logo_url: string | null;
+    member_count: number;
     company_role: string;
     team_name: string;
     member_status: string;
   }>(
     `SELECT o.org_id, o.erp_company_id, o.org_slug, o.legal_name, o.tax_id, o.sector_py,
+            o.organization_size, o.timezone_iana, o.logo_url,
+            COALESCE((
+              SELECT COUNT(*)::int FROM iam_organization_members mc
+              WHERE mc.org_id = o.org_id AND mc.status = 'ACTIVE'
+            ), 1) AS member_count,
             m.company_role, m.team_name, m.status AS member_status
      FROM iam_organization_members m
      JOIN iam_organizations o ON o.org_id = m.org_id
@@ -617,6 +781,10 @@ async function syncAndLoadAccountOrgs(sittoAccountId: string, fallbackProfile: I
     legalName: String(r.legal_name),
     taxId: r.tax_id,
     sectorPy: r.sector_py,
+    organizationSize: r.organization_size ?? '1-10',
+    timezoneIana: r.timezone_iana ?? 'America/Asuncion',
+    logoUrl: r.logo_url ?? null,
+    memberCount: Number(r.member_count ?? 1),
     roleInCompany: normalizeCompanyRole(r.company_role),
     teamName: r.team_name,
     memberStatus: 'ACTIVE',
@@ -670,7 +838,7 @@ async function syncAndLoadAccountOrgs(sittoAccountId: string, fallbackProfile: I
   return { companies, teammates };
 }
 
-async function loadAccountProfile(sittoAccountId: string, fallbackRol?: string): Promise<{
+export async function loadAccountProfile(sittoAccountId: string, fallbackRol?: string): Promise<{
   rolOperativo: CompanyRoleDto;
   especialidad: string;
   area: string;
@@ -705,18 +873,32 @@ async function loadAccountProfile(sittoAccountId: string, fallbackRol?: string):
   };
 }
 
+export type DbLoginResult =
+  | {
+      mfaRequired: true;
+      challengeToken: string;
+      challengeExpiresAt: string;
+      accountHint: {
+        sittoAccountId: string;
+        handle: string;
+        fullName: string;
+      };
+    }
+  | {
+      mfaRequired?: false;
+      account: IamAccountDto;
+      companies: IamCompanySummaryDto[];
+      teammates: IamTeammateDto[];
+      sessionToken: string;
+      sessionExpiresAt: string;
+    };
+
 export async function dbLoginWithCredentials(params: {
   identifier: string;
   password: string;
   clientIp: string | null;
   userAgent: string;
-}): Promise<{
-  account: IamAccountDto;
-  companies: IamCompanySummaryDto[];
-  teammates: IamTeammateDto[];
-  sessionToken: string;
-  sessionExpiresAt: string;
-}> {
+}): Promise<DbLoginResult> {
   await ensureIamOrgSchema();
   const ipKey = params.clientIp ?? 'local';
   enforceIpSlidingWindow(`login:${ipKey}`, 40, 60_000);
@@ -769,12 +951,19 @@ export async function dbLoginWithCredentials(params: {
   const acc = accRes.rows[0];
   const accountId = String(acc.sitto_account_id);
 
-  if (acc.status !== 'ACTIVE') {
+  const normalizedStatus = normalizeAccountStatus(acc.status);
+  if (normalizedStatus !== 'ACTIVE') {
     await executeDummyPasswordWork(params.password);
+    const statusMeta = ACCOUNT_STATUS_META[normalizedStatus];
     throw new IamPgServiceError(
-      403,
-      'IAM_ACCOUNT_SUSPENDED',
-      'Esta cuenta Sitto ID no se encuentra activa.'
+      statusMeta.httpStatus,
+      statusMeta.errorCode,
+      acc.status === 'LOCKED' && acc.locked_until && new Date(acc.locked_until).getTime() > Date.now()
+        ? `Cuenta bloqueada temporalmente por seguridad. Intentá en ${Math.max(
+            1,
+            Math.ceil((new Date(acc.locked_until).getTime() - Date.now()) / 60_000)
+          )} min.`
+        : statusMeta.loginMessage
     );
   }
 
@@ -836,6 +1025,38 @@ export async function dbLoginWithCredentials(params: {
     );
   }
 
+  if (Boolean(acc.mfa_enabled)) {
+    const challengeId = generateUuidV7();
+    const challengeToken = randomBase64Url(32);
+    const challengeHash = await sha256Hex(challengeToken);
+    const challengeExpiresAt = new Date(Date.now() + 5 * 60_000).toISOString();
+
+    await iamPool.query(
+      `INSERT INTO iam_mfa_challenges (
+         challenge_id, token_hash_sha256, sitto_account_id, ip_address, user_agent, expires_at
+       ) VALUES ($1, $2, $3, $4::inet, $5, $6)`,
+      [
+        challengeId,
+        challengeHash,
+        accountId,
+        params.clientIp,
+        params.userAgent,
+        challengeExpiresAt,
+      ]
+    );
+
+    return {
+      mfaRequired: true,
+      challengeToken,
+      challengeExpiresAt,
+      accountHint: {
+        sittoAccountId: accountId,
+        handle: String(acc.handle),
+        fullName: String(acc.full_name),
+      },
+    };
+  }
+
   await iamPool.query(
     `UPDATE iam_accounts
      SET failed_login_count = 0,
@@ -880,6 +1101,290 @@ export async function dbLoginWithCredentials(params: {
   };
 }
 
+function buildHandleCandidateFromGoogle(email: string, fullName: string): string {
+  const rawSeed =
+    fullName.trim().length >= 3
+      ? fullName.trim().replace(/\s+/g, '.')
+      : email.split('@')[0] ?? 'usuario';
+  let candidate = normalizeIamHandle(rawSeed)
+    .replace(/[^a-z0-9._]/g, '')
+    .replace(/\.{2,}/g, '.')
+    .replace(/^[._]+|[._]+$/g, '')
+    .slice(0, 22);
+  if (candidate.length < 3) {
+    candidate = `sitto.${candidate || 'user'}`;
+  }
+  const check = validateIamHandle(candidate);
+  return check.ok ? check.normalized : `user.${bytesToHex(randomBytes(3))}`;
+}
+
+export async function dbAuthenticateWithGoogleOAuth(params: {
+  googleSub: string;
+  email: string;
+  emailVerified: boolean;
+  fullName: string;
+  avatarUrl?: string | null;
+  clientIp: string | null;
+  userAgent: string;
+}): Promise<{
+  account: IamAccountDto;
+  companies: IamCompanySummaryDto[];
+  teammates: IamTeammateDto[];
+  sessionToken: string;
+  sessionExpiresAt: string;
+  isNewAccount: boolean;
+}> {
+  await ensureIamOrgSchema();
+  const googleSub = params.googleSub.trim();
+  const cleanEmail = params.email.trim().toLowerCase();
+  if (!googleSub || !cleanEmail.includes('@')) {
+    throw new IamPgServiceError(
+      400,
+      'IAM_GOOGLE_INVALID_PROFILE',
+      'Google no devolvió un identificador o correo válido.'
+    );
+  }
+  if (!params.emailVerified) {
+    throw new IamPgServiceError(
+      403,
+      'IAM_GOOGLE_EMAIL_UNVERIFIED',
+      'Tu cuenta de Google debe tener el correo verificado para iniciar sesión en Sitto.'
+    );
+  }
+
+  const iamPool = getIamPgPool();
+  const cleanName =
+    params.fullName.trim().slice(0, 140) ||
+    cleanEmail.split('@')[0] ||
+    'Usuario Sitto';
+  const cleanAvatar =
+    params.avatarUrl && /^https:\/\//i.test(params.avatarUrl.trim())
+      ? params.avatarUrl.trim().slice(0, 480)
+      : null;
+
+  let accountId: string | null = null;
+  let handle = '';
+  let fullName = cleanName;
+  let primaryEmail = cleanEmail;
+  let mfaEnabled = false;
+  let isNewAccount = false;
+
+  // 1. Buscar identidad federada Google existente
+  const fedRes = await iamPool.query<{
+    sitto_account_id: string;
+    handle: string;
+    full_name: string;
+    primary_email: string;
+    status: string;
+    mfa_enabled: boolean;
+    avatar_url: string | null;
+  }>(
+    `SELECT a.sitto_account_id, a.handle, a.full_name, a.primary_email,
+            a.status, a.mfa_enabled, a.avatar_url
+     FROM iam_federated_identities f
+     JOIN iam_accounts a ON a.sitto_account_id = f.sitto_account_id
+     WHERE f.provider = 'GOOGLE'
+       AND f.provider_subject_id = $1
+     LIMIT 1`,
+    [googleSub]
+  );
+
+  if (fedRes.rows.length > 0) {
+    const row = fedRes.rows[0];
+    if (row.status !== 'ACTIVE') {
+      const meta = ACCOUNT_STATUS_META[normalizeAccountStatus(row.status)];
+      throw new IamPgServiceError(
+        403,
+        'IAM_ACCOUNT_BLOCKED',
+        `Cuenta ${meta?.label ?? row.status}. Contactá soporte Sitto.`
+      );
+    }
+    accountId = String(row.sitto_account_id);
+    handle = String(row.handle);
+    fullName = String(row.full_name);
+    primaryEmail = String(row.primary_email);
+    mfaEnabled = Boolean(row.mfa_enabled);
+
+    await iamPool.query(
+      `UPDATE iam_federated_identities
+       SET provider_email = $2,
+           last_used_at = NOW()
+       WHERE provider = 'GOOGLE' AND provider_subject_id = $1`,
+      [googleSub, cleanEmail]
+    );
+    await iamPool.query(
+      `UPDATE iam_accounts
+       SET last_login_at = NOW(),
+           last_login_ip = $2::inet,
+           avatar_url = COALESCE(avatar_url, $3),
+           updated_at = NOW()
+       WHERE sitto_account_id = $1`,
+      [accountId, params.clientIp, cleanAvatar]
+    );
+    if (cleanAvatar) {
+      await iamPool.query(
+        `UPDATE iam_account_profiles
+         SET avatar_url = COALESCE(avatar_url, $2),
+             updated_at = NOW()
+         WHERE sitto_account_id = $1`,
+        [accountId, cleanAvatar]
+      );
+    }
+  } else {
+    // 2. Buscar cuenta existente por correo verificado para vincularla sin duplicar
+    const emailRes = await iamPool.query<{
+      sitto_account_id: string;
+      handle: string;
+      full_name: string;
+      primary_email: string;
+      status: string;
+      mfa_enabled: boolean;
+    }>(
+      `SELECT sitto_account_id, handle, full_name, primary_email, status, mfa_enabled
+       FROM iam_accounts
+       WHERE LOWER(primary_email) = LOWER($1)
+       LIMIT 1`,
+      [cleanEmail]
+    );
+
+    if (emailRes.rows.length > 0) {
+      const existing = emailRes.rows[0];
+      if (existing.status !== 'ACTIVE') {
+        const meta = ACCOUNT_STATUS_META[normalizeAccountStatus(existing.status)];
+        throw new IamPgServiceError(
+          403,
+          'IAM_ACCOUNT_BLOCKED',
+          `Cuenta ${meta?.label ?? existing.status}. Contactá soporte Sitto.`
+        );
+      }
+      accountId = String(existing.sitto_account_id);
+      handle = String(existing.handle);
+      fullName = String(existing.full_name);
+      primaryEmail = String(existing.primary_email);
+      mfaEnabled = Boolean(existing.mfa_enabled);
+
+      await iamPool.query(
+        `INSERT INTO iam_federated_identities (
+           sitto_account_id, provider, provider_subject_id, provider_email,
+           email_verified_at_link, last_used_at
+         ) VALUES ($1, 'GOOGLE', $2, $3, TRUE, NOW())
+         ON CONFLICT (provider, provider_subject_id) DO NOTHING`,
+        [accountId, googleSub, cleanEmail]
+      );
+      await iamPool.query(
+        `UPDATE iam_accounts
+         SET is_email_verified = TRUE,
+             email_verified_at = COALESCE(email_verified_at, NOW()),
+             avatar_url = COALESCE(avatar_url, $2),
+             last_login_at = NOW(),
+             last_login_ip = $3::inet,
+             updated_at = NOW()
+         WHERE sitto_account_id = $1`,
+        [accountId, cleanAvatar, params.clientIp]
+      );
+    } else {
+      // 3. Registrar nueva cuenta Sitto ID (FREE -> solo Sitto Workspaces habilitado)
+      isNewAccount = true;
+      accountId = generateUuidV7();
+      const baseHandle = buildHandleCandidateFromGoogle(cleanEmail, cleanName);
+      let finalHandle = baseHandle;
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        const dup = await iamPool.query(
+          `SELECT 1 FROM iam_accounts WHERE LOWER(handle) = LOWER($1) LIMIT 1`,
+          [finalHandle]
+        );
+        if (dup.rowCount === 0) break;
+        const suffix = bytesToHex(randomBytes(2));
+        finalHandle = `${baseHandle.slice(0, 22)}${suffix}`;
+      }
+      handle = finalHandle;
+
+      const iamClient = await iamPool.connect();
+      try {
+        await iamClient.query('BEGIN');
+        await iamClient.query(
+          `INSERT INTO iam_accounts (
+             sitto_account_id, handle, full_name, primary_email,
+             is_email_verified, email_verified_at, password_hash,
+             avatar_url, locale, timezone_iana, mfa_enabled, status
+           ) VALUES (
+             $1, $2, $3, $4,
+             TRUE, NOW(), NULL,
+             $5, 'es-PY', 'America/Asuncion', FALSE, 'ACTIVE'
+           )`,
+          [accountId, handle, cleanName, cleanEmail, cleanAvatar]
+        );
+
+        await iamClient.query(
+          `INSERT INTO iam_account_profiles (
+             sitto_account_id, rol_operativo, especialidad, area,
+             equipo_nombre, zona_preferida, horario_habitual, avatar_url, updated_at
+           ) VALUES ($1, 'COLABORADOR', 'Integrante operativo', 'Operaciones', 'Equipo Principal', 'OFICINA_PROPIA', '08:00 a 17:00', $2, NOW())`,
+          [accountId, cleanAvatar]
+        );
+
+        await iamClient.query(
+          `INSERT INTO iam_account_subscriptions (
+             account_sub_id, sitto_account_id, plan_code, status,
+             erp_access_enabled, workspaces_access_enabled, activation_channel, notes
+           ) VALUES ($1, $2, 'FREE', 'ACTIVE', FALSE, TRUE, 'SELF_FREE', 'Cuenta creada vía Google OAuth2 (Workspaces FREE)')
+           ON CONFLICT (sitto_account_id) DO NOTHING`,
+          [generateUuidV7(), accountId]
+        );
+
+        await iamClient.query(
+          `INSERT INTO iam_federated_identities (
+             sitto_account_id, provider, provider_subject_id, provider_email,
+             email_verified_at_link, last_used_at
+           ) VALUES ($1, 'GOOGLE', $2, $3, TRUE, NOW())`,
+          [accountId, googleSub, cleanEmail]
+        );
+
+        await iamClient.query('COMMIT');
+      } catch (err) {
+        await iamClient.query('ROLLBACK').catch(() => {});
+        throw err;
+      } finally {
+        iamClient.release();
+      }
+    }
+  }
+
+  await writeSecurityAuditLog({
+    sittoAccountId: accountId,
+    eventType: isNewAccount ? 'OAUTH_GOOGLE_REGISTER' : 'OAUTH_GOOGLE_LOGIN',
+    clientIp: params.clientIp,
+    userAgent: params.userAgent,
+    metadata: { email: primaryEmail, provider: 'GOOGLE' },
+  });
+
+  const profile = await loadAccountProfile(accountId);
+  const accountDto: IamAccountDto = {
+    sittoAccountId: accountId,
+    handle,
+    fullName,
+    email: primaryEmail,
+    ...profile,
+    mfaEnabled,
+    lastLoginAt: new Date().toISOString(),
+  };
+
+  const { companies, teammates } = await syncAndLoadAccountOrgs(accountId, accountDto);
+  const primaryRole = companies[0]?.roleInCompany ?? profile.rolOperativo;
+  accountDto.rolOperativo = primaryRole;
+
+  const session = await issueDbSession(accountId, params.clientIp, params.userAgent);
+
+  return {
+    account: accountDto,
+    companies,
+    teammates,
+    sessionToken: session.sessionToken,
+    sessionExpiresAt: session.expiresAt,
+    isNewAccount,
+  };
+}
+
 async function provisionErpCompanyInDb(params: {
   companyCode: string;
   legalName: string;
@@ -888,10 +1393,14 @@ async function provisionErpCompanyInDb(params: {
   adminHandle: string;
   adminFullName: string;
   adminEmail: string;
-}): Promise<number> {
+}): Promise<number | null> {
+  if (!isErpDbSyncAvailable()) {
+    return null;
+  }
   const erpPool = getErpGatePgPool();
-  const client = await erpPool.connect();
+  let client: PoolClient | null = null;
   try {
+    client = await erpPool.connect();
     await client.query('BEGIN');
     const cRes = await client.query<{ company_id: number }>(
       `INSERT INTO adm_companies (company_code, legal_name, tax_id, base_currency, system_currency, status)
@@ -943,10 +1452,19 @@ async function provisionErpCompanyInDb(params: {
     await client.query('COMMIT');
     return companyId;
   } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
+    if (client) {
+      await client.query('ROLLBACK').catch(() => {});
+    }
+    const pgCode =
+      err && typeof err === 'object' && 'code' in err
+        ? String((err as { code?: unknown }).code ?? '')
+        : '';
+    if (pgCode === '42P01' || pgCode === '3D000' || pgCode === 'ECONNREFUSED') {
+      return null;
+    }
     throw err;
   } finally {
-    client.release();
+    client?.release();
   }
 }
 
@@ -959,10 +1477,11 @@ async function syncErpUserForOrgMember(params: {
   companyRole: CompanyRoleDto;
   isActive: boolean;
 }): Promise<void> {
-  if (!params.erpCompanyId) return;
+  if (!params.erpCompanyId || !isErpDbSyncAvailable()) return;
   const erpPool = getErpGatePgPool();
-  const client = await erpPool.connect();
+  let client: PoolClient | null = null;
   try {
+    client = await erpPool.connect();
     await client.query('BEGIN');
     await client.query(`SELECT set_config('app.current_company_id', $1, true)`, [
       String(params.erpCompanyId),
@@ -993,9 +1512,11 @@ async function syncErpUserForOrgMember(params: {
     );
     await client.query('COMMIT');
   } catch {
-    await client.query('ROLLBACK').catch(() => {});
+    if (client) {
+      await client.query('ROLLBACK').catch(() => {});
+    }
   } finally {
-    client.release();
+    client?.release();
   }
 }
 
@@ -1330,6 +1851,7 @@ export async function resolveDbSessionFromRequest(req: NextRequest): Promise<{
   account: IamAccountDto;
   companies: IamCompanySummaryDto[];
   teammates: IamTeammateDto[];
+  currentSessionId: string;
   activeSessionsCount: number;
   recentSecurityEvents: Array<{
     eventId: string;
@@ -1354,6 +1876,7 @@ export async function resolveDbSessionFromRequest(req: NextRequest): Promise<{
   const tokenHash = await sha256Hex(rawToken);
   const iamPool = getIamPgPool();
   const sessRes = await iamPool.query<{
+    session_id: string;
     sitto_account_id: string;
     handle: string;
     full_name: string;
@@ -1362,7 +1885,7 @@ export async function resolveDbSessionFromRequest(req: NextRequest): Promise<{
     mfa_enabled: boolean;
     last_login_at: Date | null;
   }>(
-    `SELECT a.sitto_account_id, a.handle, a.full_name, a.primary_email,
+    `SELECT s.session_id, a.sitto_account_id, a.handle, a.full_name, a.primary_email,
             a.status, a.mfa_enabled, a.last_login_at
      FROM iam_sessions s
      JOIN iam_accounts a ON a.sitto_account_id = s.sitto_account_id
@@ -1383,6 +1906,7 @@ export async function resolveDbSessionFromRequest(req: NextRequest): Promise<{
   }
 
   const row = sessRes.rows[0];
+  const currentSessionId = String(row.session_id);
   const accountId = String(row.sitto_account_id);
   const profile = await loadAccountProfile(accountId);
   const accountDto: IamAccountDto = {
@@ -1426,6 +1950,7 @@ export async function resolveDbSessionFromRequest(req: NextRequest): Promise<{
     account: accountDto,
     companies,
     teammates,
+    currentSessionId,
     activeSessionsCount: Number(cntRes.rows[0]?.cnt ?? 1),
     recentSecurityEvents: auditRes.rows.map((e) => ({
       eventId: String(e.event_id),
@@ -1540,7 +2065,7 @@ export async function createDbOrganization(params: {
 
   return {
     orgId,
-    companyId: erpCompanyId,
+    companyId: erpCompanyId ?? undefined,
     companyCode: finalSlug,
     legalName,
     taxId: params.taxId?.trim() || null,
@@ -2496,6 +3021,623 @@ export async function getPublicProfileByHandle(
     zonaPreferida: privacy.showZoneInProjects ? normalizeZona(r.zona_preferida) : null,
     horarioHabitual: privacy.showScheduleInProjects ? r.horario_habitual ?? '08:00 a 17:00' : null,
   };
+}
+
+// ----------------------------------------------------------------------------
+// ARQUITECTURA DE CUENTA & WORKSPACES ESTILO PLANE (CONTEXTO, INVITES, SESIONES)
+// ----------------------------------------------------------------------------
+
+export interface IamPendingOrgInviteDto {
+  inviteId: string;
+  orgId: string;
+  orgSlug: string;
+  orgName: string;
+  presetRole: CompanyRoleDto;
+  teamName: string;
+  tokenHint: string;
+  invitedByHandle: string | null;
+  invitedByName: string | null;
+  expiresAt: string;
+  createdAt: string;
+}
+
+export interface IamActiveSessionDto {
+  sessionId: string;
+  ipAddress: string | null;
+  userAgent: string | null;
+  isCurrent: boolean;
+  expiresAt: string;
+  createdAt: string;
+}
+
+export interface IamAccountWorkspaceContextDto {
+  account: IamAccountDto;
+  activeOrgId: string | null;
+  preferences: Record<string, unknown>;
+  workspaces: IamCompanySummaryDto[];
+  pendingInvitesCount: number;
+  activeSessionsCount: number;
+}
+
+const VALID_UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function getAccountWorkspaceContext(params: {
+  sittoAccountId: string;
+  currentSessionId?: string;
+}): Promise<IamAccountWorkspaceContextDto> {
+  await ensureIamOrgSchema();
+  const iamPool = getIamPgPool();
+
+  const accRes = await iamPool.query<{
+    sitto_account_id: string;
+    handle: string;
+    full_name: string;
+    primary_email: string;
+    mfa_enabled: boolean;
+    last_login_at: Date | null;
+    active_org_id: string | null;
+    account_preferences_json: Record<string, unknown> | null;
+  }>(
+    `SELECT a.sitto_account_id, a.handle, a.full_name, a.primary_email,
+            a.mfa_enabled, a.last_login_at,
+            p.active_org_id, p.account_preferences_json
+     FROM iam_accounts a
+     LEFT JOIN iam_account_profiles p ON p.sitto_account_id = a.sitto_account_id
+     WHERE a.sitto_account_id = $1 AND a.status = 'ACTIVE'
+     LIMIT 1`,
+    [params.sittoAccountId]
+  );
+
+  if (accRes.rows.length === 0) {
+    throw new IamPgServiceError(404, 'IAM_ACCOUNT_NOT_FOUND', 'Cuenta Sitto ID no encontrada.');
+  }
+
+  const accRow = accRes.rows[0];
+  const profile = await loadAccountProfile(params.sittoAccountId);
+  const accountDto: IamAccountDto = {
+    sittoAccountId: String(accRow.sitto_account_id),
+    handle: String(accRow.handle),
+    fullName: String(accRow.full_name),
+    email: String(accRow.primary_email),
+    ...profile,
+    mfaEnabled: Boolean(accRow.mfa_enabled),
+    lastLoginAt: accRow.last_login_at ? new Date(accRow.last_login_at).toISOString() : null,
+  };
+
+  const { companies } = await syncAndLoadAccountOrgs(params.sittoAccountId, accountDto);
+  const storedActiveOrgId = accRow.active_org_id ? String(accRow.active_org_id) : null;
+  const prefScope =
+    accRow.account_preferences_json &&
+    typeof accRow.account_preferences_json.workspaceScope === 'string'
+      ? accRow.account_preferences_json.workspaceScope
+      : null;
+  const activeOrgId =
+    prefScope === 'ALL' || prefScope === 'PERSONAL'
+      ? null
+      : storedActiveOrgId && companies.some((c) => c.orgId === storedActiveOrgId)
+        ? storedActiveOrgId
+        : companies[0]?.orgId ?? null;
+
+  const [invCntRes, sessCntRes] = await Promise.all([
+    iamPool.query<{ cnt: number }>(
+      `SELECT COUNT(*)::int AS cnt
+       FROM iam_organization_invites i
+       JOIN iam_organizations o ON o.org_id = i.org_id AND o.status = 'ACTIVE'
+       WHERE i.status = 'PENDING'
+         AND i.expires_at > NOW()
+         AND i.current_uses < i.max_uses
+         AND (
+           LOWER(COALESCE(i.target_email, '')) = LOWER($1)
+           OR LOWER(COALESCE(i.target_handle, '')) = LOWER($2)
+         )`,
+      [String(accRow.primary_email), String(accRow.handle)]
+    ),
+    iamPool.query<{ cnt: number }>(
+      `SELECT COUNT(*)::int AS cnt
+       FROM iam_sessions
+       WHERE sitto_account_id = $1 AND revoked_at IS NULL AND expires_at > NOW()`,
+      [params.sittoAccountId]
+    ),
+  ]);
+
+  return {
+    account: accountDto,
+    activeOrgId,
+    preferences:
+      accRow.account_preferences_json && typeof accRow.account_preferences_json === 'object'
+        ? accRow.account_preferences_json
+        : {},
+    workspaces: companies,
+    pendingInvitesCount: Number(invCntRes.rows[0]?.cnt ?? 0),
+    activeSessionsCount: Number(sessCntRes.rows[0]?.cnt ?? 1),
+  };
+}
+
+export async function updateAccountWorkspaceContext(params: {
+  sittoAccountId: string;
+  activeOrgId?: string | null;
+  preferences?: Record<string, unknown>;
+}): Promise<IamAccountWorkspaceContextDto> {
+  await ensureIamOrgSchema();
+  const iamPool = getIamPgPool();
+
+  let cleanActiveOrgId: string | null | undefined = params.activeOrgId;
+  if (cleanActiveOrgId !== undefined && cleanActiveOrgId !== null) {
+    if (!VALID_UUID_RE.test(cleanActiveOrgId)) {
+      throw new IamPgServiceError(400, 'IAM_INVALID_ORG_ID', 'ID de organización inválido.');
+    }
+    const memRes = await iamPool.query(
+      `SELECT 1 FROM iam_organization_members
+       WHERE org_id = $1 AND sitto_account_id = $2 AND status = 'ACTIVE'
+       LIMIT 1`,
+      [cleanActiveOrgId, params.sittoAccountId]
+    );
+    if (memRes.rows.length === 0) {
+      throw new IamPgServiceError(
+        403,
+        'IAM_NOT_ORG_MEMBER',
+        'No pertenecés a la organización seleccionada.'
+      );
+    }
+  }
+
+  await iamPool.query(
+    `INSERT INTO iam_account_profiles (sitto_account_id, active_org_id, account_preferences_json, updated_at)
+     VALUES ($1, $2, COALESCE($3::jsonb, '{}'::jsonb), NOW())
+     ON CONFLICT (sitto_account_id) DO UPDATE
+     SET active_org_id = CASE WHEN $4::boolean THEN $2 ELSE iam_account_profiles.active_org_id END,
+         account_preferences_json = CASE
+           WHEN $3::jsonb IS NOT NULL THEN COALESCE(iam_account_profiles.account_preferences_json, '{}'::jsonb) || $3::jsonb
+           ELSE iam_account_profiles.account_preferences_json
+         END,
+         updated_at = NOW()`,
+    [
+      params.sittoAccountId,
+      cleanActiveOrgId ?? null,
+      params.preferences ? JSON.stringify(params.preferences) : null,
+      params.activeOrgId !== undefined,
+    ]
+  );
+
+  return getAccountWorkspaceContext({ sittoAccountId: params.sittoAccountId });
+}
+
+export async function updateDbOrganization(params: {
+  actorAccountId: string;
+  orgId: string;
+  legalName?: string;
+  orgSlug?: string;
+  organizationSize?: string;
+  timezoneIana?: string;
+  sectorPy?: string;
+  taxId?: string | null;
+  logoUrl?: string | null;
+  clientIp: string | null;
+}): Promise<IamCompanySummaryDto> {
+  await ensureIamOrgSchema();
+  if (!VALID_UUID_RE.test(params.orgId ?? '')) {
+    throw new IamPgServiceError(400, 'IAM_INVALID_ORG_ID', 'ID de organización inválido.');
+  }
+
+  const iamPool = getIamPgPool();
+  const memRes = await iamPool.query<{
+    company_role: string;
+    team_name: string;
+    org_slug: string;
+    legal_name: string;
+    organization_size: string | null;
+    timezone_iana: string | null;
+    sector_py: string;
+    tax_id: string | null;
+    logo_url: string | null;
+    erp_company_id: number | null;
+  }>(
+    `SELECT m.company_role, m.team_name, o.org_slug, o.legal_name,
+            o.organization_size, o.timezone_iana, o.sector_py, o.tax_id,
+            o.logo_url, o.erp_company_id
+     FROM iam_organization_members m
+     JOIN iam_organizations o ON o.org_id = m.org_id
+     WHERE m.org_id = $1 AND m.sitto_account_id = $2 AND m.status = 'ACTIVE' AND o.status = 'ACTIVE'
+     LIMIT 1`,
+    [params.orgId, params.actorAccountId]
+  );
+
+  if (memRes.rows.length === 0) {
+    throw new IamPgServiceError(404, 'IAM_ORG_NOT_FOUND', 'Organización no encontrada.');
+  }
+  const current = memRes.rows[0];
+  const callerRole = normalizeCompanyRole(current.company_role);
+  if (callerRole !== 'ADMIN_CORP' && callerRole !== 'LIDER_EQUIPO') {
+    throw new IamPgServiceError(
+      403,
+      'IAM_FORBIDDEN_ORG_UPDATE',
+      'Solo administradores o líderes pueden modificar los ajustes de la organización.'
+    );
+  }
+
+  const nextLegalName = params.legalName?.trim() || current.legal_name;
+  const nextSlug = params.orgSlug?.trim() ? slugifyOrgCode(params.orgSlug) : current.org_slug;
+  const nextSize = params.organizationSize?.trim() || current.organization_size || '1-10';
+  const nextTz = params.timezoneIana?.trim() || current.timezone_iana || 'America/Asuncion';
+  const nextSector = params.sectorPy?.trim() || current.sector_py;
+  const nextTaxId = params.taxId !== undefined ? params.taxId?.trim() || null : current.tax_id;
+  const nextLogo =
+    params.logoUrl !== undefined ? sanitizeAvatarUrl(params.logoUrl) : current.logo_url;
+
+  const updRes = await iamPool.query<{
+    org_id: string;
+    org_slug: string;
+    legal_name: string;
+    tax_id: string | null;
+    sector_py: string;
+    organization_size: string;
+    timezone_iana: string;
+    logo_url: string | null;
+    erp_company_id: number | null;
+  }>(
+    `UPDATE iam_organizations
+     SET legal_name = $2,
+         org_slug = $3,
+         organization_size = $4,
+         timezone_iana = $5,
+         sector_py = $6,
+         tax_id = $7,
+         logo_url = $8,
+         updated_at = NOW()
+     WHERE org_id = $1
+     RETURNING org_id, org_slug, legal_name, tax_id, sector_py,
+               organization_size, timezone_iana, logo_url, erp_company_id`,
+    [params.orgId, nextLegalName, nextSlug, nextSize, nextTz, nextSector, nextTaxId, nextLogo]
+  );
+
+  await iamPool.query(
+    `INSERT INTO iam_org_audit_log (org_id, actor_account_id, action, details_json, ip_address)
+     VALUES ($1, $2, 'ORGANIZATION_UPDATED', $3::jsonb, $4::inet)`,
+    [
+      params.orgId,
+      params.actorAccountId,
+      JSON.stringify({ legalName: nextLegalName, organizationSize: nextSize, timezoneIana: nextTz }),
+      params.clientIp,
+    ]
+  );
+
+  const row = updRes.rows[0];
+  return {
+    orgId: String(row.org_id),
+    companyId: row.erp_company_id != null ? Number(row.erp_company_id) : undefined,
+    companyCode: String(row.org_slug),
+    legalName: String(row.legal_name),
+    taxId: row.tax_id,
+    sectorPy: row.sector_py,
+    organizationSize: row.organization_size,
+    timezoneIana: row.timezone_iana,
+    logoUrl: row.logo_url,
+    roleInCompany: callerRole,
+    teamName: current.team_name,
+    memberStatus: 'ACTIVE',
+  };
+}
+
+export async function listMyPendingOrgInvites(params: {
+  sittoAccountId: string;
+}): Promise<IamPendingOrgInviteDto[]> {
+  await ensureIamOrgSchema();
+  const iamPool = getIamPgPool();
+  const accRes = await iamPool.query<{ primary_email: string; handle: string }>(
+    `SELECT primary_email, handle FROM iam_accounts WHERE sitto_account_id = $1 LIMIT 1`,
+    [params.sittoAccountId]
+  );
+  if (accRes.rows.length === 0) return [];
+  const { primary_email, handle } = accRes.rows[0];
+
+  const res = await iamPool.query<{
+    invite_id: string;
+    org_id: string;
+    org_slug: string;
+    legal_name: string;
+    preset_role: string;
+    team_name: string;
+    token_hint: string;
+    invited_by_handle: string | null;
+    invited_by_name: string | null;
+    expires_at: Date;
+    created_at: Date;
+  }>(
+    `SELECT i.invite_id, i.org_id, o.org_slug, o.legal_name, i.preset_role,
+            i.team_name, i.token_hint, a.handle AS invited_by_handle,
+            a.full_name AS invited_by_name, i.expires_at, i.created_at
+     FROM iam_organization_invites i
+     JOIN iam_organizations o ON o.org_id = i.org_id AND o.status = 'ACTIVE'
+     LEFT JOIN iam_accounts a ON a.sitto_account_id = i.created_by
+     WHERE i.status = 'PENDING'
+       AND i.expires_at > NOW()
+       AND i.current_uses < i.max_uses
+       AND (
+         LOWER(COALESCE(i.target_email, '')) = LOWER($1)
+         OR LOWER(COALESCE(i.target_handle, '')) = LOWER($2)
+       )
+     ORDER BY i.created_at DESC
+     LIMIT 50`,
+    [primary_email, handle]
+  );
+
+  return res.rows.map((r) => ({
+    inviteId: String(r.invite_id),
+    orgId: String(r.org_id),
+    orgSlug: String(r.org_slug),
+    orgName: String(r.legal_name),
+    presetRole: normalizeCompanyRole(r.preset_role),
+    teamName: String(r.team_name),
+    tokenHint: String(r.token_hint),
+    invitedByHandle: r.invited_by_handle,
+    invitedByName: r.invited_by_name,
+    expiresAt: new Date(r.expires_at).toISOString(),
+    createdAt: new Date(r.created_at).toISOString(),
+  }));
+}
+
+export async function respondToOrgInvite(params: {
+  sittoAccountId: string;
+  inviteId: string;
+  decision: 'ACCEPT' | 'DECLINE';
+  clientIp: string | null;
+}): Promise<{ status: 'ACCEPTED' | 'DECLINED'; orgId: string; orgName: string }> {
+  await ensureIamOrgSchema();
+  if (!VALID_UUID_RE.test(params.inviteId ?? '')) {
+    throw new IamPgServiceError(400, 'IAM_INVALID_INVITE_ID', 'ID de invitación inválido.');
+  }
+  const iamPool = getIamPgPool();
+  const accRes = await iamPool.query<{
+    handle: string;
+    full_name: string;
+    primary_email: string;
+  }>(
+    `SELECT handle, full_name, primary_email FROM iam_accounts WHERE sitto_account_id = $1 LIMIT 1`,
+    [params.sittoAccountId]
+  );
+  if (accRes.rows.length === 0) {
+    throw new IamPgServiceError(404, 'IAM_ACCOUNT_NOT_FOUND', 'Cuenta no encontrada.');
+  }
+  const acc = accRes.rows[0];
+
+  const invRes = await iamPool.query<{
+    invite_id: string;
+    org_id: string;
+    legal_name: string;
+    erp_company_id: number | null;
+    preset_role: string;
+    team_name: string;
+    target_email: string | null;
+    target_handle: string | null;
+    max_uses: number;
+    current_uses: number;
+    status: string;
+    expires_at: Date;
+  }>(
+    `SELECT i.invite_id, i.org_id, o.legal_name, o.erp_company_id, i.preset_role,
+            i.team_name, i.target_email, i.target_handle, i.max_uses, i.current_uses,
+            i.status, i.expires_at
+     FROM iam_organization_invites i
+     JOIN iam_organizations o ON o.org_id = i.org_id AND o.status = 'ACTIVE'
+     WHERE i.invite_id = $1
+     LIMIT 1`,
+    [params.inviteId]
+  );
+  if (invRes.rows.length === 0) {
+    throw new IamPgServiceError(404, 'IAM_INVITE_NOT_FOUND', 'Invitación no encontrada.');
+  }
+  const inv = invRes.rows[0];
+  if (inv.status !== 'PENDING' || new Date(inv.expires_at).getTime() <= Date.now()) {
+    throw new IamPgServiceError(409, 'IAM_INVITE_EXPIRED', 'La invitación ya no está disponible.');
+  }
+  const targetMatch =
+    (inv.target_email && inv.target_email.toLowerCase() === acc.primary_email.toLowerCase()) ||
+    (inv.target_handle && inv.target_handle.toLowerCase() === acc.handle.toLowerCase());
+  if (!targetMatch) {
+    throw new IamPgServiceError(403, 'IAM_INVITE_FORBIDDEN', 'Esta invitación no corresponde a tu cuenta.');
+  }
+
+  if (params.decision === 'DECLINE') {
+    await iamPool.query(`UPDATE iam_organization_invites SET status = 'DECLINED' WHERE invite_id = $1`, [
+      inv.invite_id,
+    ]);
+    return { status: 'DECLINED', orgId: String(inv.org_id), orgName: String(inv.legal_name) };
+  }
+
+  const nextUses = Number(inv.current_uses) + 1;
+  const nextStatus = nextUses >= Number(inv.max_uses) ? 'REDEEMED' : 'PENDING';
+  const role = normalizeCompanyRole(inv.preset_role);
+
+  await iamPool.query(
+    `INSERT INTO iam_organization_members (org_id, sitto_account_id, company_role, team_name, status)
+     VALUES ($1, $2, $3, $4, 'ACTIVE')
+     ON CONFLICT (org_id, sitto_account_id) DO UPDATE
+     SET company_role = EXCLUDED.company_role,
+         team_name = EXCLUDED.team_name,
+         status = 'ACTIVE',
+         updated_at = NOW()`,
+    [inv.org_id, params.sittoAccountId, role, inv.team_name]
+  );
+
+  await iamPool.query(
+    `UPDATE iam_organization_invites SET current_uses = $2, status = $3 WHERE invite_id = $1`,
+    [inv.invite_id, nextUses, nextStatus]
+  );
+
+  await syncErpUserForOrgMember({
+    erpCompanyId: inv.erp_company_id,
+    sittoAccountId: params.sittoAccountId,
+    handle: acc.handle,
+    fullName: acc.full_name,
+    email: acc.primary_email,
+    companyRole: role,
+    isActive: true,
+  });
+
+  await iamPool.query(
+    `INSERT INTO iam_org_audit_log (org_id, actor_account_id, target_account_id, action, details_json, ip_address)
+     VALUES ($1, $2, $2, 'INVITE_ACCEPTED', $3::jsonb, $4::inet)`,
+    [inv.org_id, params.sittoAccountId, JSON.stringify({ role }), params.clientIp]
+  );
+
+  return { status: 'ACCEPTED', orgId: String(inv.org_id), orgName: String(inv.legal_name) };
+}
+
+export async function redeemOrgInviteByToken(params: {
+  sittoAccountId: string;
+  rawToken: string;
+  clientIp: string | null;
+}): Promise<{ orgId: string; orgName: string; role: CompanyRoleDto }> {
+  await ensureIamOrgSchema();
+  const cleanTok = (params.rawToken ?? '').trim();
+  if (!cleanTok) {
+    throw new IamPgServiceError(400, 'IAM_INVALID_INVITE_TOKEN', 'Ingresá un código de invitación válido.');
+  }
+  const tokHash = await sha256Hex(cleanTok.toUpperCase());
+  const iamPool = getIamPgPool();
+
+  const invRes = await iamPool.query<{
+    invite_id: string;
+    org_id: string;
+    legal_name: string;
+    erp_company_id: number | null;
+    preset_role: string;
+    team_name: string;
+    max_uses: number;
+    current_uses: number;
+    status: string;
+    expires_at: Date;
+  }>(
+    `SELECT i.invite_id, i.org_id, o.legal_name, o.erp_company_id, i.preset_role,
+            i.team_name, i.max_uses, i.current_uses, i.status, i.expires_at
+     FROM iam_organization_invites i
+     JOIN iam_organizations o ON o.org_id = i.org_id AND o.status = 'ACTIVE'
+     WHERE i.token_hash_sha256 = $1
+     LIMIT 1`,
+    [tokHash]
+  );
+  if (invRes.rows.length === 0) {
+    throw new IamPgServiceError(404, 'IAM_INVITE_NOT_FOUND', 'Código de invitación no encontrado.');
+  }
+  const inv = invRes.rows[0];
+  if (
+    inv.status !== 'PENDING' ||
+    new Date(inv.expires_at).getTime() <= Date.now() ||
+    inv.current_uses >= inv.max_uses
+  ) {
+    throw new IamPgServiceError(409, 'IAM_INVITE_EXPIRED', 'El código de invitación expiró o alcanzó su límite.');
+  }
+
+  const accRes = await iamPool.query<{ handle: string; full_name: string; primary_email: string }>(
+    `SELECT handle, full_name, primary_email FROM iam_accounts WHERE sitto_account_id = $1 LIMIT 1`,
+    [params.sittoAccountId]
+  );
+  if (accRes.rows.length === 0) {
+    throw new IamPgServiceError(404, 'IAM_ACCOUNT_NOT_FOUND', 'Cuenta no encontrada.');
+  }
+  const acc = accRes.rows[0];
+  const role = normalizeCompanyRole(inv.preset_role);
+  const nextUses = Number(inv.current_uses) + 1;
+  const nextStatus = nextUses >= Number(inv.max_uses) ? 'REDEEMED' : 'PENDING';
+
+  await iamPool.query(
+    `INSERT INTO iam_organization_members (org_id, sitto_account_id, company_role, team_name, status)
+     VALUES ($1, $2, $3, $4, 'ACTIVE')
+     ON CONFLICT (org_id, sitto_account_id) DO UPDATE
+     SET company_role = EXCLUDED.company_role,
+         team_name = EXCLUDED.team_name,
+         status = 'ACTIVE',
+         updated_at = NOW()`,
+    [inv.org_id, params.sittoAccountId, role, inv.team_name]
+  );
+
+  await iamPool.query(
+    `UPDATE iam_organization_invites SET current_uses = $2, status = $3 WHERE invite_id = $1`,
+    [inv.invite_id, nextUses, nextStatus]
+  );
+
+  await syncErpUserForOrgMember({
+    erpCompanyId: inv.erp_company_id,
+    sittoAccountId: params.sittoAccountId,
+    handle: acc.handle,
+    fullName: acc.full_name,
+    email: acc.primary_email,
+    companyRole: role,
+    isActive: true,
+  });
+
+  await iamPool.query(
+    `INSERT INTO iam_org_audit_log (org_id, actor_account_id, target_account_id, action, details_json, ip_address)
+     VALUES ($1, $2, $2, 'INVITE_REDEEMED_BY_TOKEN', $3::jsonb, $4::inet)`,
+    [inv.org_id, params.sittoAccountId, JSON.stringify({ role }), params.clientIp]
+  );
+
+  return { orgId: String(inv.org_id), orgName: String(inv.legal_name), role };
+}
+
+export async function listMyActiveSessions(params: {
+  sittoAccountId: string;
+  currentSessionId?: string;
+}): Promise<IamActiveSessionDto[]> {
+  await ensureIamOrgSchema();
+  const res = await getIamPgPool().query<{
+    session_id: string;
+    ip_address: string | null;
+    user_agent: string | null;
+    expires_at: Date;
+    created_at: Date;
+  }>(
+    `SELECT session_id, ip_address::text, user_agent, expires_at, created_at
+     FROM iam_sessions
+     WHERE sitto_account_id = $1 AND revoked_at IS NULL AND expires_at > NOW()
+     ORDER BY created_at DESC
+     LIMIT 30`,
+    [params.sittoAccountId]
+  );
+
+  return res.rows.map((r) => ({
+    sessionId: String(r.session_id),
+    ipAddress: r.ip_address ? String(r.ip_address) : null,
+    userAgent: r.user_agent ?? null,
+    isCurrent: Boolean(params.currentSessionId && String(r.session_id) === params.currentSessionId),
+    expiresAt: new Date(r.expires_at).toISOString(),
+    createdAt: new Date(r.created_at).toISOString(),
+  }));
+}
+
+export async function revokeMySessions(params: {
+  sittoAccountId: string;
+  currentSessionId?: string;
+  sessionId?: string;
+  revokeOthers?: boolean;
+}): Promise<{ revokedCount: number }> {
+  await ensureIamOrgSchema();
+  const iamPool = getIamPgPool();
+  if (params.revokeOthers) {
+    const res = params.currentSessionId
+      ? await iamPool.query(
+          `UPDATE iam_sessions SET revoked_at = NOW()
+           WHERE sitto_account_id = $1 AND session_id <> $2 AND revoked_at IS NULL`,
+          [params.sittoAccountId, params.currentSessionId]
+        )
+      : await iamPool.query(
+          `UPDATE iam_sessions SET revoked_at = NOW()
+           WHERE sitto_account_id = $1 AND revoked_at IS NULL`,
+          [params.sittoAccountId]
+        );
+    return { revokedCount: res.rowCount ?? 0 };
+  }
+
+  if (!VALID_UUID_RE.test(params.sessionId ?? '')) {
+    throw new IamPgServiceError(400, 'IAM_INVALID_SESSION_ID', 'ID de sesión inválido.');
+  }
+  const res = await iamPool.query(
+    `UPDATE iam_sessions SET revoked_at = NOW()
+     WHERE session_id = $1 AND sitto_account_id = $2 AND revoked_at IS NULL`,
+    [params.sessionId, params.sittoAccountId]
+  );
+  return { revokedCount: res.rowCount ?? 0 };
 }
 
 export function iamPgErrorResponse(err: unknown) {

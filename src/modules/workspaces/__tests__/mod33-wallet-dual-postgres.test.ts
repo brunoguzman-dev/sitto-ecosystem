@@ -286,8 +286,8 @@ describe('Módulo 3.3 — Sitto Wallet Dual (Personal + Corporativa + Proyecto),
       );
       expect(selfApproveRes.status).toBe(403);
 
-      // Rechazo sin motivo -> 422; rechazo con motivo por ADMIN_CORP -> 200
-      const rejectNoNote = await walletTopupPatch(
+      // SEC-06: ADMIN_CORP externo SIN privilegio de operador de plataforma NO puede aprobar/rechazar wallet USER -> 403
+      const corpAdminDeniedOnUserTopup = await walletTopupPatch(
         new NextRequest(
           `http://localhost:3000/api/v1/workspaces/wallet/topups/${memberTopupId}`,
           {
@@ -296,31 +296,58 @@ describe('Módulo 3.3 — Sitto Wallet Dual (Personal + Corporativa + Proyecto),
               'content-type': 'application/json',
               authorization: `Bearer ${adminUser.token}`,
             },
-            body: JSON.stringify({ action: 'REJECT', reviewNote: '' }),
+            body: JSON.stringify({ action: 'APPROVE' }),
           }
         ),
         { params: { topupId: memberTopupId } }
       );
-      expect(rejectNoNote.status).toBe(422);
+      expect(corpAdminDeniedOnUserTopup.status).toBe(403);
 
-      const rejectOk = await walletTopupPatch(
-        new NextRequest(
-          `http://localhost:3000/api/v1/workspaces/wallet/topups/${memberTopupId}`,
-          {
-            method: 'PATCH',
-            headers: {
-              'content-type': 'application/json',
-              authorization: `Bearer ${adminUser.token}`,
-            },
-            body: JSON.stringify({
-              action: 'REJECT',
-              reviewNote: 'Comprobante ilegible',
-            }),
-          }
-        ),
-        { params: { topupId: memberTopupId } }
-      );
-      expect(rejectOk.status).toBe(200);
+      // Con operador de plataforma explícito: rechazo sin motivo -> 422; rechazo con motivo -> 200
+      const prevOperators = process.env.SITTO_PLATFORM_OPERATORS;
+      process.env.SITTO_PLATFORM_OPERATORS = adminUser.sittoAccountId;
+      try {
+        const rejectNoNote = await walletTopupPatch(
+          new NextRequest(
+            `http://localhost:3000/api/v1/workspaces/wallet/topups/${memberTopupId}`,
+            {
+              method: 'PATCH',
+              headers: {
+                'content-type': 'application/json',
+                authorization: `Bearer ${adminUser.token}`,
+              },
+              body: JSON.stringify({ action: 'REJECT', reviewNote: '' }),
+            }
+          ),
+          { params: { topupId: memberTopupId } }
+        );
+        expect(rejectNoNote.status).toBe(422);
+
+        const rejectOk = await walletTopupPatch(
+          new NextRequest(
+            `http://localhost:3000/api/v1/workspaces/wallet/topups/${memberTopupId}`,
+            {
+              method: 'PATCH',
+              headers: {
+                'content-type': 'application/json',
+                authorization: `Bearer ${adminUser.token}`,
+              },
+              body: JSON.stringify({
+                action: 'REJECT',
+                reviewNote: 'Comprobante ilegible',
+              }),
+            }
+          ),
+          { params: { topupId: memberTopupId } }
+        );
+        expect(rejectOk.status).toBe(200);
+      } finally {
+        if (prevOperators === undefined) {
+          delete process.env.SITTO_PLATFORM_OPERATORS;
+        } else {
+          process.env.SITTO_PLATFORM_OPERATORS = prevOperators;
+        }
+      }
 
       // Solicitud de recarga corporativa por 1.000.000 Gs. y aprobación atómica
       const corpTopupRes = await walletTopupsPost(

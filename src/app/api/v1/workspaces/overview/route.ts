@@ -1,30 +1,31 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { iamPgErrorResponse, resolveDbSessionFromRequest } from '@/iam/iam-postgres.service';
+import {
+  resolveVerifiedWorkspaceActor,
+  withWorkspacesRoute,
+} from '@/modules/workspaces/workspaces-http';
 import { getWorkspacesOverviewPg } from '@/modules/workspaces/workspaces-pg';
 import { getAgileOverviewSnapshot } from '@/modules/workspaces/workspaces-projects-pg.service';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  try {
-    const session = await resolveDbSessionFromRequest(req);
-    const orgIds = session.companies.map((c) => c.orgId);
+  return withWorkspacesRoute(req, { routeName: 'workspaces.overview.get' }, async ({ requestId }) => {
+    const actor = await resolveVerifiedWorkspaceActor(req);
+    const orgIds = actor.activeOrgIds;
     const [overview, agileSnapshot] = await Promise.all([
       getWorkspacesOverviewPg({
-        sittoAccountId: session.account.sittoAccountId,
+        sittoAccountId: actor.sittoAccountId,
         orgIds,
       }),
       getAgileOverviewSnapshot({
-        sittoAccountId: session.account.sittoAccountId,
+        sittoAccountId: actor.sittoAccountId,
         orgIds,
       }),
     ]);
 
     return NextResponse.json(
-      { ok: true, overview, agileSnapshot },
-      { status: 200, headers: { 'Cache-Control': 'no-store' } }
+      { ok: true, overview, agileSnapshot, meta: { requestId } },
+      { status: 200 }
     );
-  } catch (err) {
-    return iamPgErrorResponse(err);
-  }
+  });
 }

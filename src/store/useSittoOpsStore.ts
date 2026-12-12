@@ -6144,3 +6144,51 @@ export function asegurarRehidratacionSitto(): Promise<void> {
   }
   return rehidratacionPromise;
 }
+
+let serverSyncInFlight: Promise<boolean> | null = null;
+
+/**
+ * Sincroniza la cookie HttpOnly `sitto_id_session` con el store Zustand tras
+ * callbacks OAuth (ej. Google) o cuando no existe sesión local hidratada.
+ */
+export async function sincronizarSesionServidorSiAplica(
+  force = false
+): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  await asegurarRehidratacionSitto();
+  const state = useSittoOpsStore.getState();
+  if (!force && state.sesionAuthActiva) {
+    return true;
+  }
+  if (serverSyncInFlight) return serverSyncInFlight;
+  serverSyncInFlight = (async () => {
+    try {
+      const res = await fetch('/api/v1/iam/session', {
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+      if (!res.ok) return false;
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        account?: DbLoginHydrationPayload['account'];
+        companies?: DbLoginHydrationPayload['companies'];
+        teammates?: DbLoginHydrationPayload['teammates'];
+      };
+      if (data.ok && data.account) {
+        useSittoOpsStore.getState().hidratarSesionDesdeServidor({
+          account: data.account,
+          companies: data.companies ?? [],
+          teammates: data.teammates ?? [],
+        });
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      serverSyncInFlight = null;
+    }
+  })();
+  return serverSyncInFlight;
+}

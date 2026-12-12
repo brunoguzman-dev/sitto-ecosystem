@@ -17,7 +17,7 @@ import {
   Layers,
   LayoutGrid,
   LifeBuoy,
-  Search,
+  Plus,
   Settings,
   ShieldAlert,
   ShoppingBag,
@@ -30,7 +30,9 @@ import {
 import { AuthOnboardingModal } from '@/components/auth/AuthOnboardingModal';
 import { SittoLogo } from '@/components/brand/SittoLogo';
 import { ErpEnterpriseSearchModal } from '@/components/erp/ErpEnterpriseSearchModal';
+import { SittoErpComingSoonView } from '@/components/erp/SittoErpComingSoonView';
 import { SittoErpGateView } from '@/components/erp/SittoErpGateView';
+import { isSittoErpEnabled } from '@/lib/sitto-public-flags';
 import {
   StudioAppShell,
   type StudioMobileNavItem,
@@ -43,6 +45,8 @@ import {
   type ErpIconKey,
   type ErpSidebarNode,
 } from '@/erp/navigation/erp-sidebar-tree';
+import type { SittoProductEntitlementsDto } from '@/iam/sitto-id-domain';
+import { sittoIdFetch } from '@/lib/sitto-id-client';
 import { resolverCapacidadesUsuarioEnContexto } from '@/lib/ops-logic';
 import {
   asegurarRehidratacionSitto,
@@ -117,12 +121,36 @@ export function ErpShellLayout({
 
   const [modalAuthAbierto, setModalAuthAbierto] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [erpEntitlements, setErpEntitlements] =
+    useState<SittoProductEntitlementsDto | null>(null);
 
   const cleanPathname = pathname.replace(/\/+$/, '') || '/erp';
 
   useEffect(() => {
     void asegurarRehidratacionSitto();
   }, []);
+
+  useEffect(() => {
+    if (!isSittoErpEnabled() || !sesionAuthActiva) {
+      setErpEntitlements(null);
+      return;
+    }
+    let cancelled = false;
+    void sittoIdFetch<{ entitlements?: SittoProductEntitlementsDto }>(
+      '/api/v1/iam/id/entitlements'
+    )
+      .then((res) => {
+        if (!cancelled && res.data?.entitlements) {
+          setErpEntitlements(res.data.entitlements);
+        }
+      })
+      .catch(() => {
+        // Silencioso en modo SSR/local sin sesión PostgreSQL
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sesionAuthActiva]);
 
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
@@ -173,6 +201,10 @@ export function ErpShellLayout({
     ];
   }, [cleanPathname]);
 
+  if (!isSittoErpEnabled()) {
+    return <SittoErpComingSoonView />;
+  }
+
   if (!sesionAuthActiva) {
     return (
       <AuthOnboardingModal
@@ -208,6 +240,45 @@ export function ErpShellLayout({
     },
   });
 
+  if (erpEntitlements && erpEntitlements.erpAccess === false) {
+    return (
+      <div className="min-h-screen studio-canvas flex items-center justify-center p-6">
+        <div className="max-w-md w-full studio-card rounded-[16px] p-6 space-y-4 text-center">
+          <div className="flex justify-center">
+            <SittoLogo variant="color" className="h-6 w-auto" />
+          </div>
+          <div className="w-11 h-11 rounded-[12px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)] mx-auto flex items-center justify-center">
+            <ShieldAlert className="w-5 h-5" aria-hidden="true" />
+          </div>
+          <div className="space-y-1.5">
+            <h1 className="sitto-h1 text-[var(--studio-ink)]">
+              Sitto ERP requiere un plan pago activo
+            </h1>
+            <p className="text-[13px] text-[var(--studio-body)] leading-relaxed">
+              Tu cuenta Sitto ID (@<span className="font-mono">{sesionAuthActiva.username}</span>) está en plan{' '}
+              <strong className="font-mono">{erpEntitlements.effectivePlanCode}</strong>. Activá un plan pago en Centro Sitto ID para habilitar la operación empresarial en Sitto ERP.
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+            <Link
+              href="/id?seccion=SUBSCRIPTIONS"
+              className="flex-1 min-h-[40px] px-4 py-2.5 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
+            >
+              <span>Ver planes en Sitto ID</span>
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </Link>
+            <Link
+              href="/"
+              className="min-h-[40px] px-4 py-2.5 rounded-[10px] studio-elevated text-[var(--studio-ink)] text-[12.5px] font-semibold inline-flex items-center justify-center gap-1 transition-colors"
+            >
+              <span>Sitto Home</span>
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (
     sesionAuthActiva.rol === 'COLABORADOR' &&
     !capacidades.puedeGestionarEmpresa &&
@@ -227,7 +298,7 @@ export function ErpShellLayout({
               Acceso restringido por rol
             </h1>
             <p className="text-[13px] text-[var(--studio-body)] leading-relaxed">
-              Ingresaste como Colaborador (<span className="font-mono">@{sesionAuthActiva.username}</span>). Sitto ERP es exclusivo para Administración y Dirección; tus tareas y espacios diarios están en Sitto Workspaces.
+              Ingresaste como Colaborador (<span className="font-mono">@{sesionAuthActiva.username}</span>). Sitto ERP es exclusivo para Administración y Dirección; tus tareas y proyectos diarios están en Sitto Workspaces.
             </p>
           </div>
           <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
@@ -296,22 +367,21 @@ export function ErpShellLayout({
       disableCommandPalette={true}
       onOpenSearch={() => setSearchOpen(true)}
       onOpenAuth={() => setModalAuthAbierto(true)}
+      onOpenProfile={() => {
+        if (typeof window !== 'undefined') {
+          window.location.assign('/id');
+        }
+      }}
+      sidebarPrimaryAction={{
+        label: 'Nueva factura',
+        href: '/erp/sales/invoices',
+        icon: <Plus className="w-3.5 h-3.5" />,
+      }}
       headerActions={
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setSearchOpen(true)}
-            className="hidden sm:inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-[10px] studio-elevated hover:border-[#6E8B14] text-[11.5px] font-semibold text-[var(--studio-body)] hover:text-[var(--studio-ink)] cursor-pointer transition-colors"
-          >
-            <Search className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Buscar pantalla</span>
-            <kbd className="px-1 rounded bg-[var(--studio-surface)] border border-[var(--studio-border)] text-[10px] font-mono">
-              ⌘K
-            </kbd>
-          </button>
           <Link
             href="/erp/gate"
-            className="inline-flex items-center min-h-[36px] px-3 py-1.5 rounded-[10px] studio-elevated hover:border-[#6E8B14] text-[11.5px] font-semibold text-[var(--studio-body)] hover:text-[var(--studio-ink)] transition-colors"
+            className="inline-flex items-center min-h-[34px] px-2.5 py-1 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[11.5px] font-semibold text-[var(--studio-body)] hover:text-[var(--studio-ink)] transition-colors"
           >
             Cambiar empresa
           </Link>
