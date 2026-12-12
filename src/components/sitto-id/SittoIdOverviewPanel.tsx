@@ -17,6 +17,7 @@ import {
   ACCOUNT_STATUS_META,
   type SittoIdOverviewDto,
 } from '@/iam/sitto-id-domain';
+import { SittoProfileGlassBanner } from '@/components/common/SittoProfileGlassBanner';
 import { calcularInicialesNombre } from '@/lib/ops-logic';
 import { isSittoErpEnabled } from '@/lib/sitto-public-flags';
 import {
@@ -54,16 +55,12 @@ export function SittoIdOverviewPanel({
 
   return (
     <div className="space-y-5 max-w-6xl mx-auto">
-      {/* Banner de Identidad Única */}
+      {/* Banner de Identidad Única (Apple Glass UI sobre PFP) */}
       <section className="rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] overflow-hidden">
-        <div
-          className={`h-20 border-b border-[var(--studio-border)] ${
-            profile.coverStyle === 'CYPRESS_BAND'
-              ? 'bg-[#243016]'
-              : profile.coverStyle === 'MOSS_MINIMAL'
-                ? 'bg-[var(--studio-elevated)]'
-                : 'bg-[var(--studio-rail)] sitto-dot-grid'
-          }`}
+        <SittoProfileGlassBanner
+          avatarUrl={profile.avatarUrl}
+          accentColor={profile.avatarAccent}
+          heightClass="h-24"
         />
         <div className="p-5 sm:p-6 -mt-10 flex flex-wrap items-end justify-between gap-4">
           <div className="flex flex-wrap items-end gap-4 min-w-0">

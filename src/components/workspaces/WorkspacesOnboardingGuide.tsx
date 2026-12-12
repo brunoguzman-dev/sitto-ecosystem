@@ -3,18 +3,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  ArrowLeft,
-  ArrowRight,
   Compass,
   FolderKanban,
   HelpCircle,
   Settings,
   Ticket,
-  UserPlus,
   X,
 } from 'lucide-react';
 
-const ONBOARDING_STORAGE_KEY = 'sitto_ws_guide_done_v1';
+const ONBOARDING_STORAGE_KEY = 'sitto_ws_tutorial_seen_v2';
 
 export function SittoHelpBubble({
   title,
@@ -136,183 +133,255 @@ export function SittoHelpBubble({
   );
 }
 
-interface GuideStep {
+type GuideKey = 'PANEL' | 'ALL_WORK' | 'PROYECTOS' | 'INITIATIVES' | 'DASHBOARDS' | 'EQUIPO' | 'CUENTA';
+
+interface GuideTopic {
+  label: string;
   title: string;
-  description: string;
-  icon: React.ReactNode;
-  actionLabel?: string;
-  onAction?: () => void;
+  steps: string[];
 }
 
+const GUIDE_TOPICS: Record<GuideKey, GuideTopic> = {
+  PANEL: {
+    label: 'Panel',
+    title: 'Panel Ágil: tu día de un vistazo',
+    steps: [
+      'Aquí ves tus tareas asignadas, las que vencen hoy y el avance de tus proyectos activos.',
+      'Usá "Nueva tarea" para crear una tarea rápida y "Ir a Proyectos" para abrir un tablero.',
+      'Cambiá de workspace desde el selector arriba a la izquierda.',
+    ],
+  },
+  ALL_WORK: {
+    label: 'Todo el trabajo',
+    title: 'Todo el Trabajo: todas tus tareas juntas',
+    steps: [
+      'Reúne las tareas de todos tus proyectos en una sola lista.',
+      'Filtrá por estado, prioridad o persona para encontrar lo que necesitás.',
+      'Tocá una tarea para ver detalle, comentarios y adjuntos.',
+    ],
+  },
+  PROYECTOS: {
+    label: 'Proyectos',
+    title: 'Proyectos: tablero, lista, tabla y cronograma',
+    steps: [
+      'Creá un proyecto con "Nuevo proyecto" y organizá tareas por columnas.',
+      'Cambiá entre Board, Lista, Tabla y Cronograma con las pestañas superiores.',
+      'Desde "Ajustes" del proyecto invitás gente con un enlace o por @usuario.',
+    ],
+  },
+  INITIATIVES: {
+    label: 'Iniciativas',
+    title: 'Iniciativas: objetivos que agrupan proyectos',
+    steps: [
+      'Una iniciativa agrupa varios proyectos bajo un objetivo mayor.',
+      'Seguí el avance total sin abrir cada proyecto.',
+    ],
+  },
+  DASHBOARDS: {
+    label: 'Dashboards',
+    title: 'Dashboards: métricas de tu trabajo',
+    steps: [
+      'Visualizá tareas completadas, carga por persona y estado de proyectos.',
+      'Ajustá el rango de fechas con los botones 7d, 30d y 90d.',
+    ],
+  },
+  EQUIPO: {
+    label: 'Equipos',
+    title: 'Equipos: quién es quién',
+    steps: [
+      'En "Miembros" ves a todas las personas del workspace agrupadas por rol.',
+      'Tocá a cualquiera para abrir su perfil público.',
+      'En "Por proyecto" ves quiénes participan de cada proyecto.',
+    ],
+  },
+  CUENTA: {
+    label: 'Configuración',
+    title: 'Configuración: todo en un solo lugar',
+    steps: [
+      'Workspace: nombre, color y logo. Afecta solo al workspace activo.',
+      'Proyectos, Invitaciones y Tipos y Flujos: ajustes por proyecto y códigos para sumar gente.',
+      'Seguridad y Privacidad: aplica a tu cuenta Sitto ID en todos tus workspaces.',
+    ],
+  },
+};
+
+const GUIDE_ORDER: GuideKey[] = ['PANEL', 'ALL_WORK', 'PROYECTOS', 'INITIATIVES', 'DASHBOARDS', 'EQUIPO', 'CUENTA'];
+
+function toGuideKey(section?: string): GuideKey {
+  if (section === 'PERFIL') return 'CUENTA';
+  return (GUIDE_ORDER as string[]).includes(section ?? '') ? (section as GuideKey) : 'PANEL';
+}
+
+/**
+ * Tutorial flotante bajo demanda. No ocupa espacio en la interfaz:
+ * una píldora discreta para nuevos usuarios y un panel superpuesto con la guía de cada vista.
+ */
 export function WorkspacesOnboardingGuide({
   forceOpenNonce = 0,
+  section,
   onOpenJoinCode,
   onOpenProjects,
   onOpenSettings,
 }: {
   forceOpenNonce?: number;
+  section?: string;
   onOpenJoinCode: () => void;
   onOpenProjects: () => void;
   onOpenSettings: () => void;
 }) {
-  const [visible, setVisible] = useState(false);
-  const [stepIdx, setStepIdx] = useState(0);
+  const [open, setOpen] = useState(false);
+  const [pill, setPill] = useState(false);
+  const [topic, setTopic] = useState<GuideKey>(toGuideKey(section));
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
     try {
-      const done = window.localStorage.getItem(ONBOARDING_STORAGE_KEY);
-      if (done !== '1') {
-        setVisible(true);
-      }
+      if (window.localStorage.getItem(ONBOARDING_STORAGE_KEY) !== '1') setPill(true);
     } catch {
-      // ignore storage errors
+      /* ignore */
     }
   }, []);
 
   useEffect(() => {
     if (forceOpenNonce > 0) {
-      setStepIdx(0);
-      setVisible(true);
+      setTopic(toGuideKey(section));
+      setOpen(true);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [forceOpenNonce]);
 
-  const dismissGuide = () => {
-    setVisible(false);
-    if (typeof window !== 'undefined') {
-      try {
-        window.localStorage.setItem(ONBOARDING_STORAGE_KEY, '1');
-      } catch {
-        // ignore
-      }
+  const markSeen = () => {
+    setPill(false);
+    try {
+      window.localStorage.setItem(ONBOARDING_STORAGE_KEY, '1');
+    } catch {
+      /* ignore */
     }
   };
 
-  if (!visible) return null;
+  const close = () => {
+    setOpen(false);
+    markSeen();
+  };
 
-  const steps: GuideStep[] = [
-    {
-      title: '1. Tu Workspace y cómo unirte en 1 clic',
-      description:
-        'En el selector superior del menú lateral cambias entre "Todos mis espacios" o un Workspace específico. Si recibiste un código o enlace de invitación, canjéalo al instante aquí.',
-      icon: <Ticket className="w-4 h-4 text-[#6E8B14]" />,
-      actionLabel: 'Unirme con código o enlace',
-      onAction: onOpenJoinCode,
-    },
-    {
-      title: '2. Proyectos, Board Kanban y Vistas',
-      description:
-        'Crea un proyecto para organizar tareas en Board Kanban, Lista, Tabla o Cronograma. Puedes ajustar qué columnas y propiedades ves desde el botón Display.',
-      icon: <FolderKanban className="w-4 h-4 text-[#6E8B14]" />,
-      actionLabel: 'Ir a Proyectos',
-      onAction: onOpenProjects,
-    },
-    {
-      title: '3. Invita a tu equipo sin fricción',
-      description:
-        'Dentro de cada proyecto verás el botón "Invitar" para copiar un enlace directo (válido por 7 días) o invitar por @usuario / correo Sitto ID.',
-      icon: <UserPlus className="w-4 h-4 text-[#6E8B14]" />,
-      actionLabel: 'Abrir Proyectos',
-      onAction: onOpenProjects,
-    },
-    {
-      title: '4. Toda tu Configuración en un solo lugar',
-      description:
-        'Encuentra Ajustes Generales, Miembros e Invitaciones, Equipos y Modalidad, Tipos/Flujos y tu perfil Sitto ID organizados por categorías.',
-      icon: <Settings className="w-4 h-4 text-[#6E8B14]" />,
-      actionLabel: 'Abrir Configuración',
-      onAction: onOpenSettings,
-    },
-  ];
+  if (typeof document === 'undefined') return null;
+  const t = GUIDE_TOPICS[topic];
 
-  const current = steps[stepIdx] ?? steps[0];
+  return createPortal(
+    <>
+      {pill && !open && (
+        <div className="fixed bottom-20 right-4 z-[60] flex items-center gap-1 rounded-full border border-[var(--studio-border)] bg-[var(--studio-surface)] py-1 pl-3 pr-1 text-xs shadow-lg lg:bottom-5">
+          <button
+            type="button"
+            onClick={() => {
+              setTopic(toGuideKey(section));
+              setOpen(true);
+            }}
+            className="flex min-h-[36px] items-center gap-1.5 font-semibold text-[var(--studio-ink)]"
+          >
+            <Compass className="h-3.5 w-3.5 text-[#6E8B14]" />
+            ¿Primera vez? Ver tutorial
+          </button>
+          <button
+            type="button"
+            onClick={markSeen}
+            aria-label="Ocultar sugerencia"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--studio-muted)] hover:bg-[var(--studio-elevated)]"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
-  return (
-    <section
-      aria-label="Guía interactiva para nuevos usuarios"
-      className="mb-4 max-w-7xl mx-auto rounded-[14px] border border-[#6E8B14]/45 bg-[var(--studio-surface)] p-4 shadow-sm space-y-3"
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-start gap-2.5 min-w-0">
-          <span className="w-8 h-8 rounded-[9px] bg-[#B4D927]/15 border border-[#6E8B14]/35 flex items-center justify-center shrink-0 mt-0.5">
-            {current.icon}
-          </span>
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[10.5px] font-bold text-[#495F08] dark:text-[#CBE766] tabular-nums">
-                <Compass className="w-3 h-3" />
-                Guía rápida · {stepIdx + 1}/{steps.length}
-              </span>
-              <h2 className="text-[14px] font-bold text-[var(--studio-ink)]">
-                {current.title}
-              </h2>
+      {open && (
+        <div
+          className="fixed inset-0 z-[105] flex items-end justify-center bg-black/40 p-3 sm:items-center"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Tutorial de Workspaces"
+          onClick={close}
+        >
+          <div
+            className="max-h-[90dvh] w-full max-w-lg space-y-4 overflow-y-auto rounded-2xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <h2 className="text-base font-semibold tracking-tight text-[var(--studio-ink)]">{t.title}</h2>
+              <button
+                type="button"
+                onClick={close}
+                aria-label="Cerrar tutorial"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--studio-muted)] hover:bg-[var(--studio-elevated)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
-            <p className="text-[12.5px] text-[var(--studio-body)] leading-relaxed max-w-3xl">
-              {current.description}
-            </p>
+
+            <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Vistas">
+              {GUIDE_ORDER.map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  role="tab"
+                  aria-selected={k === topic}
+                  onClick={() => setTopic(k)}
+                  className={`min-h-[34px] rounded-full border px-3 text-xs font-semibold ${
+                    k === topic
+                      ? 'border-[#6E8B14] bg-[#6E8B14]/12 text-[var(--studio-ink)]'
+                      : 'border-[var(--studio-border)] text-[var(--studio-body)] hover:bg-[var(--studio-elevated)]'
+                  }`}
+                >
+                  {GUIDE_TOPICS[k].label}
+                </button>
+              ))}
+            </div>
+
+            <ol className="space-y-2.5">
+              {t.steps.map((step, i) => (
+                <li key={step} className="flex gap-2.5 text-sm text-[var(--studio-body)]">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--studio-elevated)] text-xs font-semibold tabular-nums text-[var(--studio-ink)]">
+                    {i + 1}
+                  </span>
+                  <span className="pt-0.5">{step}</span>
+                </li>
+              ))}
+            </ol>
+
+            <div className="flex flex-wrap gap-2 border-t border-[var(--studio-border)] pt-3">
+              <button
+                type="button"
+                onClick={() => {
+                  close();
+                  onOpenJoinCode();
+                }}
+                className="flex min-h-[40px] items-center gap-1.5 rounded-[9px] border border-[var(--studio-border)] px-3 text-xs font-semibold text-[var(--studio-body)] hover:bg-[var(--studio-elevated)]"
+              >
+                <Ticket className="h-3.5 w-3.5" /> Unirme con código
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  close();
+                  onOpenProjects();
+                }}
+                className="flex min-h-[40px] items-center gap-1.5 rounded-[9px] border border-[var(--studio-border)] px-3 text-xs font-semibold text-[var(--studio-body)] hover:bg-[var(--studio-elevated)]"
+              >
+                <FolderKanban className="h-3.5 w-3.5" /> Ir a Proyectos
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  close();
+                  onOpenSettings();
+                }}
+                className="flex min-h-[40px] items-center gap-1.5 rounded-[9px] bg-[#6E8B14] px-3 text-xs font-semibold text-white hover:bg-[#556D10]"
+              >
+                <Settings className="h-3.5 w-3.5" /> Configuración
+              </button>
+            </div>
           </div>
         </div>
-
-        <button
-          type="button"
-          onClick={dismissGuide}
-          aria-label="Ocultar guía rápida"
-          className="p-1.5 rounded-[8px] text-[var(--studio-muted)] hover:bg-[var(--studio-elevated)] hover:text-[var(--studio-ink)] cursor-pointer shrink-0"
-        >
-          <X className="w-4 h-4" />
-        </button>
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--studio-border)]">
-        <div className="flex flex-wrap items-center gap-2">
-          {current.actionLabel && current.onAction && (
-            <button
-              type="button"
-              onClick={current.onAction}
-              className="min-h-[34px] px-3 rounded-[8px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12px] font-semibold cursor-pointer transition-colors"
-            >
-              {current.actionLabel}
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={dismissGuide}
-            className="min-h-[34px] px-2.5 rounded-[8px] text-[11.5px] font-semibold text-[var(--studio-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] cursor-pointer"
-          >
-            Entendido, ocultar guía
-          </button>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            disabled={stepIdx === 0}
-            onClick={() => setStepIdx((i) => Math.max(0, i - 1))}
-            className="min-h-[34px] px-2.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[11.5px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Anterior</span>
-          </button>
-          {stepIdx < steps.length - 1 ? (
-            <button
-              type="button"
-              onClick={() => setStepIdx((i) => Math.min(steps.length - 1, i + 1))}
-              className="min-h-[34px] px-3 rounded-[8px] border border-[#6E8B14]/45 bg-[#B4D927]/12 text-[11.5px] font-bold text-[#495F08] dark:text-[#CBE766] inline-flex items-center gap-1 cursor-pointer"
-            >
-              <span>Siguiente</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={dismissGuide}
-              className="min-h-[34px] px-3 rounded-[8px] bg-[#6E8B14] text-white text-[11.5px] font-bold cursor-pointer"
-            >
-              Finalizar guía
-            </button>
-          )}
-        </div>
-      </div>
-    </section>
+      )}
+    </>,
+    document.body,
   );
 }

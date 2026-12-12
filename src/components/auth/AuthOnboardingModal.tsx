@@ -9,13 +9,14 @@ import {
   ImagePlus,
   Layers,
   Monitor,
-  Moon,
   PenTool,
   RefreshCw,
   Rocket,
-  Sun,
   X,
 } from 'lucide-react';
+import { ConfirmLogoutModal } from '@/components/common/ConfirmLogoutModal';
+import { SittoProfileGlassBanner } from '@/components/common/SittoProfileGlassBanner';
+import { SittoUserAvatar } from '@/components/common/SittoUserAvatar';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
 import {
   buscarCuentaRegistradaPorIdentificador,
@@ -32,7 +33,6 @@ import type {
 } from '@/types/sitto-ops';
 import { SittoIcon } from '@/components/brand/SittoIcon';
 import { SittoLogo } from '@/components/brand/SittoLogo';
-import { SittoIdCompanyRolesPanel } from '@/components/auth/SittoIdCompanyRolesPanel';
 
 interface AuthOnboardingModalProps {
   abierto: boolean;
@@ -172,20 +172,17 @@ export function AuthOnboardingModal({
 }: AuthOnboardingModalProps) {
   const {
     sesionAuthActiva,
-    temaVisual,
-    setTemaVisual,
     cuentasRegistradas,
     invitacionesEquipo,
     equipos,
     empresas,
-    miembros,
     politicaModalidad,
     iniciarSesionAuth,
     hidratarSesionDesdeServidor,
     registrarCuentaPersonal,
     registrarCuentaYEquipo,
-    cerrarSesionAuth,
   } = useSittoOpsStore();
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
 
   const tabPorDefecto =
     initialTab ?? (sesionAuthActiva ? 'CUENTA' : 'LOGIN');
@@ -908,26 +905,12 @@ export function AuthOnboardingModal({
           <Link href="/" aria-label="Sitto Inicio" className="inline-flex items-center">
             <SittoLogo variant="color" className="h-6 w-auto" />
           </Link>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setTemaVisual(temaVisual === 'OSCURO' ? 'CLARO' : 'OSCURO')}
-              aria-label={temaVisual === 'OSCURO' ? 'Modo Claro' : 'Modo Oscuro'}
-              className="w-8 h-8 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[var(--studio-body)] flex items-center justify-center cursor-pointer transition-colors"
-            >
-              {temaVisual === 'OSCURO' ? (
-                <Sun className="w-3.5 h-3.5" aria-hidden="true" />
-              ) : (
-                <Moon className="w-3.5 h-3.5" aria-hidden="true" />
-              )}
-            </button>
-            <Link
-              href="/"
-              className="text-[12px] font-semibold text-[var(--studio-muted)] hover:text-[var(--studio-ink)] transition-colors"
-            >
-              Inicio
-            </Link>
-          </div>
+          <Link
+            href="/"
+            className="text-[12px] font-semibold text-[var(--studio-muted)] hover:text-[var(--studio-ink)] transition-colors"
+          >
+            Inicio
+          </Link>
         </div>
       )}
 
@@ -1032,73 +1015,79 @@ export function AuthOnboardingModal({
             modoPantallaCompleta ? '' : 'max-h-[82vh] overflow-y-auto'
           }`}
         >
-          {/* TAB 1: MI CUENTA ACTUAL */}
+          {/* TAB 1: MI CUENTA ACTUAL (resumida y directa a Centro Sitto ID) */}
           {tab === 'CUENTA' && sesionAuthActiva && (
-            <div className="space-y-5">
-              <div className="p-4 rounded-[16px] bg-[var(--studio-rail)] border border-[var(--studio-border)] flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#B4D927]/15 border border-[#6E8B14]/40 text-[#495F08] dark:text-[#CBE766] text-[11px] font-bold">
-                    Sesión verificada · {ETIQUETA_ROL[sesionAuthActiva.rol]}
-                  </span>
-                  <h3 className="text-[18px] font-bold text-[var(--studio-ink)] mt-2">
-                    {sesionAuthActiva.nombre}
-                  </h3>
-                  <p className="text-[13px] text-[var(--studio-body)]">
-                    <span className="font-semibold font-mono text-[var(--studio-ink)]">
-                      @{sesionAuthActiva.username}
-                    </span>{' '}
-                    · {sesionAuthActiva.email}
-                  </p>
-                </div>
+            <div className="space-y-4">
+              <div className="rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-rail)] overflow-hidden">
+                <SittoProfileGlassBanner
+                  avatarUrl={sesionAuthActiva.avatarUrl}
+                  heightClass="h-20"
+                />
+                <div className="p-4 sm:p-5 -mt-9 space-y-4">
+                  <div className="flex flex-wrap items-end justify-between gap-3">
+                    <div className="flex items-end gap-3 min-w-0">
+                      <SittoUserAvatar
+                        name={sesionAuthActiva.nombre}
+                        avatarUrl={sesionAuthActiva.avatarUrl}
+                        size="xl"
+                        className="ring-2 ring-[var(--studio-surface)]"
+                      />
+                      <div className="min-w-0 pt-2">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#B4D927]/15 border border-[#6E8B14]/40 text-[#495F08] dark:text-[#CBE766] text-[10.5px] font-bold">
+                          Sesión activa · {ETIQUETA_ROL[sesionAuthActiva.rol]}
+                        </span>
+                        <h3 className="text-[18px] font-bold text-[var(--studio-ink)] mt-1 truncate">
+                          {sesionAuthActiva.nombre}
+                        </h3>
+                        <p className="text-[12.5px] text-[var(--studio-body)] truncate">
+                          <span className="font-semibold font-mono text-[var(--studio-ink)]">
+                            @{sesionAuthActiva.username}
+                          </span>{' '}
+                          · {sesionAuthActiva.email}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <Link
-                    href="/id"
-                    onClick={() => onCerrar?.()}
-                    className="px-4 py-2 rounded-[11px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12px] font-semibold transition-colors"
-                  >
-                    Abrir Centro Sitto ID
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void fetch('/api/v1/iam/db-logout', { method: 'POST' }).catch(() => {});
-                      cerrarSesionAuth();
-                      setTab('LOGIN');
-                    }}
-                    className="px-4 py-2 rounded-[11px] border border-rose-500/40 bg-rose-500/10 text-[#B42318] dark:text-rose-300 text-[12px] font-semibold hover:opacity-90 cursor-pointer"
-                  >
-                    Cerrar sesión
-                  </button>
+                  <p className="text-[12px] text-[var(--studio-muted)] leading-relaxed">
+                    Para ver o editar tu perfil, seguridad 2FA, sesiones activas, organizaciones y privacidad, abrí el Centro Sitto ID.
+                  </p>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <Link
+                      href="/id"
+                      onClick={() => onCerrar?.()}
+                      className="min-h-[40px] px-4 py-2 rounded-[11px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12.5px] font-semibold inline-flex items-center transition-colors"
+                    >
+                      Abrir Centro Sitto ID
+                    </Link>
+                    <Link
+                      href="/workspaces"
+                      onClick={() => onCerrar?.()}
+                      className="min-h-[40px] px-4 py-2 rounded-[11px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[12.5px] font-semibold text-[var(--studio-ink)] inline-flex items-center transition-colors"
+                    >
+                      Ir a Workspaces
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => setLogoutConfirmOpen(true)}
+                      className="min-h-[40px] px-4 py-2 rounded-[11px] border border-rose-500/40 bg-rose-500/10 text-[#B42318] dark:text-rose-300 text-[12.5px] font-semibold hover:opacity-90 cursor-pointer"
+                    >
+                      Cerrar sesión
+                    </button>
+                  </div>
                 </div>
               </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[12px]">
-                <div className="p-3.5 rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-canvas)]">
-                  <p className="text-[var(--studio-muted)] font-medium">Organización y Equipo</p>
-                  <p className="font-bold text-[var(--studio-ink)] mt-1">
-                    {politicaModalidad.organizacionNombre || 'Sin organización asignada'}
-                  </p>
-                  <p className="text-[var(--studio-body)]">
-                    {politicaModalidad.nombreEquipo
-                      ? `${politicaModalidad.nombreEquipo} · ${miembros.length} integrante(s)`
-                      : 'Aún no estás vinculado a un equipo'}
-                  </p>
-                </div>
-                <div className="p-3.5 rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-canvas)]">
-                  <p className="text-[var(--studio-muted)] font-medium">Token de sesión</p>
-                  <p className="font-mono text-[11px] text-[var(--studio-body)] truncate mt-1">
-                    {sesionAuthActiva.tokenId}
-                  </p>
-                  <p className="text-[var(--studio-muted)] mt-0.5 tabular-nums">
-                    Expira: {new Date(sesionAuthActiva.expiraEnTs).toLocaleDateString()}
-                  </p>
-                </div>
-              </div>
-
-              <SittoIdCompanyRolesPanel fallbackUsername={sesionAuthActiva.username} />
             </div>
           )}
+
+          <ConfirmLogoutModal
+            open={logoutConfirmOpen}
+            userName={sesionAuthActiva?.nombre}
+            userHandle={sesionAuthActiva?.username}
+            onCancel={() => setLogoutConfirmOpen(false)}
+            onConfirmed={() => setTab('LOGIN')}
+          />
 
           {/* TAB 2: INICIAR SESIÓN + DESAFÍO 2FA TOTP + RECUPERACIÓN */}
           {tab === 'LOGIN' && mfaChallenge && (

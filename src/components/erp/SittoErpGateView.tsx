@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { AuthOnboardingModal } from '@/components/auth/AuthOnboardingModal';
 import { SittoLogo } from '@/components/brand/SittoLogo';
+import { ConfirmLogoutModal } from '@/components/common/ConfirmLogoutModal';
 import { obtenerEmpresasYEquiposDeUsuario } from '@/lib/ops-logic';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
 
@@ -91,10 +92,10 @@ export function SittoErpGateView({
     crearEmpresaYPrimerEquipo,
     vincularCuentaAEquipoYEmpresa,
     marcarMfaVerificadoEnSesion,
-    cerrarSesionAuth,
     temaVisual,
     setTemaVisual,
   } = useSittoOpsStore();
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -445,7 +446,7 @@ export function SittoErpGateView({
             </div>
             <button
               type="button"
-              onClick={() => cerrarSesionAuth()}
+              onClick={() => setLogoutConfirmOpen(true)}
               className="min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-[10px] studio-elevated hover:border-[#B42318] text-[12px] font-semibold text-[var(--studio-body)] hover:text-[#B42318] dark:hover:text-rose-300 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
             >
               <LogOut className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -624,7 +625,7 @@ export function SittoErpGateView({
                 {inviteMismatch && (
                   <button
                     type="button"
-                    onClick={() => cerrarSesionAuth()}
+                    onClick={() => setLogoutConfirmOpen(true)}
                     className="px-3 py-1.5 rounded-[8px] bg-[var(--studio-surface)] border border-[#FDA29B] dark:border-rose-500/40 text-[#B42318] dark:text-rose-200 text-[11.5px] font-bold cursor-pointer hover:brightness-95 transition-all"
                   >
                     Cambiar de cuenta Sitto ID
@@ -632,6 +633,13 @@ export function SittoErpGateView({
                 )}
               </div>
             )}
+
+            <ConfirmLogoutModal
+              open={logoutConfirmOpen}
+              userName={sesionAuthActiva.nombre}
+              userHandle={sesionAuthActiva.username}
+              onCancel={() => setLogoutConfirmOpen(false)}
+            />
 
             {tab === 'EMPRESA' && (
               <form onSubmit={handleEnterByCompanyCode} className="space-y-3.5">

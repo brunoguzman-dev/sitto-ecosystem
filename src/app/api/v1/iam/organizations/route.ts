@@ -30,6 +30,8 @@ export async function POST(req: NextRequest) {
       taxId?: string;
       sectorPy?: string;
       teamName?: string;
+      brandColor?: string | null;
+      logoUrl?: string | null;
     };
     const { clientIp } = extractIamRequestMeta(req);
     const organization = await createDbOrganization({
@@ -39,6 +41,8 @@ export async function POST(req: NextRequest) {
       taxId: body.taxId,
       sectorPy: body.sectorPy,
       teamName: body.teamName,
+      brandColor: body.brandColor,
+      logoUrl: body.logoUrl,
       clientIp,
     });
     return NextResponse.json(
@@ -62,6 +66,7 @@ export async function PATCH(req: NextRequest) {
       sectorPy?: string;
       taxId?: string | null;
       logoUrl?: string | null;
+      brandColor?: string | null;
     };
     const { clientIp } = extractIamRequestMeta(req);
     const organization = await updateDbOrganization({
@@ -74,6 +79,7 @@ export async function PATCH(req: NextRequest) {
       sectorPy: body.sectorPy,
       taxId: body.taxId,
       logoUrl: body.logoUrl,
+      brandColor: body.brandColor,
       clientIp,
     });
     return NextResponse.json(

@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import Link from 'next/link';
 import { AuthOnboardingModal } from '@/components/auth/AuthOnboardingModal';
 import { isSittoErpEnabled } from '@/lib/sitto-public-flags';
 import {
@@ -113,26 +112,6 @@ export default function AccesoSittoPage() {
 
   return (
     <div className="min-h-dvh studio-canvas flex flex-col">
-      {sesionAuthActiva && (
-        <div className="px-4 sm:px-6 pt-[calc(env(safe-area-inset-top,0px)+1rem)] flex flex-wrap items-center justify-between gap-2 max-w-5xl w-full mx-auto">
-          <Link
-            href={redirectTarget}
-            className="inline-flex items-center px-3.5 py-2 rounded-[10px] studio-card text-[12px] font-semibold text-[var(--studio-ink)] hover:border-[#6E8B14] transition-colors"
-          >
-            {targetProduct === 'ERP' && erpEnabled
-              ? 'Ir a Sitto ERP'
-              : targetProduct === 'WORKSPACES' || !erpEnabled
-                ? 'Ir a Sitto Workspaces'
-                : 'Volver a mi workspace'}
-          </Link>
-          <span className="text-[12px] text-[var(--studio-muted)]">
-            Sesión actual:{' '}
-            <strong className="text-[var(--studio-ink)]">{sesionAuthActiva.nombre}</strong> (@
-            {sesionAuthActiva.username})
-          </span>
-        </div>
-      )}
-
       <AuthOnboardingModal
         abierto={true}
         modoPantallaCompleta={true}

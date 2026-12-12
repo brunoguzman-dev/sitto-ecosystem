@@ -29,6 +29,7 @@ import {
 import { SittoCelda, SittoLogo } from '@/components/brand/SittoLogo';
 import { SelectorContextoDinamico } from '@/components/common/SelectorContextoDinamico';
 import { CommandPaletteSitto } from '@/components/common/CommandPaletteSitto';
+import { ConfirmLogoutModal } from '@/components/common/ConfirmLogoutModal';
 import { SittoUserAvatar } from '@/components/common/SittoUserAvatar';
 import { ToastNotificacion } from '@/components/common/ToastNotificacion';
 import { useCommandShortcutLabel } from '@/lib/platform-shortcut';
@@ -155,7 +156,6 @@ export function StudioAppShell({
     escalaTexto,
     densidadInterfaz,
     politicaModalidad,
-    cerrarSesionAuth,
     setTemaVisual,
     setPaletaComandosAbierta,
   } = useSittoOpsStore();
@@ -164,6 +164,7 @@ export function StudioAppShell({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [productMenuOpen, setProductMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<'MODULES' | 'USER_MENU'>('MODULES');
   const [expandedNodes, setExpandedNodes] = useState<Record<string, boolean>>({});
@@ -564,8 +565,12 @@ export function StudioAppShell({
             {productMenuOpen && (
               <div
                 role="menu"
-                className="absolute left-0 right-0 mt-1.5 z-50 rounded-[12px] studio-card p-1.5 shadow-pop space-y-0.5"
+                aria-label="Cambiar de solución Sitto"
+                className="absolute left-0 right-0 mt-1.5 z-50 rounded-[14px] studio-card p-2 shadow-pop space-y-1 border border-[var(--studio-border)]"
               >
+                <p className="px-2 pt-0.5 pb-1 text-[10.5px] font-semibold text-[var(--studio-muted)]">
+                  Ecosistema Sitto
+                </p>
                 {visibleProductKeys.map((key) => {
                   const meta = PRODUCT_META[key];
                   const selected = product === key;
@@ -578,19 +583,42 @@ export function StudioAppShell({
                         setProductMenuOpen(false);
                         setDrawerOpen(false);
                       }}
-                      className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-[8px] text-[12px] transition-colors ${
+                      className={`min-h-[42px] flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-[10px] transition-colors ${
                         selected
-                          ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-bold'
-                          : 'text-[var(--studio-body)] hover:bg-[var(--studio-elevated)] hover:text-[var(--studio-ink)] font-medium'
+                          ? 'bg-[#B4D927]/12 border border-[#6E8B14]/40 text-[var(--studio-ink)]'
+                          : 'border border-transparent text-[var(--studio-body)] hover:bg-[var(--studio-elevated)] hover:text-[var(--studio-ink)]'
                       }`}
                     >
-                      <span className="truncate">{meta.name}</span>
-                      <span className="flex items-center gap-1.5 shrink-0">
-                        <span className="text-[10px] font-semibold text-[var(--studio-muted)]">
-                          {meta.badge}
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={`w-7 h-7 rounded-[8px] flex items-center justify-center shrink-0 ${
+                            selected
+                              ? 'bg-[#6E8B14] text-white'
+                              : 'bg-[var(--studio-elevated)] text-[var(--studio-body)] border border-[var(--studio-border)]'
+                          }`}
+                        >
+                          {key === 'HOME' ? (
+                            <Home className="w-3.5 h-3.5" />
+                          ) : key === 'ERP' ? (
+                            <Building2 className="w-3.5 h-3.5" />
+                          ) : key === 'ID' ? (
+                            <ShieldCheck className="w-3.5 h-3.5" />
+                          ) : (
+                            <Layers className="w-3.5 h-3.5" />
+                          )}
                         </span>
-                        {selected && <Check className="w-3.5 h-3.5 text-[#495F08] dark:text-[#CBE766]" />}
+                        <span className="min-w-0">
+                          <span className="block text-[12.5px] font-bold truncate leading-tight">
+                            {meta.name}
+                          </span>
+                          <span className="block text-[10.5px] text-[var(--studio-muted)] truncate leading-tight">
+                            {meta.subtitle}
+                          </span>
+                        </span>
                       </span>
+                      {selected && (
+                        <Check className="w-4 h-4 text-[#6E8B14] dark:text-[#CBE766] shrink-0" />
+                      )}
                     </Link>
                   );
                 })}
@@ -895,7 +923,7 @@ export function StudioAppShell({
             type="button"
             onClick={() => {
               setProfileMenuOpen(false);
-              cerrarSesionAuth();
+              setLogoutConfirmOpen(true);
             }}
             className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-[8px] text-[12px] font-bold text-[#B42318] dark:text-rose-300 hover:bg-[#FEF3F2] dark:hover:bg-rose-950/50 cursor-pointer"
           >
@@ -1257,6 +1285,12 @@ export function StudioAppShell({
       </nav>
 
       {!disableCommandPalette && <CommandPaletteSitto />}
+      <ConfirmLogoutModal
+        open={logoutConfirmOpen}
+        userName={sesionAuthActiva?.nombre}
+        userHandle={sesionAuthActiva?.username}
+        onCancel={() => setLogoutConfirmOpen(false)}
+      />
       <ToastNotificacion />
     </div>
   );

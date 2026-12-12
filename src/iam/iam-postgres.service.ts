@@ -57,6 +57,7 @@ export interface IamCompanySummaryDto {
   organizationSize?: string;
   timezoneIana?: string;
   logoUrl?: string | null;
+  brandColor?: string | null;
   memberCount?: number;
   roleInCompany: CompanyRoleDto;
   teamName?: string;
@@ -82,6 +83,10 @@ export interface IamOrgMemberDto {
   fullName: string;
   email: string;
   avatarUrl?: string | null;
+  displayTitle?: string | null;
+  bio?: string | null;
+  avatarAccent?: string | null;
+  skills?: string[];
   companyRole: CompanyRoleDto;
   jobTitle: string;
   department: string;
@@ -370,6 +375,8 @@ export async function ensureIamOrgSchema(): Promise<void> {
         ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS avatar_url TEXT;
         ALTER TABLE iam_accounts ALTER COLUMN avatar_url TYPE TEXT;
         ALTER TABLE iam_account_profiles ALTER COLUMN avatar_url TYPE TEXT;
+        ALTER TABLE iam_organizations ADD COLUMN IF NOT EXISTS brand_color VARCHAR(16) NOT NULL DEFAULT '#6E8B14';
+        ALTER TABLE iam_organizations ALTER COLUMN logo_url TYPE TEXT;
         ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS bio TEXT NOT NULL DEFAULT '';
         ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS skills_json JSONB NOT NULL DEFAULT '[]';
         ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS phone_private VARCHAR(40);
@@ -758,13 +765,14 @@ export async function syncAndLoadAccountOrgs(sittoAccountId: string, fallbackPro
     organization_size: string | null;
     timezone_iana: string | null;
     logo_url: string | null;
+    brand_color: string | null;
     member_count: number;
     company_role: string;
     team_name: string;
     member_status: string;
   }>(
     `SELECT o.org_id, o.erp_company_id, o.org_slug, o.legal_name, o.tax_id, o.sector_py,
-            o.organization_size, o.timezone_iana, o.logo_url,
+            o.organization_size, o.timezone_iana, o.logo_url, o.brand_color,
             COALESCE((
               SELECT COUNT(*)::int FROM iam_organization_members mc
               WHERE mc.org_id = o.org_id AND mc.status = 'ACTIVE'
@@ -789,6 +797,7 @@ export async function syncAndLoadAccountOrgs(sittoAccountId: string, fallbackPro
     organizationSize: r.organization_size ?? '1-10',
     timezoneIana: r.timezone_iana ?? 'America/Asuncion',
     logoUrl: r.logo_url ?? null,
+    brandColor: sanitizeBrandColor(r.brand_color),
     memberCount: Number(r.member_count ?? 1),
     roleInCompany: normalizeCompanyRole(r.company_role),
     teamName: r.team_name,
@@ -2007,6 +2016,8 @@ export async function createDbOrganization(params: {
   taxId?: string;
   sectorPy?: string;
   teamName?: string;
+  brandColor?: string | null;
+  logoUrl?: string | null;
   clientIp: string | null;
 }): Promise<IamCompanySummaryDto> {
   await ensureIamOrgSchema();
@@ -2047,11 +2058,13 @@ export async function createDbOrganization(params: {
 
   const orgId = generateUuidV7();
   const teamName = params.teamName?.trim() || 'Dirección General';
+  const brandColor = sanitizeBrandColor(params.brandColor);
+  const logoUrl = sanitizeAvatarUrl(params.logoUrl);
 
   await iamPool.query(
     `INSERT INTO iam_organizations (
-       org_id, org_slug, legal_name, tax_id, sector_py, erp_company_id, status, created_by
-     ) VALUES ($1, $2, $3, $4, $5, $6, 'ACTIVE', $7)`,
+       org_id, org_slug, legal_name, tax_id, sector_py, erp_company_id, brand_color, logo_url, status, created_by
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'ACTIVE', $9)`,
     [
       orgId,
       finalSlug,
@@ -2059,6 +2072,8 @@ export async function createDbOrganization(params: {
       params.taxId?.trim() || null,
       params.sectorPy?.trim() || 'SERVICIOS',
       erpCompanyId,
+      brandColor,
+      logoUrl,
       params.actorAccountId,
     ]
   );
@@ -2073,7 +2088,7 @@ export async function createDbOrganization(params: {
   await iamPool.query(
     `INSERT INTO iam_org_audit_log (org_id, actor_account_id, target_account_id, action, details_json, ip_address)
      VALUES ($1, $2, $2, 'ORG_CREATED', $3::jsonb, $4::inet)`,
-    [orgId, params.actorAccountId, JSON.stringify({ legalName, orgSlug: finalSlug }), params.clientIp]
+    [orgId, params.actorAccountId, JSON.stringify({ legalName, orgSlug: finalSlug, brandColor }), params.clientIp]
   );
 
   return {
@@ -2083,6 +2098,8 @@ export async function createDbOrganization(params: {
     legalName,
     taxId: params.taxId?.trim() || null,
     sectorPy: params.sectorPy?.trim() || 'SERVICIOS',
+    logoUrl,
+    brandColor,
     roleInCompany: 'ADMIN_CORP',
     teamName,
     memberStatus: 'ACTIVE',
@@ -2165,6 +2182,11 @@ export async function listOrganizationMembers(params: {
       full_name: string;
       primary_email: string;
       avatar_url: string | null;
+      display_title: string | null;
+      bio: string | null;
+      avatar_accent: string | null;
+      skills_json: unknown;
+      privacy_settings_json: Record<string, unknown> | null;
       company_role: string;
       job_title: string;
       department: string;
@@ -2175,6 +2197,7 @@ export async function listOrganizationMembers(params: {
     }>(
       `SELECT a.sitto_account_id, a.handle, a.full_name, a.primary_email,
               COALESCE(p.avatar_url, a.avatar_url) AS avatar_url,
+              p.display_title, p.bio, p.avatar_accent, p.skills_json, p.privacy_settings_json,
               m.company_role, m.job_title, m.department, m.team_name, m.status,
               m.joined_at, a.last_login_at
        FROM iam_organization_members m
@@ -2243,20 +2266,30 @@ export async function listOrganizationMembers(params: {
       roleInCompany: org.callerRole,
     },
     callerRole: org.callerRole,
-    members: memRes.rows.map((r) => ({
-      sittoAccountId: String(r.sitto_account_id),
-      handle: String(r.handle),
-      fullName: String(r.full_name),
-      email: String(r.primary_email),
-      avatarUrl: r.avatar_url ?? null,
-      companyRole: normalizeCompanyRole(r.company_role),
-      jobTitle: String(r.job_title),
-      department: String(r.department),
-      teamName: String(r.team_name),
-      status: (r.status as 'ACTIVE' | 'INVITED' | 'SUSPENDED') ?? 'ACTIVE',
-      joinedAt: new Date(r.joined_at).toISOString(),
-      lastLoginAt: r.last_login_at ? new Date(r.last_login_at).toISOString() : null,
-    })),
+    members: memRes.rows.map((r) => {
+      const privacy = r.privacy_settings_json ?? {};
+      const isSelf = String(r.sitto_account_id) === params.actorAccountId;
+      const showEmail = isSelf || privacy.showEmailInProjects !== false;
+      const showBio = isSelf || privacy.showBioInDirectory !== false;
+      return {
+        sittoAccountId: String(r.sitto_account_id),
+        handle: String(r.handle),
+        fullName: String(r.full_name),
+        email: showEmail ? String(r.primary_email) : '',
+        avatarUrl: r.avatar_url ?? null,
+        displayTitle: r.display_title?.trim() || r.job_title || null,
+        bio: showBio ? (r.bio?.trim() || null) : null,
+        avatarAccent: r.avatar_accent || '#6E8B14',
+        skills: normalizeSkills(r.skills_json),
+        companyRole: normalizeCompanyRole(r.company_role),
+        jobTitle: String(r.job_title),
+        department: String(r.department),
+        teamName: String(r.team_name),
+        status: (r.status as 'ACTIVE' | 'INVITED' | 'SUSPENDED') ?? 'ACTIVE',
+        joinedAt: new Date(r.joined_at).toISOString(),
+        lastLoginAt: r.last_login_at ? new Date(r.last_login_at).toISOString() : null,
+      };
+    }),
     invites: invRes.rows.map((i) => ({
       inviteId: String(i.invite_id),
       tokenHint: String(i.token_hint),
@@ -2788,6 +2821,12 @@ function normalizeSkills(raw: unknown): string[] {
 const SAFE_IAM_AVATAR_DATA_RE =
   /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
 
+function sanitizeBrandColor(raw: string | null | undefined): string {
+  if (!raw) return '#6E8B14';
+  const trimmed = raw.trim();
+  return /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(trimmed) ? trimmed : '#6E8B14';
+}
+
 function sanitizeAvatarUrl(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const trimmed = raw.trim();
@@ -3236,6 +3275,7 @@ export async function updateDbOrganization(params: {
   sectorPy?: string;
   taxId?: string | null;
   logoUrl?: string | null;
+  brandColor?: string | null;
   clientIp: string | null;
 }): Promise<IamCompanySummaryDto> {
   await ensureIamOrgSchema();
@@ -3254,11 +3294,12 @@ export async function updateDbOrganization(params: {
     sector_py: string;
     tax_id: string | null;
     logo_url: string | null;
+    brand_color: string | null;
     erp_company_id: number | null;
   }>(
     `SELECT m.company_role, m.team_name, o.org_slug, o.legal_name,
             o.organization_size, o.timezone_iana, o.sector_py, o.tax_id,
-            o.logo_url, o.erp_company_id
+            o.logo_url, o.brand_color, o.erp_company_id
      FROM iam_organization_members m
      JOIN iam_organizations o ON o.org_id = m.org_id
      WHERE m.org_id = $1 AND m.sitto_account_id = $2 AND m.status = 'ACTIVE' AND o.status = 'ACTIVE'
@@ -3287,6 +3328,10 @@ export async function updateDbOrganization(params: {
   const nextTaxId = params.taxId !== undefined ? params.taxId?.trim() || null : current.tax_id;
   const nextLogo =
     params.logoUrl !== undefined ? sanitizeAvatarUrl(params.logoUrl) : current.logo_url;
+  const nextBrandColor =
+    params.brandColor !== undefined
+      ? sanitizeBrandColor(params.brandColor)
+      : sanitizeBrandColor(current.brand_color);
 
   const updRes = await iamPool.query<{
     org_id: string;
@@ -3297,6 +3342,7 @@ export async function updateDbOrganization(params: {
     organization_size: string;
     timezone_iana: string;
     logo_url: string | null;
+    brand_color: string | null;
     erp_company_id: number | null;
   }>(
     `UPDATE iam_organizations
@@ -3307,11 +3353,22 @@ export async function updateDbOrganization(params: {
          sector_py = $6,
          tax_id = $7,
          logo_url = $8,
+         brand_color = $9,
          updated_at = NOW()
      WHERE org_id = $1
      RETURNING org_id, org_slug, legal_name, tax_id, sector_py,
-               organization_size, timezone_iana, logo_url, erp_company_id`,
-    [params.orgId, nextLegalName, nextSlug, nextSize, nextTz, nextSector, nextTaxId, nextLogo]
+               organization_size, timezone_iana, logo_url, brand_color, erp_company_id`,
+    [
+      params.orgId,
+      nextLegalName,
+      nextSlug,
+      nextSize,
+      nextTz,
+      nextSector,
+      nextTaxId,
+      nextLogo,
+      nextBrandColor,
+    ]
   );
 
   await iamPool.query(
@@ -3320,7 +3377,12 @@ export async function updateDbOrganization(params: {
     [
       params.orgId,
       params.actorAccountId,
-      JSON.stringify({ legalName: nextLegalName, organizationSize: nextSize, timezoneIana: nextTz }),
+      JSON.stringify({
+        legalName: nextLegalName,
+        organizationSize: nextSize,
+        timezoneIana: nextTz,
+        brandColor: nextBrandColor,
+      }),
       params.clientIp,
     ]
   );
@@ -3336,6 +3398,7 @@ export async function updateDbOrganization(params: {
     organizationSize: row.organization_size,
     timezoneIana: row.timezone_iana,
     logoUrl: row.logo_url,
+    brandColor: sanitizeBrandColor(row.brand_color),
     roleInCompany: callerRole,
     teamName: current.team_name,
     memberStatus: 'ACTIVE',

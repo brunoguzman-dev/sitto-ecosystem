@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { SittoLogo } from '@/components/brand/SittoLogo';
+import { ConfirmLogoutModal } from '@/components/common/ConfirmLogoutModal';
 import { SittoUserAvatar } from '@/components/common/SittoUserAvatar';
 import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import type { IamPendingOrgInviteDto } from '@/iam/iam-postgres.service';
@@ -47,11 +48,11 @@ export function SittoAuthenticatedHomeView({
     sesionAuthActiva,
     temaVisual,
     setTemaVisual,
-    cerrarSesionAuth,
   } = useSittoOpsStore();
 
   const erpEnabled = isSittoErpEnabled();
   const esOscuro = temaVisual === 'OSCURO';
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
 
   const [myWork, setMyWork] = useState<MyWorkSnapshotDto | null>(null);
   const [orgInvites, setOrgInvites] = useState<IamPendingOrgInviteDto[]>([]);
@@ -224,7 +225,7 @@ export function SittoAuthenticatedHomeView({
 
             <button
               type="button"
-              onClick={() => cerrarSesionAuth()}
+              onClick={() => setLogoutConfirmOpen(true)}
               aria-label="Cerrar sesión"
               title="Cerrar sesión"
               className="min-h-[38px] px-2.5 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-rose-500/50 text-[12px] font-semibold text-[var(--studio-body)] hover:text-[#B42318] dark:hover:text-rose-300 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
@@ -235,6 +236,13 @@ export function SittoAuthenticatedHomeView({
           </div>
         </div>
       </header>
+
+      <ConfirmLogoutModal
+        open={logoutConfirmOpen}
+        userName={fullName}
+        userHandle={sesionAuthActiva?.username}
+        onCancel={() => setLogoutConfirmOpen(false)}
+      />
 
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-8">
         {/* Bienvenida personalizada */}

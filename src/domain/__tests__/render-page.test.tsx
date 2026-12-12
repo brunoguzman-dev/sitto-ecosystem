@@ -109,7 +109,7 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
     expect(htmlWsLider).toContain('Sitto Workspaces');
     expect(htmlWsLider).toContain('Panel Ágil');
     expect(htmlWsLider).toContain('Proyectos');
-    expect(htmlWsLider).toContain('Equipos y Modalidad');
+    expect(htmlWsLider).toContain('Equipos');
     expect(htmlWsLider).not.toContain('Operación de Red Sitto');
     expect(htmlWsLider).not.toContain('Cambiar Rol');
 
@@ -137,7 +137,7 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
     const htmlWsAdmin = renderToString(<SittoWorkspacesPage />).replace(/<!-- -->/g, '');
     expect(htmlWsAdmin).toContain('Panel Ágil');
     expect(htmlWsAdmin).toContain('Proyectos');
-    expect(htmlWsAdmin).toContain('Equipos y Modalidad');
+    expect(htmlWsAdmin).toContain('Equipos');
     expect(htmlWsAdmin).not.toContain('Espacios y Mapa');
   });
 
@@ -307,24 +307,11 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
     expect(htmlHome).toContain('Oficinas Privadas');
     expect(htmlHome).toContain('Cafeterías');
     expect(htmlHome).toContain('Otros');
-    expect(htmlHome).toContain('Abrir Sitto ERP');
-    expect(htmlHome).toContain('Explorar Sitto Workspaces');
-    expect(htmlHome).toContain('Guía rápida');
-    expect(htmlHome).toContain('Finanzas y Contabilidad');
-    expect(htmlHome).toContain('Entrada');
-    expect(htmlHome).toContain('Gratis');
-    expect(htmlHome).toContain('Equipo');
-    expect(htmlHome).toContain('Gs. 45.000');
-    expect(htmlHome).toContain('Enterprise');
-    expect(htmlHome).toContain('USD 80');
-    expect(htmlHome).toContain('Crear cuenta y empezar');
-    expect(htmlHome).toContain('Plataformas');
-    expect(htmlHome).toContain('Módulos ERP');
-    expect(htmlHome).toContain('Espacios y Red');
-    expect(htmlHome).toContain('Información');
-    expect(htmlHome).toContain('Planes y Precios');
-    expect(htmlHome).toContain('Localización Fiscal PY');
-    expect(htmlHome).toContain('+595 982 579016');
+    expect(htmlHome).toContain('Crear cuenta gratis');
+    expect(htmlHome).toContain('¿Cómo empezar en 3 pasos?');
+    expect(htmlHome).toContain('Abrir Workspaces');
+    expect(htmlHome).toContain('Soluciones del ecosistema');
+    expect(htmlHome).toContain('Preguntas frecuentes');
     expect(htmlHome).not.toContain('/pitch');
     expect(htmlHome).not.toContain('Presentación Demo');
     expect(htmlHome).not.toContain('Slack');
@@ -755,8 +742,8 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
     const htmlWsAdm = renderToString(<SittoWorkspacesPage />).replace(/<!-- -->/g, '');
     expect(htmlWsAdm).toContain('Panel Ágil');
     expect(htmlWsAdm).toContain('Proyectos');
-    expect(htmlWsAdm).toContain('Equipos y Modalidad');
-    expect(htmlWsAdm).toContain('Equipos y Modalidad');
+    expect(htmlWsAdm).toContain('Equipos');
+    expect(htmlWsAdm).toContain('Equipos');
     expect(htmlWsAdm).not.toContain('Asientos y Suscripción');
     expect(htmlWsAdm).not.toContain('Coworkings');
     expect(htmlWsAdm).not.toContain('Espacios y Mapa');
@@ -786,7 +773,7 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
     const htmlWsColab = renderToString(<SittoWorkspacesPage />).replace(/<!-- -->/g, '');
     expect(htmlWsColab).toContain('Panel Ágil');
     expect(htmlWsColab).toContain('Proyectos');
-    expect(htmlWsColab).toContain('Equipos y Modalidad');
+    expect(htmlWsColab).toContain('Equipos');
     expect(htmlWsColab).not.toContain('Coworkings');
     expect(htmlWsColab).not.toContain('Sitto Wallet');
     expect(htmlWsColab).not.toContain('Operación de Red Sitto');

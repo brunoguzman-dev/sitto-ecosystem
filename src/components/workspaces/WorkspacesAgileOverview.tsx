@@ -9,9 +9,7 @@ import {
   CheckCircle2,
   CheckSquare,
   FolderKanban,
-  Laptop,
   LayoutDashboard,
-  MapPin,
   Plus,
   Users,
 } from 'lucide-react';
@@ -25,7 +23,6 @@ import type {
   TaskPriority,
   TaskStatus,
 } from '@/modules/workspaces/workspaces-projects-pg.service';
-import type { WorkModality } from '@/modules/workspaces/workspaces-rbac';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
 import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import {
@@ -49,7 +46,7 @@ interface WorkspacesAgileOverviewProps {
   refreshNonce?: number;
 }
 
-type OverviewTab = 'RESUMEN' | 'MIS_TAREAS' | 'PROYECTOS' | 'PRESENCIA';
+type OverviewTab = 'RESUMEN' | 'MIS_TAREAS' | 'PROYECTOS';
 type TaskSubFilter = 'ASIGNADAS' | 'VENCIDAS' | 'HOY' | 'CREADAS' | 'SUSCRITAS';
 
 const STATUS_OPTIONS: { id: TaskStatus; label: string; dotColor: string }[] = [
@@ -66,31 +63,6 @@ const PRIORITY_DOT: Record<TaskPriority, string> = {
   HIGH: 'bg-amber-500',
   MEDIUM: 'bg-[#6E8B14]',
   LOW: 'bg-slate-400',
-};
-
-const MODALITY_META: Record<
-  WorkModality,
-  { label: string; badgeCls: string }
-> = {
-  OFICINA: {
-    label: 'Oficina',
-    badgeCls:
-      'border-[#243016]/40 bg-[#243016]/15 text-[#243016] dark:text-[#A7E6CC]',
-  },
-  COWORKING: {
-    label: 'Externa / Coworking',
-    badgeCls:
-      'border-[#6E8B14]/40 bg-[#B4D927]/15 text-[#495F08] dark:text-[#CBE766]',
-  },
-  REMOTO: {
-    label: 'Remoto',
-    badgeCls: 'border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300',
-  },
-  HIBRIDO: {
-    label: 'Híbrido',
-    badgeCls:
-      'border-amber-500/40 bg-amber-500/10 text-[#B45309] dark:text-amber-300',
-  },
 };
 
 export function WorkspacesAgileOverview({
@@ -196,7 +168,7 @@ export function WorkspacesAgileOverview({
         headingLevel="h1"
         icon={LayoutDashboard}
         title={`Mi Trabajo · ${sesionAuthActiva?.nombre || 'Sitto Workspaces'}`}
-        subtitle="Prioridades del día, entregas pendientes, avance real de proyectos activos y modalidad del equipo."
+        subtitle="Prioridades del día, entregas pendientes, avance real de proyectos activos."
         count={snapshot?.totals.assignedOpenCount ?? 0}
         countLabel="abiertas"
         primaryAction={
@@ -290,7 +262,6 @@ export function WorkspacesAgileOverview({
                   { id: 'MIS_TAREAS', label: 'Mis Tareas' },
                   { id: 'RESUMEN', label: 'Resumen' },
                   { id: 'PROYECTOS', label: 'Proyectos Activos' },
-                  { id: 'PRESENCIA', label: 'Presencia del Equipo' },
                 ] as const
               ).map((tab) => {
                 const active = activeTab === tab.id;
@@ -582,89 +553,6 @@ export function WorkspacesAgileOverview({
                       </div>
                     </button>
                   ))}
-                </div>
-              )}
-            </section>
-          )}
-
-          {/* TAB 3: PRESENCIA DEL EQUIPO */}
-          {activeTab === 'PRESENCIA' && (
-            <section className="space-y-4">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {(['OFICINA', 'REMOTO', 'HIBRIDO', 'COWORKING'] as WorkModality[]).map(
-                  (mod) => {
-                    const meta = MODALITY_META[mod];
-                    const Icon =
-                      mod === 'OFICINA'
-                        ? Building2
-                        : mod === 'REMOTO'
-                        ? Laptop
-                        : mod === 'COWORKING'
-                        ? MapPin
-                        : Users;
-                    return (
-                      <div
-                        key={mod}
-                        className="studio-card rounded-[14px] p-4 flex items-center justify-between"
-                      >
-                        <div>
-                          <div className="text-[11.5px] font-medium text-[var(--studio-muted)]">
-                            {meta.label}
-                          </div>
-                          <div className="text-[20px] font-bold text-[var(--studio-ink)] tabular-nums mt-0.5">
-                            {snapshot?.modalityBreakdown?.[mod] ?? 0}
-                          </div>
-                        </div>
-                        <Icon className="w-4 h-4 text-[#6E8B14]" />
-                      </div>
-                    );
-                  }
-                )}
-              </div>
-
-              {!snapshot || snapshot.teamPresenceToday.length === 0 ? (
-                <WorkspaceEmptyState
-                  title="Sin miembros registrados aún"
-                  description="Agrega integrantes a tus proyectos o células de trabajo para visualizar su modalidad diaria."
-                  action={
-                    <button
-                      type="button"
-                      onClick={() => onNavigate('EQUIPO')}
-                      className="min-h-[40px] px-4 rounded-[10px] studio-elevated border border-[var(--studio-border)] hover:border-[#6E8B14] text-[12.5px] font-semibold text-[var(--studio-ink)] cursor-pointer"
-                    >
-                      Gestionar Equipos
-                    </button>
-                  }
-                />
-              ) : (
-                <div className="studio-card rounded-[16px] overflow-hidden">
-                  <ul className="divide-y divide-[var(--studio-border)]">
-                    {snapshot.teamPresenceToday.map((member) => {
-                      const meta =
-                        MODALITY_META[member.workModality] ??
-                        MODALITY_META.HIBRIDO;
-                      return (
-                        <li
-                          key={member.sittoAccountId}
-                          className="px-4 py-3 flex items-center justify-between gap-3"
-                        >
-                          <div className="min-w-0">
-                            <div className="text-[13px] font-semibold text-[var(--studio-ink)] truncate">
-                              {member.fullName}
-                            </div>
-                            <div className="text-[11.5px] font-mono text-[var(--studio-muted)] truncate">
-                              @{member.handle} · {member.projectName || member.projectCode || 'Equipo'}
-                            </div>
-                          </div>
-                          <span
-                            className={`px-2.5 py-0.5 rounded-[7px] border text-[11px] font-semibold shrink-0 ${meta.badgeCls}`}
-                          >
-                            {meta.label}
-                          </span>
-                        </li>
-                      );
-                    })}
-                  </ul>
                 </div>
               )}
             </section>

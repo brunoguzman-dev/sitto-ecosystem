@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, Copy, Link2, Plus, Send, UserPlus, X } from 'lucide-react';
 import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import type { KanbanColumnDto } from '@/modules/workspaces/workspaces-kanban-pg.service';
@@ -52,7 +53,7 @@ export function CreateProjectModal({
   const [startDate, setStartDate] = useState('');
   const [targetDate, setTargetDate] = useState('');
 
-  if (!open) return null;
+  if (!open || typeof document === 'undefined') return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -72,18 +73,18 @@ export function CreateProjectModal({
     setDescription('');
   };
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Crear nuevo proyecto"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]"
       onClick={onClose}
     >
       <form
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="studio-card w-full max-w-lg rounded-[16px] border border-[var(--studio-border)] p-5 space-y-4 shadow-2xl"
+        className="studio-card w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-[16px] border border-[var(--studio-border)] p-5 space-y-4 shadow-2xl"
       >
         <div className="flex items-center justify-between border-b border-[var(--studio-border)] pb-3">
           <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
@@ -229,7 +230,8 @@ export function CreateProjectModal({
           </button>
         </div>
       </form>
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -287,7 +289,7 @@ export function CreateTaskModal({
       .catch(() => setTypes([]));
   }, [open, projectId]);
 
-  if (!open) return null;
+  if (!open || typeof document === 'undefined') return null;
 
   const selectedCol =
     columns.find((c) => c.columnId === columnId) ?? columns[0] ?? null;
@@ -312,18 +314,18 @@ export function CreateTaskModal({
     setEstimatePoints('');
   };
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Nueva tarea"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]"
       onClick={onClose}
     >
       <form
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="studio-card w-full max-w-lg rounded-[16px] border border-[var(--studio-border)] p-5 space-y-4 shadow-2xl"
+        className="studio-card w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-[16px] border border-[var(--studio-border)] p-5 space-y-4 shadow-2xl"
       >
         <div className="flex items-center justify-between border-b border-[var(--studio-border)] pb-3">
           <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
@@ -486,7 +488,8 @@ export function CreateTaskModal({
           </button>
         </div>
       </form>
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -514,7 +517,7 @@ export function ProjectQuickInviteModal({
   const [generatedToken, setGeneratedToken] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<'URL' | 'TOKEN' | null>(null);
 
-  if (!open || !projectId) return null;
+  if (!open || !projectId || typeof document === 'undefined') return null;
 
   const copyText = (value: string, key: 'URL' | 'TOKEN') => {
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
@@ -572,17 +575,17 @@ export function ProjectQuickInviteModal({
     }
   };
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-label={`Invitar a ${projectName}`}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-4 shadow-2xl"
+        className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-4 shadow-2xl"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -736,6 +739,7 @@ export function ProjectQuickInviteModal({
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

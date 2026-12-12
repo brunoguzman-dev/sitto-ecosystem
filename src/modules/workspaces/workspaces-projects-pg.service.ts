@@ -86,6 +86,10 @@ export interface WorkspaceMemberProfileDto {
   fullName: string;
   email: string | null;
   avatarUrl: string | null;
+  displayTitle?: string | null;
+  bio?: string | null;
+  avatarAccent?: string | null;
+  skills?: string[];
   especialidad: string;
   area: string;
   equipoNombre: string;
@@ -506,6 +510,10 @@ export async function hydrateIamProfilesMap(
     full_name: string;
     primary_email: string;
     avatar_url: string | null;
+    display_title: string | null;
+    bio: string | null;
+    avatar_accent: string | null;
+    skills_json: unknown;
     especialidad: string | null;
     area: string | null;
     equipo_nombre: string | null;
@@ -517,6 +525,10 @@ export async function hydrateIamProfilesMap(
             a.full_name,
             a.primary_email,
             COALESCE(p.avatar_url, a.avatar_url) AS avatar_url,
+            p.display_title,
+            p.bio,
+            p.avatar_accent,
+            p.skills_json,
             p.especialidad,
             p.area,
             p.equipo_nombre,
@@ -532,12 +544,20 @@ export async function hydrateIamProfilesMap(
     const privacy = row.privacy_settings_json ?? {};
     const showEmail = privacy.showEmailInProjects !== false;
     const showSchedule = privacy.showScheduleInProjects !== false;
+    const showBio = privacy.showBioInDirectory !== false;
+    const rawSkills = Array.isArray(row.skills_json)
+      ? row.skills_json.filter((s): s is string => typeof s === 'string').slice(0, 12)
+      : [];
     map.set(row.sitto_account_id, {
       sittoAccountId: row.sitto_account_id,
       handle: row.handle,
       fullName: row.full_name,
       email: showEmail ? row.primary_email : null,
       avatarUrl: row.avatar_url ?? null,
+      displayTitle: row.display_title?.trim() || row.especialidad || null,
+      bio: showBio ? (row.bio?.trim() || null) : null,
+      avatarAccent: row.avatar_accent || '#6E8B14',
+      skills: rawSkills,
       especialidad: row.especialidad ?? 'Integrante operativo',
       area: row.area ?? 'Operaciones',
       equipoNombre: row.equipo_nombre ?? 'Equipo Principal',
@@ -1596,6 +1616,10 @@ export async function listProjectMembers(params: {
       fullName: profile?.fullName ?? 'Integrante Sitto',
       email: profile?.email ?? null,
       avatarUrl: profile?.avatarUrl ?? null,
+      displayTitle: profile?.displayTitle ?? null,
+      bio: profile?.bio ?? null,
+      avatarAccent: profile?.avatarAccent ?? '#6E8B14',
+      skills: profile?.skills ?? [],
       especialidad: profile?.especialidad ?? 'Integrante operativo',
       area: profile?.area ?? 'Operaciones',
       equipoNombre: profile?.equipoNombre ?? 'Equipo Principal',
@@ -1623,6 +1647,10 @@ export async function listProjectMembers(params: {
       fullName: profile?.fullName ?? 'Integrante Sitto',
       email: profile?.email ?? null,
       avatarUrl: profile?.avatarUrl ?? null,
+      displayTitle: profile?.displayTitle ?? null,
+      bio: profile?.bio ?? null,
+      avatarAccent: profile?.avatarAccent ?? '#6E8B14',
+      skills: profile?.skills ?? [],
       especialidad: profile?.especialidad ?? 'Integrante operativo',
       area: profile?.area ?? 'Operaciones',
       equipoNombre: extra.teamNames[0] ?? profile?.equipoNombre ?? 'Equipo',

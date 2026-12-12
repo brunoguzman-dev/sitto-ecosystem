@@ -8,6 +8,7 @@ import {
   Building2,
   Check,
   Copy,
+  FolderKanban,
   KeyRound,
   Plus,
   RefreshCw,
@@ -21,11 +22,11 @@ import {
 import { SittoUserAvatar } from '@/components/common/SittoUserAvatar';
 import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import { PlaneToolbarHeader } from '@/components/studio/PlaneOperatePrimitives';
+import { WorkspacesSettingsProjectsList } from '@/components/workspaces/WorkspacesSettingsProjectsList';
 import { SittoHelpBubble } from '@/components/workspaces/WorkspacesOnboardingGuide';
 import {
   WorkspaceFeedbackBanner,
   WorkspaceLoadingCard,
-  WorkspaceSubTabs,
   useWorkspaceFeedback,
 } from '@/components/workspaces/WorkspacesUiPrimitives';
 import type {
@@ -37,6 +38,7 @@ import type {
   IamOrgMemberDto,
   IamPendingOrgInviteDto,
 } from '@/iam/iam-postgres.service';
+import { compressAvatarToDataUrl } from '@/lib/client-media-compress';
 import { redeemAnySittoInvite } from '@/lib/sitto-invite-redeem';
 import {
   getActiveWorkspaceScope,
@@ -45,22 +47,6 @@ import {
 } from '@/lib/sitto-workspaces-client';
 import type { ProjectInviteDto } from '@/modules/workspaces/workspaces-project-invites-pg.service';
 import type { OrgSubscriptionSummaryDto } from '@/modules/workspaces/workspaces-subscriptions-pg.service';
-
-const WorkspacesTeamsPanel = dynamic(
-  () =>
-    import('@/components/workspaces/WorkspacesTeamsPanel').then(
-      (m) => m.WorkspacesTeamsPanel
-    ),
-  { ssr: false, loading: () => <WorkspaceLoadingCard text="Cargando equipos..." /> }
-);
-
-const WorkspacesTeamModalityPanel = dynamic(
-  () =>
-    import('@/components/workspaces/WorkspacesTeamModalityPanel').then(
-      (m) => m.WorkspacesTeamModalityPanel
-    ),
-  { ssr: false, loading: () => <WorkspaceLoadingCard text="Cargando modalidad..." /> }
-);
 
 const WorkspacesTypesWorkflowsPanel = dynamic(
   () =>
@@ -76,11 +62,14 @@ export type AccountSettingsTab =
   | 'INVITES'
   | 'WS_GENERAL'
   | 'WS_MEMBERS'
+  | 'WS_PROJECTS'
   | 'WS_TEAMS'
   | 'WS_TYPES'
-  | 'WS_PLAN';
+  | 'WS_PLAN'
+  | 'WS_INVITES'
+  | 'SECURITY_PRIVACY';
 
-export type TeamsSubTab = 'EQUIPOS' | 'CARGA' | 'MODALIDAD';
+export type TeamsSubTab = 'EQUIPOS' | 'CARGA';
 
 interface WorkspacesAccountSettingsPanelProps {
   initialTab?: AccountSettingsTab;
@@ -88,10 +77,19 @@ interface WorkspacesAccountSettingsPanelProps {
   selectedProjectId?: string | null;
   onSelectProjectId?: (projectId: string | null) => void;
   onOpenProject?: (projectId: string) => void;
+  onOpenProjectSettings?: (projectId: string) => void;
   onOpenTask?: (taskId: string, projectId?: string) => void;
   refreshNonce?: number;
   onWorkspaceChanged?: () => void;
   onSubscriptionSynced?: (sub: OrgSubscriptionSummaryDto | null) => void;
+}
+
+function ScopeChip({ text }: { text: string }) {
+  return (
+    <span className="inline-block rounded-full border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--studio-muted)]">
+      {text}
+    </span>
+  );
 }
 
 const ROLE_LABELS: Record<CompanyRoleDto, string> = {
@@ -103,17 +101,15 @@ const ROLE_LABELS: Record<CompanyRoleDto, string> = {
 
 export function WorkspacesAccountSettingsPanel({
   initialTab = 'WS_GENERAL',
-  initialTeamsSubTab = 'EQUIPOS',
   selectedProjectId = null,
   onSelectProjectId,
   onOpenProject,
-  onOpenTask,
+  onOpenProjectSettings,
   refreshNonce = 0,
   onWorkspaceChanged,
 }: WorkspacesAccountSettingsPanelProps) {
   const { mensaje, setMensaje } = useWorkspaceFeedback();
   const [tab, setTab] = useState<AccountSettingsTab>(initialTab);
-  const [teamsSubTab, setTeamsSubTab] = useState<TeamsSubTab>(initialTeamsSubTab);
   const [loading, setLoading] = useState(true);
   const [context, setContext] = useState<IamAccountWorkspaceContextDto | null>(null);
   const [sessions, setSessions] = useState<IamActiveSessionDto[]>([]);
@@ -145,10 +141,6 @@ export function WorkspacesAccountSettingsPanel({
   useEffect(() => {
     setTab(initialTab);
   }, [initialTab]);
-
-  useEffect(() => {
-    setTeamsSubTab(initialTeamsSubTab);
-  }, [initialTeamsSubTab]);
 
   const loadWorkspaceMembers = useCallback(async (companyCode: string) => {
     if (!companyCode) {
@@ -223,6 +215,43 @@ export function WorkspacesAccountSettingsPanel({
 
   const currentOrg = context?.workspaces.find((w) => w.orgId === selectedOrgId) ?? null;
 
+  const [wsBrand, setWsBrand] = useState('#6E8B14');
+  const [wsLogo, setWsLogo] = useState<string | null>(null);
+  const [privEmail, setPrivEmail] = useState(false);
+  const [privBio, setPrivBio] = useState(true);
+  const currentOrgId = currentOrg?.orgId;
+  const currentOrgBrand = currentOrg?.brandColor;
+  const currentOrgLogo = currentOrg?.logoUrl;
+  useEffect(() => {
+    if (!currentOrgId) return;
+    setWsBrand(currentOrgBrand || '#6E8B14');
+    setWsLogo(currentOrgLogo ?? null);
+  }, [currentOrgId, currentOrgBrand, currentOrgLogo]);
+
+  const handleLogoFile = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      setWsLogo(await compressAvatarToDataUrl(file));
+    } catch {
+      setMensaje({ tipo: 'error', texto: 'No se pudo procesar la imagen del logo.' });
+    }
+  };
+
+  const savePrivacy = async (next: { showEmailInProjects?: boolean; showBioInDirectory?: boolean }) => {
+    try {
+      await workspacesFetch('/api/v1/iam/id/profile', {
+        method: 'PATCH',
+        body: JSON.stringify({ privacySettings: next }),
+      });
+      emitSittoToast({ titulo: 'Privacidad actualizada', mensaje: 'Cambios guardados', nivel: 'success' });
+    } catch (err) {
+      setMensaje({
+        tipo: 'error',
+        texto: err instanceof Error ? err.message : 'No se pudo guardar la privacidad.',
+      });
+    }
+  };
+
   const handleSaveWorkspaceGeneral = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentOrg) return;
@@ -238,6 +267,8 @@ export function WorkspacesAccountSettingsPanel({
           organizationSize: wsSize,
           timezoneIana: wsTimezone,
           taxId: wsTaxId || null,
+          brandColor: wsBrand,
+          logoUrl: wsLogo,
         }),
       });
       emitSittoToast({ titulo: 'Workspace actualizado', mensaje: wsName, nivel: 'success' });
@@ -410,14 +441,14 @@ export function WorkspacesAccountSettingsPanel({
   }
 
   const canManageWorkspace = callerRole === 'ADMIN_CORP' || callerRole === 'LIDER_EQUIPO';
-  const normalizedTab: 'WS_GENERAL' | 'WS_MEMBERS' | 'WS_TEAMS' | 'WS_TYPES' | 'SITTO_ID' =
-    tab === 'WS_MEMBERS' || tab === 'INVITES'
+  const normalizedTab: 'WS_GENERAL' | 'WS_PROJECTS' | 'WS_MEMBERS' | 'WS_TYPES' | 'SITTO_ID' =
+    tab === 'WS_MEMBERS' || tab === 'INVITES' || tab === 'WS_INVITES'
       ? 'WS_MEMBERS'
-      : tab === 'WS_TEAMS'
-        ? 'WS_TEAMS'
+      : tab === 'WS_PROJECTS' || tab === 'WS_TEAMS'
+        ? 'WS_PROJECTS'
         : tab === 'WS_TYPES'
           ? 'WS_TYPES'
-          : tab === 'PROFILE' || tab === 'SESSIONS' || tab === 'WS_PLAN'
+          : tab === 'PROFILE' || tab === 'SESSIONS' || tab === 'WS_PLAN' || tab === 'SECURITY_PRIVACY'
             ? 'SITTO_ID'
             : 'WS_GENERAL';
 
@@ -427,12 +458,12 @@ export function WorkspacesAccountSettingsPanel({
     <div className="space-y-4 max-w-7xl mx-auto">
       <PlaneToolbarHeader
         title="Configuración del Workspace"
-        subtitle="Centro unificado por categorías: ajustes generales, miembros e invitaciones, equipos y modalidad, tipos/flujos y tu cuenta Sitto ID."
+        subtitle="Todo en un solo lugar: Workspace, Proyectos, Invitaciones, Tipos y Flujos, y Seguridad y Privacidad."
         extraActions={
           <div className="flex items-center gap-2">
             <SittoHelpBubble
               title="Configuración por categorías"
-              text="Aquí se centralizan todos los ajustes del espacio: datos generales, miembros y códigos de invitación, equipos y modalidad, tipos/flujos y acceso a tu cuenta Sitto ID."
+              text="Aquí se centralizan todos los ajustes del espacio: datos generales, miembros y códigos de invitación, proyectos, tipos/flujos, seguridad y privacidad de tu cuenta Sitto ID."
             />
             <button
               type="button"
@@ -454,18 +485,18 @@ export function WorkspacesAccountSettingsPanel({
             [
               {
                 id: 'WS_GENERAL' as const,
-                label: 'General del Workspace',
+                label: 'Workspace',
                 icon: <Building2 className="w-3.5 h-3.5 shrink-0" />,
               },
               {
                 id: 'WS_MEMBERS' as const,
-                label: `Miembros e Invitaciones${totalPendingCount > 0 ? ` (${totalPendingCount})` : ''}`,
+                label: `Invitaciones${totalPendingCount > 0 ? ` (${totalPendingCount})` : ''}`,
                 icon: <Users className="w-3.5 h-3.5 shrink-0" />,
               },
               {
-                id: 'WS_TEAMS' as const,
-                label: 'Equipos y Modalidad',
-                icon: <Users className="w-3.5 h-3.5 shrink-0" />,
+                id: 'WS_PROJECTS' as const,
+                label: 'Proyectos',
+                icon: <FolderKanban className="w-3.5 h-3.5 shrink-0" />,
               },
               {
                 id: 'WS_TYPES' as const,
@@ -474,7 +505,7 @@ export function WorkspacesAccountSettingsPanel({
               },
               {
                 id: 'PROFILE' as const,
-                label: 'Mi Cuenta y Sitto ID',
+                label: 'Seguridad y Privacidad',
                 icon: <ShieldCheck className="w-3.5 h-3.5 shrink-0" />,
               },
             ] as const
@@ -482,7 +513,7 @@ export function WorkspacesAccountSettingsPanel({
             const active =
               (item.id === 'WS_GENERAL' && normalizedTab === 'WS_GENERAL') ||
               (item.id === 'WS_MEMBERS' && normalizedTab === 'WS_MEMBERS') ||
-              (item.id === 'WS_TEAMS' && normalizedTab === 'WS_TEAMS') ||
+              (item.id === 'WS_PROJECTS' && normalizedTab === 'WS_PROJECTS') ||
               (item.id === 'WS_TYPES' && normalizedTab === 'WS_TYPES') ||
               (item.id === 'PROFILE' && normalizedTab === 'SITTO_ID');
             return (
@@ -505,52 +536,26 @@ export function WorkspacesAccountSettingsPanel({
 
         {/* Contenido */}
         <div className="space-y-4 min-w-0">
-          {normalizedTab === 'WS_TEAMS' && (
-            <div className="space-y-4">
-              <WorkspaceSubTabs
-                tabs={[
-                  { id: 'EQUIPOS', label: 'Equipos y Permisos' },
-                  { id: 'CARGA', label: 'Carga de Trabajo' },
-                  { id: 'MODALIDAD', label: 'Modalidad Semanal' },
-                ]}
-                active={teamsSubTab}
-                onSelect={setTeamsSubTab}
+          {normalizedTab === 'WS_PROJECTS' && (
+            <div className="space-y-3">
+              <ScopeChip text="Alcance: proyectos del workspace activo" />
+              <WorkspacesSettingsProjectsList
+                refreshNonce={refreshNonce}
+                onOpenSettings={(pid) => onOpenProjectSettings?.(pid)}
               />
-
-              {teamsSubTab === 'EQUIPOS' && (
-                <WorkspacesTeamsPanel
-                  mode="TEAMS"
-                  refreshNonce={refreshNonce}
-                  onOpenProject={onOpenProject}
-                  onOpenTask={onOpenTask}
-                />
-              )}
-
-              {teamsSubTab === 'CARGA' && (
-                <WorkspacesTeamsPanel
-                  mode="WORKLOAD"
-                  refreshNonce={refreshNonce}
-                  onOpenProject={onOpenProject}
-                  onOpenTask={onOpenTask}
-                />
-              )}
-
-              {teamsSubTab === 'MODALIDAD' && (
-                <WorkspacesTeamModalityPanel
-                  selectedProjectId={selectedProjectId}
-                  onSelectProjectId={(pid) => onSelectProjectId?.(pid)}
-                />
-              )}
             </div>
           )}
 
           {normalizedTab === 'WS_TYPES' && (
-            <WorkspacesTypesWorkflowsPanel
-              embedded
-              projectId={selectedProjectId}
-              onSelectProjectId={(pid) => onSelectProjectId?.(pid)}
-              refreshNonce={refreshNonce}
-            />
+            <div className="space-y-3">
+              <ScopeChip text="Alcance: tipos y flujos del proyecto seleccionado" />
+              <WorkspacesTypesWorkflowsPanel
+                embedded
+                projectId={selectedProjectId}
+                onSelectProjectId={(pid) => onSelectProjectId?.(pid)}
+                refreshNonce={refreshNonce}
+              />
+            </div>
           )}
 
           {normalizedTab === 'SITTO_ID' && (
@@ -625,6 +630,38 @@ export function WorkspacesAccountSettingsPanel({
                   </div>
                 </div>
               </div>
+
+              <div className="space-y-2 rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] p-3.5">
+                <ScopeChip text="Alcance: cuenta global Sitto ID (aplica a todos tus workspaces)" />
+                {[
+                  {
+                    label: 'Mostrar mi correo a miembros de mis proyectos',
+                    value: privEmail,
+                    set: (v: boolean) => {
+                      setPrivEmail(v);
+                      void savePrivacy({ showEmailInProjects: v });
+                    },
+                  },
+                  {
+                    label: 'Mostrar mi biografía en el directorio',
+                    value: privBio,
+                    set: (v: boolean) => {
+                      setPrivBio(v);
+                      void savePrivacy({ showBioInDirectory: v });
+                    },
+                  },
+                ].map((row) => (
+                  <label key={row.label} className="flex min-h-[40px] cursor-pointer items-center justify-between gap-3 text-[12.5px] text-[var(--studio-body)]">
+                    <span>{row.label}</span>
+                    <input
+                      type="checkbox"
+                      checked={row.value}
+                      onChange={(e) => row.set(e.target.checked)}
+                      className="h-4 w-4 accent-[#6E8B14]"
+                    />
+                  </label>
+                ))}
+              </div>
             </section>
           )}
 
@@ -632,8 +669,9 @@ export function WorkspacesAccountSettingsPanel({
             <section className="rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-                  Configuración General del Workspace
+                  Workspace
                 </h2>
+                <ScopeChip text="Alcance: solo este workspace" />
                 {(context?.workspaces.length ?? 0) > 1 && (
                   <select
                     aria-label="Seleccionar workspace para editar"
@@ -667,6 +705,55 @@ export function WorkspacesAccountSettingsPanel({
                 </p>
               ) : (
                 <form onSubmit={handleSaveWorkspaceGeneral} className="grid sm:grid-cols-2 gap-3.5">
+                  <div className="sm:col-span-2 flex flex-wrap items-center gap-4">
+                    <span
+                      className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl text-lg font-bold text-white"
+                      style={{ backgroundColor: wsBrand }}
+                    >
+                      {wsLogo ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={wsLogo} alt="Logo del workspace" className="h-full w-full object-cover" />
+                      ) : (
+                        (wsName || 'W').slice(0, 2).toUpperCase()
+                      )}
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Color del workspace">
+                      {['#6E8B14', '#143D2E', '#0EA5E9', '#D97706', '#7C3AED', '#DC2626'].map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          aria-label={`Color ${c}`}
+                          aria-pressed={wsBrand === c}
+                          disabled={callerRole !== 'ADMIN_CORP'}
+                          onClick={() => setWsBrand(c)}
+                          className={`h-8 w-8 rounded-full border-2 ${wsBrand === c ? 'border-[var(--studio-ink)]' : 'border-transparent'}`}
+                          style={{ backgroundColor: c }}
+                        />
+                      ))}
+                    </div>
+                    {callerRole === 'ADMIN_CORP' && (
+                      <div className="flex items-center gap-2">
+                        <label className="min-h-[40px] cursor-pointer rounded-[9px] border border-[var(--studio-border)] px-3 py-2 text-xs font-semibold text-[var(--studio-body)] hover:bg-[var(--studio-elevated)]">
+                          Subir logo (opcional)
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="sr-only"
+                            onChange={(e) => void handleLogoFile(e.target.files?.[0])}
+                          />
+                        </label>
+                        {wsLogo && (
+                          <button
+                            type="button"
+                            onClick={() => setWsLogo(null)}
+                            className="min-h-[40px] rounded-[9px] px-3 text-xs font-semibold text-[var(--studio-muted)] hover:bg-[var(--studio-elevated)]"
+                          >
+                            Quitar
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
                   <div className="space-y-1">
                     <label className="text-[12px] font-semibold text-[var(--studio-body)]">
                       Nombre del Workspace

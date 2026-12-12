@@ -604,6 +604,12 @@ ALTER TABLE iam_accounts
 ALTER TABLE iam_account_profiles
     ALTER COLUMN avatar_url TYPE TEXT;
 
+ALTER TABLE iam_organizations
+    ADD COLUMN IF NOT EXISTS brand_color VARCHAR(16) NOT NULL DEFAULT '#6E8B14';
+
+ALTER TABLE iam_organizations
+    ALTER COLUMN logo_url TYPE TEXT;
+
 -- ============================================================================
 -- SITTO WORKSPACES — ESQUEMA POSTGRESQL DEDICADO Y DESACOPLADO (sitto_workspaces_db)
 -- Prefijos estrictos: ws_* (Workspaces, Proyectos, Tareas, Espacios, Reservas)
