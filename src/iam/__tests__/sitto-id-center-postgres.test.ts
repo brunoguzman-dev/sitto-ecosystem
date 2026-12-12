@@ -14,6 +14,7 @@ import { POST as dbLoginPost } from '@/app/api/v1/iam/db-login/route';
 import { POST as mfaLoginPost } from '@/app/api/v1/iam/id/mfa-login/route';
 import { GET as overviewGet } from '@/app/api/v1/iam/id/overview/route';
 import { PATCH as profilePatch } from '@/app/api/v1/iam/id/profile/route';
+import { GET as sessionGet } from '@/app/api/v1/iam/session/route';
 import { PUT as billingPut } from '@/app/api/v1/iam/id/billing/route';
 import { POST as kycPost } from '@/app/api/v1/iam/id/kyc/route';
 import { POST as mfaPost } from '@/app/api/v1/iam/id/security/mfa/route';
@@ -101,7 +102,9 @@ describe('Sitto ID Center E2E PostgreSQL (sitto_iam_db)', () => {
     expect(ov1Json.overview.organizations.length).toBeGreaterThanOrEqual(1);
     expect(ov1Json.overview.subscriptions.personal.planCode).toBe('FREE');
 
-    // 3. Customizar perfil y preferencias Studio + privacidad organizacional
+    // 3. Customizar perfil y preferencias Studio + PFP compacta + privacidad organizacional
+    const compactWebpDataUrl =
+      'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=';
     const profRes = await profilePatch(
       new NextRequest('http://localhost:3000/api/v1/iam/id/profile', {
         method: 'PATCH',
@@ -111,6 +114,7 @@ describe('Sitto ID Center E2E PostgreSQL (sitto_iam_db)', () => {
         },
         body: JSON.stringify({
           displayTitle: 'Arquitecta Principal',
+          avatarUrl: compactWebpDataUrl,
           avatarAccent: '#243016',
           coverStyle: 'CYPRESS_BAND',
           skills: ['Paraguay PY', 'Finanzas', 'Zero Trust'],
@@ -123,12 +127,54 @@ describe('Sitto ID Center E2E PostgreSQL (sitto_iam_db)', () => {
     const profJson = (await profRes.json()) as {
       profile: {
         displayTitle: string;
+        avatarUrl: string | null;
         avatarAccent: string;
         privacySettings: { showPhoneInOrganization: boolean; showBillingToOrgAdmins: boolean };
       };
     };
     expect(profJson.profile.displayTitle).toBe('Arquitecta Principal');
+    expect(profJson.profile.avatarUrl).toBe(compactWebpDataUrl);
     expect(profJson.profile.privacySettings.showPhoneInOrganization).toBe(true);
+
+    // Verificar propagación real de PFP en /api/v1/iam/session y bloqueo de data:image/svg+xml
+    const sessWithAvatar = await sessionGet(
+      new NextRequest('http://localhost:3000/api/v1/iam/session', {
+        headers: { cookie: `${SITTO_SESSION_COOKIE_NAME}=${cookieToken}` },
+      })
+    );
+    expect(sessWithAvatar.status).toBe(200);
+    const sessAvatarJson = (await sessWithAvatar.json()) as {
+      account: { avatarUrl: string | null };
+    };
+    expect(sessAvatarJson.account.avatarUrl).toBe(compactWebpDataUrl);
+
+    const svgAttempt = await profilePatch(
+      new NextRequest('http://localhost:3000/api/v1/iam/id/profile', {
+        method: 'PATCH',
+        headers: {
+          'content-type': 'application/json',
+          cookie: `${SITTO_SESSION_COOKIE_NAME}=${cookieToken}`,
+        },
+        body: JSON.stringify({
+          avatarUrl: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+        }),
+      })
+    );
+    expect(svgAttempt.status).toBe(200);
+    const svgJson = (await svgAttempt.json()) as { profile: { avatarUrl: string | null } };
+    expect(svgJson.profile.avatarUrl).toBeNull();
+
+    // Restaurar PFP válida tras validar bloqueo SVG
+    await profilePatch(
+      new NextRequest('http://localhost:3000/api/v1/iam/id/profile', {
+        method: 'PATCH',
+        headers: {
+          'content-type': 'application/json',
+          cookie: `${SITTO_SESSION_COOKIE_NAME}=${cookieToken}`,
+        },
+        body: JSON.stringify({ avatarUrl: compactWebpDataUrl }),
+      })
+    );
 
     // 4. Facturación PY con RUC Módulo 11 válido + rechazo inválido
     const dv = computeParaguayRucDv('80091234');

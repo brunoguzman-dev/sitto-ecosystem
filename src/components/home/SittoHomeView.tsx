@@ -1798,10 +1798,10 @@ export function SittoHomeView() {
                 </li>
                 <li>
                   <Link
-                    href="/workspaces?seccion=ASIENTOS_HR"
+                    href="/workspaces?seccion=EQUIPOS"
                     className="hover:text-[var(--studio-ink)] transition-colors"
                   >
-                    Asientos HR
+                    Equipos y Modalidad
                   </Link>
                 </li>
               </ul>

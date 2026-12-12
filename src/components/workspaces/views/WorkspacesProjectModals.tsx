@@ -1,10 +1,12 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { Check, Copy, Link2, Plus, Send, UserPlus, X } from 'lucide-react';
+import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import type { KanbanColumnDto } from '@/modules/workspaces/workspaces-kanban-pg.service';
 import type {
   ProjectMemberDto,
+  ProjectRole,
   ProjectVisibility,
   TaskPriority,
   TaskStatus,
@@ -484,6 +486,256 @@ export function CreateTaskModal({
           </button>
         </div>
       </form>
+    </div>
+  );
+}
+
+export function ProjectQuickInviteModal({
+  open,
+  projectId,
+  projectName,
+  projectCode,
+  onClose,
+  onInvited,
+}: {
+  open: boolean;
+  projectId: string | null;
+  projectName: string;
+  projectCode: string;
+  onClose: () => void;
+  onInvited?: () => void;
+}) {
+  const [mode, setMode] = useState<'LINK' | 'DIRECT'>('LINK');
+  const [role, setRole] = useState<ProjectRole>('MEMBER');
+  const [identifier, setIdentifier] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [generatedUrl, setGeneratedUrl] = useState<string | null>(null);
+  const [generatedToken, setGeneratedToken] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<'URL' | 'TOKEN' | null>(null);
+
+  if (!open || !projectId) return null;
+
+  const copyText = (value: string, key: 'URL' | 'TOKEN') => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      void navigator.clipboard.writeText(value);
+    }
+    setCopiedKey(key);
+    window.setTimeout(() => setCopiedKey(null), 1800);
+    emitSittoToast({
+      nivel: 'success',
+      titulo: key === 'URL' ? 'Enlace de invitación copiado' : 'Código copiado',
+      mensaje: 'Compártelo con tu equipo para que ingresen en 1 clic.',
+    });
+  };
+
+  const handleGenerate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (mode === 'DIRECT' && !identifier.trim()) {
+      setErrorMsg('Ingresa el @handle o correo del usuario Sitto ID.');
+      return;
+    }
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const res = await workspacesFetch<{
+        rawToken?: string;
+        invitePath?: string;
+      }>(`/api/v1/workspaces/projects/${projectId}/invites`, {
+        method: 'POST',
+        body: JSON.stringify({
+          identifier: mode === 'DIRECT' ? identifier.trim() : null,
+          presetRole: role,
+          ttlDays: 7,
+        }),
+      });
+      const rawToken = res.data.rawToken ?? '';
+      const fullUrl =
+        typeof window !== 'undefined' && res.data.invitePath
+          ? `${window.location.origin}${res.data.invitePath}`
+          : rawToken;
+      setGeneratedUrl(fullUrl || null);
+      setGeneratedToken(rawToken || null);
+      if (fullUrl) {
+        copyText(fullUrl, 'URL');
+      }
+      if (mode === 'DIRECT') setIdentifier('');
+      onInvited?.();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo generar la invitación del proyecto.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Invitar a ${projectName}`}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]"
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-4 shadow-2xl"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="text-[16px] font-bold text-[var(--studio-ink)] truncate">
+              Invitar a [{projectCode}] {projectName}
+            </h3>
+            <p className="text-[12px] text-[var(--studio-muted)] mt-0.5">
+              Comparte un enlace directo (7 días) o invita por @usuario Sitto ID.
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="Cerrar modal de invitación"
+            onClick={onClose}
+            className="p-1.5 rounded-[8px] text-[var(--studio-muted)] hover:bg-[var(--studio-elevated)] cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-1 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] p-1">
+          <button
+            type="button"
+            onClick={() => {
+              setMode('LINK');
+              setErrorMsg(null);
+            }}
+            className={`min-h-[34px] rounded-[7px] text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+              mode === 'LINK'
+                ? 'bg-[var(--studio-surface)] text-[var(--studio-ink)] shadow-sm'
+                : 'text-[var(--studio-muted)]'
+            }`}
+          >
+            <Link2 className="w-3.5 h-3.5 text-[#6E8B14]" />
+            <span>Enlace rápido</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode('DIRECT');
+              setErrorMsg(null);
+            }}
+            className={`min-h-[34px] rounded-[7px] text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+              mode === 'DIRECT'
+                ? 'bg-[var(--studio-surface)] text-[var(--studio-ink)] shadow-sm'
+                : 'text-[var(--studio-muted)]'
+            }`}
+          >
+            <UserPlus className="w-3.5 h-3.5 text-[#6E8B14]" />
+            <span>Por @usuario / correo</span>
+          </button>
+        </div>
+
+        {errorMsg && (
+          <div className="rounded-[10px] border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-[12px] text-[#B42318] dark:text-rose-300">
+            {errorMsg}
+          </div>
+        )}
+
+        <form onSubmit={handleGenerate} className="space-y-3">
+          {mode === 'DIRECT' && (
+            <div>
+              <label className="block text-[11.5px] font-semibold text-[var(--studio-body)] mb-1">
+                @handle o correo de Sitto ID *
+              </label>
+              <input
+                type="text"
+                required
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
+                placeholder="Ej. @fernando o fernando@empresa.com"
+                className="w-full min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] px-3 text-[12.5px] text-[var(--studio-ink)]"
+              />
+            </div>
+          )}
+
+          <div>
+            <label className="block text-[11.5px] font-semibold text-[var(--studio-body)] mb-1">
+              Rol dentro del proyecto
+            </label>
+            <select
+              aria-label="Rol de la invitación al proyecto"
+              value={role}
+              onChange={(e) => setRole(e.target.value as ProjectRole)}
+              className="w-full min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] px-3 text-[12.5px] text-[var(--studio-ink)]"
+            >
+              <option value="MEMBER">Miembro (crear y mover sus tareas)</option>
+              <option value="COLLABORATOR">Colaborador operativo</option>
+              <option value="EDITOR">Editor (gestionar tablero)</option>
+              <option value="ADMIN">Administrador del proyecto</option>
+              <option value="VIEWER">Lector (solo consulta)</option>
+            </select>
+          </div>
+
+          <button
+            type="submit"
+            disabled={busy}
+            className="w-full min-h-[40px] px-4 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12.5px] font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+          >
+            {mode === 'LINK' ? (
+              <Link2 className="w-4 h-4" />
+            ) : (
+              <Send className="w-4 h-4" />
+            )}
+            <span>
+              {busy
+                ? 'Generando...'
+                : mode === 'LINK'
+                  ? 'Generar y copiar enlace de invitación'
+                  : 'Enviar invitación al proyecto'}
+            </span>
+          </button>
+        </form>
+
+        {generatedUrl && (
+          <div className="rounded-[12px] border border-[#6E8B14]/40 bg-[#B4D927]/10 p-3 space-y-2">
+            <p className="text-[11.5px] font-semibold text-[#495F08] dark:text-[#CBE766]">
+              Invitación lista (vigencia 7 días)
+            </p>
+            <div className="flex items-center gap-2 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 py-1.5">
+              <span className="text-[11px] font-mono text-[var(--studio-ink)] truncate flex-1">
+                {generatedUrl}
+              </span>
+              <button
+                type="button"
+                onClick={() => copyText(generatedUrl, 'URL')}
+                className="shrink-0 px-2 py-1 rounded-[6px] bg-[var(--studio-elevated)] hover:border-[#6E8B14] border border-[var(--studio-border)] text-[11px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1 cursor-pointer"
+              >
+                {copiedKey === 'URL' ? (
+                  <Check className="w-3 h-3 text-[#6E8B14]" />
+                ) : (
+                  <Copy className="w-3 h-3" />
+                )}
+                <span>{copiedKey === 'URL' ? 'Copiado' : 'Copiar link'}</span>
+              </button>
+            </div>
+            {generatedToken && (
+              <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--studio-muted)]">
+                <span className="font-mono truncate">
+                  Código directo: <strong className="text-[var(--studio-ink)]">{generatedToken}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => copyText(generatedToken, 'TOKEN')}
+                  className="text-[11px] font-semibold text-[#495F08] dark:text-[#CBE766] hover:underline cursor-pointer shrink-0"
+                >
+                  {copiedKey === 'TOKEN' ? 'Copiado' : 'Copiar código'}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

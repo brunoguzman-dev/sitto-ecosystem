@@ -31,14 +31,23 @@ export async function GET(
     const wantsInline = req.nextUrl.searchParams.get('inline') === '1';
     const disposition =
       wantsInline && canServeInline(att.mimeType) ? 'inline' : 'attachment';
-    const safeFileName = att.title.replace(/["\r\n\\]/g, '_');
+    const rawTitle = (att.title || 'archivo').replace(/[\r\n]/g, ' ').trim() || 'archivo';
+    const asciiFileName =
+      rawTitle
+        .replace(/[^\x20-\x7e]/g, '_')
+        .replace(/["\\;]/g, '_')
+        .slice(0, 140) || 'archivo';
+    const encodedUtf8 = encodeURIComponent(rawTitle).replace(
+      /[!'()*]/g,
+      (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`
+    );
 
     return new NextResponse(new Uint8Array(att.fileData), {
       status: 200,
       headers: {
         'Content-Type': att.mimeType,
         'Content-Length': String(att.sizeBytes),
-        'Content-Disposition': `${disposition}; filename="${safeFileName}"`,
+        'Content-Disposition': `${disposition}; filename="${asciiFileName}"; filename*=UTF-8''${encodedUtf8}`,
         'Cache-Control': 'private, max-age=300',
         'X-Content-Type-Options': 'nosniff',
       },

@@ -100,6 +100,8 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
 
     const htmlHomeLider = renderToString(<SittoWorkspacePage />).replace(/<!-- -->/g, '');
     expect(htmlHomeLider).toContain('Clara Franco');
+    expect(htmlHomeLider).toContain('Bienvenido de nuevo, Clara');
+    expect(htmlHomeLider).toContain('Unirme con código');
     expect(htmlHomeLider).toContain('/erp');
     expect(htmlHomeLider).toContain('/workspaces');
 
@@ -754,7 +756,8 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
     expect(htmlWsAdm).toContain('Panel Ágil');
     expect(htmlWsAdm).toContain('Proyectos');
     expect(htmlWsAdm).toContain('Equipos y Modalidad');
-    expect(htmlWsAdm).toContain('Asientos y Suscripción');
+    expect(htmlWsAdm).toContain('Equipos y Modalidad');
+    expect(htmlWsAdm).not.toContain('Asientos y Suscripción');
     expect(htmlWsAdm).not.toContain('Coworkings');
     expect(htmlWsAdm).not.toContain('Espacios y Mapa');
     expect(htmlWsAdm).not.toContain('Sitto Wallet');

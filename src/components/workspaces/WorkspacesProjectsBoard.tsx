@@ -1,22 +1,23 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import dynamic from 'next/dynamic';
-import { FolderKanban, Plus } from 'lucide-react';
+import { FolderKanban, Plus, UserPlus } from 'lucide-react';
 import type { ProjectSummaryDto } from '@/modules/workspaces/workspaces-projects-pg.service';
 import {
   WorkspaceEmptyState,
   WorkspaceFeedbackBanner,
   WorkspaceLoadingCard,
 } from './WorkspacesUiPrimitives';
+import { SittoHelpBubble } from './WorkspacesOnboardingGuide';
 import type { ProjectViewTab } from './views/types';
 import { useProjectBoardController } from './views/useProjectBoardController';
 import { WorkspacesDisplayToolbar } from './views/WorkspacesDisplayToolbar';
 import {
   CreateProjectModal,
   CreateTaskModal,
+  ProjectQuickInviteModal,
 } from './views/WorkspacesProjectModals';
-import { WorkspacesPlanUpgradeModal } from './WorkspacesPlanUpgradeModal';
 
 const WorkspacesBoardView = dynamic(
   () => import('./views/WorkspacesBoardView').then((m) => m.WorkspacesBoardView),
@@ -73,6 +74,7 @@ export interface WorkspacesProjectsBoardProps {
   onOpenTask?: (taskId: string) => void;
   onProjectsSynced?: (projects: ProjectSummaryDto[]) => void;
   openNewTaskNonce?: number;
+  openNewProjectNonce?: number;
   refreshNonce?: number;
 }
 
@@ -84,8 +86,10 @@ export function WorkspacesProjectsBoard({
   onOpenTask,
   onProjectsSynced,
   openNewTaskNonce = 0,
+  openNewProjectNonce = 0,
   refreshNonce = 0,
 }: WorkspacesProjectsBoardProps) {
+  const [showInviteModal, setShowInviteModal] = useState(false);
   const c = useProjectBoardController({
     selectedProjectId,
     onSelectProjectId,
@@ -93,6 +97,7 @@ export function WorkspacesProjectsBoard({
     onViewChange,
     onProjectsSynced,
     openNewTaskNonce,
+    openNewProjectNonce,
     refreshNonce,
   });
 
@@ -147,14 +152,30 @@ export function WorkspacesProjectsBoard({
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => c.setShowCreateProject(true)}
-          className="min-h-[40px] px-3.5 rounded-[10px] studio-elevated border border-[var(--studio-border)] hover:border-[#6E8B14] text-[12px] font-bold text-[var(--studio-ink)] inline-flex items-center gap-1.5 cursor-pointer"
-        >
-          <Plus className="w-4 h-4 text-[#6E8B14]" />
-          Nuevo proyecto
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <SittoHelpBubble
+            title="Invitar y gestionar proyectos"
+            text="Usa Invitar para copiar un enlace válido por 7 días o enviar acceso directo por @usuario. Con Nuevo proyecto creas otro tablero independiente."
+          />
+          {c.activeProject && c.permissions.canManageMembersAndTeams && (
+            <button
+              type="button"
+              onClick={() => setShowInviteModal(true)}
+              className="min-h-[40px] px-3.5 rounded-[10px] border border-[#6E8B14]/45 bg-[#B4D927]/12 hover:bg-[#B4D927]/20 text-[12px] font-bold text-[#495F08] dark:text-[#CBE766] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <UserPlus className="w-4 h-4" />
+              Invitar
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => c.setShowCreateProject(true)}
+            className="min-h-[40px] px-3.5 rounded-[10px] studio-elevated border border-[var(--studio-border)] hover:border-[#6E8B14] text-[12px] font-bold text-[var(--studio-ink)] inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Plus className="w-4 h-4 text-[#6E8B14]" />
+            Nuevo proyecto
+          </button>
+        </div>
       </section>
 
       {!c.activeProject ? (
@@ -296,6 +317,17 @@ export function WorkspacesProjectsBoard({
         onSubmit={c.handleCreateProject}
       />
 
+      {c.activeProject && (
+        <ProjectQuickInviteModal
+          open={showInviteModal}
+          projectId={c.activeProject.projectId}
+          projectName={c.activeProject.name}
+          projectCode={c.activeProject.code}
+          onClose={() => setShowInviteModal(false)}
+          onInvited={() => void c.refreshActiveProject()}
+        />
+      )}
+
       <CreateTaskModal
         open={c.showCreateTask}
         projectId={c.activeProject?.projectId ?? null}
@@ -329,20 +361,6 @@ export function WorkspacesProjectsBoard({
         onClose={() => c.setDrawerTaskId(null)}
         onTaskChanged={() => void c.refreshActiveProject()}
         onSelectTask={handleOpenTaskDrawer}
-      />
-
-      <WorkspacesPlanUpgradeModal
-        open={Boolean(c.planLimitPrompt)}
-        reason={c.planLimitPrompt?.reason ?? ''}
-        limitKind="PROJECTS"
-        orgId={c.activeProject?.orgId ?? c.companies[0]?.orgId ?? null}
-        orgName={
-          c.companies.find(
-            (co) =>
-              co.orgId === (c.activeProject?.orgId ?? c.companies[0]?.orgId)
-          )?.legalName ?? null
-        }
-        onClose={() => c.setPlanLimitPrompt(null)}
       />
     </div>
   );

@@ -4,7 +4,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   Building2,
-  CreditCard,
   Eye,
   LayoutDashboard,
   Lock,
@@ -36,7 +35,6 @@ import { SittoIdPlatformAdminPanel } from './SittoIdPlatformAdminPanel';
 import { SittoIdProfileCustomPanel } from './SittoIdProfileCustomPanel';
 import { SittoIdSecurityPanel } from './SittoIdSecurityPanel';
 import { SittoIdSharingPrivacyPanel } from './SittoIdSharingPrivacyPanel';
-import { SittoIdSubscriptionsPanel } from './SittoIdSubscriptionsPanel';
 
 const SECTION_TITLES: Record<SittoIdSectionKey, string> = {
   OVERVIEW: 'Resumen de Identidad',
@@ -44,8 +42,7 @@ const SECTION_TITLES: Record<SittoIdSectionKey, string> = {
   BILLING_KYC: 'Facturación PY y KYC',
   SECURITY: 'Seguridad, 2FA y Sesiones',
   ORGANIZATIONS: 'Organizaciones y Roles',
-  SUBSCRIPTIONS: 'Suscripciones y Planes',
-  SHARING: 'Privacidad y 3 Ejes',
+  SHARING: 'Privacidad y Datos',
   PLATFORM_ADMIN: 'Gobernanza de Plataforma',
 };
 
@@ -126,9 +123,7 @@ export function SittoIdCenterShell({
     overview?.account.platformRole === 'PLATFORM_OPERATOR';
 
   const isOrgGroup =
-    section === 'ORGANIZATIONS' ||
-    section === 'SUBSCRIPTIONS' ||
-    section === 'BILLING_KYC';
+    section === 'ORGANIZATIONS' || section === 'BILLING_KYC';
   const isSecurityGroup = section === 'SECURITY' || section === 'SHARING';
 
   const navGroups: StudioNavGroup[] = useMemo(() => {
@@ -152,7 +147,7 @@ export function SittoIdCenterShell({
           },
           {
             id: 'id-orgs',
-            label: 'Organizaciones y Plan',
+            label: 'Organizaciones',
             active: isOrgGroup,
             onClick: () => selectSection('ORGANIZATIONS'),
             badge: overview ? overview.organizations.length : undefined,
@@ -205,7 +200,7 @@ export function SittoIdCenterShell({
     },
     {
       id: 'id-mob-orgs',
-      label: 'Orgs y Plan',
+      label: 'Orgs',
       active: isOrgGroup,
       onClick: () => selectSection('ORGANIZATIONS'),
       icon: <Building2 className="w-4 h-4" />,
@@ -314,11 +309,6 @@ export function SittoIdCenterShell({
                     icon: Building2,
                   },
                   {
-                    id: 'SUBSCRIPTIONS' as const,
-                    label: 'Plan y Suscripciones',
-                    icon: CreditCard,
-                  },
-                  {
                     id: 'BILLING_KYC' as const,
                     label: 'Facturación PY y KYC',
                     icon: Receipt,
@@ -397,9 +387,6 @@ export function SittoIdCenterShell({
           )}
           {section === 'ORGANIZATIONS' && (
             <SittoIdOrganizationsPanel overview={overview} onReload={loadOverview} />
-          )}
-          {section === 'SUBSCRIPTIONS' && (
-            <SittoIdSubscriptionsPanel overview={overview} />
           )}
           {section === 'SHARING' && (
             <SittoIdSharingPrivacyPanel overview={overview} onReload={loadOverview} />

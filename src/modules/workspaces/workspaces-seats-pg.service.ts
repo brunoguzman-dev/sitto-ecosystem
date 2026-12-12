@@ -199,14 +199,7 @@ export async function createSeatPlan(params: {
     { sittoAccountId: params.actorAccountId, activeOrgIds: [org.orgId] },
     'seats.create_plan',
     async (client) => {
-      const sub = await ensureOrgSubscriptionTx(client, org.orgId);
-      if (seatLimit > Number(sub.seat_limit)) {
-        throw new WorkspacesPgError(
-          403,
-          'PLAN_LIMIT_REACHED',
-          `El cupo solicitado (${seatLimit}) supera el límite de asientos del plan ${sub.plan_code} (${sub.seat_limit}).`
-        );
-      }
+      await ensureOrgSubscriptionTx(client, org.orgId);
 
       if (validTeamId) {
         const teamRes = await runWorkspacesQuery<{ org_id: string | null }>(

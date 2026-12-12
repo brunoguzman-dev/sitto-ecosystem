@@ -1660,10 +1660,6 @@ export function AuthOnboardingModal({
                     <span>Acepto recibir comunicaciones y novedades de Sitto.</span>
                   </label>
 
-                  <div className="px-3 py-2 rounded-[10px] bg-[var(--studio-rail)] border border-[var(--studio-border)] text-[11px] text-[var(--studio-muted)] leading-snug">
-                    Plan inicial <strong className="text-[var(--studio-ink)]">FREE</strong>: incluye acceso a Sitto Workspaces. Para operar Sitto ERP podrás activar un plan pago en Centro Sitto ID.
-                  </div>
-
                   <button
                     type="submit"
                     className="w-full min-h-[42px] py-2.5 px-5 rounded-[11px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[13px] font-semibold cursor-pointer transition-colors"

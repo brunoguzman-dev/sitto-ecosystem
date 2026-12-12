@@ -7,10 +7,8 @@ import {
   ArrowUpRight,
   Building2,
   CheckCircle2,
-  CreditCard,
   KeyRound,
   Layers,
-  Lock,
   Mail,
   ShieldCheck,
   UserCheck,
@@ -20,6 +18,7 @@ import {
   type SittoIdOverviewDto,
 } from '@/iam/sitto-id-domain';
 import { calcularInicialesNombre } from '@/lib/ops-logic';
+import { isSittoErpEnabled } from '@/lib/sitto-public-flags';
 import {
   formatIsoDateTime,
   SittoIdKycBadge,
@@ -32,7 +31,6 @@ export type SittoIdSectionKey =
   | 'BILLING_KYC'
   | 'SECURITY'
   | 'ORGANIZATIONS'
-  | 'SUBSCRIPTIONS'
   | 'SHARING'
   | 'PLATFORM_ADMIN';
 
@@ -47,8 +45,6 @@ export function SittoIdOverviewPanel({
     account,
     profile,
     organizations,
-    subscriptions,
-    entitlements,
     thirdPartyGrants,
     sessions,
   } = overview;
@@ -155,26 +151,15 @@ export function SittoIdOverviewPanel({
 
         <div className="rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 space-y-2">
           <div className="flex items-center justify-between text-[var(--studio-muted)]">
-            <span className="text-[12px] font-medium">Plan y Cobertura</span>
-            <CreditCard className="w-4 h-4" aria-hidden="true" />
+            <span className="text-[12px] font-medium">Acceso al Ecosistema</span>
+            <ShieldCheck className="w-4 h-4" aria-hidden="true" />
           </div>
           <p className="text-[20px] font-bold text-[var(--studio-ink)] tabular-nums">
-            {entitlements.effectivePlanCode}
+            Habilitado
           </p>
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-            <span className="px-2 py-0.5 rounded-[5px] bg-[#B4D927]/15 border border-[#6E8B14]/35 text-[#495F08] dark:text-[#CBE766] font-semibold">
-              Workspaces: Incluido
-            </span>
-            <span
-              className={`px-2 py-0.5 rounded-[5px] border font-semibold ${
-                entitlements.erpAccess
-                  ? 'bg-[#243016] border-[#364720] text-[#EBF1DC]'
-                  : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-muted)]'
-              }`}
-            >
-              ERP: {entitlements.erpAccess ? 'Habilitado' : 'Requiere plan pago'}
-            </span>
-          </div>
+          <p className="text-[12px] text-[var(--studio-muted)]">
+            Workspaces, tableros y equipos sin restricciones
+          </p>
         </div>
 
         <div className="rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 space-y-2">
@@ -204,7 +189,7 @@ export function SittoIdOverviewPanel({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {entitlements.erpAccess ? (
+            {isSittoErpEnabled() ? (
               <Link
                 href="/erp/gate"
                 className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] hover:border-[#6E8B14] p-4 flex flex-col justify-between gap-3 transition-colors"
@@ -223,28 +208,24 @@ export function SittoIdOverviewPanel({
                 </div>
               </Link>
             ) : (
-              <button
-                type="button"
-                onClick={() => onNavigate('SUBSCRIPTIONS')}
-                className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14] p-4 flex flex-col justify-between gap-3 text-left transition-colors cursor-pointer"
-              >
+              <div className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] p-4 flex flex-col justify-between gap-3">
                 <div className="flex items-center justify-between">
                   <span className="w-9 h-9 rounded-[9px] bg-[var(--studio-surface)] border border-[var(--studio-border)] text-[var(--studio-muted)] flex items-center justify-center">
-                    <Lock className="w-4 h-4" aria-hidden="true" />
+                    <Building2 className="w-4 h-4" aria-hidden="true" />
                   </span>
                   <span className="px-2 py-0.5 rounded-[6px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[10.5px] font-semibold text-[var(--studio-muted)]">
-                    Plan Pago
+                    Próximamente
                   </span>
                 </div>
                 <div>
                   <p className="text-[14px] font-bold text-[var(--studio-ink)]">
-                    Sitto ERP (Plan superior requerido)
+                    Sitto ERP
                   </p>
                   <p className="text-[12px] text-[var(--studio-muted)] mt-0.5">
-                    Tu cuenta está en plan {entitlements.effectivePlanCode}. Activá un plan pago para operar Sitto ERP.
+                    El módulo ERP corporativo se habilitará en la siguiente etapa.
                   </p>
                 </div>
-              </button>
+              </div>
             )}
 
             <Link

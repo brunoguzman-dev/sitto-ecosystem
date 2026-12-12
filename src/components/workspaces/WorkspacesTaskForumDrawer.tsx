@@ -30,6 +30,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
+import { SittoUserAvatar } from '@/components/common/SittoUserAvatar';
 import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import {
   compressFileForUpload,
@@ -175,11 +176,14 @@ export function WorkspacesTaskForumDrawer({
   const [newSubPriority, setNewSubPriority] = useState<TaskPriority>('MEDIUM');
   const [newSubDue, setNewSubDue] = useState('');
 
-  const [attMode, setAttMode] = useState<'FILE' | 'LINK'>('LINK');
+  const [attMode, setAttMode] = useState<'FILE' | 'LINK'>('FILE');
   const [attKind, setAttKind] = useState<AttachmentKind>('LINK');
   const [attTitle, setAttTitle] = useState('');
   const [attUrl, setAttUrl] = useState('');
   const [attFile, setAttFile] = useState<File | null>(null);
+  const [brokenPreviewIds, setBrokenPreviewIds] = useState<Record<string, boolean>>({});
+  const attFileInputRef = useRef<HTMLInputElement | null>(null);
+  const quickCommentFileRef = useRef<HTMLInputElement | null>(null);
 
   const [commentBody, setCommentBody] = useState('');
   const [replyTo, setReplyTo] = useState<{
@@ -491,6 +495,63 @@ export function WorkspacesTaskForumDrawer({
     }
   };
 
+  const uploadBinaryAttachment = async (
+    fileToUpload: File,
+    customTitle?: string
+  ) => {
+    if (!task || isViewer) return;
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const prepared = await compressFileForUpload(fileToUpload);
+      const fd = new FormData();
+      fd.append('file', prepared.file);
+      if (customTitle && customTitle.trim()) {
+        fd.append('title', customTitle.trim());
+      }
+      await workspacesFetch(
+        `/api/v1/workspaces/tasks/${task.taskId}/attachments`,
+        {
+          method: 'POST',
+          body: fd,
+        }
+      );
+      setAttTitle('');
+      setAttFile(null);
+      if (attFileInputRef.current) attFileInputRef.current.value = '';
+      if (quickCommentFileRef.current) quickCommentFileRef.current.value = '';
+      if (prepared.compressed) {
+        emitSittoToast({
+          nivel: 'success',
+          titulo: 'Archivo optimizado y adjuntado',
+          mensaje: `${formatCompactFileSize(
+            prepared.originalBytes
+          )} → ${formatCompactFileSize(prepared.finalBytes)} (-${
+            prepared.savedPercent
+          }%)`,
+        });
+      } else {
+        emitSittoToast({
+          nivel: 'success',
+          titulo: 'Archivo adjuntado',
+          mensaje: `${prepared.file.name} (${formatCompactFileSize(
+            prepared.finalBytes
+          )})`,
+        });
+      }
+      await loadTask();
+      onTaskChanged();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Error subiendo archivo adjunto.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleAddAttachment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!task || isViewer) return;
@@ -500,52 +561,7 @@ export function WorkspacesTaskForumDrawer({
         setErrorMsg('Selecciona un archivo o multimedia (máx. 4 MB) para adjuntar.');
         return;
       }
-      setBusy(true);
-      setErrorMsg(null);
-      try {
-        const prepared = await compressFileForUpload(attFile);
-        const fd = new FormData();
-        fd.append('file', prepared.file);
-        if (attTitle.trim()) fd.append('title', attTitle.trim());
-        await workspacesFetch(
-          `/api/v1/workspaces/tasks/${task.taskId}/attachments`,
-          {
-            method: 'POST',
-            body: fd,
-          }
-        );
-        setAttTitle('');
-        setAttFile(null);
-        if (prepared.compressed) {
-          emitSittoToast({
-            nivel: 'success',
-            titulo: 'Archivo optimizado y adjuntado',
-            mensaje: `${formatCompactFileSize(
-              prepared.originalBytes
-            )} → ${formatCompactFileSize(prepared.finalBytes)} (-${
-              prepared.savedPercent
-            }%)`,
-          });
-        } else {
-          emitSittoToast({
-            nivel: 'success',
-            titulo: 'Archivo adjuntado',
-            mensaje: `${prepared.file.name} (${formatCompactFileSize(
-              prepared.finalBytes
-            )})`,
-          });
-        }
-        await loadTask();
-        onTaskChanged();
-      } catch (err) {
-        setErrorMsg(
-          err instanceof Error
-            ? err.message
-            : 'Error subiendo archivo adjunto.'
-        );
-      } finally {
-        setBusy(false);
-      }
+      await uploadBinaryAttachment(attFile, attTitle);
       return;
     }
 
@@ -1164,20 +1180,38 @@ export function WorkspacesTaskForumDrawer({
                           </div>
 
                           {isImageBinary && inlineUrl && (
-                            <a
-                              href={inlineUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="block rounded-md overflow-hidden border border-[var(--studio-border)] bg-[var(--studio-canvas)] max-w-[260px]"
-                            >
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img
-                                src={inlineUrl}
-                                alt={att.title}
-                                loading="lazy"
-                                className="max-h-36 w-full object-cover"
-                              />
-                            </a>
+                            brokenPreviewIds[att.attachmentId] ? (
+                              <a
+                                href={inlineUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 rounded-md border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--studio-ink)] hover:border-[#6E8B14]"
+                              >
+                                <ExternalLink className="h-3.5 w-3.5 text-[#6E8B14]" />
+                                Abrir imagen en pestaña nueva
+                              </a>
+                            ) : (
+                              <a
+                                href={inlineUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="block rounded-md overflow-hidden border border-[var(--studio-border)] bg-[var(--studio-canvas)] max-w-[260px]"
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={inlineUrl}
+                                  alt={att.title}
+                                  loading="lazy"
+                                  onError={() =>
+                                    setBrokenPreviewIds((prev) => ({
+                                      ...prev,
+                                      [att.attachmentId]: true,
+                                    }))
+                                  }
+                                  className="max-h-36 w-full object-cover"
+                                />
+                              </a>
+                            )
                           )}
 
                           {isAudioBinary && inlineUrl && (
@@ -1278,9 +1312,10 @@ export function WorkspacesTaskForumDrawer({
                             className="sm:col-span-4 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 py-1.5 text-xs text-[var(--studio-ink)]"
                           />
                           <input
+                            ref={attFileInputRef}
                             type="file"
                             aria-label="Seleccionar archivo adjunto"
-                            accept=".png,.jpg,.jpeg,.webp,.gif,.pdf,.docx,.xlsx,.pptx,.txt,.csv,.md,.json,.zip,.mp3,.m4a,.ogg,.wav,.mp4,.webm"
+                            accept="image/*,video/mp4,video/webm,audio/*,.pdf,.docx,.xlsx,.pptx,.txt,.csv,.md,.json,.zip"
                             onChange={(e) =>
                               setAttFile(e.target.files?.[0] ?? null)
                             }
@@ -1490,11 +1525,16 @@ export function WorkspacesTaskForumDrawer({
                       <div key={root.commentId} className="space-y-2">
                         <div className="rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-3">
                           <div className="flex items-center justify-between gap-2 mb-1.5">
-                            <div className="flex items-center gap-2">
-                              <span className="text-xs font-bold text-[var(--studio-ink)]">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <SittoUserAvatar
+                                name={root.authorName}
+                                avatarUrl={root.authorAvatarUrl}
+                                size="sm"
+                              />
+                              <span className="text-xs font-bold text-[var(--studio-ink)] truncate">
                                 {root.authorName}
                               </span>
-                              <span className="font-mono text-[11px] text-[#495F08] dark:text-[#CBE766] font-medium">
+                              <span className="font-mono text-[11px] text-[#495F08] dark:text-[#CBE766] font-medium shrink-0">
                                 @{root.authorHandle}
                               </span>
                             </div>
@@ -1532,11 +1572,16 @@ export function WorkspacesTaskForumDrawer({
                                 className="rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-2.5"
                               >
                                 <div className="flex items-center justify-between gap-2 mb-1">
-                                  <div className="flex items-center gap-1.5">
-                                    <span className="text-xs font-semibold text-[var(--studio-ink)]">
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <SittoUserAvatar
+                                      name={rep.authorName}
+                                      avatarUrl={rep.authorAvatarUrl}
+                                      size="xs"
+                                    />
+                                    <span className="text-xs font-semibold text-[var(--studio-ink)] truncate">
                                       {rep.authorName}
                                     </span>
-                                    <span className="font-mono text-[11px] text-[#495F08] dark:text-[#CBE766]">
+                                    <span className="font-mono text-[11px] text-[#495F08] dark:text-[#CBE766] shrink-0">
                                       @{rep.authorHandle}
                                     </span>
                                   </div>
@@ -1580,7 +1625,22 @@ export function WorkspacesTaskForumDrawer({
                       placeholder="Escribe una actualización, decisión o pregunta en el hilo..."
                       className="w-full rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] px-3 py-2 text-xs text-[var(--studio-ink)] focus:border-[#6E8B14] focus:outline-none"
                     />
-                    <div className="flex justify-end">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] px-2.5 py-1.5 text-[11.5px] font-semibold text-[var(--studio-ink)] cursor-pointer">
+                        <ImageIcon className="h-3.5 w-3.5 text-[#6E8B14]" />
+                        <span>Adjuntar imagen o archivo</span>
+                        <input
+                          ref={quickCommentFileRef}
+                          type="file"
+                          disabled={busy}
+                          accept="image/*,video/mp4,video/webm,audio/*,.pdf,.docx,.xlsx,.pptx,.txt,.csv,.md,.json,.zip"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) void uploadBinaryAttachment(f);
+                          }}
+                          className="sr-only"
+                        />
+                      </label>
                       <button
                         type="submit"
                         disabled={busy || !commentBody.trim()}
@@ -1920,12 +1980,17 @@ export function WorkspacesTaskForumDrawer({
                           type="button"
                           disabled={isViewer || busy}
                           onClick={() => void toggleAssignee(member.sittoAccountId)}
-                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition cursor-pointer ${
+                          className={`inline-flex items-center gap-1.5 rounded-full border pl-1 pr-2 py-0.5 text-[11px] font-medium transition cursor-pointer ${
                             active
                               ? 'border-[#6E8B14] bg-[#B4D927]/20 text-[var(--studio-ink)] font-semibold'
                               : 'border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-muted)] hover:text-[var(--studio-ink)]'
                           }`}
                         >
+                          <SittoUserAvatar
+                            name={member.fullName || member.handle}
+                            avatarUrl={member.avatarUrl}
+                            size="xs"
+                          />
                           {active && <Check className="w-2.5 h-2.5 text-[#6E8B14]" />}
                           <span className="font-[family-name:var(--font-sitto-mono)]">
                             @{member.handle}

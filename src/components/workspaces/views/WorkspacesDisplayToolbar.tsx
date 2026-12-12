@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Bookmark,
   Calendar,
@@ -12,7 +12,9 @@ import {
   SlidersHorizontal,
   Table2,
   Trash2,
+  X,
 } from 'lucide-react';
+import { SittoHelpBubble } from '@/components/workspaces/WorkspacesOnboardingGuide';
 import type { KanbanBoardDto } from '@/modules/workspaces/workspaces-kanban-pg.service';
 import type {
   ProjectMemberDto,
@@ -124,6 +126,33 @@ export function WorkspacesDisplayToolbar({
   const [newViewVisibility, setNewViewVisibility] =
     useState<SavedViewVisibility>('PROJECT');
   const [savingView, setSavingView] = useState(false);
+  const displayWrapRef = useRef<HTMLDivElement>(null);
+  const viewsWrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!displayOpen && !viewsOpen) return;
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (displayOpen && displayWrapRef.current && !displayWrapRef.current.contains(t)) {
+        setDisplayOpen(false);
+      }
+      if (viewsOpen && viewsWrapRef.current && !viewsWrapRef.current.contains(t)) {
+        setViewsOpen(false);
+      }
+    };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setDisplayOpen(false);
+        setViewsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onEsc);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onEsc);
+    };
+  }, [displayOpen, viewsOpen]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -143,9 +172,9 @@ export function WorkspacesDisplayToolbar({
 
   return (
     <div className="space-y-3">
-      {/* Fila superior: Layouts + Display + Vistas Guardadas + Nueva Tarea */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-1.5">
+      {/* Fila superior: Layouts en carril único + Display + Vistas + Nueva Tarea */}
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
+        <div className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-0.5 [scrollbar-width:none]">
           {LAYOUT_TABS.map((t) => {
             const active = activeView === t.id;
             return (
@@ -153,7 +182,7 @@ export function WorkspacesDisplayToolbar({
                 key={t.id}
                 type="button"
                 onClick={() => onSelectView(t.id)}
-                className={`min-h-[38px] px-3 py-1.5 rounded-[10px] text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                className={`shrink-0 whitespace-nowrap min-h-[38px] px-3 py-1.5 rounded-[10px] text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                   active
                     ? 'bg-[#6E8B14] text-white'
                     : 'studio-elevated border border-[var(--studio-border)] text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
@@ -167,6 +196,16 @@ export function WorkspacesDisplayToolbar({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 relative">
+          {(displayOpen || viewsOpen) && (
+            <div
+              aria-hidden="true"
+              onClick={() => {
+                setDisplayOpen(false);
+                setViewsOpen(false);
+              }}
+              className="sm:hidden fixed inset-0 bg-black/35 z-40"
+            />
+          )}
           {boards.length > 1 && activeView === 'KANBAN' && (
             <select
               aria-label="Seleccionar tablero Kanban"
@@ -184,7 +223,7 @@ export function WorkspacesDisplayToolbar({
 
           {/* Popover Display */}
           {activeView !== 'AJUSTES' && (
-            <div className="relative">
+            <div ref={displayWrapRef} className="relative flex items-center gap-1">
               <button
                 type="button"
                 onClick={() => {
@@ -200,9 +239,26 @@ export function WorkspacesDisplayToolbar({
                 <SlidersHorizontal className="w-3.5 h-3.5" />
                 Display
               </button>
+              <SittoHelpBubble
+                title="Display y Filtros"
+                text="Personaliza cómo se agrupan las tarjetas (por columna, prioridad o responsable) y elige qué datos visibles muestra cada tarjeta."
+              />
 
               {displayOpen && (
-                <div className="absolute right-0 mt-2 w-72 z-30 studio-card rounded-[14px] border border-[var(--studio-border)] p-4 shadow-2xl space-y-3.5">
+                <div className="fixed inset-x-3 top-24 max-h-[75vh] overflow-y-auto sm:top-auto sm:inset-x-auto sm:max-h-none sm:overflow-visible sm:absolute sm:right-0 sm:mt-2 w-auto sm:w-72 z-50 studio-card rounded-[14px] border border-[var(--studio-border)] p-4 shadow-2xl space-y-3.5">
+                  <div className="flex items-center justify-between sm:hidden pb-2 border-b border-[var(--studio-border)]">
+                    <span className="text-[12.5px] font-bold text-[var(--studio-ink)]">
+                      Opciones de vista
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="Cerrar Display"
+                      onClick={() => setDisplayOpen(false)}
+                      className="p-1 rounded-md text-[var(--studio-muted)] hover:text-[var(--studio-ink)]"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
                   <div className="space-y-1">
                     <label className="block text-[11px] font-bold text-[var(--studio-muted)]">
                       Agrupar por
@@ -285,7 +341,7 @@ export function WorkspacesDisplayToolbar({
           )}
 
           {/* Vistas Guardadas */}
-          <div className="relative">
+          <div ref={viewsWrapRef} className="relative">
             <button
               type="button"
               onClick={() => {
@@ -302,9 +358,19 @@ export function WorkspacesDisplayToolbar({
             </button>
 
             {viewsOpen && (
-              <div className="absolute right-0 mt-2 w-80 z-30 studio-card rounded-[14px] border border-[var(--studio-border)] p-4 shadow-2xl space-y-3">
-                <div className="text-[12px] font-bold text-[var(--studio-ink)]">
-                  Vistas Guardadas
+              <div className="fixed inset-x-3 top-24 max-h-[75vh] overflow-y-auto sm:top-auto sm:inset-x-auto sm:max-h-none sm:overflow-visible sm:absolute sm:right-0 sm:mt-2 w-auto sm:w-80 z-50 studio-card rounded-[14px] border border-[var(--studio-border)] p-4 shadow-2xl space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-[12px] font-bold text-[var(--studio-ink)]">
+                    Vistas Guardadas
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Cerrar vistas guardadas"
+                    onClick={() => setViewsOpen(false)}
+                    className="sm:hidden p-1 rounded-md text-[var(--studio-muted)] hover:text-[var(--studio-ink)]"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
                 {savedViews.length === 0 ? (
                   <p className="text-[11.5px] text-[var(--studio-muted)]">
@@ -409,17 +475,17 @@ export function WorkspacesDisplayToolbar({
         </div>
       </div>
 
-      {/* Fila de filtros rápidos en una línea */}
+      {/* Fila de filtros rápidos responsiva */}
       {activeView !== 'AJUSTES' && (
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 min-w-[200px]">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2">
+          <div className="relative sm:col-span-2 lg:col-span-5">
             <Search className="w-3.5 h-3.5 text-[var(--studio-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchText}
               onChange={(e) => onChangeSearchText(e.target.value)}
               placeholder="Filtrar por título, código o etiqueta..."
-              className="w-full min-h-[36px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] pl-8 pr-3 text-[12px] text-[var(--studio-ink)]"
+              className="w-full min-h-[38px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] pl-8 pr-3 text-[12px] text-[var(--studio-ink)]"
             />
           </div>
 
@@ -429,7 +495,7 @@ export function WorkspacesDisplayToolbar({
             onChange={(e) =>
               onChangePriorityFilter(e.target.value as TaskPriority | 'ALL')
             }
-            className="min-h-[36px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[12px] text-[var(--studio-ink)]"
+            className="w-full lg:col-span-2 min-h-[38px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[12px] text-[var(--studio-ink)]"
           >
             <option value="ALL">Todas las prioridades</option>
             <option value="URGENT">Urgente</option>
@@ -442,7 +508,7 @@ export function WorkspacesDisplayToolbar({
             aria-label="Filtrar por vencimiento"
             value={dueFilter}
             onChange={(e) => onChangeDueFilter(e.target.value as DueFilter)}
-            className="min-h-[36px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[12px] text-[var(--studio-ink)]"
+            className="w-full lg:col-span-2 min-h-[38px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[12px] text-[var(--studio-ink)]"
           >
             <option value="ALL">Cualquier fecha</option>
             <option value="OVERDUE">Vencidas</option>
@@ -455,7 +521,7 @@ export function WorkspacesDisplayToolbar({
             aria-label="Filtrar por asignado"
             value={assigneeFilter}
             onChange={(e) => onChangeAssigneeFilter(e.target.value)}
-            className="min-h-[36px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[12px] text-[var(--studio-ink)]"
+            className="w-full lg:col-span-3 min-h-[38px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[12px] text-[var(--studio-ink)]"
           >
             <option value="ALL">Todo el equipo</option>
             <option value="UNASSIGNED">Sin asignar</option>

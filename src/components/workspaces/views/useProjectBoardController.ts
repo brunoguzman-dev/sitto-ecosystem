@@ -49,6 +49,7 @@ export function useProjectBoardController(params: {
   onViewChange?: (view: ProjectViewTab) => void;
   onProjectsSynced?: (projects: ProjectSummaryDto[]) => void;
   openNewTaskNonce: number;
+  openNewProjectNonce?: number;
   refreshNonce?: number;
 }) {
   const {
@@ -58,6 +59,7 @@ export function useProjectBoardController(params: {
     onViewChange,
     onProjectsSynced,
     openNewTaskNonce,
+    openNewProjectNonce = 0,
     refreshNonce = 0,
   } = params;
 
@@ -99,9 +101,6 @@ export function useProjectBoardController(params: {
   const [showCreateTask, setShowCreateTask] = useState(false);
   const [showBoardSettings, setShowBoardSettings] = useState(false);
   const [drawerTaskId, setDrawerTaskId] = useState<string | null>(null);
-  const [planLimitPrompt, setPlanLimitPrompt] = useState<{
-    reason: string;
-  } | null>(null);
 
   useEffect(() => {
     setActiveView(initialView);
@@ -120,6 +119,12 @@ export function useProjectBoardController(params: {
       setShowCreateTask(true);
     }
   }, [openNewTaskNonce, mode, selectedProjectId]);
+
+  useEffect(() => {
+    if (openNewProjectNonce > 0 && mode === 'PG') {
+      setShowCreateProject(true);
+    }
+  }, [openNewProjectNonce, mode]);
 
   const loadProjects = useCallback(async () => {
     try {
@@ -283,21 +288,11 @@ export function useProjectBoardController(params: {
       });
       await loadProjects();
     } catch (err) {
-      if (
-        err instanceof WorkspacesClientError &&
-        (err.status === 402 ||
-          err.code === 'PLAN_LIMIT_REACHED' ||
-          err.code === 'SEAT_PLAN_LIMIT_REACHED')
-      ) {
-        setShowCreateProject(false);
-        setPlanLimitPrompt({ reason: err.message });
-      } else {
-        setMensaje({
-          tipo: 'error',
-          texto:
-            err instanceof Error ? err.message : 'No se pudo crear el proyecto.',
-        });
-      }
+      setMensaje({
+        tipo: 'error',
+        texto:
+          err instanceof Error ? err.message : 'No se pudo crear el proyecto.',
+      });
     } finally {
       setBusy(false);
     }
@@ -554,8 +549,6 @@ export function useProjectBoardController(params: {
     setShowBoardSettings,
     drawerTaskId,
     setDrawerTaskId,
-    planLimitPrompt,
-    setPlanLimitPrompt,
     permissions,
     refreshActiveProject,
     handleCreateProject,

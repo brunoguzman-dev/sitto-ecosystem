@@ -90,6 +90,9 @@ import { getWorkspacesPgPool } from '@/modules/workspaces/workspaces-pg';
 const VALID_UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const SAFE_AVATAR_DATA_URL_RE =
+  /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
+
 function sanitizeAvatarUrl(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const trimmed = raw.trim();
@@ -97,9 +100,12 @@ function sanitizeAvatarUrl(raw: string | null | undefined): string | null {
   if (
     trimmed.startsWith('https://') ||
     trimmed.startsWith('http://') ||
-    trimmed.startsWith('/')
+    (trimmed.startsWith('/') && !trimmed.startsWith('//'))
   ) {
-    return trimmed.slice(0, 480);
+    return trimmed.slice(0, 1000);
+  }
+  if (trimmed.length <= 120_000 && SAFE_AVATAR_DATA_URL_RE.test(trimmed)) {
+    return trimmed;
   }
   return null;
 }

@@ -29,8 +29,9 @@ import {
 import { SittoCelda, SittoLogo } from '@/components/brand/SittoLogo';
 import { SelectorContextoDinamico } from '@/components/common/SelectorContextoDinamico';
 import { CommandPaletteSitto } from '@/components/common/CommandPaletteSitto';
+import { SittoUserAvatar } from '@/components/common/SittoUserAvatar';
 import { ToastNotificacion } from '@/components/common/ToastNotificacion';
-import { calcularInicialesNombre } from '@/lib/ops-logic';
+import { useCommandShortcutLabel } from '@/lib/platform-shortcut';
 import { isSittoErpEnabled } from '@/lib/sitto-public-flags';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
 import type { RolOperativo } from '@/types/sitto-ops';
@@ -88,6 +89,7 @@ interface StudioAppShellProps {
   disableCommandPalette?: boolean;
   onOpenAuth?: () => void;
   onOpenProfile?: () => void;
+  closeMobileDrawerNonce?: number;
   children: React.ReactNode;
 }
 
@@ -142,8 +144,10 @@ export function StudioAppShell({
   disableCommandPalette = false,
   onOpenAuth,
   onOpenProfile,
+  closeMobileDrawerNonce = 0,
   children,
 }: StudioAppShellProps) {
+  const shortcutLabel = useCommandShortcutLabel();
   void _hideSiblingLink;
   const {
     sesionAuthActiva,
@@ -225,6 +229,12 @@ export function StudioAppShell({
   };
 
   useEffect(() => {
+    if (closeMobileDrawerNonce > 0) {
+      setDrawerOpen(false);
+    }
+  }, [closeMobileDrawerNonce]);
+
+  useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
       const saved = window.localStorage.getItem('sitto_studio_rail_collapsed');
@@ -304,9 +314,7 @@ export function StudioAppShell({
   const userRole = sesionAuthActiva
     ? ROL_LABEL[sesionAuthActiva.rol]
     : 'Exploración local';
-  const initials = sesionAuthActiva
-    ? calcularInicialesNombre(sesionAuthActiva.nombre)
-    : 'ST';
+  const userAvatarUrl = sesionAuthActiva?.avatarUrl ?? null;
 
   const erpEnabled = isSittoErpEnabled();
   const baseKeys: StudioProductKey[] =
@@ -631,15 +639,10 @@ export function StudioAppShell({
                 openGlobalSearch();
                 setDrawerOpen(false);
               }}
-              className="md:hidden w-full px-2.5 py-1.5 rounded-[8px] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[12px] text-[var(--studio-muted)] flex items-center justify-between gap-2 cursor-pointer transition-colors"
+              className="md:hidden w-full px-2.5 py-2 rounded-[8px] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[12px] text-[var(--studio-muted)] flex items-center gap-2 cursor-pointer transition-colors"
             >
-              <span className="inline-flex items-center gap-2">
-                <Search className="w-3.5 h-3.5" />
-                <span>Buscar</span>
-              </span>
-              <kbd className="px-1.5 py-0.5 rounded-[5px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[10px] font-bold text-[var(--studio-body)]">
-                ⌘K
-              </kbd>
+              <Search className="w-3.5 h-3.5 shrink-0" />
+              <span>Buscar proyectos, tareas o acciones</span>
             </button>
           )}
 
@@ -753,14 +756,13 @@ export function StudioAppShell({
             title={`${userName} · ${userRole}`}
             className="flex items-center gap-2 min-w-0 flex-1 text-left rounded-[8px] px-1.5 py-1 hover:bg-[var(--studio-elevated)] cursor-pointer transition-colors"
           >
-            <span className="relative w-7 h-7 rounded-full bg-[#243016] text-[#EBF1DC] border border-[#364720] text-[10.5px] font-bold flex items-center justify-center shrink-0">
-              {initials}
-              <span
-                className={`w-2 h-2 rounded-full ring-2 ring-[var(--studio-rail)] absolute -bottom-0.5 -right-0.5 ${
-                  sesionAuthActiva ? 'bg-[#6E8B14]' : 'bg-[#F59E0B]'
-                }`}
-              />
-            </span>
+            <SittoUserAvatar
+              name={userName}
+              avatarUrl={userAvatarUrl}
+              size="md"
+              showOnlineDot
+              onlineActive={Boolean(sesionAuthActiva)}
+            />
             <span className="min-w-0 flex-1">
               <span className="block text-[12px] font-semibold text-[var(--studio-ink)] truncate leading-tight">
                 {userName}
@@ -800,18 +802,21 @@ export function StudioAppShell({
 
   const renderProfileMenuBody = () => (
     <>
-      <div className="px-2 py-1.5 border-b border-[var(--studio-border)]">
-        <p className="text-[13px] font-bold text-[var(--studio-ink)] truncate">
-          {userName}
-        </p>
-        <p className="text-[11px] text-[var(--studio-muted)] truncate">
-          {userHandle} · {userRole}
-        </p>
-        {politicaModalidad.organizacionNombre && sesionAuthActiva && (
-          <p className="text-[11px] font-semibold text-[#495F08] dark:text-[#CBE766] truncate mt-0.5">
-            {politicaModalidad.organizacionNombre}
+      <div className="px-2 py-1.5 border-b border-[var(--studio-border)] flex items-center gap-2.5">
+        <SittoUserAvatar name={userName} avatarUrl={userAvatarUrl} size="lg" />
+        <div className="min-w-0 flex-1">
+          <p className="text-[13px] font-bold text-[var(--studio-ink)] truncate">
+            {userName}
           </p>
-        )}
+          <p className="text-[11px] text-[var(--studio-muted)] truncate">
+            {userHandle} · {userRole}
+          </p>
+          {politicaModalidad.organizacionNombre && sesionAuthActiva && (
+            <p className="text-[11px] font-semibold text-[#495F08] dark:text-[#CBE766] truncate mt-0.5">
+              {politicaModalidad.organizacionNombre}
+            </p>
+          )}
+        </div>
       </div>
 
       <div className="grid grid-cols-2 gap-1.5">
@@ -1030,13 +1035,14 @@ export function StudioAppShell({
               aria-expanded={profileMenuOpen}
               aria-label="Perfil y cuenta"
               title={`${userName} · ${userRole}`}
-              className="relative w-9 h-9 rounded-full bg-[#243016] text-[#EBF1DC] border border-[#364720] text-[11px] font-bold flex items-center justify-center cursor-pointer hover:border-[#B4D927] transition-colors"
+              className="relative rounded-full cursor-pointer hover:ring-2 hover:ring-[#B4D927]/70 transition-all"
             >
-              {initials}
-              <span
-                className={`w-2.5 h-2.5 rounded-full ring-2 ring-[var(--studio-rail)] absolute -bottom-0.5 -right-0.5 ${
-                  sesionAuthActiva ? 'bg-[#6E8B14]' : 'bg-[#F59E0B]'
-                }`}
+              <SittoUserAvatar
+                name={userName}
+                avatarUrl={userAvatarUrl}
+                size="lg"
+                showOnlineDot
+                onlineActive={Boolean(sesionAuthActiva)}
               />
             </button>
 
@@ -1122,7 +1128,7 @@ export function StudioAppShell({
               <button
                 type="button"
                 onClick={openGlobalSearch}
-                aria-label="Abrir buscador rápido (Cmd+K)"
+                aria-label="Abrir buscador rápido"
                 className="hidden md:flex items-center justify-between gap-3 w-full max-w-[300px] lg:max-w-[340px] h-8 px-2.5 rounded-[7px] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[12px] text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6E8B14]"
               >
                 <span className="inline-flex items-center gap-2 truncate">
@@ -1133,9 +1139,11 @@ export function StudioAppShell({
                       : 'Buscar proyectos, tareas o acciones...'}
                   </span>
                 </span>
-                <kbd className="px-1.5 py-0.25 rounded-[4px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[10px] font-semibold text-[var(--studio-body)] shrink-0">
-                  ⌘K
-                </kbd>
+                {shortcutLabel && (
+                  <kbd className="hidden lg:inline-flex px-1.5 py-0.25 rounded-[4px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[10px] font-semibold text-[var(--studio-body)] shrink-0">
+                    {shortcutLabel}
+                  </kbd>
+                )}
               </button>
             )}
 

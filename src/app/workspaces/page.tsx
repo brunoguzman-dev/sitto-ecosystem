@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
@@ -9,19 +9,20 @@ import {
   CheckSquare,
   Columns3,
   Compass,
-  CreditCard,
   FolderKanban,
+  HelpCircle,
   LayoutDashboard,
   Plus,
+  Settings,
   Settings2,
   Table2,
   Target,
-  UserCheck,
   Users,
   Wallet,
-  Workflow,
+  X,
 } from 'lucide-react';
 import type { WorkspacesNavigateDetail } from '@/components/common/CommandPaletteSitto';
+import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import {
   StudioAppShell,
   type StudioMobileNavItem,
@@ -30,13 +31,23 @@ import {
 } from '@/components/studio/StudioAppShell';
 import { SittoWorkspacesExplorer } from '@/components/workspaces/SittoWorkspacesExplorer';
 import { WorkspacesAgileOverview } from '@/components/workspaces/WorkspacesAgileOverview';
-import type { AccountSettingsTab } from '@/components/workspaces/WorkspacesAccountSettingsPanel';
+import type {
+  AccountSettingsTab,
+  TeamsSubTab,
+} from '@/components/workspaces/WorkspacesAccountSettingsPanel';
+import { WorkspacesOnboardingGuide } from '@/components/workspaces/WorkspacesOnboardingGuide';
 import { WorkspacesSwitcherBar } from '@/components/workspaces/WorkspacesSwitcherBar';
 import type { ProjectViewTab } from '@/components/workspaces/views/types';
 import {
   WorkspaceLoadingCard,
   WorkspaceSubTabs,
 } from '@/components/workspaces/WorkspacesUiPrimitives';
+import {
+  clearPendingInviteToken,
+  peekPendingInviteToken,
+  redeemAnySittoInvite,
+  savePendingInviteToken,
+} from '@/lib/sitto-invite-redeem';
 import { workspacesFetch } from '@/lib/sitto-workspaces-client';
 import type {
   ProjectMemberDto,
@@ -75,51 +86,12 @@ const WorkspacesProjectsBoard = dynamic(
   }
 );
 
-const WorkspacesTeamsPanel = dynamic(
-  () =>
-    import('@/components/workspaces/WorkspacesTeamsPanel').then(
-      (m) => m.WorkspacesTeamsPanel
-    ),
-  {
-    ssr: false,
-    loading: () => (
-      <WorkspaceLoadingCard text="Cargando equipos y carga operativa..." />
-    ),
-  }
-);
-
-const WorkspacesTeamModalityPanel = dynamic(
-  () =>
-    import('@/components/workspaces/WorkspacesTeamModalityPanel').then(
-      (m) => m.WorkspacesTeamModalityPanel
-    ),
-  {
-    ssr: false,
-    loading: () => (
-      <WorkspaceLoadingCard text="Cargando modalidad semanal..." />
-    ),
-  }
-);
-
 const WorkspacesTaskForumDrawer = dynamic(
   () =>
     import('@/components/workspaces/WorkspacesTaskForumDrawer').then(
       (m) => m.WorkspacesTaskForumDrawer
     ),
   { ssr: false, loading: () => null }
-);
-
-const WorkspacesSeatsSubscriptionPanel = dynamic(
-  () =>
-    import('@/components/workspaces/WorkspacesSeatsSubscriptionPanel').then(
-      (m) => m.WorkspacesSeatsSubscriptionPanel
-    ),
-  {
-    ssr: false,
-    loading: () => (
-      <WorkspaceLoadingCard text="Cargando plan y asientos del equipo..." />
-    ),
-  }
 );
 
 const WorkspacesWalletDualPanel = dynamic(
@@ -157,19 +129,6 @@ const WorkspacesAllWorkView = dynamic(
     ssr: false,
     loading: () => (
       <WorkspaceLoadingCard text="Cargando Todo el Trabajo del workspace..." />
-    ),
-  }
-);
-
-const WorkspacesTypesWorkflowsPanel = dynamic(
-  () =>
-    import('@/components/workspaces/WorkspacesTypesWorkflowsPanel').then(
-      (m) => m.WorkspacesTypesWorkflowsPanel
-    ),
-  {
-    ssr: false,
-    loading: () => (
-      <WorkspaceLoadingCard text="Cargando Tipos de Elemento y Flujos..." />
     ),
   }
 );
@@ -234,14 +193,13 @@ const TITULOS_WORKSPACES: Record<SeccionWorkspaces, string> = {
   PROYECTOS: 'Proyectos y Tareas',
   TYPES_WORKFLOWS: 'Tipos y Flujos',
   EQUIPO: 'Equipos y Modalidad',
-  CUENTA: 'Ajustes del Workspace',
+  CUENTA: 'Configuración del Workspace',
   ESPACIOS: 'Espacios y Mapa',
   WALLET: 'Sitto Wallet y Créditos',
   PERFIL: 'Mi Perfil Sitto ID',
 };
 
 type SubTabEspacios = 'EXPLORAR' | 'MIS_RESERVAS';
-type SubTabEquipo = 'EQUIPOS' | 'CARGA' | 'MODALIDAD' | 'ASIENTOS_HR';
 
 interface CapabilitiesResponse {
   features?: {
@@ -262,8 +220,8 @@ export default function SittoWorkspacesPage() {
   );
   const [subTabEspacios, setSubTabEspacios] =
     useState<SubTabEspacios>('EXPLORAR');
-  const [subTabEquipo, setSubTabEquipo] = useState<SubTabEquipo>('EQUIPOS');
-  const [accountTab, setAccountTab] = useState<AccountSettingsTab>('PROFILE');
+  const [subTabEquipo, setSubTabEquipo] = useState<TeamsSubTab>('EQUIPOS');
+  const [accountTab, setAccountTab] = useState<AccountSettingsTab>('WS_GENERAL');
   const [projectView, setProjectView] = useState<ProjectViewTab>('KANBAN');
 
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(
@@ -279,7 +237,16 @@ export default function SittoWorkspacesPage() {
     string | null
   >(null);
   const [openNewTaskNonce, setOpenNewTaskNonce] = useState(0);
+  const [openNewProjectNonce, setOpenNewProjectNonce] = useState(0);
+  const [externalOpenJoinNonce, setExternalOpenJoinNonce] = useState(0);
+  const [closeMobileDrawerNonce, setCloseMobileDrawerNonce] = useState(0);
+  const [forceOpenGuideNonce, setForceOpenGuideNonce] = useState(0);
   const [overviewRefreshNonce, setOverviewRefreshNonce] = useState(0);
+  const [inviteNotice, setInviteNotice] = useState<{
+    tipo: 'ok' | 'info' | 'error';
+    texto: string;
+  } | null>(null);
+  const redeemedInviteRef = useRef<string | null>(null);
 
   const [modalAuthAbierto, setModalAuthAbierto] = useState(false);
   const [authTabInicial, setAuthTabInicial] = useState<'LOGIN' | 'REGISTRO'>(
@@ -384,7 +351,8 @@ export default function SittoWorkspacesPage() {
       const upper = nextRaw.toUpperCase();
       let next: SeccionWorkspaces = 'PANEL';
       let nextSubEsp: SubTabEspacios | null = null;
-      let nextSubEq: SubTabEquipo | null = null;
+      let nextSubEq: TeamsSubTab | null = null;
+      let nextAccTab: AccountSettingsTab | null = null;
 
       if (upper === 'EXPLORAR') {
         next = spacesEnabled ? 'ESPACIOS' : 'PANEL';
@@ -400,33 +368,42 @@ export default function SittoWorkspacesPage() {
       ) {
         next = 'PROYECTOS';
       } else if (upper === 'EQUIPOS' || upper === 'EQUIPO') {
-        next = 'EQUIPO';
+        next = 'CUENTA';
+        nextAccTab = 'WS_TEAMS';
         nextSubEq = 'EQUIPOS';
       } else if (upper === 'CARGA' || upper === 'WORKLOAD') {
-        next = 'EQUIPO';
+        next = 'CUENTA';
+        nextAccTab = 'WS_TEAMS';
         nextSubEq = 'CARGA';
       } else if (
         upper === 'CALENDARIO' ||
         upper === 'MI_ESPACIO' ||
         upper === 'MODALIDAD'
       ) {
-        next = 'EQUIPO';
+        next = 'CUENTA';
+        nextAccTab = 'WS_TEAMS';
         nextSubEq = 'MODALIDAD';
       } else if (upper === 'ASIENTOS_HR') {
-        next = 'EQUIPO';
-        nextSubEq = 'ASIENTOS_HR';
+        next = 'CUENTA';
+        nextAccTab = 'WS_TEAMS';
+        nextSubEq = 'EQUIPOS';
+      } else if (upper === 'TYPES_WORKFLOWS') {
+        next = 'CUENTA';
+        nextAccTab = 'WS_TYPES';
       } else if (upper === 'ESPACIOS') {
         next = spacesEnabled ? 'ESPACIOS' : 'PANEL';
       } else if (upper === 'WALLET') {
-        next = walletEnabled ? 'WALLET' : 'EQUIPO';
-        if (!walletEnabled) nextSubEq = 'ASIENTOS_HR';
+        next = walletEnabled ? 'WALLET' : 'CUENTA';
+        if (!walletEnabled) {
+          nextAccTab = 'WS_TEAMS';
+          nextSubEq = 'EQUIPOS';
+        }
       } else if (
         upper === 'ALL_WORK' ||
         upper === 'WORK' ||
         upper === 'INITIATIVES' ||
         upper === 'INICIATIVAS' ||
         upper === 'DASHBOARDS' ||
-        upper === 'TYPES_WORKFLOWS' ||
         upper === 'CUENTA' ||
         upper === 'PANEL' ||
         upper === 'PERFIL'
@@ -435,7 +412,7 @@ export default function SittoWorkspacesPage() {
         else if (upper === 'INICIATIVAS' || upper === 'INITIATIVES') next = 'INITIATIVES';
         else if (upper === 'PERFIL') {
           next = 'CUENTA';
-          setAccountTab('PROFILE');
+          nextAccTab = 'PROFILE';
         } else {
           next = upper as SeccionWorkspaces;
         }
@@ -456,10 +433,15 @@ export default function SittoWorkspacesPage() {
       setSeccion(next);
       if (nextSubEsp) setSubTabEspacios(nextSubEsp);
       if (nextSubEq) setSubTabEquipo(nextSubEq);
+      if (nextAccTab) setAccountTab(nextAccTab);
+      setCloseMobileDrawerNonce((n) => n + 1);
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
 
       if (next === 'PROYECTOS') {
         setVista(colab ? 'PISO' : 'TORRE');
-      } else if (next === 'EQUIPO') {
+      } else if (nextAccTab === 'WS_TEAMS') {
         setVista(colab ? 'MI_SESION' : 'MODALIDAD');
       }
 
@@ -500,6 +482,20 @@ export default function SittoWorkspacesPage() {
       }
     },
     []
+  );
+
+  const openProjectAtView = useCallback(
+    (projectId: string, view: ProjectViewTab) => {
+      setSelectedProjectId(projectId);
+      setProjectView(view);
+      setSeccion('PROYECTOS');
+      setCloseMobileDrawerNonce((n) => n + 1);
+      syncUrlParams({ seccion: 'PROYECTOS', projectId, view });
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    },
+    [syncUrlParams]
   );
 
   // Sincronización desde URL + cookie HttpOnly (Google OAuth) al montar
@@ -543,6 +539,34 @@ export default function SittoWorkspacesPage() {
         if (secParam) {
           seleccionarSeccion(secParam);
         }
+        if (sp.get('nuevoProyecto') === '1' && useSittoOpsStore.getState().sesionAuthActiva) {
+          setSeccion('PROYECTOS');
+          setOpenNewProjectNonce((n) => n + 1);
+          sp.delete('nuevoProyecto');
+          const cleaned = sp.toString();
+          window.history.replaceState(
+            {},
+            '',
+            `${window.location.pathname}${cleaned ? `?${cleaned}` : ''}`
+          );
+        }
+        const rawInviteFromUrl =
+          sp.get('invite') ||
+          sp.get('projectInvite') ||
+          sp.get('workspaceInvite') ||
+          sp.get('invitacion');
+        if (rawInviteFromUrl) {
+          savePendingInviteToken(rawInviteFromUrl);
+          if (!useSittoOpsStore.getState().sesionAuthActiva) {
+            setInviteNotice({
+              tipo: 'info',
+              texto:
+                'Tienes una invitación lista para aceptar. Inicia sesión o crea tu cuenta para unirte automáticamente.',
+            });
+            setAuthTabInicial('LOGIN');
+            setModalAuthAbierto(true);
+          }
+        }
         const tareaParam = sp.get('tareaId');
         if (tareaParam && useSittoOpsStore.getState().sesionAuthActiva) {
           void abrirTareaDesdePanel(tareaParam, projParam ?? undefined);
@@ -552,6 +576,66 @@ export default function SittoWorkspacesPage() {
       activo = false;
     };
   }, [seleccionarSeccion, abrirTareaDesdePanel]);
+
+  // Auto-canje de enlaces de invitación (?invite=PRJ-... o código pendiente) al iniciar sesión
+  useEffect(() => {
+    if (!sesionAuthActiva || typeof window === 'undefined') return;
+    const sp = new URLSearchParams(window.location.search);
+    const urlInvite =
+      sp.get('invite') ||
+      sp.get('projectInvite') ||
+      sp.get('workspaceInvite') ||
+      sp.get('invitacion');
+    const pendingToken = urlInvite || peekPendingInviteToken();
+    if (!pendingToken || redeemedInviteRef.current === pendingToken) return;
+
+    redeemedInviteRef.current = pendingToken;
+    let active = true;
+
+    void redeemAnySittoInvite(pendingToken)
+      .then((outcome) => {
+        clearPendingInviteToken();
+        if (!active) return;
+        const cleanUrl = new URL(window.location.href);
+        cleanUrl.searchParams.delete('invite');
+        cleanUrl.searchParams.delete('projectInvite');
+        cleanUrl.searchParams.delete('workspaceInvite');
+        cleanUrl.searchParams.delete('invitacion');
+        window.history.replaceState({}, '', cleanUrl.toString());
+
+        setInviteNotice({ tipo: 'ok', texto: outcome.message });
+        emitSittoToast({
+          nivel: 'success',
+          titulo:
+            outcome.kind === 'PROJECT'
+              ? '¡Te uniste al proyecto!'
+              : '¡Te uniste al workspace!',
+          mensaje: outcome.message,
+        });
+        setOverviewRefreshNonce((n) => n + 1);
+        if (outcome.kind === 'PROJECT' && outcome.projectId) {
+          openProjectAtView(outcome.projectId, 'KANBAN');
+        }
+      })
+      .catch((err) => {
+        clearPendingInviteToken();
+        if (!active) return;
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'No pudimos canjear la invitación recibida.';
+        setInviteNotice({ tipo: 'error', texto: msg });
+        emitSittoToast({
+          nivel: 'error',
+          titulo: 'Invitación no aplicada',
+          mensaje: msg,
+        });
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [sesionAuthActiva, openProjectAtView]);
 
   // Navegación disparada por Cmd+K (CommandPaletteSitto)
   useEffect(() => {
@@ -569,9 +653,7 @@ export default function SittoWorkspacesPage() {
       if (detail.subTabEquipo) {
         setSubTabEquipo(detail.subTabEquipo);
         seleccionarSeccion(
-          detail.subTabEquipo === 'ASIENTOS_HR'
-            ? 'ASIENTOS_HR'
-            : detail.subTabEquipo === 'CARGA'
+          detail.subTabEquipo === 'CARGA'
             ? 'CARGA'
             : detail.subTabEquipo === 'MODALIDAD'
             ? 'MODALIDAD'
@@ -593,16 +675,6 @@ export default function SittoWorkspacesPage() {
       window.removeEventListener('sitto:workspaces-navigate', onNavigate);
     };
   }, [seleccionarSeccion, abrirTareaDesdePanel, syncUrlParams]);
-
-  const openProjectAtView = useCallback(
-    (projectId: string, view: ProjectViewTab) => {
-      setSelectedProjectId(projectId);
-      setProjectView(view);
-      setSeccion('PROYECTOS');
-      syncUrlParams({ seccion: 'PROYECTOS', projectId, view });
-    },
-    [syncUrlParams]
-  );
 
   const handleSelectProjectId = useCallback(
     (projId: string | null) => {
@@ -733,35 +805,26 @@ export default function SittoWorkspacesPage() {
         title: 'Configuración',
         items: [
           {
-            id: 'ws-types-workflows',
-            label: 'Tipos y Flujos',
-            active: seccion === 'TYPES_WORKFLOWS',
-            onClick: () => seleccionarSeccion('TYPES_WORKFLOWS'),
-            icon: <Workflow className="w-4 h-4" />,
+            id: 'ws-cuenta',
+            label: 'Configuración',
+            active: seccion === 'CUENTA' && accountTab !== 'WS_TEAMS',
+            onClick: () => {
+              setAccountTab('WS_GENERAL');
+              seleccionarSeccion('CUENTA');
+              emitSittoToast({
+                nivel: 'info',
+                titulo: 'Configuración abierta',
+                mensaje: 'Ajustes generales, miembros, flujos y cuenta en categorías.',
+              });
+            },
+            icon: <Settings className="w-4 h-4" />,
           },
           {
             id: 'ws-equipos-root',
             label: 'Equipos y Modalidad',
-            active: seccion === 'EQUIPO' && subTabEquipo !== 'ASIENTOS_HR',
+            active: seccion === 'CUENTA' && accountTab === 'WS_TEAMS',
             onClick: () => seleccionarSeccion('EQUIPOS'),
             icon: <Users className="w-4 h-4" />,
-          },
-          {
-            id: 'ws-asientos',
-            label: 'Asientos y Suscripción',
-            active: seccion === 'EQUIPO' && subTabEquipo === 'ASIENTOS_HR',
-            onClick: () => seleccionarSeccion('ASIENTOS_HR'),
-            icon: <CreditCard className="w-4 h-4" />,
-          },
-          {
-            id: 'ws-cuenta',
-            label: 'Ajustes del Workspace',
-            active: seccion === 'CUENTA' || seccion === 'PERFIL',
-            onClick: () => {
-              setAccountTab('WS_GENERAL');
-              seleccionarSeccion('CUENTA');
-            },
-            icon: <UserCheck className="w-4 h-4" />,
           },
         ],
       },
@@ -796,9 +859,9 @@ export default function SittoWorkspacesPage() {
     seccion,
     selectedProjectId,
     projectView,
-    subTabEquipo,
     spacesEnabled,
     walletEnabled,
+    accountTab,
     seleccionarSeccion,
     openProjectAtView,
   ]);
@@ -853,16 +916,9 @@ export default function SittoWorkspacesPage() {
           {
             id: 'ws-mob-equipo',
             label: 'Equipos',
-            active: seccion === 'EQUIPO' && subTabEquipo !== 'ASIENTOS_HR',
+            active: seccion === 'EQUIPO',
             onClick: () => seleccionarSeccion('EQUIPOS'),
             icon: <Users className="w-4 h-4" />,
-          },
-          {
-            id: 'ws-mob-plan',
-            label: 'Plan',
-            active: seccion === 'EQUIPO' && subTabEquipo === 'ASIENTOS_HR',
-            onClick: () => seleccionarSeccion('ASIENTOS_HR'),
-            icon: <CreditCard className="w-4 h-4" />,
           },
         ];
 
@@ -873,22 +929,37 @@ export default function SittoWorkspacesPage() {
       navGroups={navGroups}
       mobilePrimaryItems={mobilePrimaryItems}
       hideSiblingLink={esColaborador}
+      closeMobileDrawerNonce={closeMobileDrawerNonce}
       onOpenAuth={() => abrirAcceso('LOGIN')}
       onOpenProfile={() => {
         setAccountTab('PROFILE');
         seleccionarSeccion('CUENTA');
+        emitSittoToast({
+          nivel: 'info',
+          titulo: 'Mi Cuenta y Sitto ID',
+          mensaje: 'Resumen de identidad y accesos rápidos.',
+        });
       }}
       sidebarHeaderSlot={
         sesionAuthActiva ? (
           <WorkspacesSwitcherBar
             refreshNonce={overviewRefreshNonce}
+            externalOpenJoinNonce={externalOpenJoinNonce}
+            onCloseMobileDrawer={() => setCloseMobileDrawerNonce((n) => n + 1)}
+            onProjectJoined={(projectId) => openProjectAtView(projectId, 'KANBAN')}
             onWorkspaceChanged={() => {
               setSelectedProjectId(null);
               setOverviewRefreshNonce((n) => n + 1);
             }}
             onOpenAccountSettings={(nextTab) => {
-              setAccountTab(nextTab ?? 'PROFILE');
+              const targetTab = nextTab ?? 'WS_GENERAL';
+              setAccountTab(targetTab);
               seleccionarSeccion('CUENTA');
+              emitSittoToast({
+                nivel: 'info',
+                titulo: 'Configuración del Workspace',
+                mensaje: 'Panel unificado cargado arriba.',
+              });
             }}
           />
         ) : undefined
@@ -922,7 +993,17 @@ export default function SittoWorkspacesPage() {
               Crear cuenta
             </Link>
           </div>
-        ) : undefined
+        ) : (
+          <button
+            type="button"
+            onClick={() => setForceOpenGuideNonce((n) => n + 1)}
+            aria-label="Abrir guía interactiva de Sitto Workspaces"
+            className="min-h-[34px] px-2.5 py-1 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[11.5px] font-semibold text-[var(--studio-body)] hover:text-[var(--studio-ink)] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <HelpCircle className="w-3.5 h-3.5 text-[#6E8B14]" />
+            <span className="hidden sm:inline">Guía rápida</span>
+          </button>
+        )
       }
       sidebarFooterCard={
         spacesEnabled ? (
@@ -948,6 +1029,41 @@ export default function SittoWorkspacesPage() {
         ) : undefined
       }
     >
+      {inviteNotice && (
+        <div
+          role="status"
+          className={`mb-4 max-w-7xl mx-auto rounded-[12px] border px-4 py-3 text-[12.5px] font-medium flex items-center justify-between gap-3 ${
+            inviteNotice.tipo === 'ok'
+              ? 'border-[#6E8B14]/45 bg-[#B4D927]/12 text-[#495F08] dark:text-[#CBE766]'
+              : inviteNotice.tipo === 'error'
+                ? 'border-rose-500/40 bg-rose-500/10 text-[#B42318] dark:text-rose-300'
+                : 'border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-ink)]'
+          }`}
+        >
+          <span>{inviteNotice.texto}</span>
+          <button
+            type="button"
+            aria-label="Cerrar aviso de invitación"
+            onClick={() => setInviteNotice(null)}
+            className="p-1 rounded hover:bg-[var(--studio-elevated)] cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {sesionAuthActiva && (
+        <WorkspacesOnboardingGuide
+          forceOpenNonce={forceOpenGuideNonce}
+          onOpenJoinCode={() => setExternalOpenJoinNonce((n) => n + 1)}
+          onOpenProjects={() => seleccionarSeccion('PROYECTOS')}
+          onOpenSettings={() => {
+            setAccountTab('WS_GENERAL');
+            seleccionarSeccion('CUENTA');
+          }}
+        />
+      )}
+
       {/* 1. PANEL ÁGIL (Invitado MVP o Autenticado) */}
       {seccion === 'PANEL' && !sesionAuthActiva && !spacesEnabled && (
         <section className="max-w-4xl mx-auto py-4 sm:py-8 space-y-6">
@@ -1033,61 +1149,24 @@ export default function SittoWorkspacesPage() {
           initialView={projectView}
           onViewChange={handleProjectViewChange}
           openNewTaskNonce={openNewTaskNonce}
+          openNewProjectNonce={openNewProjectNonce}
           onProjectsSynced={handleProjectsSynced}
           refreshNonce={overviewRefreshNonce}
         />
       )}
 
-      {/* 3. EQUIPO Y MODALIDAD */}
+      {/* 3. EQUIPO Y MODALIDAD (redirige al panel unificado de Configuración) */}
       {seccion === 'EQUIPO' && sesionAuthActiva && (
-        <div className="space-y-4 max-w-7xl mx-auto">
-          <WorkspaceSubTabs
-            tabs={[
-              { id: 'EQUIPOS', label: 'Equipos y Permisos' },
-              { id: 'CARGA', label: 'Carga de Trabajo' },
-              { id: 'MODALIDAD', label: 'Modalidad Semanal' },
-              { id: 'ASIENTOS_HR', label: 'Asientos y Suscripción' },
-            ]}
-            active={subTabEquipo}
-            onSelect={(next) => {
-              setSubTabEquipo(next);
-              if (next === 'MODALIDAD') setVista('MODALIDAD');
-            }}
-          />
-
-          {subTabEquipo === 'EQUIPOS' && (
-            <WorkspacesTeamsPanel
-              mode="TEAMS"
-              refreshNonce={overviewRefreshNonce}
-              onOpenProject={(projId) => openProjectAtView(projId, 'KANBAN')}
-              onOpenTask={(taskId, projId) =>
-                void abrirTareaDesdePanel(taskId, projId)
-              }
-            />
-          )}
-
-          {subTabEquipo === 'CARGA' && (
-            <WorkspacesTeamsPanel
-              mode="WORKLOAD"
-              refreshNonce={overviewRefreshNonce}
-              onOpenProject={(projId) => openProjectAtView(projId, 'KANBAN')}
-              onOpenTask={(taskId, projId) =>
-                void abrirTareaDesdePanel(taskId, projId)
-              }
-            />
-          )}
-
-          {subTabEquipo === 'MODALIDAD' && (
-            <WorkspacesTeamModalityPanel
-              selectedProjectId={selectedProjectId}
-              onSelectProjectId={setSelectedProjectId}
-            />
-          )}
-
-          {subTabEquipo === 'ASIENTOS_HR' && (
-            <WorkspacesSeatsSubscriptionPanel refreshNonce={overviewRefreshNonce} />
-          )}
-        </div>
+        <WorkspacesAccountSettingsPanel
+          initialTab="WS_TEAMS"
+          initialTeamsSubTab={subTabEquipo}
+          selectedProjectId={selectedProjectId}
+          onSelectProjectId={handleSelectProjectId}
+          onOpenProject={(projId) => openProjectAtView(projId, 'KANBAN')}
+          onOpenTask={(taskId, projId) => void abrirTareaDesdePanel(taskId, projId)}
+          refreshNonce={overviewRefreshNonce}
+          onWorkspaceChanged={() => setOverviewRefreshNonce((n) => n + 1)}
+        />
       )}
 
       {/* 4. ESPACIOS Y MAPA + RESERVAS */}
@@ -1156,19 +1235,29 @@ export default function SittoWorkspacesPage() {
         />
       )}
 
-      {/* 9. TIPOS DE ELEMENTO Y FLUJOS */}
+      {/* 9. TIPOS DE ELEMENTO Y FLUJOS (panel unificado en Configuración) */}
       {seccion === 'TYPES_WORKFLOWS' && sesionAuthActiva && (
-        <WorkspacesTypesWorkflowsPanel
-          projectId={selectedProjectId}
-          onSelectProjectId={(pid) => setSelectedProjectId(pid)}
+        <WorkspacesAccountSettingsPanel
+          initialTab="WS_TYPES"
+          selectedProjectId={selectedProjectId}
+          onSelectProjectId={handleSelectProjectId}
+          onOpenProject={(projId) => openProjectAtView(projId, 'KANBAN')}
+          onOpenTask={(taskId, projId) => void abrirTareaDesdePanel(taskId, projId)}
           refreshNonce={overviewRefreshNonce}
+          onWorkspaceChanged={() => setOverviewRefreshNonce((n) => n + 1)}
         />
       )}
 
-      {/* 10. AJUSTES DEL WORKSPACE */}
+      {/* 10. CONFIGURACIÓN UNIFICADA DEL WORKSPACE */}
       {(seccion === 'CUENTA' || seccion === 'PERFIL') && sesionAuthActiva && (
         <WorkspacesAccountSettingsPanel
           initialTab={seccion === 'PERFIL' ? 'PROFILE' : accountTab}
+          initialTeamsSubTab={subTabEquipo}
+          selectedProjectId={selectedProjectId}
+          onSelectProjectId={handleSelectProjectId}
+          onOpenProject={(projId) => openProjectAtView(projId, 'KANBAN')}
+          onOpenTask={(taskId, projId) => void abrirTareaDesdePanel(taskId, projId)}
+          refreshNonce={overviewRefreshNonce}
           onWorkspaceChanged={() => setOverviewRefreshNonce((n) => n + 1)}
         />
       )}

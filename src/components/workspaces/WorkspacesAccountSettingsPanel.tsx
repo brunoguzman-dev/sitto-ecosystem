@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   ArrowUpRight,
@@ -14,13 +15,17 @@ import {
   Ticket,
   UserPlus,
   Users,
+  Workflow,
   X,
 } from 'lucide-react';
+import { SittoUserAvatar } from '@/components/common/SittoUserAvatar';
 import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import { PlaneToolbarHeader } from '@/components/studio/PlaneOperatePrimitives';
+import { SittoHelpBubble } from '@/components/workspaces/WorkspacesOnboardingGuide';
 import {
   WorkspaceFeedbackBanner,
   WorkspaceLoadingCard,
+  WorkspaceSubTabs,
   useWorkspaceFeedback,
 } from '@/components/workspaces/WorkspacesUiPrimitives';
 import type {
@@ -32,12 +37,38 @@ import type {
   IamOrgMemberDto,
   IamPendingOrgInviteDto,
 } from '@/iam/iam-postgres.service';
+import { redeemAnySittoInvite } from '@/lib/sitto-invite-redeem';
 import {
   getActiveWorkspaceScope,
   setActiveWorkspaceScope,
   workspacesFetch,
 } from '@/lib/sitto-workspaces-client';
+import type { ProjectInviteDto } from '@/modules/workspaces/workspaces-project-invites-pg.service';
 import type { OrgSubscriptionSummaryDto } from '@/modules/workspaces/workspaces-subscriptions-pg.service';
+
+const WorkspacesTeamsPanel = dynamic(
+  () =>
+    import('@/components/workspaces/WorkspacesTeamsPanel').then(
+      (m) => m.WorkspacesTeamsPanel
+    ),
+  { ssr: false, loading: () => <WorkspaceLoadingCard text="Cargando equipos..." /> }
+);
+
+const WorkspacesTeamModalityPanel = dynamic(
+  () =>
+    import('@/components/workspaces/WorkspacesTeamModalityPanel').then(
+      (m) => m.WorkspacesTeamModalityPanel
+    ),
+  { ssr: false, loading: () => <WorkspaceLoadingCard text="Cargando modalidad..." /> }
+);
+
+const WorkspacesTypesWorkflowsPanel = dynamic(
+  () =>
+    import('@/components/workspaces/WorkspacesTypesWorkflowsPanel').then(
+      (m) => m.WorkspacesTypesWorkflowsPanel
+    ),
+  { ssr: false, loading: () => <WorkspaceLoadingCard text="Cargando tipos y flujos..." /> }
+);
 
 export type AccountSettingsTab =
   | 'PROFILE'
@@ -45,10 +76,20 @@ export type AccountSettingsTab =
   | 'INVITES'
   | 'WS_GENERAL'
   | 'WS_MEMBERS'
+  | 'WS_TEAMS'
+  | 'WS_TYPES'
   | 'WS_PLAN';
+
+export type TeamsSubTab = 'EQUIPOS' | 'CARGA' | 'MODALIDAD';
 
 interface WorkspacesAccountSettingsPanelProps {
   initialTab?: AccountSettingsTab;
+  initialTeamsSubTab?: TeamsSubTab;
+  selectedProjectId?: string | null;
+  onSelectProjectId?: (projectId: string | null) => void;
+  onOpenProject?: (projectId: string) => void;
+  onOpenTask?: (taskId: string, projectId?: string) => void;
+  refreshNonce?: number;
   onWorkspaceChanged?: () => void;
   onSubscriptionSynced?: (sub: OrgSubscriptionSummaryDto | null) => void;
 }
@@ -62,14 +103,22 @@ const ROLE_LABELS: Record<CompanyRoleDto, string> = {
 
 export function WorkspacesAccountSettingsPanel({
   initialTab = 'WS_GENERAL',
+  initialTeamsSubTab = 'EQUIPOS',
+  selectedProjectId = null,
+  onSelectProjectId,
+  onOpenProject,
+  onOpenTask,
+  refreshNonce = 0,
   onWorkspaceChanged,
 }: WorkspacesAccountSettingsPanelProps) {
   const { mensaje, setMensaje } = useWorkspaceFeedback();
   const [tab, setTab] = useState<AccountSettingsTab>(initialTab);
+  const [teamsSubTab, setTeamsSubTab] = useState<TeamsSubTab>(initialTeamsSubTab);
   const [loading, setLoading] = useState(true);
   const [context, setContext] = useState<IamAccountWorkspaceContextDto | null>(null);
   const [sessions, setSessions] = useState<IamActiveSessionDto[]>([]);
   const [pendingInvites, setPendingInvites] = useState<IamPendingOrgInviteDto[]>([]);
+  const [pendingProjectInvites, setPendingProjectInvites] = useState<ProjectInviteDto[]>([]);
 
   // Workspace seleccionado para ajustes
   const [selectedOrgId, setSelectedOrgId] = useState<string>('');
@@ -96,6 +145,10 @@ export function WorkspacesAccountSettingsPanel({
   useEffect(() => {
     setTab(initialTab);
   }, [initialTab]);
+
+  useEffect(() => {
+    setTeamsSubTab(initialTeamsSubTab);
+  }, [initialTeamsSubTab]);
 
   const loadWorkspaceMembers = useCallback(async (companyCode: string) => {
     if (!companyCode) {
@@ -124,15 +177,19 @@ export function WorkspacesAccountSettingsPanel({
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [ctxRes, sessRes, invRes] = await Promise.all([
+      const [ctxRes, sessRes, invRes, prjInvRes] = await Promise.all([
         workspacesFetch<{ context: IamAccountWorkspaceContextDto }>('/api/v1/iam/account/context'),
         workspacesFetch<{ sessions: IamActiveSessionDto[] }>('/api/v1/iam/account/sessions'),
         workspacesFetch<{ invitations: IamPendingOrgInviteDto[] }>('/api/v1/iam/account/invitations'),
+        workspacesFetch<{ invites?: ProjectInviteDto[] }>('/api/v1/workspaces/project-invites').catch(() => ({
+          data: { invites: [] },
+        })),
       ]);
       const ctx = ctxRes.data.context;
       setContext(ctx);
       setSessions(sessRes.data.sessions ?? []);
       setPendingInvites(invRes.data.invitations ?? []);
+      setPendingProjectInvites(prjInvRes.data.invites ?? []);
 
       const activeScope = getActiveWorkspaceScope();
       const targetOrg =
@@ -295,29 +352,55 @@ export function WorkspacesAccountSettingsPanel({
     }
   };
 
-  const handleRedeemToken = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleRespondProjectInvite = async (
+    projectInviteId: string,
+    action: 'ACCEPT' | 'DECLINE'
+  ) => {
     try {
-      const res = await workspacesFetch<{ orgId?: string; orgName?: string }>(
-        '/api/v1/iam/account/invitations',
+      const res = await workspacesFetch<{ projectId?: string }>(
+        '/api/v1/workspaces/project-invites',
         {
           method: 'POST',
-          body: JSON.stringify({ action: 'REDEEM_TOKEN', token: redeemCode }),
+          body: JSON.stringify({ projectInviteId, action }),
         }
       );
-      setRedeemCode('');
       emitSittoToast({
         nivel: 'success',
-        titulo: 'Te uniste al workspace',
-        mensaje: res.data.orgName ?? '',
+        titulo: action === 'ACCEPT' ? 'Te uniste al proyecto' : 'Invitación rechazada',
       });
-      if (res.data.orgId) setActiveWorkspaceScope(res.data.orgId);
       await loadAll();
       onWorkspaceChanged?.();
+      if (action === 'ACCEPT' && res.data.projectId) {
+        onOpenProject?.(res.data.projectId);
+      }
     } catch (err) {
       setMensaje({
         tipo: 'error',
-        texto: err instanceof Error ? err.message : 'Código de invitación inválido.',
+        texto: err instanceof Error ? err.message : 'No se pudo responder la invitación al proyecto.',
+      });
+    }
+  };
+
+  const handleRedeemToken = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const outcome = await redeemAnySittoInvite(redeemCode);
+      setRedeemCode('');
+      emitSittoToast({
+        nivel: 'success',
+        titulo: outcome.kind === 'PROJECT' ? 'Te uniste al proyecto' : 'Te uniste al workspace',
+        mensaje: outcome.message,
+      });
+      setMensaje({ tipo: 'ok', texto: outcome.message });
+      await loadAll();
+      onWorkspaceChanged?.();
+      if (outcome.kind === 'PROJECT' && outcome.projectId) {
+        onOpenProject?.(outcome.projectId);
+      }
+    } catch (err) {
+      setMensaje({
+        tipo: 'error',
+        texto: err instanceof Error ? err.message : 'Código o enlace de invitación inválido.',
       });
     }
   };
@@ -327,63 +410,87 @@ export function WorkspacesAccountSettingsPanel({
   }
 
   const canManageWorkspace = callerRole === 'ADMIN_CORP' || callerRole === 'LIDER_EQUIPO';
-  const normalizedTab: 'WS_GENERAL' | 'WS_MEMBERS' | 'SITTO_ID' =
+  const normalizedTab: 'WS_GENERAL' | 'WS_MEMBERS' | 'WS_TEAMS' | 'WS_TYPES' | 'SITTO_ID' =
     tab === 'WS_MEMBERS' || tab === 'INVITES'
       ? 'WS_MEMBERS'
-      : tab === 'PROFILE' || tab === 'SESSIONS' || tab === 'WS_PLAN'
-        ? 'SITTO_ID'
-        : 'WS_GENERAL';
+      : tab === 'WS_TEAMS'
+        ? 'WS_TEAMS'
+        : tab === 'WS_TYPES'
+          ? 'WS_TYPES'
+          : tab === 'PROFILE' || tab === 'SESSIONS' || tab === 'WS_PLAN'
+            ? 'SITTO_ID'
+            : 'WS_GENERAL';
+
+  const totalPendingCount = pendingInvites.length + pendingProjectInvites.length;
 
   return (
     <div className="space-y-4 max-w-7xl mx-auto">
       <PlaneToolbarHeader
-        title="Ajustes del Workspace"
-        subtitle="Configuración general del espacio activo, miembros e invitaciones, y enlace directo a tu identidad Sitto ID."
+        title="Configuración del Workspace"
+        subtitle="Centro unificado por categorías: ajustes generales, miembros e invitaciones, equipos y modalidad, tipos/flujos y tu cuenta Sitto ID."
         extraActions={
-          <button
-            type="button"
-            onClick={() => void loadAll()}
-            className="px-3 py-1.5 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] text-[12px] font-semibold text-[var(--studio-body)] flex items-center gap-1.5 cursor-pointer min-h-[40px]"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Actualizar</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <SittoHelpBubble
+              title="Configuración por categorías"
+              text="Aquí se centralizan todos los ajustes del espacio: datos generales, miembros y códigos de invitación, equipos y modalidad, tipos/flujos y acceso a tu cuenta Sitto ID."
+            />
+            <button
+              type="button"
+              onClick={() => void loadAll()}
+              className="px-3 py-1.5 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] text-[12px] font-semibold text-[var(--studio-body)] flex items-center gap-1.5 cursor-pointer min-h-[40px]"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Actualizar</span>
+            </button>
+          </div>
         }
       />
 
       {mensaje && <WorkspaceFeedbackBanner mensaje={mensaje} onClose={() => setMensaje(null)} />}
 
-      <div className="grid lg:grid-cols-[230px_1fr] gap-4 items-start">
-        <aside className="rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-2.5 space-y-1">
+      <div className="grid lg:grid-cols-[240px_1fr] gap-4 items-start">
+        <aside className="rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-2 lg:space-y-1 flex lg:flex-col gap-1 overflow-x-auto [scrollbar-width:none]">
           {(
             [
               {
                 id: 'WS_GENERAL' as const,
                 label: 'General del Workspace',
-                icon: <Building2 className="w-3.5 h-3.5" />,
+                icon: <Building2 className="w-3.5 h-3.5 shrink-0" />,
               },
               {
                 id: 'WS_MEMBERS' as const,
-                label: `Miembros e Invitaciones${pendingInvites.length > 0 ? ` (${pendingInvites.length})` : ''}`,
-                icon: <Users className="w-3.5 h-3.5" />,
+                label: `Miembros e Invitaciones${totalPendingCount > 0 ? ` (${totalPendingCount})` : ''}`,
+                icon: <Users className="w-3.5 h-3.5 shrink-0" />,
+              },
+              {
+                id: 'WS_TEAMS' as const,
+                label: 'Equipos y Modalidad',
+                icon: <Users className="w-3.5 h-3.5 shrink-0" />,
+              },
+              {
+                id: 'WS_TYPES' as const,
+                label: 'Tipos y Flujos',
+                icon: <Workflow className="w-3.5 h-3.5 shrink-0" />,
               },
               {
                 id: 'PROFILE' as const,
-                label: 'Cuenta Sitto ID',
-                icon: <ShieldCheck className="w-3.5 h-3.5" />,
+                label: 'Mi Cuenta y Sitto ID',
+                icon: <ShieldCheck className="w-3.5 h-3.5 shrink-0" />,
               },
             ] as const
           ).map((item) => {
             const active =
               (item.id === 'WS_GENERAL' && normalizedTab === 'WS_GENERAL') ||
               (item.id === 'WS_MEMBERS' && normalizedTab === 'WS_MEMBERS') ||
+              (item.id === 'WS_TEAMS' && normalizedTab === 'WS_TEAMS') ||
+              (item.id === 'WS_TYPES' && normalizedTab === 'WS_TYPES') ||
               (item.id === 'PROFILE' && normalizedTab === 'SITTO_ID');
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => setTab(item.id)}
-                className={`w-full px-2.5 py-2 rounded-[9px] text-left text-[12.5px] font-medium flex items-center gap-2 cursor-pointer transition-colors min-h-[40px] ${
+                className={`shrink-0 lg:w-full px-3 py-2 rounded-[9px] text-left text-[12.5px] font-medium flex items-center gap-2 cursor-pointer transition-colors min-h-[38px] whitespace-nowrap ${
                   active
                     ? 'studio-pill-active border font-semibold'
                     : 'text-[var(--studio-body)] hover:bg-[var(--studio-elevated)]'
@@ -398,16 +505,71 @@ export function WorkspacesAccountSettingsPanel({
 
         {/* Contenido */}
         <div className="space-y-4 min-w-0">
+          {normalizedTab === 'WS_TEAMS' && (
+            <div className="space-y-4">
+              <WorkspaceSubTabs
+                tabs={[
+                  { id: 'EQUIPOS', label: 'Equipos y Permisos' },
+                  { id: 'CARGA', label: 'Carga de Trabajo' },
+                  { id: 'MODALIDAD', label: 'Modalidad Semanal' },
+                ]}
+                active={teamsSubTab}
+                onSelect={setTeamsSubTab}
+              />
+
+              {teamsSubTab === 'EQUIPOS' && (
+                <WorkspacesTeamsPanel
+                  mode="TEAMS"
+                  refreshNonce={refreshNonce}
+                  onOpenProject={onOpenProject}
+                  onOpenTask={onOpenTask}
+                />
+              )}
+
+              {teamsSubTab === 'CARGA' && (
+                <WorkspacesTeamsPanel
+                  mode="WORKLOAD"
+                  refreshNonce={refreshNonce}
+                  onOpenProject={onOpenProject}
+                  onOpenTask={onOpenTask}
+                />
+              )}
+
+              {teamsSubTab === 'MODALIDAD' && (
+                <WorkspacesTeamModalityPanel
+                  selectedProjectId={selectedProjectId}
+                  onSelectProjectId={(pid) => onSelectProjectId?.(pid)}
+                />
+              )}
+            </div>
+          )}
+
+          {normalizedTab === 'WS_TYPES' && (
+            <WorkspacesTypesWorkflowsPanel
+              embedded
+              projectId={selectedProjectId}
+              onSelectProjectId={(pid) => onSelectProjectId?.(pid)}
+              refreshNonce={refreshNonce}
+            />
+          )}
+
           {normalizedTab === 'SITTO_ID' && (
             <section className="rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="space-y-0.5">
-                  <h2 className="sitto-h2 text-[var(--studio-ink)]">
-                    Identidad Única Sitto ID
-                  </h2>
-                  <p className="text-[12.5px] text-[var(--studio-muted)]">
-                    La gestión completa de tu perfil, contraseña, 2FA TOTP, sesiones, privacidad en 3 ejes y planes se centraliza en /id.
-                  </p>
+                <div className="flex items-center gap-3 min-w-0">
+                  <SittoUserAvatar
+                    name={context?.account.fullName || 'Usuario'}
+                    avatarUrl={context?.account.avatarUrl}
+                    size="xl"
+                  />
+                  <div className="space-y-0.5 min-w-0">
+                    <h2 className="sitto-h2 text-[var(--studio-ink)]">
+                      Identidad Única Sitto ID
+                    </h2>
+                    <p className="text-[12.5px] text-[var(--studio-muted)]">
+                      Cambia tu foto de perfil, contraseña, 2FA TOTP, sesiones y privacidad en Sitto ID.
+                    </p>
+                  </div>
                 </div>
                 <Link
                   href="/id"
@@ -455,10 +617,10 @@ export function WorkspacesAccountSettingsPanel({
                       2FA y Sesiones
                     </Link>
                     <Link
-                      href="/id?seccion=SUBSCRIPTIONS"
+                      href="/id?seccion=ORGANIZATIONS"
                       className="px-2 py-1 rounded-[6px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[11px] font-semibold text-[var(--studio-ink)]"
                     >
-                      Plan y Cobertura
+                      Organizaciones
                     </Link>
                   </div>
                 </div>
@@ -611,7 +773,7 @@ export function WorkspacesAccountSettingsPanel({
                       type="text"
                       value={redeemCode}
                       onChange={(e) => setRedeemCode(e.target.value)}
-                      placeholder="Pegar código de invitación (SITTO-XXXX-XXXX-XXXX)"
+                      placeholder="Pega un enlace (https://.../workspaces?invite=PRJ-...) o código"
                       className="w-full pl-9 pr-3 py-2 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[12.5px] font-mono text-[var(--studio-ink)] min-h-[40px]"
                     />
                   </div>
@@ -619,9 +781,50 @@ export function WorkspacesAccountSettingsPanel({
                     type="submit"
                     className="px-4 py-2 rounded-[10px] bg-[#6E8B14] hover:bg-[#5B7410] text-white text-[12.5px] font-semibold cursor-pointer min-h-[40px]"
                   >
-                    Canjear código
+                    Unirme ahora
                   </button>
                 </form>
+
+                {pendingProjectInvites.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-[11.5px] font-semibold text-[var(--studio-muted)]">
+                      Invitaciones a proyectos ({pendingProjectInvites.length})
+                    </p>
+                    {pendingProjectInvites.map((pinv) => (
+                      <div
+                        key={pinv.projectInviteId}
+                        className="p-3 rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] flex flex-wrap items-center justify-between gap-3"
+                      >
+                        <div className="space-y-0.5 min-w-0">
+                          <p className="text-[13px] font-bold text-[var(--studio-ink)] truncate">
+                            [{pinv.projectCode}] {pinv.projectName}
+                          </p>
+                          <p className="text-[11.5px] text-[var(--studio-muted)] truncate">
+                            Rol: <strong className="text-[var(--studio-body)]">{pinv.presetRole}</strong> · Invitado por @{pinv.invitedByHandle}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => void handleRespondProjectInvite(pinv.projectInviteId, 'DECLINE')}
+                            className="px-3 py-1.5 rounded-[9px] border border-[var(--studio-border)] text-[12px] font-semibold text-[var(--studio-body)] hover:bg-[var(--studio-elevated)] flex items-center gap-1 cursor-pointer min-h-[36px]"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                            <span>Rechazar</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleRespondProjectInvite(pinv.projectInviteId, 'ACCEPT')}
+                            className="px-3.5 py-1.5 rounded-[9px] bg-[#6E8B14] hover:bg-[#5B7410] text-white text-[12px] font-semibold flex items-center gap-1 cursor-pointer min-h-[36px]"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Aceptar proyecto</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
 
                 {pendingInvites.length > 0 && (
                   <div className="space-y-2">
@@ -787,16 +990,23 @@ export function WorkspacesAccountSettingsPanel({
                     key={m.sittoAccountId}
                     className="p-3 rounded-[11px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] flex flex-wrap items-center justify-between gap-3"
                   >
-                    <div className="min-w-0">
-                      <p className="text-[13px] font-semibold text-[var(--studio-ink)] truncate">
-                        {m.fullName}{' '}
-                        <span className="font-mono text-[11.5px] font-normal text-[var(--studio-muted)]">
-                          @{m.handle}
-                        </span>
-                      </p>
-                      <p className="text-[11.5px] text-[var(--studio-muted)] truncate">
-                        {m.email} · {m.teamName}
-                      </p>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <SittoUserAvatar
+                        name={m.fullName}
+                        avatarUrl={m.avatarUrl}
+                        size="md"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-[13px] font-semibold text-[var(--studio-ink)] truncate">
+                          {m.fullName}{' '}
+                          <span className="font-mono text-[11.5px] font-normal text-[var(--studio-muted)]">
+                            @{m.handle}
+                          </span>
+                        </p>
+                        <p className="text-[11.5px] text-[var(--studio-muted)] truncate">
+                          {m.email} · {m.teamName}
+                        </p>
+                      </div>
                     </div>
                     {canManageWorkspace ? (
                       <select

@@ -48,7 +48,7 @@ export interface WorkspacesNavigateDetail {
   projectId?: string;
   taskId?: string;
   view?: 'KANBAN' | 'LISTA' | 'TABLA' | 'CRONOGRAMA' | 'AJUSTES';
-  subTabEquipo?: 'EQUIPOS' | 'CARGA' | 'MODALIDAD' | 'ASIENTOS_HR';
+  subTabEquipo?: 'EQUIPOS' | 'CARGA' | 'MODALIDAD';
   openNewTask?: boolean;
 }
 
@@ -597,7 +597,7 @@ export function CommandPaletteSitto() {
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
                     {cmd.atajo && (
-                      <kbd className="px-1.5 py-0.5 rounded-[5px] border border-[var(--studio-border)] bg-[var(--studio-rail)] text-[10px] font-[family-name:var(--font-sitto-mono)] font-semibold text-[var(--studio-muted)]">
+                      <kbd className="hidden sm:inline-flex px-1.5 py-0.5 rounded-[5px] border border-[var(--studio-border)] bg-[var(--studio-rail)] text-[10px] font-[family-name:var(--font-sitto-mono)] font-semibold text-[var(--studio-muted)]">
                         {cmd.atajo}
                       </kbd>
                     )}
@@ -614,7 +614,7 @@ export function CommandPaletteSitto() {
         </div>
 
         <div className="px-3.5 py-2 border-t border-[var(--studio-border)] bg-[var(--studio-rail)] flex items-center justify-between gap-2 text-[11px] text-[var(--studio-muted)]">
-          <div className="flex items-center gap-3">
+          <div className="hidden sm:flex items-center gap-3">
             <span className="inline-flex items-center gap-1">
               <kbd className="px-1 py-0.25 rounded bg-[var(--studio-surface)] border border-[var(--studio-border)] text-[10px]">
                 ↑↓

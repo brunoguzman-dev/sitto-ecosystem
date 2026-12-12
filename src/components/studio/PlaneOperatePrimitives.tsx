@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { SittoUserAvatar } from '@/components/common/SittoUserAvatar';
 import {
   AlertCircle,
   Check,
@@ -236,7 +238,7 @@ export function PlaneToolbarHeader<T extends string = string>({
                 <div
                   role="dialog"
                   aria-label="Opciones de visualización"
-                  className="absolute right-0 mt-1.5 w-[272px] rounded-[10px] bg-[var(--studio-surface)] border border-[var(--studio-border)] shadow-xl p-3 z-40 space-y-3"
+                  className="fixed inset-x-3 top-24 max-h-[75vh] overflow-y-auto sm:top-auto sm:inset-x-auto sm:max-h-none sm:overflow-visible sm:absolute sm:right-0 sm:mt-1.5 w-auto sm:w-[272px] rounded-[10px] bg-[var(--studio-surface)] border border-[var(--studio-border)] shadow-xl p-3 z-50 space-y-3"
                 >
                   {displayConfig.groupBy && (
                     <div className="space-y-1">
@@ -394,12 +396,49 @@ export function PlanePopoverMenu<T extends string = string>({
 }: PlanePopoverMenuProps<T>) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [floatingPos, setFloatingPos] = useState<{
+    top: number;
+    left: number;
+    maxWidth: number;
+  } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const portalMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
+
+    const updatePosition = () => {
+      if (!containerRef.current || typeof window === 'undefined') return;
+      const rect = containerRef.current.getBoundingClientRect();
+      const menuEl = portalMenuRef.current;
+      const estW = menuEl?.offsetWidth || (widthClass.includes('36') ? 144 : 216);
+      const estH = menuEl?.offsetHeight || Math.min(280, options.length * 34 + (searchable ? 46 : 16));
+
+      const flipUp =
+        rect.bottom + estH + 14 > window.innerHeight && rect.top > estH + 14;
+      const rawTop = flipUp ? rect.top - estH - 6 : rect.bottom + 6;
+      const top = Math.max(10, Math.min(rawTop, window.innerHeight - estH - 10));
+
+      const rawLeft = align === 'right' ? rect.right - estW : rect.left;
+      const left = Math.max(12, Math.min(rawLeft, window.innerWidth - estW - 12));
+
+      setFloatingPos({
+        top,
+        left,
+        maxWidth: Math.max(140, window.innerWidth - 24),
+      });
+    };
+
+    updatePosition();
+    const rafId = window.requestAnimationFrame(updatePosition);
+
     const onOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      const insideTrigger =
+        containerRef.current && containerRef.current.contains(target);
+      const insidePortal =
+        portalMenuRef.current && portalMenuRef.current.contains(target);
+      if (!insideTrigger && !insidePortal) {
         setOpen(false);
       }
     };
@@ -408,11 +447,16 @@ export function PlanePopoverMenu<T extends string = string>({
     };
     document.addEventListener('mousedown', onOutside);
     document.addEventListener('keydown', onEsc);
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
     return () => {
+      window.cancelAnimationFrame(rafId);
       document.removeEventListener('mousedown', onOutside);
       document.removeEventListener('keydown', onEsc);
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
     };
-  }, [open]);
+  }, [open, align, options.length, searchable, widthClass]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -458,80 +502,96 @@ export function PlanePopoverMenu<T extends string = string>({
         {trigger}
       </div>
 
-      {open && (
-        <div
-          role="listbox"
-          className={`absolute ${align === 'right' ? 'right-0' : 'left-0'} mt-1.5 ${widthClass} rounded-[10px] bg-[var(--studio-surface)] border border-[var(--studio-border)] shadow-xl z-50 overflow-hidden`}
-        >
-          {searchable && (
-            <div className="p-1.5 border-b border-[var(--studio-border)] flex items-center gap-1.5">
-              <Search className="w-3.5 h-3.5 text-[var(--studio-muted)] ml-1 shrink-0" />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={searchPlaceholder}
-                autoFocus
-                className="w-full bg-transparent text-[12px] text-[var(--studio-ink)] placeholder:text-[var(--studio-muted)] focus:outline-none py-1"
-              />
-            </div>
-          )}
-
-          <div className="max-h-56 overflow-y-auto py-1">
-            {filtered.length === 0 ? (
-              <p className="px-3 py-2 text-[11px] text-[var(--studio-muted)]">
-                Sin resultados
-              </p>
-            ) : (
-              filtered.map((opt) => {
-                const OptIcon = opt.icon;
-                const active = isSelected(opt.value);
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    role="option"
-                    aria-selected={active}
-                    onClick={() => {
-                      onSelect(opt.value);
-                      if (!Array.isArray(value)) {
-                        setOpen(false);
-                      }
-                    }}
-                    className={`w-full px-2.5 py-1.5 text-left flex items-center justify-between gap-2 text-[12px] cursor-pointer transition-colors ${
-                      active
-                        ? 'bg-[#6E8B14]/12 text-[var(--studio-ink)] font-semibold'
-                        : 'text-[var(--studio-body)] hover:bg-[var(--studio-elevated)] hover:text-[var(--studio-ink)]'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2 min-w-0">
-                      {opt.dotColor && (
-                        <span
-                          className="w-2 h-2 rounded-full shrink-0"
-                          style={{ backgroundColor: opt.dotColor }}
-                          aria-hidden="true"
-                        />
-                      )}
-                      {OptIcon && <OptIcon className="w-3.5 h-3.5 shrink-0 opacity-80" />}
-                      <span className="truncate">{opt.label}</span>
-                    </span>
-                    <span className="flex items-center gap-1.5 shrink-0">
-                      {opt.hint && (
-                        <span className="text-[10px] tabular-nums text-[var(--studio-muted)]">
-                          {opt.hint}
-                        </span>
-                      )}
-                      {active && (
-                        <Check className="w-3.5 h-3.5 text-[#6E8B14] dark:text-[#B4D927]" />
-                      )}
-                    </span>
-                  </button>
-                );
-              })
+      {open &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={portalMenuRef}
+            role="listbox"
+            onClick={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+            style={
+              floatingPos
+                ? {
+                    position: 'fixed',
+                    top: `${floatingPos.top}px`,
+                    left: `${floatingPos.left}px`,
+                    maxWidth: `${floatingPos.maxWidth}px`,
+                  }
+                : { position: 'fixed', visibility: 'hidden', top: 0, left: 0 }
+            }
+            className={`${widthClass} rounded-[10px] bg-[var(--studio-surface)] border border-[var(--studio-border)] shadow-2xl z-[90] overflow-hidden`}
+          >
+            {searchable && (
+              <div className="p-1.5 border-b border-[var(--studio-border)] flex items-center gap-1.5">
+                <Search className="w-3.5 h-3.5 text-[var(--studio-muted)] ml-1 shrink-0" />
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder={searchPlaceholder}
+                  autoFocus
+                  className="w-full bg-transparent text-[12px] text-[var(--studio-ink)] placeholder:text-[var(--studio-muted)] focus:outline-none py-1"
+                />
+              </div>
             )}
-          </div>
-        </div>
-      )}
+
+            <div className="max-h-56 overflow-y-auto py-1">
+              {filtered.length === 0 ? (
+                <p className="px-3 py-2 text-[11px] text-[var(--studio-muted)]">
+                  Sin resultados
+                </p>
+              ) : (
+                filtered.map((opt) => {
+                  const OptIcon = opt.icon;
+                  const active = isSelected(opt.value);
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="option"
+                      aria-selected={active}
+                      onClick={() => {
+                        onSelect(opt.value);
+                        if (!Array.isArray(value)) {
+                          setOpen(false);
+                        }
+                      }}
+                      className={`w-full px-2.5 py-1.5 text-left flex items-center justify-between gap-2 text-[12px] cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-[#6E8B14]/12 text-[var(--studio-ink)] font-semibold'
+                          : 'text-[var(--studio-body)] hover:bg-[var(--studio-elevated)] hover:text-[var(--studio-ink)]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        {opt.dotColor && (
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: opt.dotColor }}
+                            aria-hidden="true"
+                          />
+                        )}
+                        {OptIcon && <OptIcon className="w-3.5 h-3.5 shrink-0 opacity-80" />}
+                        <span className="truncate">{opt.label}</span>
+                      </span>
+                      <span className="flex items-center gap-1.5 shrink-0">
+                        {opt.hint && (
+                          <span className="text-[10px] tabular-nums text-[var(--studio-muted)]">
+                            {opt.hint}
+                          </span>
+                        )}
+                        {active && (
+                          <Check className="w-3.5 h-3.5 text-[#6E8B14] dark:text-[#B4D927]" />
+                        )}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
@@ -839,7 +899,12 @@ export function PlaneAvatarStack({
   assignees,
   maxVisible = 3,
 }: {
-  assignees: { sittoAccountId: string; fullName: string; handle: string }[];
+  assignees: {
+    sittoAccountId: string;
+    fullName: string;
+    handle: string;
+    avatarUrl?: string | null;
+  }[];
   maxVisible?: number;
 }) {
   if (assignees.length === 0) {
@@ -853,23 +918,16 @@ export function PlaneAvatarStack({
   const rest = assignees.length - visible.length;
   return (
     <span className="inline-flex items-center -space-x-1.5 shrink-0">
-      {visible.map((a) => {
-        const clean = (a.fullName || a.handle || 'ST').trim().replace(/^@/, '');
-        const parts = clean.split(/\s+/);
-        const initials =
-          parts.length >= 2
-            ? `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase()
-            : clean.slice(0, 2).toUpperCase();
-        return (
-          <span
-            key={a.sittoAccountId}
-            title={`${a.fullName} (@${a.handle})`}
-            className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-[#243016] text-[#EBF1DC] border border-[var(--studio-surface)] text-[9.5px] font-bold"
-          >
-            {initials}
-          </span>
-        );
-      })}
+      {visible.map((a) => (
+        <SittoUserAvatar
+          key={a.sittoAccountId}
+          name={a.fullName || a.handle || 'ST'}
+          avatarUrl={a.avatarUrl}
+          size="sm"
+          title={`${a.fullName} (@${a.handle})`}
+          className="border-[var(--studio-surface)]"
+        />
+      ))}
       {rest > 0 && (
         <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[9.5px] font-semibold tabular-nums text-[var(--studio-body)]">
           +{rest}

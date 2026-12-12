@@ -378,6 +378,85 @@ const ALLOWED_ATTACHMENT_MIMES = new Set<string>([
   'video/webm',
 ]);
 
+function detectImageMimeFromMagicBytes(buf: Buffer): string | null {
+  if (
+    buf.byteLength >= 8 &&
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return 'image/png';
+  }
+  if (buf.byteLength >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (
+    buf.byteLength >= 12 &&
+    buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buf.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return 'image/webp';
+  }
+  if (buf.byteLength >= 6) {
+    const gifSig = buf.subarray(0, 6).toString('ascii');
+    if (gifSig === 'GIF87a' || gifSig === 'GIF89a') {
+      return 'image/gif';
+    }
+  }
+  return null;
+}
+
+function inferMimeFromMagicBytes(buf: Buffer, fileName: string): string | null {
+  const imgMime = detectImageMimeFromMagicBytes(buf);
+  if (imgMime) return imgMime;
+
+  if (buf.byteLength >= 4 && buf.subarray(0, 4).toString('ascii') === '%PDF') {
+    return 'application/pdf';
+  }
+  if (buf.byteLength >= 8 && buf.subarray(4, 8).toString('ascii') === 'ftyp') {
+    return 'video/mp4';
+  }
+  if (
+    buf.byteLength >= 4 &&
+    buf[0] === 0x1a &&
+    buf[1] === 0x45 &&
+    buf[2] === 0xdf &&
+    buf[3] === 0xa3
+  ) {
+    return 'video/webm';
+  }
+  const lowerName = fileName.trim().toLowerCase();
+  if (
+    buf.byteLength >= 4 &&
+    buf[0] === 0x50 &&
+    buf[1] === 0x4b &&
+    (buf[2] === 0x03 || buf[2] === 0x05 || buf[2] === 0x07)
+  ) {
+    if (lowerName.endsWith('.docx')) {
+      return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    }
+    if (lowerName.endsWith('.xlsx')) {
+      return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    }
+    if (lowerName.endsWith('.pptx')) {
+      return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+    }
+    return 'application/zip';
+  }
+  if (!buf.includes(0x00)) {
+    if (lowerName.endsWith('.csv')) return 'text/csv';
+    if (lowerName.endsWith('.md')) return 'text/markdown';
+    if (lowerName.endsWith('.json')) return 'application/json';
+    if (lowerName.endsWith('.txt')) return 'text/plain';
+  }
+  return null;
+}
+
 export function validateUploadedAttachmentBinary(params: {
   fileName: string;
   mimeType: string;
@@ -392,7 +471,10 @@ export function validateUploadedAttachmentBinary(params: {
   code: 'ATTACHMENT_TOO_LARGE' | 'INVALID_ATTACHMENT_TYPE';
   message: string;
 } {
-  const mime = String(params.mimeType ?? '').split(';')[0].trim().toLowerCase();
+  let mime = String(params.mimeType ?? '').split(';')[0].trim().toLowerCase();
+  if (mime === 'image/jpg' || mime === 'image/pjpeg') mime = 'image/jpeg';
+  else if (mime === 'image/x-png') mime = 'image/png';
+
   const buf = params.buffer;
   const sizeBytes = buf.byteLength;
 
@@ -409,6 +491,16 @@ export function validateUploadedAttachmentBinary(params: {
       code: 'ATTACHMENT_TOO_LARGE',
       message: `El archivo "${params.fileName}" supera el límite de 4 MB.`,
     };
+  }
+
+  if (!mime || mime === 'application/octet-stream') {
+    const inferred = inferMimeFromMagicBytes(buf, params.fileName);
+    if (inferred) mime = inferred;
+  } else if (mime.startsWith('image/')) {
+    const detectedImg = detectImageMimeFromMagicBytes(buf);
+    if (detectedImg && detectedImg !== mime) {
+      mime = detectedImg;
+    }
   }
 
   if (!ALLOWED_ATTACHMENT_MIMES.has(mime)) {

@@ -115,6 +115,7 @@ export interface DbLoginHydrationPayload {
     handle: string;
     fullName: string;
     email: string;
+    avatarUrl?: string | null;
     rolOperativo: RolOperativo;
     especialidad: string;
     area: string;
@@ -136,6 +137,7 @@ export interface DbLoginHydrationPayload {
     sittoAccountId: string;
     handle: string;
     fullName: string;
+    avatarUrl?: string | null;
     rolOperativo: RolOperativo;
     especialidad: string;
     area: string;
@@ -310,6 +312,7 @@ interface SittoOpsStore {
     password: string
   ) => { ok: boolean; error?: string };
   hidratarSesionDesdeServidor: (payload: DbLoginHydrationPayload) => void;
+  actualizarAvatarSesion: (avatarUrl: string | null) => void;
   autenticarConSsoSitto: (params: {
     provider: 'GOOGLE' | 'MICROSOFT_ENTRA' | 'ATLASSIAN';
     fullName: string;
@@ -1101,6 +1104,7 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
           nombre: p.fullName,
           passwordHash: '',
           salt: `pg-${p.sittoAccountId}`,
+          avatarUrl: 'avatarUrl' in p ? p.avatarUrl ?? null : null,
           authMethod: 'PASSWORD',
           emailVerified: true,
           mfaEnabled: false,
@@ -1181,6 +1185,7 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
         const cuentaActiva = cuentasList[0];
         const sesionEmitida = {
           ...emitirTokenSesionSitto(cuentaActiva, now),
+          avatarUrl: account.avatarUrl ?? cuentaActiva.avatarUrl ?? null,
           emailVerified: true,
           mfaVerified: false,
           authMethod: 'PASSWORD' as const,
@@ -1339,6 +1344,21 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
           ].slice(0, 40),
         });
         return { ok: true, esCuentaNueva: res.esCuentaNueva };
+      },
+
+      actualizarAvatarSesion: (avatarUrl) => {
+        const state = get();
+        if (!state.sesionAuthActiva) return;
+        const uid = state.sesionAuthActiva.usuarioId;
+        set({
+          sesionAuthActiva: {
+            ...state.sesionAuthActiva,
+            avatarUrl,
+          },
+          cuentasRegistradas: state.cuentasRegistradas.map((c) =>
+            c.idUsuario === uid ? { ...c, avatarUrl } : c
+          ),
+        });
       },
 
       marcarMfaVerificadoEnSesion: () => {
@@ -6157,7 +6177,7 @@ export async function sincronizarSesionServidorSiAplica(
   if (typeof window === 'undefined') return false;
   await asegurarRehidratacionSitto();
   const state = useSittoOpsStore.getState();
-  if (!force && state.sesionAuthActiva) {
+  if (!force && state.sesionAuthActiva && state.sesionAuthActiva.avatarUrl !== undefined) {
     return true;
   }
   if (serverSyncInFlight) return serverSyncInFlight;

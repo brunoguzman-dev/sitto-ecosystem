@@ -388,4 +388,30 @@ describe('Sprint 1 — Plane Engine Helpers, Cursors, Fail-Fast Secrets y Featur
       process.env = origEnv;
     }
   });
+
+  it('normaliza image/jpg, infiere MIME vacío desde magic bytes y corrige subtipos de imagen', () => {
+    const jpegHeader = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+    const pngHeader = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01]);
+
+    const r1 = validateUploadedAttachmentBinary({
+      fileName: 'foto.jpg',
+      mimeType: 'image/jpg',
+      buffer: jpegHeader,
+    });
+    expect(r1).toMatchObject({ ok: true, mimeType: 'image/jpeg', kind: 'IMAGE' });
+
+    const r2 = validateUploadedAttachmentBinary({
+      fileName: 'captura.bin',
+      mimeType: 'application/octet-stream',
+      buffer: pngHeader,
+    });
+    expect(r2).toMatchObject({ ok: true, mimeType: 'image/png', kind: 'IMAGE' });
+
+    const r3 = validateUploadedAttachmentBinary({
+      fileName: 'reencoded.png',
+      mimeType: 'image/png',
+      buffer: jpegHeader,
+    });
+    expect(r3).toMatchObject({ ok: true, mimeType: 'image/jpeg', kind: 'IMAGE' });
+  });
 });

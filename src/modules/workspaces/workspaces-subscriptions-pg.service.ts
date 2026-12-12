@@ -186,48 +186,17 @@ export async function assertOrgProjectLimitTx(
   client: PoolClient,
   orgId: string
 ): Promise<RawOrgSubscriptionRow> {
-  const sub = await ensureOrgSubscriptionTx(client, orgId);
-  if (sub.status === 'SUSPENDED' || sub.status === 'CANCELLED') {
-    throw new WorkspacesPgError(
-      403,
-      'SUBSCRIPTION_INACTIVE',
-      'La suscripción de la organización se encuentra suspendida o cancelada.'
-    );
-  }
-  const cntRes = await runWorkspacesQuery<{ cnt: number }>(
-    client,
-    'subscriptions.count_org_projects',
-    `SELECT COUNT(*)::int AS cnt
-       FROM ws_projects
-      WHERE org_id = $1
-        AND archived_at IS NULL
-        AND status <> 'ARCHIVED'`,
-    [sub.org_id]
-  );
-  const activeProjects = Number(cntRes.rows[0]?.cnt ?? 0);
-  if (activeProjects >= Number(sub.max_projects)) {
-    throw new WorkspacesPgError(
-      402,
-      'PLAN_LIMIT_REACHED',
-      `Tu plan ${sub.plan_code} permite hasta ${sub.max_projects} proyectos activos (${activeProjects}/${sub.max_projects}). Solicita un upgrade por chat.`
-    );
-  }
-  return sub;
+  // Límites de suscripción temporalmente deshabilitados (proyectos ilimitados).
+  return ensureOrgSubscriptionTx(client, orgId);
 }
 
 export async function assertOrgSeatLimitTx(
   client: PoolClient,
   orgId: string,
-  additionalSeats = 1
+  _additionalSeats = 1
 ): Promise<{ subscription: RawOrgSubscriptionRow; usedSeats: number }> {
+  void _additionalSeats;
   const sub = await ensureOrgSubscriptionTx(client, orgId);
-  if (sub.status === 'SUSPENDED' || sub.status === 'CANCELLED') {
-    throw new WorkspacesPgError(
-      403,
-      'SUBSCRIPTION_INACTIVE',
-      'La suscripción de la organización se encuentra suspendida o cancelada.'
-    );
-  }
   const cntRes = await runWorkspacesQuery<{ cnt: number }>(
     client,
     'subscriptions.count_org_seats',
@@ -239,13 +208,7 @@ export async function assertOrgSeatLimitTx(
     [sub.org_id]
   );
   const usedSeats = Number(cntRes.rows[0]?.cnt ?? 0);
-  if (usedSeats + additionalSeats > Number(sub.seat_limit)) {
-    throw new WorkspacesPgError(
-      402,
-      'PLAN_LIMIT_REACHED',
-      `Se alcanzó el límite de asientos del plan ${sub.plan_code} (${usedSeats}/${sub.seat_limit}). Amplía asientos vía chat para asignar más integrantes.`
-    );
-  }
+  // Límites de suscripción temporalmente deshabilitados (asientos ilimitados).
   return { subscription: sub, usedSeats };
 }
 

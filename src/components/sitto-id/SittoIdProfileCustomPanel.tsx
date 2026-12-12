@@ -17,6 +17,7 @@ import {
   type SittoIdOverviewDto,
 } from '@/iam/sitto-id-domain';
 import type { ZonaDto } from '@/iam/iam-postgres.service';
+import { compressAvatarToDataUrl } from '@/lib/client-media-compress';
 import { calcularInicialesNombre } from '@/lib/ops-logic';
 import { sittoIdFetch } from '@/lib/sitto-id-client';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
@@ -68,6 +69,7 @@ export function SittoIdProfileCustomPanel({
   );
 
   const [saving, setSaving] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [feedback, setFeedback] = useState<{ tipo: 'ok' | 'err'; texto: string } | null>(
     null
@@ -75,20 +77,30 @@ export function SittoIdProfileCustomPanel({
 
   const initials = calcularInicialesNombre(fullName || overview.account.handle);
 
-  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    if (file.size > 180 * 1024) {
-      setFeedback({ tipo: 'err', texto: 'La imagen no debe superar 180 KB.' });
-      return;
+    setUploadingPhoto(true);
+    setFeedback(null);
+    try {
+      const compactDataUrl = await compressAvatarToDataUrl(file);
+      setAvatarUrl(compactDataUrl);
+      setFeedback({
+        tipo: 'ok',
+        texto: 'Foto optimizada (256x256). Presiona "Guardar customización" para aplicarla en todo Sitto.',
+      });
+    } catch (err) {
+      setFeedback({
+        tipo: 'err',
+        texto:
+          err instanceof Error
+            ? err.message
+            : 'No se pudo procesar la foto seleccionada.',
+      });
+    } finally {
+      setUploadingPhoto(false);
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setAvatarUrl(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -128,6 +140,7 @@ export function SittoIdProfileCustomPanel({
       setTemaVisual(uiPrefs.theme === 'LIGHT' ? 'CLARO' : 'OSCURO');
       setDensidadInterfaz(uiPrefs.density === 'COMPACT' ? 'COMPACTA' : 'COMODA');
       setEscalaTexto(uiPrefs.textScale === 'LARGE' ? 'GRANDE' : 'NORMAL');
+      useSittoOpsStore.getState().actualizarAvatarSesion(avatarUrl.trim() || null);
 
       await onReload();
       setFeedback({
@@ -206,11 +219,12 @@ export function SittoIdProfileCustomPanel({
             <div className="flex items-center gap-2">
               <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-ink)] cursor-pointer">
                 <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Subir foto</span>
+                <span>{uploadingPhoto ? 'Optimizando...' : 'Subir foto'}</span>
                 <input
                   type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  onChange={handleAvatarUpload}
+                  accept="image/*"
+                  disabled={uploadingPhoto || saving}
+                  onChange={(e) => void handleAvatarUpload(e)}
                   className="sr-only"
                 />
               </label>

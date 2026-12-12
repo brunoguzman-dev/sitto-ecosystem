@@ -100,24 +100,14 @@ Generá 4 valores distintos ejecutando `openssl rand -base64 36`:
 
 ---
 
-## 5. Checklist de Pruebas para Testers & Administración de Suscripciones
+## 5. Checklist de Pruebas para Testers
 
 1. **Acceso y Google OAuth2**:
    - Ingresar a `/acceso` -> probar `Continuar con Google` y creación de cuenta por correo.
    - Confirmar que `/erp` y `/erp/gate` muestran *"Sitto ERP se habilita en la siguiente etapa"* sin errores 500.
 2. **Workspaces, Kanban y Adjuntos Comprimidos**:
    - Crear proyecto, confirmar que `+ Añadir tarea` aparece al fondo de cada columna Kanban.
+   - Probar creación libre de proyectos y equipos sin bloqueos ni límites de suscripción.
    - Subir una imagen o PDF desde el drawer de tarea y validar optimización/descarga inline.
-3. **Solicitudes de Suscripción (`sittoadministracion@gmail.com`)**:
-   - Al superar cupo de proyectos (3 en FREE) o asientos (5 en FREE), o desde **Asientos y Suscripción** / **Sitto ID → Plan y Suscripciones**, confirmar que el botón abre Gmail hacia `sittoadministracion@gmail.com` con asunto `Subcripcion - ...` y los IDs (`org_id`, `sitto_account_id`, `@handle`, correo).
-4. **Habilitar / cambiar suscripción de un tester en Supabase**:
-   - Usando `scripts/ws-subscription-admin.mjs`:
-     ```bash
-     WORKSPACES_DATABASE_URL="postgresql://..." npm run ws:sub -- --org-id=<ORG_UUID> --plan=PRO --seats=50 --max-projects=40 --chat-ref="MAIL-001" --notes="Aprobado por correo"
-     ```
-   - O ejecutando directo en **Supabase SQL Editor**:
-     ```sql
-     UPDATE ws_org_subscriptions
-     SET plan_code = 'PRO', seat_limit = 50, max_projects = 40, status = 'ACTIVE', activation_channel = 'CHAT_MANUAL', updated_at = NOW()
-     WHERE org_id = '<ORG_UUID>';
-     ```
+3. **Sitto ID y Privacidad**:
+   - Verificar perfil, MFA 2FA, organizaciones y ajustes simplificados de Privacidad y Datos en `/id`.

@@ -36,6 +36,7 @@ export interface IamAccountDto {
   handle: string;
   fullName: string;
   email: string;
+  avatarUrl?: string | null;
   rolOperativo: CompanyRoleDto;
   especialidad: string;
   area: string;
@@ -66,6 +67,7 @@ export interface IamTeammateDto {
   sittoAccountId: string;
   handle: string;
   fullName: string;
+  avatarUrl?: string | null;
   rolOperativo: CompanyRoleDto;
   especialidad: string;
   area: string;
@@ -79,6 +81,7 @@ export interface IamOrgMemberDto {
   handle: string;
   fullName: string;
   email: string;
+  avatarUrl?: string | null;
   companyRole: CompanyRoleDto;
   jobTitle: string;
   department: string;
@@ -356,7 +359,7 @@ export async function ensureIamOrgSchema(): Promise<void> {
           equipo_nombre    VARCHAR(120) NOT NULL DEFAULT 'Equipo Principal',
           zona_preferida   VARCHAR(40) NOT NULL DEFAULT 'OFICINA_PROPIA',
           horario_habitual VARCHAR(60) NOT NULL DEFAULT '08:00 a 17:00',
-          avatar_url       VARCHAR(500),
+          avatar_url       TEXT,
           bio              TEXT NOT NULL DEFAULT '',
           skills_json      JSONB NOT NULL DEFAULT '[]',
           phone_private    VARCHAR(40),
@@ -364,7 +367,9 @@ export async function ensureIamOrgSchema(): Promise<void> {
           updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
 
-        ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS avatar_url VARCHAR(500);
+        ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS avatar_url TEXT;
+        ALTER TABLE iam_accounts ALTER COLUMN avatar_url TYPE TEXT;
+        ALTER TABLE iam_account_profiles ALTER COLUMN avatar_url TYPE TEXT;
         ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS bio TEXT NOT NULL DEFAULT '';
         ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS skills_json JSONB NOT NULL DEFAULT '[]';
         ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS phone_private VARCHAR(40);
@@ -798,6 +803,7 @@ export async function syncAndLoadAccountOrgs(sittoAccountId: string, fallbackPro
       sitto_account_id: string;
       handle: string;
       full_name: string;
+      avatar_url: string | null;
       company_role: string;
       job_title: string;
       department: string;
@@ -807,6 +813,7 @@ export async function syncAndLoadAccountOrgs(sittoAccountId: string, fallbackPro
     }>(
       `SELECT DISTINCT ON (a.sitto_account_id)
               a.sitto_account_id, a.handle, a.full_name,
+              COALESCE(p.avatar_url, a.avatar_url) AS avatar_url,
               m.company_role, m.job_title, m.department, m.team_name,
               p.zona_preferida, p.horario_habitual
        FROM iam_organization_members m
@@ -825,6 +832,7 @@ export async function syncAndLoadAccountOrgs(sittoAccountId: string, fallbackPro
         sittoAccountId: String(r.sitto_account_id),
         handle: String(r.handle),
         fullName: String(r.full_name),
+        avatarUrl: r.avatar_url ?? null,
         rolOperativo: normalizeCompanyRole(r.company_role),
         especialidad: r.job_title || 'Integrante operativo',
         area: r.department || 'Operaciones',
@@ -839,6 +847,7 @@ export async function syncAndLoadAccountOrgs(sittoAccountId: string, fallbackPro
 }
 
 export async function loadAccountProfile(sittoAccountId: string, fallbackRol?: string): Promise<{
+  avatarUrl: string | null;
   rolOperativo: CompanyRoleDto;
   especialidad: string;
   area: string;
@@ -848,6 +857,7 @@ export async function loadAccountProfile(sittoAccountId: string, fallbackRol?: s
 }> {
   const iamPool = getIamPgPool();
   const profRes = await iamPool.query<{
+    avatar_url: string | null;
     rol_operativo: string | null;
     especialidad: string | null;
     area: string | null;
@@ -855,15 +865,18 @@ export async function loadAccountProfile(sittoAccountId: string, fallbackRol?: s
     zona_preferida: string | null;
     horario_habitual: string | null;
   }>(
-    `SELECT rol_operativo, especialidad, area, equipo_nombre, zona_preferida, horario_habitual
-     FROM iam_account_profiles
-     WHERE sitto_account_id = $1
+    `SELECT COALESCE(p.avatar_url, a.avatar_url) AS avatar_url,
+            p.rol_operativo, p.especialidad, p.area, p.equipo_nombre, p.zona_preferida, p.horario_habitual
+     FROM iam_accounts a
+     LEFT JOIN iam_account_profiles p ON p.sitto_account_id = a.sitto_account_id
+     WHERE a.sitto_account_id = $1
      LIMIT 1`,
     [sittoAccountId]
   );
 
   const row = profRes.rows[0];
   return {
+    avatarUrl: row?.avatar_url ?? null,
     rolOperativo: normalizeCompanyRole(row?.rol_operativo ?? fallbackRol),
     especialidad: row?.especialidad ?? 'Integrante operativo',
     area: row?.area ?? 'Operaciones',
@@ -2151,6 +2164,7 @@ export async function listOrganizationMembers(params: {
       handle: string;
       full_name: string;
       primary_email: string;
+      avatar_url: string | null;
       company_role: string;
       job_title: string;
       department: string;
@@ -2160,10 +2174,12 @@ export async function listOrganizationMembers(params: {
       last_login_at: Date | null;
     }>(
       `SELECT a.sitto_account_id, a.handle, a.full_name, a.primary_email,
+              COALESCE(p.avatar_url, a.avatar_url) AS avatar_url,
               m.company_role, m.job_title, m.department, m.team_name, m.status,
               m.joined_at, a.last_login_at
        FROM iam_organization_members m
        JOIN iam_accounts a ON a.sitto_account_id = m.sitto_account_id
+       LEFT JOIN iam_account_profiles p ON p.sitto_account_id = a.sitto_account_id
        WHERE m.org_id = $1
        ORDER BY
          CASE m.company_role
@@ -2232,6 +2248,7 @@ export async function listOrganizationMembers(params: {
       handle: String(r.handle),
       fullName: String(r.full_name),
       email: String(r.primary_email),
+      avatarUrl: r.avatar_url ?? null,
       companyRole: normalizeCompanyRole(r.company_role),
       jobTitle: String(r.job_title),
       department: String(r.department),
@@ -2768,6 +2785,9 @@ function normalizeSkills(raw: unknown): string[] {
   return out;
 }
 
+const SAFE_IAM_AVATAR_DATA_RE =
+  /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
+
 function sanitizeAvatarUrl(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const trimmed = raw.trim();
@@ -2775,9 +2795,12 @@ function sanitizeAvatarUrl(raw: string | null | undefined): string | null {
   if (
     trimmed.startsWith('https://') ||
     trimmed.startsWith('http://') ||
-    trimmed.startsWith('/')
+    (trimmed.startsWith('/') && !trimmed.startsWith('//'))
   ) {
-    return trimmed.slice(0, 480);
+    return trimmed.slice(0, 1000);
+  }
+  if (trimmed.length <= 120_000 && SAFE_IAM_AVATAR_DATA_RE.test(trimmed)) {
+    return trimmed;
   }
   return null;
 }

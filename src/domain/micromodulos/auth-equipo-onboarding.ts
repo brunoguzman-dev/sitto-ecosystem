@@ -39,6 +39,7 @@ export interface CuentaUsuarioSitto {
   mfaEnabled?: boolean;
   mfaVerified?: boolean;
   rol: RolOperativo;
+  avatarUrl?: string | null;
   especialidad: string;
   area?: string;
   espaciosAsignados?: string[];
@@ -62,6 +63,7 @@ export interface SesionAutenticadaSitto {
   authMethod?: IamAuthMethod;
   emailVerified?: boolean;
   mfaVerified?: boolean;
+  avatarUrl?: string | null;
   rol: RolOperativo;
   organizacionId: string;
   equipoId: string;

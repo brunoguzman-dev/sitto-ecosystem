@@ -643,6 +643,43 @@ describe('Módulo 3.5 — Proyectos (Subtareas/Hitos/Adjuntos), Kanban WIP y Equ
       expect(inlineRes.status).toBe(200);
       expect(inlineRes.headers.get('content-disposition')).toContain('inline;');
 
+      // Adjunto con caracteres Unicode (ej. macOS captura en español con \u202f y tildes): no debe fallar con ByteString 500
+      const macName = 'Captura de pantalla 2026-12-12 a la(s) 3.10\u202fp.\u00a0m..png';
+      const macFd = new FormData();
+      macFd.append('file', new File([pngBytes], macName, { type: 'image/png' }));
+      macFd.append('title', macName);
+      const macUpload = await taskAttachmentPost(
+        new NextRequest(
+          `http://localhost:3000/api/v1/workspaces/tasks/${t1.task.taskId}/attachments`,
+          {
+            method: 'POST',
+            headers: { authorization: `Bearer ${member.token}` },
+            body: macFd,
+          }
+        ),
+        { params: { taskId: t1.task.taskId } }
+      );
+      expect(macUpload.status).toBe(201);
+      const macUploadJson = (await macUpload.json()) as {
+        attachment: { attachmentId: string };
+      };
+      const macInlineRes = await taskAttachmentDownloadGet(
+        new NextRequest(
+          `http://localhost:3000/api/v1/workspaces/tasks/${t1.task.taskId}/attachments/${macUploadJson.attachment.attachmentId}?inline=1`,
+          { headers: { authorization: `Bearer ${lead.token}` } }
+        ),
+        {
+          params: {
+            taskId: t1.task.taskId,
+            attachmentId: macUploadJson.attachment.attachmentId,
+          },
+        }
+      );
+      expect(macInlineRes.status).toBe(200);
+      expect(macInlineRes.headers.get('content-disposition')).toContain('inline;');
+      expect(macInlineRes.headers.get('content-disposition')).toContain("filename*=UTF-8''");
+      expect(Buffer.from(await macInlineRes.arrayBuffer())).toEqual(pngBytes);
+
       // Archivo repetitivo de texto: verificar compresión gzip en DB + descompresión íntegra en GET
       const repetitiveText = 'Sitto Workspaces compression audit log line.\n'.repeat(200);
       const txtFd = new FormData();

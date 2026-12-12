@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS iam_accounts (
     email_verified_at       TIMESTAMPTZ,
     password_hash           TEXT,                           -- Argon2id (NULL si creada solo con SSO)
     password_updated_at     TIMESTAMPTZ,
-    avatar_url              VARCHAR(500),
+    avatar_url              TEXT,
     locale                  VARCHAR(10) NOT NULL DEFAULT 'es-PY',
     timezone_iana           VARCHAR(60) NOT NULL DEFAULT 'America/Asuncion',
 
@@ -205,7 +205,7 @@ CREATE TABLE IF NOT EXISTS iam_account_profiles (
     equipo_nombre           VARCHAR(120) NOT NULL DEFAULT 'Equipo Principal',
     zona_preferida          VARCHAR(40) NOT NULL DEFAULT 'OFICINA_PROPIA',
     horario_habitual        VARCHAR(60) NOT NULL DEFAULT '08:00 a 17:00',
-    avatar_url              VARCHAR(500),
+    avatar_url              TEXT,
     bio                     TEXT NOT NULL DEFAULT '',
     skills_json             JSONB NOT NULL DEFAULT '[]',
     phone_private           VARCHAR(40),
@@ -597,6 +597,12 @@ END $$;
 
 ALTER TABLE iam_account_subscriptions
     ALTER COLUMN erp_access_enabled SET DEFAULT FALSE;
+
+ALTER TABLE iam_accounts
+    ALTER COLUMN avatar_url TYPE TEXT;
+
+ALTER TABLE iam_account_profiles
+    ALTER COLUMN avatar_url TYPE TEXT;
 
 -- ============================================================================
 -- SITTO WORKSPACES — ESQUEMA POSTGRESQL DEDICADO Y DESACOPLADO (sitto_workspaces_db)
