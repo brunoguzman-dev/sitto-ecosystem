@@ -40,6 +40,7 @@ import {
   WorkspacesClientError,
   workspacesFetch,
 } from '@/lib/sitto-workspaces-client';
+import { TEXT_LIMITS } from '@/lib/text-limits';
 import type { TaskActivityDto } from '@/modules/workspaces/workspaces-activity-pg.service';
 import type { KanbanColumnDto } from '@/modules/workspaces/workspaces-kanban-pg.service';
 import type {
@@ -587,6 +588,12 @@ export function WorkspacesTaskForumDrawer({
       );
       setAttTitle('');
       setAttUrl('');
+      emitSittoToast({
+        nivel: 'success',
+        titulo: 'Enlace adjuntado',
+        mensaje: cleanTitle,
+        codigoReferencia: task.code,
+      });
       await loadTask();
       onTaskChanged();
     } catch (err) {
@@ -637,6 +644,12 @@ export function WorkspacesTaskForumDrawer({
       });
       setCommentBody('');
       setReplyTo(null);
+      emitSittoToast({
+        nivel: 'success',
+        titulo: 'Comentario publicado',
+        mensaje: replyTo ? `Respuesta en @${replyTo.authorHandle}` : task.title,
+        codigoReferencia: task.code,
+      });
       await loadTask();
       onTaskChanged();
     } catch (err) {
@@ -657,6 +670,12 @@ export function WorkspacesTaskForumDrawer({
     try {
       await workspacesFetch(`/api/v1/workspaces/tasks/${task.taskId}`, {
         method: 'DELETE',
+      });
+      emitSittoToast({
+        nivel: 'info',
+        titulo: 'Tarea eliminada',
+        mensaje: task.title,
+        codigoReferencia: task.code,
       });
       onTaskChanged();
       onClose();
@@ -866,6 +885,7 @@ export function WorkspacesTaskForumDrawer({
 
                 <input
                   type="text"
+                  maxLength={TEXT_LIMITS.TASK_TITLE_MAX}
                   value={titleDraft}
                   disabled={isViewer || busy}
                   onChange={(e) => setTitleDraft(e.target.value)}
@@ -879,11 +899,17 @@ export function WorkspacesTaskForumDrawer({
                 />
 
                 <div>
-                  <label className="block text-[11px] font-semibold text-[var(--studio-muted)] mb-1">
-                    Alcance y criterios de entrega
-                  </label>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="block text-[11px] font-semibold text-[var(--studio-muted)]">
+                      Alcance y criterios de entrega
+                    </label>
+                    <span className="text-[11px] font-mono tabular-nums text-[var(--studio-muted)]">
+                      {descDraft.length}/{TEXT_LIMITS.TASK_DESC_MAX}
+                    </span>
+                  </div>
                   <textarea
                     rows={4}
+                    maxLength={TEXT_LIMITS.TASK_DESC_MAX}
                     value={descDraft}
                     disabled={isViewer || busy}
                     onChange={(e) => setDescDraft(e.target.value)}
@@ -1620,11 +1646,17 @@ export function WorkspacesTaskForumDrawer({
                     )}
                     <textarea
                       rows={2}
+                      maxLength={TEXT_LIMITS.COMMENT_BODY_MAX}
                       value={commentBody}
                       onChange={(e) => setCommentBody(e.target.value)}
                       placeholder="Escribe una actualización, decisión o pregunta en el hilo..."
                       className="w-full rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] px-3 py-2 text-xs text-[var(--studio-ink)] focus:border-[#6E8B14] focus:outline-none"
                     />
+                    <div className="flex justify-end">
+                      <span className="text-[10.5px] font-mono tabular-nums text-[var(--studio-muted)]">
+                        {commentBody.length}/{TEXT_LIMITS.COMMENT_BODY_MAX}
+                      </span>
+                    </div>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <label className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] px-2.5 py-1.5 text-[11.5px] font-semibold text-[var(--studio-ink)] cursor-pointer">
                         <ImageIcon className="h-3.5 w-3.5 text-[#6E8B14]" />
@@ -1923,6 +1955,7 @@ export function WorkspacesTaskForumDrawer({
                       <form onSubmit={handleAddLabel} className="inline-flex gap-1">
                         <input
                           type="text"
+                          maxLength={TEXT_LIMITS.LABEL_NAME_MAX}
                           value={newLabelText}
                           onChange={(e) => setNewLabelText(e.target.value)}
                           placeholder="+ etiqueta"

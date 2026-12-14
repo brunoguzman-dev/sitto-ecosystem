@@ -30,6 +30,7 @@ import {
   resolveSittoIdEncryptionKey,
 } from '@/iam/sitto-id-crypto';
 import { computeParaguayRucDv } from '@/lib/paraguay-fiscal-docs';
+import { buildHandleCandidateFromGoogle } from '@/iam/handle';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
 
 describe('Sitto ID Domain, Crypto AES-256-GCM y SSR /id + /acceso', () => {
@@ -220,5 +221,26 @@ describe('Sitto ID Domain, Crypto AES-256-GCM y SSR /id + /acceso', () => {
     });
     expect(freeWithPastDueOrg.erpAccess).toBe(false);
     expect(freeWithPastDueOrg.workspacesAccess).toBe(true);
+  });
+
+  it('optimiza generación de @handle desde Google sin cortes abruptos en nombres largos', () => {
+    expect(
+      buildHandleCandidateFromGoogle('mgonzalez@gmail.com', 'María José González de Benítez')
+    ).toBe('maria.benitez');
+    expect(
+      buildHandleCandidateFromGoogle('jc@gmail.com', 'Juan Carlos Ramírez Villalba')
+    ).toBe('juan.villalba');
+    expect(
+      buildHandleCandidateFromGoogle('ana@sitto.com.py', 'Ana')
+    ).toBe('ana');
+    expect(
+      buildHandleCandidateFromGoogle('contacto.py@gmail.com', 'X')
+    ).toBe('contacto.py');
+    const longLast = buildHandleCandidateFromGoogle(
+      'roberto@gmail.com',
+      'Maximiliano Constantinopolitano'
+    );
+    expect(longLast.length).toBeLessThanOrEqual(24);
+    expect(longLast).not.toMatch(/\.$/);
   });
 });

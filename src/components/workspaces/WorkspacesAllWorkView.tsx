@@ -22,6 +22,7 @@ import {
   useWorkspaceFeedback,
 } from '@/components/workspaces/WorkspacesUiPrimitives';
 import { workspacesFetch } from '@/lib/sitto-workspaces-client';
+import { TEXT_LIMITS } from '@/lib/text-limits';
 import type {
   ProjectSummaryDto,
   TaskPriority,
@@ -631,6 +632,7 @@ export function WorkspacesAllWorkView({
               <input
                 type="text"
                 required
+                maxLength={TEXT_LIMITS.TASK_TITLE_MAX}
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
                 placeholder="Ej. Configurar flujo de aprobación de entregas"

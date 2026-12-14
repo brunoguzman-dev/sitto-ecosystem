@@ -1,16 +1,19 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import {
   CheckCircle2,
   Download,
   Laptop,
+  Maximize2,
   MoreVertical,
   PlusSquare,
   Share,
   Smartphone,
   Tablet,
   X,
+  Zap,
 } from 'lucide-react';
 import { SittoCelda } from '@/components/brand/SittoLogo';
 import { emitSittoToast } from '@/components/common/ToastNotificacion';
@@ -52,6 +55,7 @@ export function abrirInstaladorApp() {
 }
 
 export function PwaRegistrar() {
+  const pathname = usePathname();
   const [mounted, setMounted] = useState(false);
   const [offline, setOffline] = useState(false);
   const [deferredPrompt, setDeferredPrompt] =
@@ -59,6 +63,7 @@ export function PwaRegistrar() {
   const [instalada, setInstalada] = useState(false);
   const [modalAbierto, setModalAbierto] = useState(false);
   const [bannerCerrado, setBannerCerrado] = useState(false);
+  const [promptReady, setPromptReady] = useState(false);
   const [dispositivoTab, setDispositivoTab] =
     useState<DispositivoInstalacion>('COMPUTADORA');
   const [plataforma, setPlataforma] = useState<PlataformaDetectada>('DESKTOP');
@@ -166,11 +171,34 @@ export function PwaRegistrar() {
       setMensajeInstalacion(null);
     };
 
+    const SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;
     try {
-      if (localStorage.getItem('sitto-pwa-dismissed') === 'true') {
-        setBannerCerrado(true);
+      const dismissedAtRaw = localStorage.getItem('sitto-pwa-dismissed-at');
+      if (dismissedAtRaw) {
+        const dismissedAt = Number(dismissedAtRaw);
+        if (Number.isFinite(dismissedAt) && Date.now() - dismissedAt < SNOOZE_MS) {
+          setBannerCerrado(true);
+        }
+      } else {
+        // Limpiar clave heredada permanente para permitir mostrar la versión mejorada.
+        localStorage.removeItem('sitto-pwa-dismissed');
       }
     } catch {}
+
+    let readyTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+      setPromptReady(true);
+    }, 6000);
+    let engagedTimer: ReturnType<typeof setTimeout> | null = null;
+    const onFirstEngagement = () => {
+      if (engagedTimer) return;
+      engagedTimer = setTimeout(() => {
+        setPromptReady(true);
+      }, 3000);
+      window.removeEventListener('pointerdown', onFirstEngagement);
+      window.removeEventListener('keydown', onFirstEngagement);
+    };
+    window.addEventListener('pointerdown', onFirstEngagement, { passive: true });
+    window.addEventListener('keydown', onFirstEngagement, { passive: true });
 
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
     window.addEventListener('sitto:install-ready', handleInstallReady);
@@ -184,6 +212,11 @@ export function PwaRegistrar() {
     window.addEventListener('offline', handleOffline);
 
     return () => {
+      if (readyTimer) clearTimeout(readyTimer);
+      if (engagedTimer) clearTimeout(engagedTimer);
+      readyTimer = null;
+      window.removeEventListener('pointerdown', onFirstEngagement);
+      window.removeEventListener('keydown', onFirstEngagement);
       mql.removeEventListener?.('change', onMqlChange);
       window.removeEventListener(
         'beforeinstallprompt',
@@ -227,33 +260,80 @@ export function PwaRegistrar() {
     }
   }, [deferredPrompt]);
 
+  const dismissPromptTemporarily = useCallback(() => {
+    setBannerCerrado(true);
+    try {
+      localStorage.setItem('sitto-pwa-dismissed-at', String(Date.now()));
+    } catch {}
+  }, []);
+
   if (!mounted) return null;
+
+  const isAuthRoute = pathname?.startsWith('/acceso');
+  const canSurfaceCard =
+    !instalada &&
+    !bannerCerrado &&
+    !offline &&
+    promptReady &&
+    !isAuthRoute &&
+    (deferredPrompt !== null || dispositivoTab !== 'COMPUTADORA');
 
   return (
     <>
-      {!instalada && !bannerCerrado && !offline && (
-        <div className="print:hidden md:hidden fixed bottom-[calc(76px+env(safe-area-inset-bottom,0px))] inset-x-3 z-30 rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-2.5 pl-3 shadow-pop flex items-center justify-between gap-2.5 animate-fade-up">
-          <button
-            type="button"
-            onClick={() => setModalAbierto(true)}
-            className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer flex-1"
-          >
-            <SittoCelda
-              tone="tinta"
-              className="w-8 h-8 rounded-[8px] shrink-0 border border-[var(--studio-border)]"
-              style={{ width: '32px', height: '32px' }}
-            />
-            <div className="min-w-0 leading-tight">
-              <span className="text-[12.5px] font-bold text-[var(--studio-ink)] block truncate">
-                Usá Sitto como una app
-              </span>
-              <span className="text-[11px] text-[var(--studio-muted)] block truncate">
-                Acceso directo sin tiendas, gratis y más rápido
-              </span>
+      {canSurfaceCard && (
+        <aside
+          aria-label="Instalar aplicación Sitto"
+          className="print:hidden fixed bottom-[calc(76px+env(safe-area-inset-bottom,0px))] inset-x-3 md:inset-x-auto md:left-5 md:bottom-5 md:w-[340px] z-30 rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)]/95 backdrop-blur-md p-3.5 shadow-xl space-y-3 animate-fade-up"
+        >
+          <div className="flex items-start justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <SittoCelda
+                tone="tinta"
+                className="w-9 h-9 rounded-[9px] shrink-0 border border-[var(--studio-border)]"
+                style={{ width: '36px', height: '36px' }}
+              />
+              <div className="min-w-0">
+                <p className="text-[13.5px] font-bold text-[var(--studio-ink)] leading-snug">
+                  Instalá Sitto en tu dispositivo
+                </p>
+                <p className="text-[11.5px] text-[var(--studio-muted)] leading-snug">
+                  Trabajá sin distracciones del navegador ni tiendas.
+                </p>
+              </div>
             </div>
-          </button>
+            <button
+              type="button"
+              onClick={dismissPromptTemporarily}
+              aria-label="Posponer instalación"
+              className="w-8 h-8 rounded-[8px] flex items-center justify-center text-[var(--studio-muted)] hover:bg-[var(--studio-elevated)] hover:text-[var(--studio-ink)] cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="grid grid-cols-3 gap-1.5 text-[10.5px] font-medium text-[var(--studio-body)]">
+            <div className="rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] px-2 py-1.5 flex items-center gap-1.5">
+              <Smartphone className="w-3.5 h-3.5 text-[#6E8B14] shrink-0" aria-hidden="true" />
+              <span className="truncate">Acceso directo</span>
+            </div>
+            <div className="rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] px-2 py-1.5 flex items-center gap-1.5">
+              <Maximize2 className="w-3.5 h-3.5 text-[#6E8B14] shrink-0" aria-hidden="true" />
+              <span className="truncate">Sin barras</span>
+            </div>
+            <div className="rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] px-2 py-1.5 flex items-center gap-1.5">
+              <Zap className="w-3.5 h-3.5 text-[#6E8B14] shrink-0" aria-hidden="true" />
+              <span className="truncate">Más rápido</span>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={dismissPromptTemporarily}
+              className="min-h-[36px] px-3 rounded-[9px] border border-[var(--studio-border)] text-[12px] font-semibold text-[var(--studio-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] cursor-pointer transition-colors"
+            >
+              Ahora no
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -263,25 +343,13 @@ export function PwaRegistrar() {
                   setModalAbierto(true);
                 }
               }}
-              className="min-h-[38px] px-3 py-1.5 rounded-[9px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[11.5px] font-bold cursor-pointer transition-colors"
+              className="min-h-[36px] px-3.5 rounded-[9px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
             >
-              {deferredPrompt ? 'Instalar app' : 'Cómo instalar'}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setBannerCerrado(true);
-                try {
-                  localStorage.setItem('sitto-pwa-dismissed', 'true');
-                } catch {}
-              }}
-              aria-label="Ocultar sugerencia de instalación"
-              className="w-9 h-9 rounded-[9px] flex items-center justify-center text-[var(--studio-muted)] hover:bg-[var(--studio-elevated)] hover:text-[var(--studio-ink)] cursor-pointer"
-            >
-              <X className="w-4 h-4" />
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{deferredPrompt ? 'Instalar ahora' : 'Ver pasos'}</span>
             </button>
           </div>
-        </div>
+        </aside>
       )}
 
       {modalAbierto && (

@@ -20,7 +20,11 @@ import {
   sha256Hex,
   verifyIamPassword,
 } from '@/iam/crypto';
-import { normalizeIamHandle, validateIamHandle } from '@/iam/handle';
+import {
+  buildHandleCandidateFromGoogle,
+  normalizeIamHandle,
+  validateIamHandle,
+} from '@/iam/handle';
 import {
   ACCOUNT_STATUS_META,
   normalizeAccountStatus,
@@ -1223,23 +1227,6 @@ export async function dbLoginWithCredentials(params: {
   };
 }
 
-function buildHandleCandidateFromGoogle(email: string, fullName: string): string {
-  const rawSeed =
-    fullName.trim().length >= 3
-      ? fullName.trim().replace(/\s+/g, '.')
-      : email.split('@')[0] ?? 'usuario';
-  let candidate = normalizeIamHandle(rawSeed)
-    .replace(/[^a-z0-9._]/g, '')
-    .replace(/\.{2,}/g, '.')
-    .replace(/^[._]+|[._]+$/g, '')
-    .slice(0, 22);
-  if (candidate.length < 3) {
-    candidate = `sitto.${candidate || 'user'}`;
-  }
-  const check = validateIamHandle(candidate);
-  return check.ok ? check.normalized : `user.${bytesToHex(randomBytes(3))}`;
-}
-
 export async function dbAuthenticateWithGoogleOAuth(params: {
   googleSub: string;
   email: string;
@@ -1411,14 +1398,25 @@ export async function dbAuthenticateWithGoogleOAuth(params: {
       accountId = generateUuidV7();
       const baseHandle = buildHandleCandidateFromGoogle(cleanEmail, cleanName);
       let finalHandle = baseHandle;
-      for (let attempt = 0; attempt < 6; attempt += 1) {
+      let resolvedUnique = false;
+      for (let attempt = 0; attempt < 15; attempt += 1) {
+        const candidate =
+          attempt === 0
+            ? baseHandle
+            : `${baseHandle.slice(0, 20)}.${attempt + 1}`;
         const dup = await iamPool.query(
           `SELECT 1 FROM iam_accounts WHERE LOWER(handle) = LOWER($1) LIMIT 1`,
-          [finalHandle]
+          [candidate]
         );
-        if (dup.rowCount === 0) break;
+        if (dup.rowCount === 0) {
+          finalHandle = candidate;
+          resolvedUnique = true;
+          break;
+        }
+      }
+      if (!resolvedUnique) {
         const suffix = bytesToHex(randomBytes(2));
-        finalHandle = `${baseHandle.slice(0, 22)}${suffix}`;
+        finalHandle = `${baseHandle.slice(0, 19)}.${suffix}`;
       }
       handle = finalHandle;
 

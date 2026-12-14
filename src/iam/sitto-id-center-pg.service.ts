@@ -45,6 +45,8 @@ import {
   encryptSittoIdSecret,
   generateRecoveryCodes,
 } from '@/iam/sitto-id-crypto';
+import { validateIamHandle } from '@/iam/handle';
+import { TEXT_LIMITS } from '@/lib/text-limits';
 import {
   ACCOUNT_STATUS_META,
   canTransitionAccountStatus,
@@ -723,6 +725,7 @@ export async function getSittoIdOverview(params: {
 
 export async function updateSittoIdProfileAndPreferences(params: {
   sittoAccountId: string;
+  handle?: string;
   fullName?: string;
   locale?: string;
   timezoneIana?: string;
@@ -748,9 +751,40 @@ export async function updateSittoIdProfileAndPreferences(params: {
   const iamPool = getIamPgPool();
   const current = await getSittoIdOverview({ sittoAccountId: params.sittoAccountId });
 
+  let nextHandle = current.account.handle;
+  if (typeof params.handle === 'string') {
+    const check = validateIamHandle(params.handle);
+    if (!check.ok || check.normalized.length > TEXT_LIMITS.HANDLE_MAX) {
+      throw new IamPgServiceError(
+        422,
+        'IAM_INVALID_HANDLE',
+        check.reason ??
+          `El @handle debe tener entre ${TEXT_LIMITS.HANDLE_MIN} y ${TEXT_LIMITS.HANDLE_MAX} caracteres.`
+      );
+    }
+    if (check.normalized !== current.account.handle.toLowerCase()) {
+      const dup = await iamPool.query<{ exists: number }>(
+        `SELECT 1 AS exists
+           FROM iam_accounts
+          WHERE LOWER(handle) = $1
+            AND sitto_account_id <> $2
+          LIMIT 1`,
+        [check.normalized, params.sittoAccountId]
+      );
+      if (dup.rows.length > 0) {
+        throw new IamPgServiceError(
+          409,
+          'IAM_HANDLE_TAKEN',
+          `El usuario @${check.normalized} ya está en uso por otra cuenta.`
+        );
+      }
+      nextHandle = check.normalized;
+    }
+  }
+
   const nextFullName =
     typeof params.fullName === 'string' && params.fullName.trim().length >= 2
-      ? params.fullName.trim().slice(0, 140)
+      ? params.fullName.trim().slice(0, TEXT_LIMITS.FULL_NAME_MAX)
       : current.account.fullName;
 
   const nextLocale =
@@ -770,7 +804,7 @@ export async function updateSittoIdProfileAndPreferences(params: {
 
   const nextDisplayTitle =
     params.displayTitle !== undefined
-      ? params.displayTitle.trim().slice(0, 120)
+      ? params.displayTitle.trim().slice(0, TEXT_LIMITS.DISPLAY_TITLE_MAX)
       : current.profile.displayTitle;
 
   const nextAvatarAccent =
@@ -786,14 +820,16 @@ export async function updateSittoIdProfileAndPreferences(params: {
       : current.profile.coverStyle;
 
   const nextBio =
-    params.bio !== undefined ? params.bio.trim().slice(0, 600) : current.profile.bio;
+    params.bio !== undefined
+      ? params.bio.trim().slice(0, TEXT_LIMITS.BIO_MAX)
+      : current.profile.bio;
   const nextEspecialidad =
     params.especialidad !== undefined
-      ? params.especialidad.trim().slice(0, 120) || 'Integrante operativo'
+      ? params.especialidad.trim().slice(0, TEXT_LIMITS.SPECIALTY_MAX) || 'Integrante operativo'
       : current.profile.especialidad;
   const nextArea =
     params.area !== undefined
-      ? params.area.trim().slice(0, 120) || 'Operaciones'
+      ? params.area.trim().slice(0, TEXT_LIMITS.AREA_MAX) || 'Operaciones'
       : current.profile.area;
   const nextEquipo =
     params.equipoNombre !== undefined
@@ -811,7 +847,7 @@ export async function updateSittoIdProfileAndPreferences(params: {
     params.skills !== undefined ? normalizeSkills(params.skills) : current.profile.skills;
   const nextPhone =
     params.phonePrivate !== undefined
-      ? params.phonePrivate?.trim().slice(0, 40) || null
+      ? params.phonePrivate?.trim().slice(0, TEXT_LIMITS.PHONE_MAX) || null
       : current.profile.phonePrivate;
 
   const nextPrivacy = normalizeOrgVisibilitySettings({
@@ -829,14 +865,15 @@ export async function updateSittoIdProfileAndPreferences(params: {
 
   await iamPool.query(
     `UPDATE iam_accounts
-     SET full_name = $2,
-         avatar_url = $3,
-         locale = $4,
-         timezone_iana = $5,
+     SET handle = $2,
+         full_name = $3,
+         avatar_url = $4,
+         locale = $5,
+         timezone_iana = $6,
          version = version + 1,
          updated_at = NOW()
      WHERE sitto_account_id = $1`,
-    [params.sittoAccountId, nextFullName, nextAvatar, nextLocale, nextTimezone]
+    [params.sittoAccountId, nextHandle, nextFullName, nextAvatar, nextLocale, nextTimezone]
   );
 
   await iamPool.query(

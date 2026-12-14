@@ -51,6 +51,7 @@ export async function PATCH(
     const project = await updateProject({
       projectId: context.params.projectId,
       sittoAccountId: actor.sittoAccountId,
+      code: body?.code as string | undefined,
       name: body?.name as string | undefined,
       description: body?.description as string | undefined,
       color: body?.color as string | undefined,

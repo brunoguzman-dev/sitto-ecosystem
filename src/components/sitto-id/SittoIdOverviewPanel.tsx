@@ -14,7 +14,6 @@ import {
   UserCheck,
 } from 'lucide-react';
 import {
-  ACCOUNT_STATUS_META,
   type SittoIdOverviewDto,
 } from '@/iam/sitto-id-domain';
 import { SittoProfileGlassBanner } from '@/components/common/SittoProfileGlassBanner';
@@ -50,8 +49,8 @@ export function SittoIdOverviewPanel({
     sessions,
   } = overview;
   const initials = calcularInicialesNombre(account.fullName || account.handle);
-  const statusMeta = ACCOUNT_STATUS_META[account.status];
   const activeGrants = thirdPartyGrants.filter((g) => g.status === 'ACTIVE').length;
+  const erpEnabled = isSittoErpEnabled();
 
   return (
     <div className="space-y-5 max-w-6xl mx-auto">
@@ -62,10 +61,10 @@ export function SittoIdOverviewPanel({
           accentColor={profile.avatarAccent}
           heightClass="h-24"
         />
-        <div className="p-5 sm:p-6 -mt-10 flex flex-wrap items-end justify-between gap-4">
+        <div className="relative z-10 p-5 sm:p-6 -mt-10 flex flex-wrap items-end justify-between gap-4">
           <div className="flex flex-wrap items-end gap-4 min-w-0">
             <div
-              className="w-16 h-16 rounded-[16px] border-2 border-[var(--studio-surface)] text-white font-bold text-[19px] flex items-center justify-center shrink-0 overflow-hidden shadow-sm"
+              className="relative z-10 w-16 h-16 rounded-[16px] border-2 border-[var(--studio-surface)] ring-1 ring-[var(--studio-border)]/40 text-white font-bold text-[19px] flex items-center justify-center shrink-0 overflow-hidden shadow-md"
               style={{ backgroundColor: profile.avatarAccent || '#6E8B14' }}
             >
               {profile.avatarUrl ? (
@@ -79,7 +78,7 @@ export function SittoIdOverviewPanel({
                 <span>{initials}</span>
               )}
             </div>
-            <div className="space-y-1 min-w-0 pt-2">
+            <div className="space-y-1 min-w-0 pt-10 sm:pt-11">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-[22px] sm:text-[26px] font-bold tracking-[-0.03em] text-[var(--studio-ink)] leading-tight">
                   {account.fullName}
@@ -99,7 +98,7 @@ export function SittoIdOverviewPanel({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 pt-2 sm:pt-11">
             <button
               type="button"
               onClick={() => onNavigate('PROFILE')}
@@ -112,14 +111,14 @@ export function SittoIdOverviewPanel({
               onClick={() => onNavigate('SHARING')}
               className="min-h-[40px] px-3.5 py-2 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12.5px] font-semibold cursor-pointer transition-colors"
             >
-              Privacidad y 3 ejes
+              Privacidad y accesos
             </button>
           </div>
         </div>
       </section>
 
-      {/* 4 KPIs Superiores (Tabular Nums) */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+      {/* KPIs Esenciales (Tabular Nums) */}
+      <section className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
         <div className="rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 space-y-2">
           <div className="flex items-center justify-between text-[var(--studio-muted)]">
             <span className="text-[12px] font-medium">Seguridad 2FA / Sesiones</span>
@@ -148,32 +147,19 @@ export function SittoIdOverviewPanel({
 
         <div className="rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 space-y-2">
           <div className="flex items-center justify-between text-[var(--studio-muted)]">
-            <span className="text-[12px] font-medium">Acceso al Ecosistema</span>
-            <ShieldCheck className="w-4 h-4" aria-hidden="true" />
-          </div>
-          <p className="text-[20px] font-bold text-[var(--studio-ink)] tabular-nums">
-            Habilitado
-          </p>
-          <p className="text-[12px] text-[var(--studio-muted)]">
-            Workspaces, tableros y equipos sin restricciones
-          </p>
-        </div>
-
-        <div className="rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 space-y-2">
-          <div className="flex items-center justify-between text-[var(--studio-muted)]">
-            <span className="text-[12px] font-medium">Accesos a Terceros</span>
+            <span className="text-[12px] font-medium">Permisos y Datos</span>
             <UserCheck className="w-4 h-4" aria-hidden="true" />
           </div>
           <p className="text-[20px] font-bold text-[var(--studio-ink)] tabular-nums">
             {activeGrants}
           </p>
           <p className="text-[12px] text-[var(--studio-muted)]">
-            Facturación PY: {overview.billing.ruc ? overview.billing.ruc : 'Sin RUC'}
+            {overview.billing.ruc ? `RUC: ${overview.billing.ruc}` : 'Autorizaciones externas activas'}
           </p>
         </div>
       </section>
 
-      {/* Single Sign-On Unificado hacia Sitto ERP y Sitto Workspaces + Estado de Cuenta */}
+      {/* Single Sign-On Unificado hacia Sitto + Postura */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div className="lg:col-span-7 rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
@@ -185,8 +171,8 @@ export function SittoIdOverviewPanel({
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {isSittoErpEnabled() ? (
+          <div className={`grid grid-cols-1 ${erpEnabled ? 'sm:grid-cols-2' : ''} gap-3`}>
+            {erpEnabled && (
               <Link
                 href="/erp/gate"
                 className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] hover:border-[#6E8B14] p-4 flex flex-col justify-between gap-3 transition-colors"
@@ -204,25 +190,6 @@ export function SittoIdOverviewPanel({
                   </p>
                 </div>
               </Link>
-            ) : (
-              <div className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] p-4 flex flex-col justify-between gap-3">
-                <div className="flex items-center justify-between">
-                  <span className="w-9 h-9 rounded-[9px] bg-[var(--studio-surface)] border border-[var(--studio-border)] text-[var(--studio-muted)] flex items-center justify-center">
-                    <Building2 className="w-4 h-4" aria-hidden="true" />
-                  </span>
-                  <span className="px-2 py-0.5 rounded-[6px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[10.5px] font-semibold text-[var(--studio-muted)]">
-                    Próximamente
-                  </span>
-                </div>
-                <div>
-                  <p className="text-[14px] font-bold text-[var(--studio-ink)]">
-                    Sitto ERP
-                  </p>
-                  <p className="text-[12px] text-[var(--studio-muted)] mt-0.5">
-                    El módulo ERP corporativo se habilitará en la siguiente etapa.
-                  </p>
-                </div>
-              </div>
             )}
 
             <Link
@@ -238,18 +205,10 @@ export function SittoIdOverviewPanel({
               <div>
                 <p className="text-[14px] font-bold text-[var(--studio-ink)]">Sitto Workspaces</p>
                 <p className="text-[12px] text-[var(--studio-muted)] mt-0.5">
-                  Proyectos, flujos de trabajo, equipos híbridos y espacios de trabajo.
+                  Proyectos, flujos de trabajo, equipos y tableros activos.
                 </p>
               </div>
             </Link>
-          </div>
-
-          <div className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] p-3.5 space-y-1.5 text-[12px]">
-            <p className="font-semibold text-[var(--studio-ink)]">
-              Estado de cuenta: {statusMeta.label} ({account.platformRole})
-            </p>
-            <p className="text-[var(--studio-body)]">{statusMeta.description}</p>
-            <p className="text-[var(--studio-muted)]">{statusMeta.recoveryHint}</p>
           </div>
         </div>
 

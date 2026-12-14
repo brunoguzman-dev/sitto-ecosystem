@@ -313,6 +313,11 @@ interface SittoOpsStore {
   ) => { ok: boolean; error?: string };
   hidratarSesionDesdeServidor: (payload: DbLoginHydrationPayload) => void;
   actualizarAvatarSesion: (avatarUrl: string | null) => void;
+  actualizarIdentidadSesion: (patch: {
+    username?: string;
+    nombreCompleto?: string;
+    avatarUrl?: string | null;
+  }) => void;
   autenticarConSsoSitto: (params: {
     provider: 'GOOGLE' | 'MICROSOFT_ENTRA' | 'ATLASSIAN';
     fullName: string;
@@ -1358,6 +1363,35 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
           },
           cuentasRegistradas: state.cuentasRegistradas.map((c) =>
             c.idUsuario === uid ? { ...c, avatarUrl } : c
+          ),
+        });
+      },
+
+      actualizarIdentidadSesion: (patch) => {
+        const state = get();
+        if (!state.sesionAuthActiva) return;
+        const uid = state.sesionAuthActiva.usuarioId;
+        const nextSesion = {
+          ...state.sesionAuthActiva,
+          ...(patch.username !== undefined ? { username: patch.username } : {}),
+          ...(patch.nombreCompleto !== undefined
+            ? { nombreCompleto: patch.nombreCompleto }
+            : {}),
+          ...(patch.avatarUrl !== undefined ? { avatarUrl: patch.avatarUrl } : {}),
+        };
+        set({
+          sesionAuthActiva: nextSesion,
+          cuentasRegistradas: state.cuentasRegistradas.map((c) =>
+            c.idUsuario === uid
+              ? {
+                  ...c,
+                  ...(patch.username !== undefined ? { username: patch.username } : {}),
+                  ...(patch.nombreCompleto !== undefined
+                    ? { nombreCompleto: patch.nombreCompleto }
+                    : {}),
+                  ...(patch.avatarUrl !== undefined ? { avatarUrl: patch.avatarUrl } : {}),
+                }
+              : c
           ),
         });
       },

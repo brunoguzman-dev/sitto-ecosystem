@@ -14,6 +14,7 @@ import type {
 } from '@/modules/workspaces/workspaces-projects-pg.service';
 import type { WorkItemTypeDto } from '@/modules/workspaces/workspaces-workflows-pg.service';
 import { workspacesFetch } from '@/lib/sitto-workspaces-client';
+import { TEXT_LIMITS } from '@/lib/text-limits';
 
 interface ActorCompanyOption {
   orgId: string;
@@ -109,6 +110,7 @@ export function CreateProjectModal({
               type="text"
               required
               autoFocus
+              maxLength={TEXT_LIMITS.PROJECT_NAME_MAX}
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Ej. Plataforma Clientes Q1"
@@ -121,7 +123,7 @@ export function CreateProjectModal({
             </label>
             <input
               type="text"
-              maxLength={8}
+              maxLength={TEXT_LIMITS.PROJECT_CODE_MAX}
               value={code}
               onChange={(e) => setCode(e.target.value.toUpperCase())}
               placeholder="SQ1"
@@ -185,11 +187,17 @@ export function CreateProjectModal({
             />
           </div>
           <div className="sm:col-span-12">
-            <label className="block text-[11px] font-semibold text-[var(--studio-muted)] mb-1">
-              Descripción
-            </label>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label className="block text-[11px] font-semibold text-[var(--studio-muted)]">
+                Descripción
+              </label>
+              <span className="text-[11px] font-mono tabular-nums text-[var(--studio-muted)]">
+                {description.length}/{TEXT_LIMITS.PROJECT_DESC_MAX}
+              </span>
+            </div>
             <textarea
               rows={2}
+              maxLength={TEXT_LIMITS.PROJECT_DESC_MAX}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               className="w-full rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 py-2 text-[12.5px] text-[var(--studio-ink)]"
@@ -350,6 +358,7 @@ export function CreateTaskModal({
               type="text"
               required
               autoFocus
+              maxLength={TEXT_LIMITS.TASK_TITLE_MAX}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Ej. Implementar endpoints de métricas Kanban"
@@ -458,11 +467,17 @@ export function CreateTaskModal({
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold text-[var(--studio-muted)] mb-1">
-              Descripción
-            </label>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label className="block text-[11px] font-semibold text-[var(--studio-muted)]">
+                Descripción
+              </label>
+              <span className="text-[11px] font-mono tabular-nums text-[var(--studio-muted)]">
+                {description.length}/{TEXT_LIMITS.TASK_DESC_MAX}
+              </span>
+            </div>
             <textarea
               rows={2}
+              maxLength={TEXT_LIMITS.TASK_DESC_MAX}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               className="w-full rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 py-2 text-[12.5px] text-[var(--studio-ink)]"

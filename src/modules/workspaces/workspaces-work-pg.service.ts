@@ -113,8 +113,8 @@ export async function listWorkspaceWorkItems(params: {
   }
 
   const wsPool = getWorkspacesPgPool();
-  const values: unknown[] = [scopedProjectIds, params.sittoAccountId];
-  const clauses: string[] = [
+  const baseValues: unknown[] = [scopedProjectIds, params.sittoAccountId];
+  const baseClauses: string[] = [
     't.project_id = ANY($1::uuid[])',
     '($2::uuid IS NOT NULL)',
     't.parent_task_id IS NULL',
@@ -123,67 +123,89 @@ export async function listWorkspaceWorkItems(params: {
 
   const viewScope = params.viewScope ?? 'ALL';
   if (viewScope === 'ASSIGNED') {
-    clauses.push(
+    baseClauses.push(
       `EXISTS (SELECT 1 FROM ws_task_assignees ta WHERE ta.task_id = t.task_id AND ta.sitto_account_id = $2)`
     );
   } else if (viewScope === 'CREATED') {
-    clauses.push(`t.created_by = $2`);
+    baseClauses.push(`t.created_by = $2`);
   } else if (viewScope === 'SUBSCRIBED') {
-    clauses.push(
+    baseClauses.push(
       `EXISTS (SELECT 1 FROM ws_task_subscribers sb WHERE sb.task_id = t.task_id AND sb.sitto_account_id = $2)`
     );
   } else if (viewScope === 'OVERDUE') {
-    clauses.push(
+    baseClauses.push(
       `t.status <> 'DONE' AND t.due_at IS NOT NULL AND t.due_at < DATE_TRUNC('day', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`
     );
   }
 
-  if (params.stateGroup && VALID_STATE_GROUPS.has(params.stateGroup)) {
-    values.push(params.stateGroup);
-    clauses.push(
-      `COALESCE(kc.state_group, CASE t.status
-        WHEN 'BACKLOG' THEN 'BACKLOG'
-        WHEN 'TODO' THEN 'UNSTARTED'
-        WHEN 'DONE' THEN 'COMPLETED'
-        ELSE 'STARTED'
-      END) = $${values.length}`
-    );
-  }
-
-  if (params.priority && VALID_PRIORITIES.has(params.priority)) {
-    values.push(params.priority);
-    clauses.push(`t.priority = $${values.length}`);
-  }
-
   if (params.search && params.search.trim()) {
-    values.push(`%${params.search.trim()}%`);
-    clauses.push(
-      `(t.title ILIKE $${values.length} OR t.code ILIKE $${values.length} OR p.name ILIKE $${values.length} OR t.area_tag ILIKE $${values.length})`
+    baseValues.push(`%${params.search.trim()}%`);
+    baseClauses.push(
+      `(t.title ILIKE $${baseValues.length} OR t.code ILIKE $${baseValues.length} OR p.name ILIKE $${baseValues.length} OR t.area_tag ILIKE $${baseValues.length})`
     );
+  }
+
+  const stateGroupExpr = `COALESCE(kc.state_group, CASE t.status
+    WHEN 'BACKLOG' THEN 'BACKLOG'
+    WHEN 'TODO' THEN 'UNSTARTED'
+    WHEN 'DONE' THEN 'COMPLETED'
+    ELSE 'STARTED'
+  END)`;
+
+  const activeStateGroup =
+    params.stateGroup && VALID_STATE_GROUPS.has(params.stateGroup)
+      ? params.stateGroup
+      : null;
+  const activePriority =
+    params.priority && VALID_PRIORITIES.has(params.priority)
+      ? params.priority
+      : null;
+
+  // Faceting disyuntivo: al filtrar por estado, los otros estados conservan su conteo real (y viceversa para prioridad).
+  const facetSgValues = [...baseValues];
+  const facetSgClauses = [...baseClauses];
+  if (activePriority) {
+    facetSgValues.push(activePriority);
+    facetSgClauses.push(`t.priority = $${facetSgValues.length}`);
+  }
+
+  const facetPrioValues = [...baseValues];
+  const facetPrioClauses = [...baseClauses];
+  if (activeStateGroup) {
+    facetPrioValues.push(activeStateGroup);
+    facetPrioClauses.push(`${stateGroupExpr} = $${facetPrioValues.length}`);
+  }
+
+  const rowsValues = [...baseValues];
+  const rowsClauses = [...baseClauses];
+  if (activeStateGroup) {
+    rowsValues.push(activeStateGroup);
+    rowsClauses.push(`${stateGroupExpr} = $${rowsValues.length}`);
+  }
+  if (activePriority) {
+    rowsValues.push(activePriority);
+    rowsClauses.push(`t.priority = $${rowsValues.length}`);
   }
 
   const limit = Math.min(Math.max(1, Math.trunc(params.limit ?? 60)), 120);
   const offset = Math.max(0, Math.trunc(params.offset ?? 0));
 
-  const whereSql = clauses.join(' AND ');
+  const facetSgWhere = facetSgClauses.join(' AND ');
+  const facetPrioWhere = facetPrioClauses.join(' AND ');
+  const rowsWhere = rowsClauses.join(' AND ');
 
   const [facetSgRes, facetPrioRes, rowsRes] = await Promise.all([
     runWorkspacesQuery<{ sg: StateGroup; cnt: number }>(
       wsPool,
       'work.list.facet_sg',
-      `SELECT COALESCE(kc.state_group, CASE t.status
-                WHEN 'BACKLOG' THEN 'BACKLOG'
-                WHEN 'TODO' THEN 'UNSTARTED'
-                WHEN 'DONE' THEN 'COMPLETED'
-                ELSE 'STARTED'
-              END) AS sg,
+      `SELECT ${stateGroupExpr} AS sg,
               COUNT(*)::int AS cnt
          FROM ws_tasks t
          JOIN ws_projects p ON p.project_id = t.project_id
     LEFT JOIN ws_kanban_columns kc ON kc.column_id = t.column_id
-        WHERE ${whereSql}
+        WHERE ${facetSgWhere}
         GROUP BY 1`,
-      values
+      facetSgValues
     ),
     runWorkspacesQuery<{ priority: TaskPriority; cnt: number }>(
       wsPool,
@@ -192,9 +214,9 @@ export async function listWorkspaceWorkItems(params: {
          FROM ws_tasks t
          JOIN ws_projects p ON p.project_id = t.project_id
     LEFT JOIN ws_kanban_columns kc ON kc.column_id = t.column_id
-        WHERE ${whereSql}
+        WHERE ${facetPrioWhere}
         GROUP BY 1`,
-      values
+      facetPrioValues
     ),
     runWorkspacesQuery<{
       task_id: string;
@@ -253,12 +275,12 @@ export async function listWorkspaceWorkItems(params: {
          FROM ws_tasks t
          JOIN ws_projects p ON p.project_id = t.project_id
     LEFT JOIN ws_kanban_columns kc ON kc.column_id = t.column_id
-        WHERE ${whereSql}
+        WHERE ${rowsWhere}
         ORDER BY CASE t.priority WHEN 'URGENT' THEN 0 WHEN 'HIGH' THEN 1 WHEN 'MEDIUM' THEN 2 ELSE 3 END,
                  t.due_at ASC NULLS LAST,
                  t.updated_at DESC
-        LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
-      [...values, limit, offset]
+        LIMIT $${rowsValues.length + 1} OFFSET $${rowsValues.length + 2}`,
+      [...rowsValues, limit, offset]
     ),
   ]);
 

@@ -1,6 +1,7 @@
 import { gunzipSync, gzipSync } from 'node:zlib';
 import type { PoolClient } from 'pg';
 import { generateUuidV7 } from '@/iam/crypto';
+import { TEXT_LIMITS } from '@/lib/text-limits';
 import { getIamPgPool } from '@/iam/iam-postgres.service';
 import { recordTaskActivityTx } from '@/modules/workspaces/workspaces-activity-pg.service';
 import {
@@ -1420,11 +1421,11 @@ export async function createProject(params: {
 }): Promise<ProjectSummaryDto> {
   await ensureWorkspacesPgSchema();
   const cleanName = String(params.name ?? '').trim();
-  if (cleanName.length < 2 || cleanName.length > 160) {
+  if (cleanName.length < 2 || cleanName.length > TEXT_LIMITS.PROJECT_NAME_MAX) {
     throw new WorkspacesPgError(
       422,
       'INVALID_PROJECT_NAME',
-      'El nombre del proyecto debe tener entre 2 y 160 caracteres.'
+      `El nombre del proyecto debe tener entre 2 y ${TEXT_LIMITS.PROJECT_NAME_MAX} caracteres.`
     );
   }
 
@@ -1474,7 +1475,7 @@ export async function createProject(params: {
       : null;
 
   const cleanCode = normalizeProjectCode(params.code, cleanName);
-  const cleanDesc = String(params.description ?? '').trim().slice(0, 2000);
+  const cleanDesc = String(params.description ?? '').trim().slice(0, TEXT_LIMITS.PROJECT_DESC_MAX);
   const cleanColor = sanitizeProjectColor(params.color);
   const modality: WorkModality =
     params.initialModality && VALID_MODALITIES.has(params.initialModality)
@@ -1686,6 +1687,7 @@ export async function getProjectDetail(params: {
 export async function updateProject(params: {
   projectId: string;
   sittoAccountId: string;
+  code?: string;
   name?: string;
   description?: string;
   color?: string;
@@ -1716,17 +1718,17 @@ export async function updateProject(params: {
 
   const nextName =
     params.name !== undefined ? String(params.name).trim() : project.name;
-  if (nextName.length < 2 || nextName.length > 160) {
+  if (nextName.length < 2 || nextName.length > TEXT_LIMITS.PROJECT_NAME_MAX) {
     throw new WorkspacesPgError(
       422,
       'INVALID_PROJECT_NAME',
-      'El nombre del proyecto debe tener entre 2 y 160 caracteres.'
+      `El nombre del proyecto debe tener entre 2 y ${TEXT_LIMITS.PROJECT_NAME_MAX} caracteres.`
     );
   }
 
   const nextDesc =
     params.description !== undefined
-      ? String(params.description).trim().slice(0, 2000)
+      ? String(params.description).trim().slice(0, TEXT_LIMITS.PROJECT_DESC_MAX)
       : project.description;
 
   const nextColor =
@@ -1805,6 +1807,48 @@ export async function updateProject(params: {
       : project.erp_project_ref ?? null;
 
   const wsPool = getWorkspacesPgPool();
+  let nextCode = project.code;
+  if (params.code !== undefined) {
+    const cleanedCode = String(params.code ?? '')
+      .trim()
+      .toUpperCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^A-Z0-9-]+/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    if (!/^[A-Z0-9][A-Z0-9-]{1,15}$/.test(cleanedCode)) {
+      throw new WorkspacesPgError(
+        422,
+        'INVALID_PROJECT_CODE',
+        'El identificador del proyecto debe tener entre 2 y 16 caracteres alfanuméricos (A-Z, 0-9 o guión).'
+      );
+    }
+    if (cleanedCode !== project.code) {
+      const dupRes = project.org_id
+        ? await wsPool.query<{ project_id: string }>(
+            `SELECT project_id FROM ws_projects
+              WHERE org_id = $1 AND UPPER(code) = $2 AND project_id <> $3 AND status <> 'ARCHIVED'
+              LIMIT 1`,
+            [project.org_id, cleanedCode, project.project_id]
+          )
+        : await wsPool.query<{ project_id: string }>(
+            `SELECT project_id FROM ws_projects
+              WHERE org_id IS NULL AND owner_account_id = $1 AND UPPER(code) = $2 AND project_id <> $3 AND status <> 'ARCHIVED'
+              LIMIT 1`,
+            [project.owner_account_id, cleanedCode, project.project_id]
+          );
+      if (dupRes.rows.length > 0) {
+        throw new WorkspacesPgError(
+          409,
+          'PROJECT_CODE_TAKEN',
+          'Ya existe otro proyecto activo con ese identificador en este espacio.'
+        );
+      }
+    }
+    nextCode = cleanedCode;
+  }
+
   const updRes = await wsPool.query(
     `UPDATE ws_projects
         SET name = $2,
@@ -1817,10 +1861,11 @@ export async function updateProject(params: {
             target_date = $9,
             milestones_json = $10::jsonb,
             erp_project_ref = $11,
+            code = $12,
             version = version + 1,
             updated_at = NOW()
       WHERE project_id = $1
-        AND version = $12`,
+        AND version = $13`,
     [
       project.project_id,
       nextName,
@@ -1833,6 +1878,7 @@ export async function updateProject(params: {
       nextTargetDate,
       JSON.stringify(nextMilestones),
       nextErpRef,
+      nextCode,
       Number(project.version ?? 1),
     ]
   );
@@ -2713,11 +2759,11 @@ export async function createProjectTask(params: {
   customProperties?: Record<string, unknown>;
 }): Promise<TaskDetailDto> {
   const cleanTitle = String(params.title ?? '').trim();
-  if (cleanTitle.length < 2 || cleanTitle.length > 200) {
+  if (cleanTitle.length < 2 || cleanTitle.length > TEXT_LIMITS.TASK_TITLE_MAX) {
     throw new WorkspacesPgError(
       422,
       'INVALID_TASK_TITLE',
-      'El título de la tarea debe tener entre 2 y 200 caracteres.'
+      `El título de la tarea debe tener entre 2 y ${TEXT_LIMITS.TASK_TITLE_MAX} caracteres.`
     );
   }
 
@@ -2729,7 +2775,7 @@ export async function createProjectTask(params: {
       : 'MEDIUM';
   const areaTag = String(params.areaTag ?? 'General').trim().slice(0, 60) || 'General';
   const labels = sanitizeLabels(params.labels);
-  const description = String(params.description ?? '').trim().slice(0, 4000);
+  const description = String(params.description ?? '').trim().slice(0, TEXT_LIMITS.TASK_DESC_MAX);
   const startAt = params.startAt ? parseDueAt(params.startAt) : null;
   const dueAt = parseDueAt(params.dueAt);
   if (startAt && dueAt && dueAt < startAt) {
@@ -3205,17 +3251,17 @@ export async function updateProjectTask(params: {
 
     const nextTitle =
       params.title !== undefined ? String(params.title).trim() : task.title;
-    if (nextTitle.length < 2 || nextTitle.length > 200) {
+    if (nextTitle.length < 2 || nextTitle.length > TEXT_LIMITS.TASK_TITLE_MAX) {
       throw new WorkspacesPgError(
         422,
         'INVALID_TASK_TITLE',
-        'El título debe tener entre 2 y 200 caracteres.'
+        `El título debe tener entre 2 y ${TEXT_LIMITS.TASK_TITLE_MAX} caracteres.`
       );
     }
 
     const nextDesc =
       params.description !== undefined
-        ? String(params.description).trim().slice(0, 4000)
+        ? String(params.description).trim().slice(0, TEXT_LIMITS.TASK_DESC_MAX)
         : task.description;
 
     let nextStatus = task.status;
@@ -3920,11 +3966,11 @@ export async function addTaskComment(params: {
   assertNotViewer(membership);
 
   const cleanBody = String(params.body ?? '').trim();
-  if (!cleanBody || cleanBody.length > 4000) {
+  if (!cleanBody || cleanBody.length > TEXT_LIMITS.COMMENT_BODY_MAX) {
     throw new WorkspacesPgError(
       422,
       'INVALID_COMMENT_BODY',
-      'El mensaje debe tener entre 1 y 4000 caracteres.'
+      `El mensaje debe tener entre 1 y ${TEXT_LIMITS.COMMENT_BODY_MAX} caracteres.`
     );
   }
 

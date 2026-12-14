@@ -3,6 +3,7 @@
 // ============================================================================
 
 import { generateUuidV7 } from '@/iam/crypto';
+import { TEXT_LIMITS } from '@/lib/text-limits';
 import {
   runWorkspacesQuery,
   withWorkspacesTx,
@@ -127,7 +128,7 @@ export async function createProjectLabel(params: {
   description?: string;
 }): Promise<ProjectLabelDto> {
   await ensureWorkspacesPgSchema();
-  const cleanName = String(params.name ?? '').trim().slice(0, 80);
+  const cleanName = String(params.name ?? '').trim().slice(0, TEXT_LIMITS.LABEL_NAME_MAX);
   if (cleanName.length < 1) {
     throw new WorkspacesPgError(
       422,

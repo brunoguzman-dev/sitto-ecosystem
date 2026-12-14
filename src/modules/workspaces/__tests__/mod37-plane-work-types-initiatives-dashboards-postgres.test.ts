@@ -390,7 +390,35 @@ describe('MOD37 — Arquitectura de Cuenta Plane + Work + Types & Workflows + In
         })
       );
       expect(workItemsRes.status).toBe(200);
-      expect((await workItemsRes.json()).totalCount).toBeGreaterThanOrEqual(1);
+      const workItemsJson = await workItemsRes.json();
+      expect(workItemsJson.totalCount).toBeGreaterThanOrEqual(1);
+
+      // Disjunctive faceting: filtrar por otro estado/prioridad NO debe reiniciar los contadores a 0
+      const filteredStateRes = await workItemsGet(
+        jsonReq(
+          'http://localhost/api/v1/workspaces/work-items?viewScope=ALL&stateGroup=BACKLOG',
+          'GET',
+          undefined,
+          tokenA,
+          { 'x-sitto-workspace-scope': orgAId }
+        )
+      );
+      expect(filteredStateRes.status).toBe(200);
+      const filteredStateJson = await filteredStateRes.json();
+      expect(filteredStateJson.facets.byStateGroup.COMPLETED).toBeGreaterThanOrEqual(1);
+
+      const filteredPrioRes = await workItemsGet(
+        jsonReq(
+          'http://localhost/api/v1/workspaces/work-items?viewScope=ALL&priority=URGENT',
+          'GET',
+          undefined,
+          tokenA,
+          { 'x-sitto-workspace-scope': orgAId }
+        )
+      );
+      expect(filteredPrioRes.status).toBe(200);
+      const filteredPrioJson = await filteredPrioRes.json();
+      expect(filteredPrioJson.facets.byPriority.MEDIUM).toBeGreaterThanOrEqual(1);
 
       const ctxRes = await accountContextGet(
         jsonReq('http://localhost/api/v1/iam/account/context', 'GET', undefined, tokenA)

@@ -19,6 +19,7 @@ export async function PATCH(req: NextRequest) {
     const session = await resolveDbSessionFromRequest(req);
     const { clientIp, userAgent } = extractIamRequestMeta(req);
     const body = (await req.json().catch(() => ({}))) as {
+      handle?: string;
       fullName?: string;
       locale?: string;
       timezoneIana?: string;
@@ -41,6 +42,7 @@ export async function PATCH(req: NextRequest) {
 
     const profile = await updateSittoIdProfileAndPreferences({
       sittoAccountId: session.account.sittoAccountId,
+      handle: body.handle,
       fullName: body.fullName,
       locale: body.locale,
       timezoneIana: body.timezoneIana,

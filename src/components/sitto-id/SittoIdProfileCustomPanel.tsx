@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Bell,
   ChevronDown,
@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { SittoProfileGlassBanner } from '@/components/common/SittoProfileGlassBanner';
 import { emitSittoToast } from '@/components/common/ToastNotificacion';
+import { validateIamHandle } from '@/iam/handle';
 import {
   AVATAR_ACCENT_PRESETS,
   type SittoIdOverviewDto,
@@ -20,6 +21,7 @@ import {
 import { compressAvatarToDataUrl } from '@/lib/client-media-compress';
 import { calcularInicialesNombre } from '@/lib/ops-logic';
 import { sittoIdFetch } from '@/lib/sitto-id-client';
+import { TEXT_LIMITS } from '@/lib/text-limits';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
 import {
   FIELD_INPUT_CLS,
@@ -34,6 +36,11 @@ export function SittoIdProfileCustomPanel({
   overview: SittoIdOverviewDto;
   onReload: () => Promise<void>;
 }) {
+  const [handle, setHandle] = useState(overview.account.handle);
+  const [handleStatus, setHandleStatus] = useState<{
+    state: 'IDLE' | 'CHECKING' | 'OK' | 'ERR';
+    msg?: string;
+  }>({ state: 'IDLE' });
   const [fullName, setFullName] = useState(overview.account.fullName);
   const [displayTitle, setDisplayTitle] = useState(overview.profile.displayTitle);
   const [avatarUrl, setAvatarUrl] = useState(overview.profile.avatarUrl ?? '');
@@ -58,7 +65,54 @@ export function SittoIdProfileCustomPanel({
     null
   );
 
-  const initials = calcularInicialesNombre(fullName || overview.account.handle);
+  const initials = calcularInicialesNombre(fullName || handle || overview.account.handle);
+
+  useEffect(() => {
+    const clean = handle.trim().toLowerCase().replace(/^@+/, '');
+    if (clean === overview.account.handle.toLowerCase()) {
+      setHandleStatus({ state: 'IDLE' });
+      return;
+    }
+    const localCheck = validateIamHandle(clean);
+    if (!localCheck.ok || localCheck.normalized.length > TEXT_LIMITS.HANDLE_MAX) {
+      setHandleStatus({
+        state: 'ERR',
+        msg:
+          localCheck.reason ??
+          `Entre ${TEXT_LIMITS.HANDLE_MIN} y ${TEXT_LIMITS.HANDLE_MAX} caracteres.`,
+      });
+      return;
+    }
+    setHandleStatus({ state: 'CHECKING' });
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void fetch(
+        `/api/v1/iam/check-handle?handle=${encodeURIComponent(localCheck.normalized)}`
+      )
+        .then((r) => r.json())
+        .then((data: { available?: boolean; reason?: string }) => {
+          if (cancelled) return;
+          if (data.available) {
+            setHandleStatus({
+              state: 'OK',
+              msg: `@${localCheck.normalized} disponible`,
+            });
+          } else {
+            setHandleStatus({
+              state: 'ERR',
+              msg: data.reason || `@${localCheck.normalized} no disponible`,
+            });
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setHandleStatus({ state: 'IDLE' });
+        });
+    }, 320);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [handle, overview.account.handle]);
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -96,41 +150,48 @@ export function SittoIdProfileCustomPanel({
     setSaving(true);
     setFeedback(null);
     try {
+      if (handleStatus.state === 'ERR') {
+        throw new Error(handleStatus.msg || 'El @handle ingresado no es válido.');
+      }
       const skills = skillsText
         .split(',')
         .map((s) => s.trim())
         .filter(Boolean)
         .slice(0, 12);
 
+      const cleanHandle = handle.trim().toLowerCase().replace(/^@+/, '');
+      const cleanName = fullName.trim().slice(0, TEXT_LIMITS.FULL_NAME_MAX);
+
       await sittoIdFetch('/api/v1/iam/id/profile', {
         method: 'PATCH',
         body: JSON.stringify({
-          fullName,
-          displayTitle,
+          handle: cleanHandle,
+          fullName: cleanName,
+          displayTitle: displayTitle.trim().slice(0, TEXT_LIMITS.DISPLAY_TITLE_MAX),
           avatarUrl: avatarUrl.trim() || null,
           avatarAccent,
-          bio,
-          especialidad,
-          area,
+          bio: bio.trim().slice(0, TEXT_LIMITS.BIO_MAX),
+          especialidad: especialidad.trim().slice(0, TEXT_LIMITS.SPECIALTY_MAX),
+          area: area.trim().slice(0, TEXT_LIMITS.AREA_MAX),
           skills,
-          phonePrivate: phonePrivate.trim() || null,
+          phonePrivate: phonePrivate.trim().slice(0, TEXT_LIMITS.PHONE_MAX) || null,
           locale,
           timezoneIana,
           notificationPreferences: notifPrefs,
         }),
       });
 
-      useSittoOpsStore.getState().actualizarAvatarSesion(avatarUrl.trim() || null);
+      useSittoOpsStore.getState().actualizarIdentidadSesion({
+        username: cleanHandle,
+        nombreCompleto: cleanName,
+        avatarUrl: avatarUrl.trim() || null,
+      });
 
       await onReload();
-      setFeedback({
-        tipo: 'ok',
-        texto: 'Perfil personal y preferencias guardadas en PostgreSQL.',
-      });
       emitSittoToast({
         nivel: 'success',
         titulo: 'Perfil actualizado',
-        mensaje: 'Tus cambios se guardaron correctamente.',
+        mensaje: `Cambios guardados para @${cleanHandle}.`,
       });
     } catch (err) {
       setFeedback({
@@ -172,10 +233,10 @@ export function SittoIdProfileCustomPanel({
           accentColor={avatarAccent}
           heightClass="h-24"
         />
-        <div className="p-5 -mt-10 flex flex-wrap items-end justify-between gap-4">
-          <div className="flex items-end gap-4">
+        <div className="relative z-10 p-5 -mt-10 flex flex-wrap items-end justify-between gap-4">
+          <div className="flex items-end gap-4 min-w-0">
             <div
-              className="w-16 h-16 rounded-[16px] border-2 border-[var(--studio-surface)] text-white text-[20px] font-bold flex items-center justify-center overflow-hidden shrink-0"
+              className="relative z-10 w-16 h-16 rounded-[16px] border-2 border-[var(--studio-surface)] ring-1 ring-[var(--studio-border)]/40 text-white text-[20px] font-bold flex items-center justify-center overflow-hidden shrink-0 shadow-md"
               style={{ backgroundColor: avatarAccent }}
             >
               {avatarUrl ? (
@@ -185,18 +246,18 @@ export function SittoIdProfileCustomPanel({
                 <span>{initials}</span>
               )}
             </div>
-            <div className="pt-2">
-              <p className="text-[17px] font-bold text-[var(--studio-ink)]">{fullName}</p>
-              <p className="text-[12.5px] text-[var(--studio-muted)]">
+            <div className="pt-10 min-w-0">
+              <p className="text-[17px] font-bold text-[var(--studio-ink)] truncate">{fullName}</p>
+              <p className="text-[12.5px] text-[var(--studio-muted)] truncate">
                 <span className="font-mono text-[#495F08] dark:text-[#B4D927]">
-                  @{overview.account.handle}
+                  @{handle.trim().toLowerCase().replace(/^@+/, '') || overview.account.handle}
                 </span>{' '}
                 · {displayTitle || especialidad}
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-4">
+          <div className="flex flex-wrap items-center gap-4 pt-2 sm:pt-10">
             <div className="flex items-center gap-2">
               <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-ink)] cursor-pointer">
                 <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -219,27 +280,29 @@ export function SittoIdProfileCustomPanel({
                 </button>
               )}
             </div>
-            <div>
-              <span className="block text-[11px] font-semibold text-[var(--studio-muted)] mb-1">
-                Color de monograma
-              </span>
-              <div className="flex items-center gap-1.5">
-                {AVATAR_ACCENT_PRESETS.map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    aria-label={`Color ${hex}`}
-                    onClick={() => setAvatarAccent(hex)}
-                    className={`w-6 h-6 rounded-full cursor-pointer border-2 transition-transform ${
-                      avatarAccent === hex
-                        ? 'border-[var(--studio-ink)] scale-110'
-                        : 'border-transparent'
-                    }`}
-                    style={{ backgroundColor: hex }}
-                  />
-                ))}
+            {!avatarUrl && (
+              <div>
+                <span className="block text-[11px] font-semibold text-[var(--studio-muted)] mb-1">
+                  Color de monograma
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {AVATAR_ACCENT_PRESETS.map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      aria-label={`Color ${hex}`}
+                      onClick={() => setAvatarAccent(hex)}
+                      className={`w-6 h-6 rounded-full cursor-pointer border-2 transition-transform ${
+                        avatarAccent === hex
+                          ? 'border-[var(--studio-ink)] scale-110'
+                          : 'border-transparent'
+                      }`}
+                      style={{ backgroundColor: hex }}
+                    />
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
           </div>
         </div>
       </section>
@@ -252,6 +315,45 @@ export function SittoIdProfileCustomPanel({
             <span>Identidad esencial</span>
           </h2>
 
+          <div>
+            <label htmlFor="id-prof-handle" className={FIELD_LABEL_CLS}>
+              Usuario Sitto (@handle)
+            </label>
+            <div className="relative flex items-center">
+              <span className="absolute left-3 text-[13px] font-mono text-[var(--studio-muted)] select-none">
+                @
+              </span>
+              <input
+                id="id-prof-handle"
+                type="text"
+                required
+                minLength={TEXT_LIMITS.HANDLE_MIN}
+                maxLength={TEXT_LIMITS.HANDLE_MAX}
+                value={handle}
+                onChange={(e) =>
+                  setHandle(e.target.value.toLowerCase().replace(/[^a-z0-9._]/g, ''))
+                }
+                placeholder="tu.usuario"
+                className={`${FIELD_INPUT_CLS} pl-7 font-mono`}
+              />
+            </div>
+            {handleStatus.state === 'CHECKING' && (
+              <p className="mt-1 text-[11px] text-[var(--studio-muted)]">
+                Verificando disponibilidad...
+              </p>
+            )}
+            {handleStatus.state === 'OK' && (
+              <p className="mt-1 text-[11px] text-[#495F08] dark:text-[#B4D927] font-medium">
+                {handleStatus.msg}
+              </p>
+            )}
+            {handleStatus.state === 'ERR' && (
+              <p className="mt-1 text-[11px] text-rose-600 dark:text-rose-400 font-medium">
+                {handleStatus.msg}
+              </p>
+            )}
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="id-prof-name" className={FIELD_LABEL_CLS}>
@@ -261,6 +363,7 @@ export function SittoIdProfileCustomPanel({
                 id="id-prof-name"
                 type="text"
                 required
+                maxLength={TEXT_LIMITS.FULL_NAME_MAX}
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 className={FIELD_INPUT_CLS}
@@ -274,6 +377,7 @@ export function SittoIdProfileCustomPanel({
               <input
                 id="id-prof-title"
                 type="text"
+                maxLength={TEXT_LIMITS.DISPLAY_TITLE_MAX}
                 value={displayTitle}
                 onChange={(e) => setDisplayTitle(e.target.value)}
                 placeholder="Ej. Directora de Operaciones"
@@ -283,12 +387,18 @@ export function SittoIdProfileCustomPanel({
           </div>
 
           <div>
-            <label htmlFor="id-prof-bio" className={FIELD_LABEL_CLS}>
-              Biografía breve
-            </label>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label htmlFor="id-prof-bio" className={`${FIELD_LABEL_CLS} mb-0`}>
+                Biografía breve
+              </label>
+              <span className="text-[11px] font-mono tabular-nums text-[var(--studio-muted)]">
+                {bio.length}/{TEXT_LIMITS.BIO_MAX}
+              </span>
+            </div>
             <textarea
               id="id-prof-bio"
               rows={3}
+              maxLength={TEXT_LIMITS.BIO_MAX}
               value={bio}
               onChange={(e) => setBio(e.target.value)}
               placeholder="Contá brevemente tu enfoque de trabajo dentro del ecosistema..."
@@ -337,9 +447,6 @@ export function SittoIdProfileCustomPanel({
               </select>
             </div>
           </div>
-          <p className="text-[11.5px] text-[var(--studio-muted)]">
-            Alterná entre Dark Mode y Light Mode en cualquier momento desde el botón de tema en la barra superior o menú lateral.
-          </p>
         </section>
       </div>
 
@@ -372,6 +479,7 @@ export function SittoIdProfileCustomPanel({
                 <input
                   id="id-prof-spec"
                   type="text"
+                  maxLength={TEXT_LIMITS.SPECIALTY_MAX}
                   value={especialidad}
                   onChange={(e) => setEspecialidad(e.target.value)}
                   className={FIELD_INPUT_CLS}
@@ -385,6 +493,7 @@ export function SittoIdProfileCustomPanel({
                 <input
                   id="id-prof-area"
                   type="text"
+                  maxLength={TEXT_LIMITS.AREA_MAX}
                   value={area}
                   onChange={(e) => setArea(e.target.value)}
                   className={FIELD_INPUT_CLS}
@@ -398,6 +507,7 @@ export function SittoIdProfileCustomPanel({
                 <input
                   id="id-prof-phone"
                   type="tel"
+                  maxLength={TEXT_LIMITS.PHONE_MAX}
                   value={phonePrivate}
                   onChange={(e) => setPhonePrivate(e.target.value)}
                   placeholder="+595 981 000 000"

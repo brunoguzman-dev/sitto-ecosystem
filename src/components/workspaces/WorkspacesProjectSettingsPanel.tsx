@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Archive,
   ArrowDown,
   ArrowUp,
@@ -19,6 +20,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { emitSittoToast } from '@/components/common/ToastNotificacion';
+import { TEXT_LIMITS } from '@/lib/text-limits';
 import { WorkspacesTypesWorkflowsPanel } from './WorkspacesTypesWorkflowsPanel';
 import { workspacesFetch } from '@/lib/sitto-workspaces-client';
 import type {
@@ -123,6 +125,8 @@ export function WorkspacesProjectSettingsPanel({
 
   // Tab General
   const [name, setName] = useState(project.name);
+  const [code, setCode] = useState(project.code);
+  const [confirmCodeOpen, setConfirmCodeOpen] = useState(false);
   const [description, setDescription] = useState(project.description ?? '');
   const [projectColor, setProjectColor] = useState(project.color || '#6E8B14');
   const [visibility, setVisibility] = useState<ProjectVisibility>(
@@ -168,6 +172,8 @@ export function WorkspacesProjectSettingsPanel({
 
   useEffect(() => {
     setName(project.name);
+    setCode(project.code);
+    setConfirmCodeOpen(false);
     setDescription(project.description ?? '');
     setProjectColor(project.color || '#6E8B14');
     setVisibility(project.visibility);
@@ -211,8 +217,18 @@ export function WorkspacesProjectSettingsPanel({
   const activeBoard =
     boards.find((b) => b.boardId === activeBoardId) ?? boards[0] ?? null;
 
-  const handleSaveGeneral = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const normalizedCodeInput = code
+    .trim()
+    .toUpperCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Z0-9-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  const codeChanged = normalizedCodeInput !== project.code;
+  const codeFormatValid = /^[A-Z0-9][A-Z0-9-]{1,15}$/.test(normalizedCodeInput);
+
+  const executeSaveGeneral = async () => {
     if (!canManageProject) return;
     setBusy(true);
     setMensaje(null);
@@ -220,6 +236,7 @@ export function WorkspacesProjectSettingsPanel({
       await workspacesFetch(`/api/v1/workspaces/projects/${project.projectId}`, {
         method: 'PATCH',
         body: JSON.stringify({
+          code: normalizedCodeInput,
           name: name.trim(),
           description: description.trim(),
           color: projectColor,
@@ -231,14 +248,20 @@ export function WorkspacesProjectSettingsPanel({
           expectedVersion: project.version,
         }),
       });
+      setConfirmCodeOpen(false);
       setMensaje({
         tipo: 'ok',
-        texto: 'Ajustes generales del proyecto actualizados.',
+        texto: codeChanged
+          ? `Ajustes actualizados. Las nuevas tareas usarán el prefijo ${normalizedCodeInput}.`
+          : 'Ajustes generales del proyecto actualizados.',
       });
       emitSittoToast({
         nivel: 'success',
-        titulo: 'Proyecto actualizado',
-        mensaje: name.trim() || project.name,
+        titulo: codeChanged ? 'Identificador y ajustes guardados' : 'Proyecto actualizado',
+        mensaje: codeChanged
+          ? `Las nuevas tareas se crearán como ${normalizedCodeInput}-N.`
+          : name.trim() || project.name,
+        codigoReferencia: normalizedCodeInput,
       });
       await onRefresh();
     } catch (err) {
@@ -252,6 +275,24 @@ export function WorkspacesProjectSettingsPanel({
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleSaveGeneral = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canManageProject) return;
+    if (!codeFormatValid) {
+      setMensaje({
+        tipo: 'error',
+        texto:
+          'El identificador debe tener entre 2 y 16 caracteres alfanuméricos (A-Z, 0-9 o guión).',
+      });
+      return;
+    }
+    if (codeChanged) {
+      setConfirmCodeOpen(true);
+      return;
+    }
+    await executeSaveGeneral();
   };
 
   const handleToggleArchiveProject = async () => {
@@ -668,6 +709,7 @@ export function WorkspacesProjectSettingsPanel({
               <input
                 type="text"
                 required
+                maxLength={TEXT_LIMITS.PROJECT_NAME_MAX}
                 disabled={!canManageProject || busy}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -737,15 +779,34 @@ export function WorkspacesProjectSettingsPanel({
             </div>
 
             <div className="md:col-span-6">
-              <label className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1">
+              <label
+                htmlFor="proj-code-input"
+                className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1"
+              >
                 Código identificador
               </label>
-              <input
-                type="text"
-                readOnly
-                value={project.code}
-                className="w-full min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-3 text-[12.5px] font-mono text-[var(--studio-muted)]"
-              />
+              <div className="flex items-center gap-2">
+                <input
+                  id="proj-code-input"
+                  type="text"
+                  maxLength={16}
+                  disabled={!canManageProject || busy}
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.toUpperCase())}
+                  className="w-full min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 text-[12.5px] font-mono uppercase text-[var(--studio-ink)] disabled:opacity-60"
+                />
+                <span className="shrink-0 px-2.5 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[11px] font-mono tabular-nums text-[var(--studio-muted)]">
+                  Ej. {normalizedCodeInput || project.code}-1
+                </span>
+              </div>
+              {codeChanged && (
+                <div className="mt-2 rounded-[10px] border border-amber-500/35 bg-amber-500/10 p-2.5 flex items-start gap-2 text-[11.5px] text-amber-800 dark:text-amber-200">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                  <p className="leading-snug">
+                    Cambiar el código afectará la nomenclatura de las <strong>nuevas tareas</strong> ({normalizedCodeInput || 'NUEVO'}-N). Las tareas existentes conservarán su código actual ({project.code}-N).
+                  </p>
+                </div>
+              )}
             </div>
 
             <div className="md:col-span-12">
@@ -772,11 +833,17 @@ export function WorkspacesProjectSettingsPanel({
             </div>
 
             <div className="md:col-span-12">
-              <label className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1">
-                Descripción y alcance
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label className="block text-[11.5px] font-semibold text-[var(--studio-muted)]">
+                  Descripción y alcance
+                </label>
+                <span className="text-[11px] font-mono tabular-nums text-[var(--studio-muted)]">
+                  {description.length}/{TEXT_LIMITS.PROJECT_DESC_MAX}
+                </span>
+              </div>
               <textarea
                 rows={3}
+                maxLength={TEXT_LIMITS.PROJECT_DESC_MAX}
                 disabled={!canManageProject || busy}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
@@ -1253,6 +1320,7 @@ export function WorkspacesProjectSettingsPanel({
                 <input
                   type="text"
                   required
+                  maxLength={TEXT_LIMITS.LABEL_NAME_MAX}
                   value={newLabelName}
                   onChange={(e) => setNewLabelName(e.target.value)}
                   placeholder="Ej. Backend API, Urgente Cliente, QA"
@@ -1578,6 +1646,72 @@ export function WorkspacesProjectSettingsPanel({
               )}
             </ul>
           </section>
+        </div>
+      )}
+      {confirmCodeOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-project-code-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-sm p-4"
+        >
+          <div className="w-full max-w-md rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 shadow-2xl space-y-4">
+            <div className="flex items-start gap-3">
+              <span className="w-9 h-9 rounded-[10px] border border-amber-500/30 bg-amber-500/12 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-4 h-4" aria-hidden="true" />
+              </span>
+              <div className="space-y-1">
+                <h3
+                  id="confirm-project-code-title"
+                  className="text-[15px] font-bold text-[var(--studio-ink)]"
+                >
+                  Confirmar cambio de identificador
+                </h3>
+                <p className="text-[12.5px] text-[var(--studio-body)] leading-relaxed">
+                  Vas a cambiar el código del proyecto de{' '}
+                  <span className="font-mono font-semibold text-[var(--studio-ink)]">
+                    {project.code}
+                  </span>{' '}
+                  a{' '}
+                  <span className="font-mono font-semibold text-[#495F08] dark:text-[#B4D927]">
+                    {normalizedCodeInput}
+                  </span>
+                  .
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] p-3 text-[12px] text-[var(--studio-body)] space-y-1.5">
+              <p>
+                • <strong>Nuevas tareas:</strong> se generarán automáticamente con el prefijo{' '}
+                <span className="font-mono">{normalizedCodeInput}-N</span>.
+              </p>
+              <p>
+                • <strong>Tareas existentes:</strong> mantendrán su identificador histórico (
+                <span className="font-mono">{project.code}-N</span>) para no romper enlaces ni referencias.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setConfirmCodeOpen(false)}
+                className="min-h-[40px] px-3.5 rounded-[10px] border border-[var(--studio-border)] text-[12.5px] font-semibold text-[var(--studio-body)] hover:bg-[var(--studio-elevated)] cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void executeSaveGeneral()}
+                className="min-h-[40px] px-4 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Check className="w-4 h-4" />
+                {busy ? 'Guardando...' : 'Confirmar y guardar'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
