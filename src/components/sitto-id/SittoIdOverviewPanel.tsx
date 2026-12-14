@@ -49,7 +49,7 @@ export function SittoIdOverviewPanel({
   return (
     <div className="space-y-5 max-w-6xl mx-auto">
       {/* Banner de Identidad Única (Apple Glass UI sobre PFP) */}
-      <section className="rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] overflow-hidden">
+      <section className="relative isolate rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] overflow-hidden">
         <SittoProfileGlassBanner
           avatarUrl={profile.avatarUrl}
           accentColor={profile.avatarAccent}

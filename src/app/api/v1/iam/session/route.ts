@@ -12,11 +12,33 @@ import {
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
+  const silent = req.nextUrl.searchParams.get('silent') === '1';
+  const unauthenticatedResponse = (err: unknown) => {
+    const res = silent
+      ? NextResponse.json(
+          { ok: false, authenticated: false, account: null },
+          {
+            status: 200,
+            headers: {
+              'Cache-Control': 'private, no-store, no-cache, must-revalidate',
+              Pragma: 'no-cache',
+              Vary: 'Cookie',
+            },
+          }
+        )
+      : iamPgErrorResponse(err);
+    if (silent || res.status === 401) {
+      clearAllSittoSessionCookies(res, req);
+    }
+    return res;
+  };
+
   try {
     const session = await resolveDbSessionFromRequest(req);
     return NextResponse.json(
       {
         ok: true,
+        authenticated: true,
         ...session,
       },
       {
@@ -41,6 +63,7 @@ export async function GET(req: NextRequest) {
         const res = NextResponse.json(
           {
             ok: true,
+            authenticated: true,
             account: refreshed.account,
             companies: refreshed.companies,
             teammates: refreshed.teammates,
@@ -56,18 +79,10 @@ export async function GET(req: NextRequest) {
         });
         return res;
       } catch (refreshErr) {
-        const res = iamPgErrorResponse(refreshErr);
-        if (res.status === 401) {
-          clearAllSittoSessionCookies(res, req);
-        }
-        return res;
+        return unauthenticatedResponse(refreshErr);
       }
     }
 
-    const res = iamPgErrorResponse(err);
-    if (res.status === 401) {
-      clearAllSittoSessionCookies(res, req);
-    }
-    return res;
+    return unauthenticatedResponse(err);
   }
 }

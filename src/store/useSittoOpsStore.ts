@@ -1031,6 +1031,13 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
       },
 
       hidratarSesionDesdeServidor: (payload) => {
+        if (typeof window !== 'undefined') {
+          try {
+            window.sessionStorage.removeItem('sitto_logged_out');
+          } catch {
+            // ignore storage errors
+          }
+        }
         const now = Date.now();
         const { account, companies, teammates } = payload;
         const creatorId = `usr-${account.sittoAccountId}`;
@@ -6248,16 +6255,19 @@ export function asegurarRehidratacionSitto(): Promise<void> {
 
 let serverSyncInFlight: Promise<boolean> | null = null;
 let lastServerSessionCheckAt = 0;
+let lastServerSessionUnauthAt = 0;
 const SERVER_SESSION_CHECK_TTL_MS = 45_000;
+const SERVER_SESSION_UNAUTH_COOLDOWN_MS = 30_000;
 
 export function resetServerSessionSyncCache(): void {
   lastServerSessionCheckAt = 0;
+  lastServerSessionUnauthAt = 0;
 }
 
 /**
  * Sincroniza la cookie HttpOnly `sitto_id_session` (y su refresh token rotativo)
- * con el store Zustand. Verifica siempre en el servidor tras recarga o cada 45s
- * y purga los datos locales de inmediato si el servidor responde 401.
+ * con el store Zustand. Detiene peticiones redundantes tras cierre de sesión explícito
+ * y usa `?silent=1` para evitar errores 401 en consola en visitas anónimas.
  */
 export async function sincronizarSesionServidorSiAplica(
   force = false
@@ -6266,25 +6276,54 @@ export async function sincronizarSesionServidorSiAplica(
   await asegurarRehidratacionSitto();
   const state = useSittoOpsStore.getState();
   const now = Date.now();
-  if (
-    !force &&
-    lastServerSessionCheckAt > 0 &&
-    now - lastServerSessionCheckAt < SERVER_SESSION_CHECK_TTL_MS &&
-    state.sesionAuthActiva &&
-    state.sesionAuthActiva.avatarUrl !== undefined
-  ) {
-    return true;
+
+  if (!force) {
+    try {
+      if (window.sessionStorage.getItem('sitto_logged_out') === '1') {
+        if (state.sesionAuthActiva) {
+          state.purgarDatosSensiblesSesion();
+        }
+        return false;
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    if (
+      !state.sesionAuthActiva &&
+      lastServerSessionUnauthAt > 0 &&
+      now - lastServerSessionUnauthAt < SERVER_SESSION_UNAUTH_COOLDOWN_MS
+    ) {
+      return false;
+    }
+
+    if (
+      lastServerSessionCheckAt > 0 &&
+      now - lastServerSessionCheckAt < SERVER_SESSION_CHECK_TTL_MS &&
+      state.sesionAuthActiva &&
+      state.sesionAuthActiva.avatarUrl !== undefined
+    ) {
+      return true;
+    }
+  } else {
+    try {
+      window.sessionStorage.removeItem('sitto_logged_out');
+    } catch {
+      // ignore storage errors
+    }
   }
+
   if (serverSyncInFlight) return serverSyncInFlight;
   serverSyncInFlight = (async () => {
     try {
-      const res = await fetch('/api/v1/iam/session', {
+      const res = await fetch('/api/v1/iam/session?silent=1', {
         method: 'GET',
         credentials: 'same-origin',
         cache: 'no-store',
       });
       if (res.status === 401) {
         lastServerSessionCheckAt = 0;
+        lastServerSessionUnauthAt = Date.now();
         if (useSittoOpsStore.getState().sesionAuthActiva) {
           useSittoOpsStore.getState().purgarDatosSensiblesSesion();
         }
@@ -6293,18 +6332,25 @@ export async function sincronizarSesionServidorSiAplica(
       if (!res.ok) return Boolean(useSittoOpsStore.getState().sesionAuthActiva);
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
-        account?: DbLoginHydrationPayload['account'];
+        authenticated?: boolean;
+        account?: DbLoginHydrationPayload['account'] | null;
         companies?: DbLoginHydrationPayload['companies'];
         teammates?: DbLoginHydrationPayload['teammates'];
       };
       if (data.ok && data.account) {
         lastServerSessionCheckAt = Date.now();
+        lastServerSessionUnauthAt = 0;
         useSittoOpsStore.getState().hidratarSesionDesdeServidor({
           account: data.account,
           companies: data.companies ?? [],
           teammates: data.teammates ?? [],
         });
         return true;
+      }
+      lastServerSessionCheckAt = 0;
+      lastServerSessionUnauthAt = Date.now();
+      if (useSittoOpsStore.getState().sesionAuthActiva) {
+        useSittoOpsStore.getState().purgarDatosSensiblesSesion();
       }
       return false;
     } catch {

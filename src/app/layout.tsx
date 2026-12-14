@@ -4,6 +4,7 @@ import { JetBrains_Mono, Plus_Jakarta_Sans } from 'next/font/google';
 import './globals.css';
 import { PwaRegistrar } from '@/components/PwaRegistrar';
 import { SittoRouteProgress } from '@/components/common/SittoRouteProgress';
+import { resolveSittoBaseUrl, resolveHomeMetadata } from '@/lib/sitto-metadata';
 
 const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ['latin'],
@@ -19,11 +20,15 @@ const jetbrainsMono = JetBrains_Mono({
   display: 'swap',
 });
 
+const homeDefaults = resolveHomeMetadata();
+
 export const metadata: Metadata = {
+  metadataBase: resolveSittoBaseUrl(),
   applicationName: 'Sitto',
-  title: 'Sitto — Sitto ERP para MiPyMEs & Sitto Workspaces',
-  description:
-    'Dos soluciones integradas para MiPyMEs en Paraguay: Sitto ERP (software ERP ágil y trazable) y Sitto Workspaces (acceso a coworkings, oficinas y cafeterías aliadas en Central con Sitto Wallet opcional).',
+  title: homeDefaults.title,
+  description: homeDefaults.description,
+  openGraph: homeDefaults.openGraph,
+  twitter: homeDefaults.twitter,
   manifest: '/manifest.json',
   icons: {
     icon: [

@@ -78,4 +78,12 @@ export async function executeSittoFullLogout(): Promise<void> {
   }
 
   await purgeSittoClientData({ preserveTheme: true });
+
+  if (typeof window !== 'undefined') {
+    try {
+      window.sessionStorage.setItem('sitto_logged_out', '1');
+    } catch {
+      // ignore storage errors
+    }
+  }
 }

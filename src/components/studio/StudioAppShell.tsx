@@ -1132,7 +1132,7 @@ export function StudioAppShell({
       {/* Área Principal */}
       <div className="flex-1 min-w-0 flex flex-col min-h-screen">
         {/* Top Global Header estilo Plane */}
-        <header className="sticky top-0 z-10 sitto-safe-header border-b border-[var(--studio-border)] bg-[var(--studio-rail)] lg:bg-[var(--studio-rail)]/95 lg:backdrop-blur-sm">
+        <header className="sticky top-0 z-30 sitto-safe-header border-b border-[var(--studio-border)] bg-[var(--studio-rail)] lg:bg-[var(--studio-rail)]/95 lg:backdrop-blur-sm">
           <div className="h-12 px-3.5 sm:px-5 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 min-w-0">
               <button

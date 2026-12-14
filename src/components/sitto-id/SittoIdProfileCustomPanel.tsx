@@ -227,7 +227,7 @@ export function SittoIdProfileCustomPanel({
       <SittoIdFeedbackBanner feedback={feedback} onDismiss={() => setFeedback(null)} />
 
       {/* Vista previa de tarjeta de identidad + personalización visual Apple Glass */}
-      <section className="rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] overflow-hidden">
+      <section className="relative isolate rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] overflow-hidden">
         <SittoProfileGlassBanner
           avatarUrl={avatarUrl}
           accentColor={avatarAccent}
@@ -451,7 +451,7 @@ export function SittoIdProfileCustomPanel({
       </div>
 
       {/* Personalización avanzada y notificaciones (colapsable) */}
-      <section className="rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] overflow-hidden">
+      <section className="relative isolate rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] overflow-hidden">
         <button
           type="button"
           onClick={() => setShowAdvanced((v) => !v)}

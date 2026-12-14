@@ -1011,7 +1011,7 @@ export function AuthOnboardingModal({
           ? 'Ingresá con tu cuenta personal de Sitto · Workspaces'
           : 'Ingresá con tu cuenta personal de Sitto'
       : tab === 'CUENTA' && sesionAuthActiva
-        ? `Sesión activa: ${ETIQUETA_ROL[sesionAuthActiva.rol]}`
+        ? `Sesión activa: @${sesionAuthActiva.username}`
         : pasoWizard === 1
           ? 'Creá tu perfil y credenciales Sitto ID'
           : pasoWizard === 2
@@ -1159,29 +1159,26 @@ export function AuthOnboardingModal({
           {/* TAB 1: MI CUENTA ACTUAL (resumida y directa a Centro Sitto ID) */}
           {tab === 'CUENTA' && sesionAuthActiva && (
             <div className="space-y-4">
-              <div className="rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-rail)] overflow-hidden">
+              <div className="relative isolate rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-rail)] overflow-hidden">
                 <SittoProfileGlassBanner
                   avatarUrl={sesionAuthActiva.avatarUrl}
                   heightClass="h-20"
                 />
-                <div className="p-4 sm:p-5 -mt-9 space-y-4">
+                <div className="relative z-10 p-4 sm:p-5 -mt-9 space-y-4">
                   <div className="flex flex-wrap items-end justify-between gap-3">
                     <div className="flex items-end gap-3 min-w-0">
                       <SittoUserAvatar
                         name={sesionAuthActiva.nombre}
                         avatarUrl={sesionAuthActiva.avatarUrl}
                         size="xl"
-                        className="ring-2 ring-[var(--studio-surface)]"
+                        className="relative z-10 ring-2 ring-[var(--studio-surface)] shadow-md"
                       />
-                      <div className="min-w-0 pt-2">
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#B4D927]/15 border border-[#6E8B14]/40 text-[#495F08] dark:text-[#CBE766] text-[10.5px] font-bold">
-                          Sesión activa · {ETIQUETA_ROL[sesionAuthActiva.rol]}
-                        </span>
-                        <h3 className="text-[18px] font-bold text-[var(--studio-ink)] mt-1 truncate">
+                      <div className="min-w-0 pt-10">
+                        <h3 className="text-[18px] font-bold text-[var(--studio-ink)] leading-tight truncate">
                           {sesionAuthActiva.nombre}
                         </h3>
-                        <p className="text-[12.5px] text-[var(--studio-body)] truncate">
-                          <span className="font-semibold font-mono text-[var(--studio-ink)]">
+                        <p className="text-[12.5px] text-[var(--studio-body)] truncate mt-0.5">
+                          <span className="font-semibold font-mono text-[#495F08] dark:text-[#B4D927]">
                             @{sesionAuthActiva.username}
                           </span>{' '}
                           · {sesionAuthActiva.email}

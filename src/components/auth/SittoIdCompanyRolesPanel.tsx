@@ -119,7 +119,15 @@ export function SittoIdCompanyRolesPanel({
     async (preferredCode?: string) => {
       setLoading(true);
       try {
-        const res = await fetch('/api/v1/iam/session', { cache: 'no-store' });
+        if (
+          typeof window !== 'undefined' &&
+          window.sessionStorage.getItem('sitto_logged_out') === '1'
+        ) {
+          setDbConnected(false);
+          setSessionData(null);
+          return;
+        }
+        const res = await fetch('/api/v1/iam/session?silent=1', { cache: 'no-store' });
         const json = (await res.json().catch(() => ({}))) as SessionSnapshot & {
           ok?: boolean;
         };
