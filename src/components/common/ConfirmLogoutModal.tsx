@@ -38,7 +38,11 @@ export function ConfirmLogoutModal({
     try {
       await executeSittoFullLogout();
       onCancel();
-      onConfirmed?.();
+      if (onConfirmed) {
+        onConfirmed();
+      } else if (typeof window !== 'undefined') {
+        window.location.replace('/acceso');
+      }
     } finally {
       setBusy(false);
     }

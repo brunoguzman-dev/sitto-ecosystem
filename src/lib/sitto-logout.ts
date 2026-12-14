@@ -1,4 +1,65 @@
-import { useSittoOpsStore } from '@/store/useSittoOpsStore';
+import { setActiveWorkspaceScope } from '@/lib/sitto-workspaces-client';
+import {
+  resetServerSessionSyncCache,
+  useSittoOpsStore,
+} from '@/store/useSittoOpsStore';
+
+const THEME_KEYS = new Set(['sitto-theme', 'sitto_tema_visual']);
+
+/**
+ * Purga total en el cliente tras cierre de sesión, revocación o desactivación de cuenta:
+ * limpia memoria (Zustand), persistencia local, sessionStorage, cookies accesibles y Cache API / SW.
+ */
+export async function purgeSittoClientData(options?: {
+  preserveTheme?: boolean;
+}): Promise<void> {
+  resetServerSessionSyncCache();
+  setActiveWorkspaceScope(null);
+  useSittoOpsStore.getState().purgarDatosSensiblesSesion();
+  useSittoOpsStore.persist?.clearStorage?.();
+
+  if (typeof window === 'undefined') return;
+
+  try {
+    window.sessionStorage.clear();
+  } catch {
+    // ignore storage errors
+  }
+
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const key = window.localStorage.key(i);
+      if (!key) continue;
+      if (options?.preserveTheme && THEME_KEYS.has(key)) continue;
+      if (key.startsWith('sitto')) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // ignore storage errors
+  }
+
+  try {
+    if ('caches' in window) {
+      const cacheKeys = await window.caches.keys();
+      await Promise.all(cacheKeys.map((k) => window.caches.delete(k)));
+    }
+  } catch {
+    // ignore cache errors
+  }
+
+  try {
+    window.navigator.serviceWorker?.controller?.postMessage({
+      type: 'SITTO_PURGE_CACHE',
+    });
+  } catch {
+    // ignore SW errors
+  }
+}
 
 export async function executeSittoFullLogout(): Promise<void> {
   if (typeof window !== 'undefined') {
@@ -14,14 +75,7 @@ export async function executeSittoFullLogout(): Promise<void> {
         cache: 'no-store',
       }),
     ]);
-
-    try {
-      window.localStorage.removeItem('sitto_active_workspace_scope');
-      window.sessionStorage.removeItem('sitto_pending_invite_token');
-    } catch {
-      // ignore storage errors
-    }
   }
 
-  useSittoOpsStore.getState().cerrarSesionAuth();
+  await purgeSittoClientData({ preserveTheme: true });
 }

@@ -9,6 +9,7 @@ import {
 import type {
   KanbanBoardDto,
   MoveKanbanTaskResultDto,
+  MoveKanbanTasksBatchResultDto,
 } from '@/modules/workspaces/workspaces-kanban-pg.service';
 import type {
   ProjectMemberDto,
@@ -19,6 +20,7 @@ import type {
   TaskSummaryDto,
 } from '@/modules/workspaces/workspaces-projects-pg.service';
 import {
+  computeMidpointSortOrder,
   computeProjectPermissions,
   matchesDueFilter,
   type DueFilter,
@@ -41,6 +43,17 @@ import {
 export interface ActorCompanyOption {
   orgId: string;
   legalName: string;
+}
+
+interface PendingKanbanMove {
+  projectId: string;
+  taskId: string;
+  title: string;
+  targetColumnId?: string;
+  targetStatus: TaskStatus;
+  prevTaskId: string | null;
+  nextTaskId: string | null;
+  expectedVersion: number;
 }
 
 export function useProjectBoardController(params: {
@@ -102,6 +115,18 @@ export function useProjectBoardController(params: {
   const [showCreateTask, setShowCreateTask] = useState(false);
   const [showBoardSettings, setShowBoardSettings] = useState(false);
   const [drawerTaskId, setDrawerTaskId] = useState<string | null>(null);
+
+  const pendingMovesRef = useRef<Map<string, PendingKanbanMove>>(new Map());
+  const moveDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flushInFlightRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      if (moveDebounceTimerRef.current) {
+        clearTimeout(moveDebounceTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     setActiveView(initialView);
@@ -347,6 +372,151 @@ export function useProjectBoardController(params: {
     }
   };
 
+  const flushPendingMoves = useCallback(async () => {
+    if (flushInFlightRef.current || pendingMovesRef.current.size === 0) return;
+    flushInFlightRef.current = true;
+
+    const batch = Array.from(pendingMovesRef.current.values());
+    pendingMovesRef.current.clear();
+    const projectId = batch[0]?.projectId ?? selectedProjectIdRef.current;
+
+    try {
+      if (batch.length === 1) {
+        const m = batch[0];
+        const res = await workspacesFetch<MoveKanbanTaskResultDto>(
+          `/api/v1/workspaces/tasks/${m.taskId}/move`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              targetColumnId: m.targetColumnId,
+              targetStatus: m.targetStatus,
+              prevTaskId: m.prevTaskId,
+              nextTaskId: m.nextTaskId,
+              expectedVersion: m.expectedVersion,
+              light: true,
+            }),
+          }
+        );
+
+        const moved = res.data.movedTask;
+        if (moved) {
+          setTasks((curr) =>
+            curr.map((item) => {
+              if (item.taskId !== moved.taskId) return item;
+              const hasNewerPending = pendingMovesRef.current.has(moved.taskId);
+              if (hasNewerPending) {
+                return { ...item, version: moved.version };
+              }
+              return {
+                ...item,
+                boardId: moved.boardId,
+                columnId: moved.columnId,
+                status: moved.status,
+                position: moved.position,
+                sortOrder: moved.sortOrder,
+                version: moved.version,
+              };
+            })
+          );
+          const pendingForTask = pendingMovesRef.current.get(moved.taskId);
+          if (pendingForTask) {
+            pendingForTask.expectedVersion = moved.version;
+          }
+        }
+
+        if (res.data.wipWarning) {
+          const w = res.data.wipWarning;
+          setMensaje({
+            tipo: 'error',
+            texto: `Alerta WIP: "${w.columnName}" superó el límite (${w.count}/${w.wipLimit}).`,
+          });
+        } else {
+          emitSittoToast({
+            nivel: 'success',
+            titulo: 'Tarea movida',
+            mensaje: m.title,
+          });
+        }
+      } else if (projectId) {
+        const res = await workspacesFetch<MoveKanbanTasksBatchResultDto>(
+          `/api/v1/workspaces/projects/${projectId}/tasks/move-batch`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              moves: batch.map((m) => ({
+                taskId: m.taskId,
+                targetColumnId: m.targetColumnId,
+                targetStatus: m.targetStatus,
+                prevTaskId: m.prevTaskId,
+                nextTaskId: m.nextTaskId,
+                expectedVersion: m.expectedVersion,
+              })),
+            }),
+          }
+        );
+
+        const resultById = new Map(
+          (res.data.results ?? []).map((r) => [r.taskId, r])
+        );
+        setTasks((curr) =>
+          curr.map((item) => {
+            const moved = resultById.get(item.taskId);
+            if (!moved) return item;
+            if (pendingMovesRef.current.has(moved.taskId)) {
+              return { ...item, version: moved.version };
+            }
+            return {
+              ...item,
+              boardId: moved.boardId,
+              columnId: moved.columnId,
+              status: moved.status,
+              position: moved.position,
+              sortOrder: moved.sortOrder,
+              version: moved.version,
+            };
+          })
+        );
+        for (const r of res.data.results ?? []) {
+          const pendingForTask = pendingMovesRef.current.get(r.taskId);
+          if (pendingForTask) {
+            pendingForTask.expectedVersion = r.version;
+          }
+        }
+
+        const firstWip = (res.data.results ?? []).find((r) => r.wipWarning)?.wipWarning;
+        if (firstWip) {
+          setMensaje({
+            tipo: 'error',
+            texto: `Alerta WIP: "${firstWip.columnName}" superó el límite (${firstWip.count}/${firstWip.wipLimit}).`,
+          });
+        } else {
+          emitSittoToast({
+            nivel: 'success',
+            titulo: 'Movimientos guardados',
+            mensaje: `${batch.length} tarjetas reordenadas`,
+          });
+        }
+      }
+    } catch (err) {
+      pendingMovesRef.current.clear();
+      setMensaje({
+        tipo: 'error',
+        texto:
+          err instanceof Error
+            ? err.message
+            : 'Movimiento revertido por conflicto o límite WIP.',
+      });
+      if (projectId) {
+        await loadProjectBundle(projectId);
+      }
+    } finally {
+      flushInFlightRef.current = false;
+      if (pendingMovesRef.current.size > 0) {
+        void flushPendingMoves();
+      }
+    }
+  }, [loadProjectBundle, setMensaje]);
+
   const handleMoveTask = async (moveParams: {
     task: TaskSummaryDto;
     targetColumnId?: string;
@@ -355,56 +525,87 @@ export function useProjectBoardController(params: {
     nextTaskId?: string | null;
   }) => {
     if (!activeProject) return;
-    const prevSnapshot = tasks;
-    setTasks((curr) =>
-      curr.map((item) =>
+    const projectId = activeProject.projectId;
+    const targetColId = moveParams.targetColumnId ?? moveParams.task.columnId ?? undefined;
+
+    setTasks((curr) => {
+      const destTasks = curr
+        .filter(
+          (t) =>
+            t.taskId !== moveParams.task.taskId &&
+            (targetColId ? t.columnId === targetColId : t.status === moveParams.targetStatus)
+        )
+        .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+
+      const prevIdx = moveParams.prevTaskId
+        ? destTasks.findIndex((r) => r.taskId === moveParams.prevTaskId)
+        : -1;
+      const nextIdx = moveParams.nextTaskId
+        ? destTasks.findIndex((r) => r.taskId === moveParams.nextTaskId)
+        : -1;
+
+      let prevSort: number | null = null;
+      let nextSort: number | null = null;
+      let targetPos = destTasks.length;
+
+      if (prevIdx >= 0 && nextIdx >= 0) {
+        prevSort = Number(destTasks[prevIdx].sortOrder ?? 0);
+        nextSort = Number(destTasks[nextIdx].sortOrder ?? 0);
+        targetPos = nextIdx;
+      } else if (prevIdx >= 0) {
+        prevSort = Number(destTasks[prevIdx].sortOrder ?? 0);
+        nextSort =
+          prevIdx + 1 < destTasks.length
+            ? Number(destTasks[prevIdx + 1].sortOrder ?? 0)
+            : null;
+        targetPos = prevIdx + 1;
+      } else if (nextIdx >= 0) {
+        prevSort =
+          nextIdx - 1 >= 0 ? Number(destTasks[nextIdx - 1].sortOrder ?? 0) : null;
+        nextSort = Number(destTasks[nextIdx].sortOrder ?? 0);
+        targetPos = nextIdx;
+      } else {
+        prevSort =
+          destTasks.length > 0
+            ? Number(destTasks[destTasks.length - 1].sortOrder ?? 0)
+            : null;
+        targetPos = destTasks.length;
+      }
+
+      const { sortOrder } = computeMidpointSortOrder(prevSort, nextSort);
+
+      return curr.map((item) =>
         item.taskId === moveParams.task.taskId
           ? {
               ...item,
               status: moveParams.targetStatus,
-              columnId: moveParams.targetColumnId ?? item.columnId,
+              columnId: targetColId ?? item.columnId,
+              sortOrder,
+              position: targetPos,
             }
           : item
-      )
-    );
-    try {
-      const res = await workspacesFetch<MoveKanbanTaskResultDto>(
-        `/api/v1/workspaces/tasks/${moveParams.task.taskId}/move`,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            targetColumnId: moveParams.targetColumnId,
-            targetStatus: moveParams.targetStatus,
-            prevTaskId: moveParams.prevTaskId ?? null,
-            nextTaskId: moveParams.nextTaskId ?? null,
-            expectedVersion: moveParams.task.version,
-          }),
-        }
       );
-      if (res.data.wipWarning) {
-        const w = res.data.wipWarning;
-        setMensaje({
-          tipo: 'error',
-          texto: `Alerta WIP: "${w.columnName}" superó el límite (${w.count}/${w.wipLimit}).`,
-        });
-      } else {
-        emitSittoToast({
-          nivel: 'success',
-          titulo: 'Tarea movida',
-          mensaje: moveParams.task.title,
-        });
-      }
-      await loadProjectBundle(activeProject.projectId);
-    } catch (err) {
-      setTasks(prevSnapshot);
-      setMensaje({
-        tipo: 'error',
-        texto:
-          err instanceof Error
-            ? err.message
-            : 'Movimiento revertido por conflicto o límite WIP.',
-      });
+    });
+
+    const existingQueued = pendingMovesRef.current.get(moveParams.task.taskId);
+    pendingMovesRef.current.set(moveParams.task.taskId, {
+      projectId,
+      taskId: moveParams.task.taskId,
+      title: moveParams.task.title,
+      targetColumnId: moveParams.targetColumnId,
+      targetStatus: moveParams.targetStatus,
+      prevTaskId: moveParams.prevTaskId ?? null,
+      nextTaskId: moveParams.nextTaskId ?? null,
+      expectedVersion: existingQueued ? existingQueued.expectedVersion : moveParams.task.version,
+    });
+
+    if (moveDebounceTimerRef.current) {
+      clearTimeout(moveDebounceTimerRef.current);
     }
+    moveDebounceTimerRef.current = setTimeout(() => {
+      moveDebounceTimerRef.current = null;
+      void flushPendingMoves();
+    }, 120);
   };
 
   const handleQuickPatchTask = async (

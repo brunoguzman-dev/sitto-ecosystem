@@ -336,6 +336,10 @@ export async function ensureWorkspacesPlaneExtendedSchema(pool: Pool): Promise<v
     CREATE INDEX IF NOT EXISTS idx_ws_project_invites_target
       ON ws_project_invites (LOWER(target_email), LOWER(target_handle))
       WHERE status = 'PENDING';
+
+    CREATE INDEX IF NOT EXISTS idx_ws_tasks_col_active_sort
+      ON ws_tasks (column_id, sort_order, created_at, task_id)
+      WHERE archived_at IS NULL;
   `);
 }
 

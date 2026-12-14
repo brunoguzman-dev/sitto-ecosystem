@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
+  applyPersistentSessionCookies,
   extractIamRequestMeta,
   iamPgErrorResponse,
-  SITTO_SESSION_COOKIE_NAME,
 } from '@/iam/iam-postgres.service';
 import { verifyLoginMfaChallenge } from '@/iam/sitto-id-center-pg.service';
 
@@ -22,10 +22,6 @@ export async function POST(req: NextRequest) {
       userAgent,
     });
 
-    const isHttps =
-      req.headers.get('x-forwarded-proto') === 'https' ||
-      req.nextUrl.protocol === 'https:';
-
     const res = NextResponse.json(
       {
         ok: true,
@@ -34,15 +30,12 @@ export async function POST(req: NextRequest) {
         teammates: result.teammates,
         sessionExpiresAt: result.sessionExpiresAt,
       },
-      { status: 200, headers: { 'Cache-Control': 'no-store' } }
+      { status: 200 }
     );
 
-    res.cookies.set(SITTO_SESSION_COOKIE_NAME, result.sessionToken, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: isHttps,
-      path: '/',
-      maxAge: 24 * 60 * 60,
+    applyPersistentSessionCookies(res, req, {
+      sessionToken: result.sessionToken,
+      refreshToken: result.refreshToken,
     });
 
     return res;

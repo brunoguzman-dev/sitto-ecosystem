@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { extractRequestMeta, iamErrorResponse } from '@/iam/http';
+import { clearAllSittoSessionCookies } from '@/iam/iam-postgres.service';
 import { getSittoIamRuntime } from '@/iam/runtime';
 
 export const dynamic = 'force-dynamic';
@@ -31,12 +32,8 @@ export async function POST(req: NextRequest) {
       userAgent,
     });
 
-    const response = NextResponse.json(res, {
-      status: 200,
-      headers: { 'Cache-Control': 'no-store' },
-    });
-    response.cookies.delete('sitto_iam_session');
-    response.cookies.delete('sitto_iam_rt');
+    const response = NextResponse.json(res, { status: 200 });
+    clearAllSittoSessionCookies(response, req, { clearSiteData: true });
     return response;
   } catch (err) {
     return iamErrorResponse(err);

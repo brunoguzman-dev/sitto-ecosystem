@@ -27,6 +27,7 @@ export async function POST(
       assigneeIds: Array.isArray(body?.assigneeIds) ? (body.assigneeIds as string[]) : undefined,
       autoAssignIfEmpty: Boolean(body?.autoAssignIfEmpty),
       expectedVersion: body?.expectedVersion as number | undefined,
+      light: Boolean(body?.light),
     });
 
     return NextResponse.json(

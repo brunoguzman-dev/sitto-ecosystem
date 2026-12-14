@@ -49,7 +49,12 @@ import {
   redeemAnySittoInvite,
   savePendingInviteToken,
 } from '@/lib/sitto-invite-redeem';
-import { workspacesFetch } from '@/lib/sitto-workspaces-client';
+import {
+  getActiveWorkspaceScope,
+  setActiveWorkspaceScope,
+  workspacesFetch,
+} from '@/lib/sitto-workspaces-client';
+import type { IamAccountWorkspaceContextDto } from '@/iam/iam-postgres.service';
 import type {
   ProjectMemberDto,
   ProjectRole,
@@ -215,6 +220,10 @@ export default function SittoWorkspacesPage() {
   const [spacesEnabled, setSpacesEnabled] = useState(INITIAL_SPACES_ENABLED);
   const [walletEnabled, setWalletEnabled] = useState(INITIAL_WALLET_ENABLED);
   const [sidebarProjects, setSidebarProjects] = useState<ProjectSummaryDto[]>([]);
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(() =>
+    getActiveWorkspaceScope()
+  );
+  const [workspaceScopeReady, setWorkspaceScopeReady] = useState(false);
 
   const [seccion, setSeccion] = useState<SeccionWorkspaces>(
     sesionAuthActiva ? 'PANEL' : INITIAL_SPACES_ENABLED ? 'ESPACIOS' : 'PANEL'
@@ -295,10 +304,68 @@ export default function SittoWorkspacesPage() {
     };
   }, [sesionAuthActiva, overviewRefreshNonce]);
 
-  // Cargar proyectos para el árbol estilo Plane del Sidebar
+  // Resolver workspace activo determinístico antes de cargar Panel Ágil y barra lateral
+  const activeAccountId = sesionAuthActiva?.sittoAccountId ?? null;
   useEffect(() => {
-    if (!sesionAuthActiva) {
+    if (!activeAccountId) {
+      setActiveWorkspaceId(null);
+      setWorkspaceScopeReady(false);
       setSidebarProjects([]);
+      return;
+    }
+
+    let active = true;
+    setWorkspaceScopeReady(false);
+
+    void workspacesFetch<{ context?: IamAccountWorkspaceContextDto }>(
+      '/api/v1/iam/account/context'
+    )
+      .then((res) => {
+        if (!active) return;
+        const ctx = res.data.context;
+        const workspaces = ctx?.workspaces ?? [];
+        const currentStored = getActiveWorkspaceScope();
+        const storedValid =
+          currentStored && workspaces.some((w) => w.orgId === currentStored)
+            ? currentStored
+            : null;
+        const prefScope =
+          typeof ctx?.preferences?.workspaceScope === 'string'
+            ? ctx.preferences.workspaceScope
+            : null;
+        const prefValid =
+          prefScope && workspaces.some((w) => w.orgId === prefScope)
+            ? prefScope
+            : null;
+        const activeValid =
+          ctx?.activeOrgId && workspaces.some((w) => w.orgId === ctx.activeOrgId)
+            ? ctx.activeOrgId
+            : null;
+
+        const resolvedScope =
+          storedValid || prefValid || activeValid || workspaces[0]?.orgId || 'PERSONAL';
+
+        setActiveWorkspaceScope(resolvedScope);
+        setActiveWorkspaceId(resolvedScope);
+        setWorkspaceScopeReady(true);
+      })
+      .catch(() => {
+        if (!active) return;
+        const fallback = getActiveWorkspaceScope() ?? 'PERSONAL';
+        setActiveWorkspaceScope(fallback);
+        setActiveWorkspaceId(fallback);
+        setWorkspaceScopeReady(true);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [activeAccountId]);
+
+  // Cargar proyectos para el árbol estilo Plane del Sidebar (estrictamente filtrado por workspace)
+  useEffect(() => {
+    if (!sesionAuthActiva || !workspaceScopeReady) {
+      if (!sesionAuthActiva) setSidebarProjects([]);
       return;
     }
     let active = true;
@@ -319,7 +386,7 @@ export default function SittoWorkspacesPage() {
     return () => {
       active = false;
     };
-  }, [sesionAuthActiva, overviewRefreshNonce]);
+  }, [sesionAuthActiva, workspaceScopeReady, activeWorkspaceId, overviewRefreshNonce]);
 
   // Sincroniza sección por defecto al iniciar o cerrar sesión
   useEffect(() => {
@@ -926,11 +993,13 @@ export default function SittoWorkspacesPage() {
       sidebarHeaderSlot={
         sesionAuthActiva ? (
           <WorkspacesSwitcherBar
+            activeScope={activeWorkspaceId}
             refreshNonce={overviewRefreshNonce}
             externalOpenJoinNonce={externalOpenJoinNonce}
             onCloseMobileDrawer={() => setCloseMobileDrawerNonce((n) => n + 1)}
             onProjectJoined={(projectId) => openProjectAtView(projectId, 'KANBAN')}
-            onWorkspaceChanged={() => {
+            onWorkspaceChanged={(nextScope) => {
+              setActiveWorkspaceId(nextScope ?? 'PERSONAL');
               setSelectedProjectId(null);
               setOverviewRefreshNonce((n) => n + 1);
             }}
@@ -1106,8 +1175,13 @@ export default function SittoWorkspacesPage() {
         </section>
       )}
 
-      {seccion === 'PANEL' && sesionAuthActiva && (
+      {sesionAuthActiva && !workspaceScopeReady && seccion !== 'ESPACIOS' && (
+        <WorkspaceLoadingCard text="Sincronizando tu workspace..." />
+      )}
+
+      {seccion === 'PANEL' && sesionAuthActiva && workspaceScopeReady && (
         <WorkspacesAgileOverview
+          key={`overview-${activeWorkspaceId ?? 'personal'}`}
           onNavigate={(dest) => seleccionarSeccion(dest)}
           onNewTask={
             !esColaborador
@@ -1126,8 +1200,9 @@ export default function SittoWorkspacesPage() {
       )}
 
       {/* 2. PROYECTOS Y TAREAS */}
-      {seccion === 'PROYECTOS' && sesionAuthActiva && (
+      {seccion === 'PROYECTOS' && sesionAuthActiva && workspaceScopeReady && (
         <WorkspacesProjectsBoard
+          key={`board-${activeWorkspaceId ?? 'personal'}`}
           selectedProjectId={selectedProjectId}
           onSelectProjectId={handleSelectProjectId}
           initialView={projectView}
@@ -1140,8 +1215,9 @@ export default function SittoWorkspacesPage() {
       )}
 
       {/* 3. EQUIPOS (directorio estilo Discord) */}
-      {seccion === 'EQUIPO' && sesionAuthActiva && (
+      {seccion === 'EQUIPO' && sesionAuthActiva && workspaceScopeReady && (
         <WorkspacesDirectoryView
+          key={`dir-${activeWorkspaceId ?? 'personal'}`}
           refreshNonce={overviewRefreshNonce}
           onOpenProject={(projId) => openProjectAtView(projId, 'KANBAN')}
           onOpenTask={(taskId, projId) => void abrirTareaDesdePanel(taskId, projId)}
@@ -1188,8 +1264,9 @@ export default function SittoWorkspacesPage() {
       )}
 
       {/* 6. TODO EL TRABAJO (Cross-Project Work) */}
-      {seccion === 'ALL_WORK' && sesionAuthActiva && (
+      {seccion === 'ALL_WORK' && sesionAuthActiva && workspaceScopeReady && (
         <WorkspacesAllWorkView
+          key={`allwork-${activeWorkspaceId ?? 'personal'}`}
           onOpenTask={(taskId, projId) => void abrirTareaDesdePanel(taskId, projId)}
           onOpenProject={(projId) => openProjectAtView(projId, 'KANBAN')}
           refreshNonce={overviewRefreshNonce}
@@ -1197,16 +1274,18 @@ export default function SittoWorkspacesPage() {
       )}
 
       {/* 7. INICIATIVAS ESTRATÉGICAS */}
-      {seccion === 'INITIATIVES' && sesionAuthActiva && (
+      {seccion === 'INITIATIVES' && sesionAuthActiva && workspaceScopeReady && (
         <WorkspacesInitiativesPanel
+          key={`init-${activeWorkspaceId ?? 'personal'}`}
           onOpenProject={(projId) => openProjectAtView(projId, 'KANBAN')}
           refreshNonce={overviewRefreshNonce}
         />
       )}
 
       {/* 8. DASHBOARDS Y ANALÍTICA */}
-      {seccion === 'DASHBOARDS' && sesionAuthActiva && (
+      {seccion === 'DASHBOARDS' && sesionAuthActiva && workspaceScopeReady && (
         <WorkspacesDashboardsPanel
+          key={`dash-${activeWorkspaceId ?? 'personal'}`}
           onOpenProject={(projId) => openProjectAtView(projId, 'KANBAN')}
           onOpenInitiatives={() => seleccionarSeccion('INITIATIVES')}
           onOpenTask={(taskId, projId) => void abrirTareaDesdePanel(taskId, projId)}

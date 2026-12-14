@@ -338,6 +338,7 @@ interface SittoOpsStore {
     invitacion?: InvitacionEquipoLocal;
   };
   cerrarSesionAuth: () => void;
+  purgarDatosSensiblesSesion: () => void;
   aplicarPlantillaEquipo: (
     plantillaId: IdPlantillaEquipo,
     nombreEquipoOpcional?: string
@@ -1896,6 +1897,52 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
           sesionAuthActiva: null,
           toastActivo: null,
         }),
+
+      purgarDatosSensiblesSesion: () => {
+        const now = Date.now();
+        const virgen = crearEstadoVirgen(now);
+        set({
+          liderId: '',
+          operadorId: '',
+          adminId: '',
+          empresas: [],
+          equipos: [],
+          empresaLideres: [],
+          empresaMiembros: [],
+          equipoLideres: [],
+          equipoMiembros: [],
+          empresaActivaId: '',
+          equipoActivoId: '',
+          espaciosPorEquipo: {},
+          miembrosPorEquipo: {},
+          cuentasRegistradas: [],
+          sesionAuthActiva: null,
+          invitacionesEquipo: [],
+          intentosFallidosLogin: 0,
+          ultimoIntentoFallidoTs: 0,
+          politicaModalidad: virgen.politicaModalidad,
+          sesionActiva: virgen.sesionActiva,
+          sesionesPlanificadas: [],
+          trazasBackend: [],
+          miembros: [],
+          tareas: [],
+          objetivos: [],
+          bloqueos: [],
+          eventos: [],
+          ledgerInmutable: [],
+          notificaciones: [],
+          toastActivo: null,
+        });
+        if (typeof window !== 'undefined') {
+          try {
+            window.localStorage.removeItem('sitto-workspace-general-v6');
+            window.localStorage.removeItem('sitto_active_workspace_scope');
+            window.sessionStorage.removeItem('sitto_pending_invite_token');
+          } catch {
+            // ignore storage errors
+          }
+        }
+      },
 
       aplicarPlantillaEquipo: (plantillaId, nombreEquipoOpcional) => {
         const plantilla = PLANTILLAS_EQUIPO_SITTO.find((p) => p.id === plantillaId);
@@ -6166,10 +6213,17 @@ export function asegurarRehidratacionSitto(): Promise<void> {
 }
 
 let serverSyncInFlight: Promise<boolean> | null = null;
+let lastServerSessionCheckAt = 0;
+const SERVER_SESSION_CHECK_TTL_MS = 45_000;
+
+export function resetServerSessionSyncCache(): void {
+  lastServerSessionCheckAt = 0;
+}
 
 /**
- * Sincroniza la cookie HttpOnly `sitto_id_session` con el store Zustand tras
- * callbacks OAuth (ej. Google) o cuando no existe sesión local hidratada.
+ * Sincroniza la cookie HttpOnly `sitto_id_session` (y su refresh token rotativo)
+ * con el store Zustand. Verifica siempre en el servidor tras recarga o cada 45s
+ * y purga los datos locales de inmediato si el servidor responde 401.
  */
 export async function sincronizarSesionServidorSiAplica(
   force = false
@@ -6177,7 +6231,14 @@ export async function sincronizarSesionServidorSiAplica(
   if (typeof window === 'undefined') return false;
   await asegurarRehidratacionSitto();
   const state = useSittoOpsStore.getState();
-  if (!force && state.sesionAuthActiva && state.sesionAuthActiva.avatarUrl !== undefined) {
+  const now = Date.now();
+  if (
+    !force &&
+    lastServerSessionCheckAt > 0 &&
+    now - lastServerSessionCheckAt < SERVER_SESSION_CHECK_TTL_MS &&
+    state.sesionAuthActiva &&
+    state.sesionAuthActiva.avatarUrl !== undefined
+  ) {
     return true;
   }
   if (serverSyncInFlight) return serverSyncInFlight;
@@ -6188,7 +6249,14 @@ export async function sincronizarSesionServidorSiAplica(
         credentials: 'same-origin',
         cache: 'no-store',
       });
-      if (!res.ok) return false;
+      if (res.status === 401) {
+        lastServerSessionCheckAt = 0;
+        if (useSittoOpsStore.getState().sesionAuthActiva) {
+          useSittoOpsStore.getState().purgarDatosSensiblesSesion();
+        }
+        return false;
+      }
+      if (!res.ok) return Boolean(useSittoOpsStore.getState().sesionAuthActiva);
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
         account?: DbLoginHydrationPayload['account'];
@@ -6196,6 +6264,7 @@ export async function sincronizarSesionServidorSiAplica(
         teammates?: DbLoginHydrationPayload['teammates'];
       };
       if (data.ok && data.account) {
+        lastServerSessionCheckAt = Date.now();
         useSittoOpsStore.getState().hidratarSesionDesdeServidor({
           account: data.account,
           companies: data.companies ?? [],
@@ -6205,7 +6274,7 @@ export async function sincronizarSesionServidorSiAplica(
       }
       return false;
     } catch {
-      return false;
+      return Boolean(useSittoOpsStore.getState().sesionAuthActiva);
     } finally {
       serverSyncInFlight = null;
     }

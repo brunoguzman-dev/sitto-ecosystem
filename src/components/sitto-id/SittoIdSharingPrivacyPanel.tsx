@@ -19,7 +19,7 @@ import type {
   SittoOrgVisibilitySettings,
 } from '@/iam/sitto-id-domain';
 import { sittoIdFetch } from '@/lib/sitto-id-client';
-import { useSittoOpsStore } from '@/store/useSittoOpsStore';
+import { purgeSittoClientData } from '@/lib/sitto-logout';
 import {
   FIELD_INPUT_CLS,
   FIELD_LABEL_CLS,
@@ -74,8 +74,6 @@ export function SittoIdSharingPrivacyPanel({
   overview: SittoIdOverviewDto;
   onReload: () => Promise<void>;
 }) {
-  const { cerrarSesionAuth } = useSittoOpsStore();
-
   const [orgPrivacy, setOrgPrivacy] = useState<SittoOrgVisibilitySettings>(
     overview.profile.privacySettings
   );
@@ -255,9 +253,9 @@ export function SittoIdSharingPrivacyPanel({
           reason: deactReason || 'Desactivación voluntaria desde Sitto ID',
         }),
       });
-      cerrarSesionAuth();
+      await purgeSittoClientData({ preserveTheme: true });
       if (typeof window !== 'undefined') {
-        window.location.assign('/acceso');
+        window.location.replace('/acceso');
       }
     } catch (err) {
       setFeedback({

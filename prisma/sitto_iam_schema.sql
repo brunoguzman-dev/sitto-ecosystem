@@ -212,15 +212,24 @@ CREATE TABLE IF NOT EXISTS iam_account_profiles (
 
 -- 11. Sesiones Web Revocables Sitto ID (solo hash SHA-256 en BD)
 CREATE TABLE IF NOT EXISTS iam_sessions (
-    session_id              UUID PRIMARY KEY,
-    sitto_account_id        UUID NOT NULL REFERENCES iam_accounts(sitto_account_id) ON DELETE CASCADE,
-    token_hash_sha256       CHAR(64) NOT NULL UNIQUE,
-    ip_address              INET,
-    user_agent              VARCHAR(300),
-    expires_at              TIMESTAMPTZ NOT NULL,
-    revoked_at              TIMESTAMPTZ,
-    created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    session_id                UUID PRIMARY KEY,
+    sitto_account_id          UUID NOT NULL REFERENCES iam_accounts(sitto_account_id) ON DELETE CASCADE,
+    token_hash_sha256         CHAR(64) NOT NULL UNIQUE,
+    refresh_token_hash_sha256 CHAR(64),
+    ip_address                INET,
+    user_agent                VARCHAR(300),
+    expires_at                TIMESTAMPTZ NOT NULL,
+    refresh_expires_at        TIMESTAMPTZ,
+    last_seen_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    revoked_at                TIMESTAMPTZ,
+    created_at                TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE iam_sessions ADD COLUMN IF NOT EXISTS refresh_token_hash_sha256 CHAR(64);
+ALTER TABLE iam_sessions ADD COLUMN IF NOT EXISTS refresh_expires_at TIMESTAMPTZ;
+ALTER TABLE iam_sessions ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+CREATE UNIQUE INDEX IF NOT EXISTS uq_iam_sessions_refresh_hash
+  ON iam_sessions (refresh_token_hash_sha256)
+  WHERE refresh_token_hash_sha256 IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_iam_sessions_account ON iam_sessions (sitto_account_id) WHERE revoked_at IS NULL;
 
 -- 12. Entidades / Empresas / Workspaces Vinculados al Ecosistema Sitto ID

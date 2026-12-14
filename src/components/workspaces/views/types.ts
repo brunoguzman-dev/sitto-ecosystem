@@ -185,6 +185,9 @@ export function buildTaskGroups(params: {
   }
 
   // Default: STATUS (Board columns or fallback columns)
+  const byOrder = (a: TaskSummaryDto, b: TaskSummaryDto) =>
+    (a.sortOrder ?? a.position ?? 0) - (b.sortOrder ?? b.position ?? 0);
+
   if (boardColumns.length > 0) {
     return boardColumns.map((col, idx) => ({
       key: col.columnId,
@@ -194,14 +197,16 @@ export function buildTaskGroups(params: {
       columnId: col.columnId,
       wipLimit: col.wipLimit,
       wipMode: col.wipMode,
-      tasks: tasks.filter(
-        (t) =>
-          t.columnId === col.columnId ||
-          (!t.columnId &&
-            t.status === col.mappedStatus &&
-            idx ===
-              boardColumns.findIndex((c) => c.mappedStatus === col.mappedStatus))
-      ),
+      tasks: tasks
+        .filter(
+          (t) =>
+            t.columnId === col.columnId ||
+            (!t.columnId &&
+              t.status === col.mappedStatus &&
+              idx ===
+                boardColumns.findIndex((c) => c.mappedStatus === col.mappedStatus))
+        )
+        .sort(byOrder),
     }));
   }
 
@@ -210,7 +215,7 @@ export function buildTaskGroups(params: {
     label: fc.label,
     color: fc.color,
     defaultStatus: fc.id,
-    tasks: tasks.filter((t) => t.status === fc.id),
+    tasks: tasks.filter((t) => t.status === fc.id).sort(byOrder),
   }));
 }
 

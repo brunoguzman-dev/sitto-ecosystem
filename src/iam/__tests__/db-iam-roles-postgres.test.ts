@@ -4,6 +4,7 @@ import { Pool } from 'pg';
 import { POST as dbRegisterPost } from '@/app/api/v1/iam/db-register/route';
 import { POST as dbLoginPost } from '@/app/api/v1/iam/db-login/route';
 import { POST as dbLogoutPost } from '@/app/api/v1/iam/db-logout/route';
+import { POST as dbRefreshPost } from '@/app/api/v1/iam/db-refresh/route';
 import { GET as sessionGet } from '@/app/api/v1/iam/session/route';
 import { POST as orgsPost } from '@/app/api/v1/iam/organizations/route';
 import {
@@ -23,6 +24,12 @@ const ERP_GATE_URL =
 function extractSessionCookie(res: Response): string {
   const setCookie = res.headers.get('set-cookie') ?? '';
   const match = setCookie.match(/sitto_id_session=([^;]+)/);
+  return match ? match[1] : '';
+}
+
+function extractRefreshCookie(res: Response): string {
+  const setCookie = res.headers.get('set-cookie') ?? '';
+  const match = setCookie.match(/sitto_id_refresh=([^;]+)/);
   return match ? match[1] : '';
 }
 
@@ -59,8 +66,10 @@ describe('Etapa 2 — Sitto ID PostgreSQL: Seguridad Industrial, Entidades y Ges
       })
     );
     expect(regAdminRes.status).toBe(201);
-    const adminCookie = extractSessionCookie(regAdminRes);
+    let adminCookie = extractSessionCookie(regAdminRes);
+    let adminRefreshCookie = extractRefreshCookie(regAdminRes);
     expect(adminCookie.length).toBeGreaterThan(20);
+    expect(adminRefreshCookie.length).toBeGreaterThan(20);
     const regAdminJson = (await regAdminRes.json()) as {
       ok: boolean;
       companies: Array<{ companyCode: string; roleInCompany: string }>;
@@ -262,14 +271,43 @@ describe('Etapa 2 — Sitto ID PostgreSQL: Seguridad Industrial, Entidades y Ges
     );
     expect(secondOrgRes.status).toBe(201);
 
-    // 6. Logout revoca sesión en PostgreSQL
+    // 6. Rotación de refresh token persistente (365d) + invalidación estricta en logout
+    const refreshRes = await dbRefreshPost(
+      new NextRequest('http://localhost:3000/api/v1/iam/db-refresh', {
+        method: 'POST',
+        headers: { cookie: `sitto_id_refresh=${adminRefreshCookie}` },
+      })
+    );
+    expect(refreshRes.status).toBe(200);
+    const nextAdminCookie = extractSessionCookie(refreshRes);
+    const nextAdminRefreshCookie = extractRefreshCookie(refreshRes);
+    expect(nextAdminCookie.length).toBeGreaterThan(20);
+    expect(nextAdminRefreshCookie.length).toBeGreaterThan(20);
+    expect(nextAdminRefreshCookie).not.toBe(adminRefreshCookie);
+
+    // Refresh token previo ya rotado queda inválido (401)
+    const reusedRefreshRes = await dbRefreshPost(
+      new NextRequest('http://localhost:3000/api/v1/iam/db-refresh', {
+        method: 'POST',
+        headers: { cookie: `sitto_id_refresh=${adminRefreshCookie}` },
+      })
+    );
+    expect(reusedRefreshRes.status).toBe(401);
+
+    adminCookie = nextAdminCookie;
+    adminRefreshCookie = nextAdminRefreshCookie;
+
+    // Logout revoca tanto access session como refresh token en PostgreSQL
     const logoutRes = await dbLogoutPost(
       new NextRequest('http://localhost:3000/api/v1/iam/db-logout', {
         method: 'POST',
-        headers: { cookie: `sitto_id_session=${adminCookie}` },
+        headers: {
+          cookie: `sitto_id_session=${adminCookie}; sitto_id_refresh=${adminRefreshCookie}`,
+        },
       })
     );
     expect(logoutRes.status).toBe(200);
+    expect(logoutRes.headers.get('clear-site-data')).toContain('storage');
 
     const afterLogoutSess = await sessionGet(
       new NextRequest('http://localhost:3000/api/v1/iam/session', {
@@ -277,6 +315,14 @@ describe('Etapa 2 — Sitto ID PostgreSQL: Seguridad Industrial, Entidades y Ges
       })
     );
     expect(afterLogoutSess.status).toBe(401);
+
+    const afterLogoutRefresh = await dbRefreshPost(
+      new NextRequest('http://localhost:3000/api/v1/iam/db-refresh', {
+        method: 'POST',
+        headers: { cookie: `sitto_id_refresh=${adminRefreshCookie}` },
+      })
+    );
+    expect(afterLogoutRefresh.status).toBe(401);
     } finally {
       // Limpieza garantizada de datos temporales del test
       const iamCleanup = new Pool({ connectionString: IAM_URL, max: 2 });

@@ -1,5 +1,5 @@
 // ============================================================================
-// SITTO WORKSPACES — CLIENTE HTTP UNIFICADO (ABORT, TELEMETRÍA Y ERRORES)
+// SITTO WORKSPACES — CLIENTE HTTP UNIFICADO (ABORT, TELEMETRÍA, REFRESH Y ERRORES)
 // ============================================================================
 
 export class WorkspacesClientError extends Error {
@@ -27,22 +27,69 @@ export interface WorkspacesFetchResult<T> {
   responseTimeMs: number | null;
 }
 
-export type WorkspaceScopeHeader = 'ALL' | 'PERSONAL' | string;
+export type WorkspaceScopeHeader = 'PERSONAL' | string;
+
+export const WORKSPACE_SCOPE_STORAGE_KEY = 'sitto_active_workspace_scope';
 
 let activeWorkspaceScope: string | null = null;
 
 export function setActiveWorkspaceScope(scope: string | null): void {
   const clean = typeof scope === 'string' ? scope.trim() : '';
-  activeWorkspaceScope = clean ? clean : null;
+  const normalized = clean && clean.toUpperCase() !== 'ALL' ? clean : null;
+  activeWorkspaceScope = normalized;
+  if (typeof window !== 'undefined') {
+    try {
+      if (normalized) {
+        window.localStorage.setItem(WORKSPACE_SCOPE_STORAGE_KEY, normalized);
+      } else {
+        window.localStorage.removeItem(WORKSPACE_SCOPE_STORAGE_KEY);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
 }
 
 export function getActiveWorkspaceScope(): string | null {
+  if (!activeWorkspaceScope && typeof window !== 'undefined') {
+    try {
+      const stored = window.localStorage.getItem(WORKSPACE_SCOPE_STORAGE_KEY)?.trim() ?? '';
+      if (stored && stored.toUpperCase() !== 'ALL') {
+        activeWorkspaceScope = stored;
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
   return activeWorkspaceScope;
+}
+
+let refreshInFlight: Promise<boolean> | null = null;
+
+async function trySilentSessionRefresh(): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  if (refreshInFlight) return refreshInFlight;
+  refreshInFlight = (async () => {
+    try {
+      const res = await fetch('/api/v1/iam/db-refresh', {
+        method: 'POST',
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      return res.ok;
+    } catch {
+      return false;
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+  return refreshInFlight;
 }
 
 export async function workspacesFetch<T = Record<string, unknown>>(
   url: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  internalRetry = false
 ): Promise<WorkspacesFetchResult<T>> {
   const headers = new Headers(options.headers);
   if (typeof FormData !== 'undefined' && options.body instanceof FormData) {
@@ -54,8 +101,9 @@ export async function workspacesFetch<T = Record<string, unknown>>(
     headers.set('Content-Type', 'application/json');
   }
 
-  if (activeWorkspaceScope && !headers.has('x-sitto-workspace-scope')) {
-    headers.set('x-sitto-workspace-scope', activeWorkspaceScope);
+  const scopeHeader = getActiveWorkspaceScope();
+  if (scopeHeader && !headers.has('x-sitto-workspace-scope')) {
+    headers.set('x-sitto-workspace-scope', scopeHeader);
   }
 
   const res = await fetch(url, {
@@ -64,6 +112,22 @@ export async function workspacesFetch<T = Record<string, unknown>>(
     cache: 'no-store',
     headers,
   });
+
+  if (
+    res.status === 401 &&
+    !internalRetry &&
+    typeof window !== 'undefined' &&
+    !url.includes('/api/v1/iam/db-refresh') &&
+    !url.includes('/api/v1/iam/session')
+  ) {
+    const refreshed = await trySilentSessionRefresh();
+    if (refreshed) {
+      return workspacesFetch<T>(url, options, true);
+    }
+    setActiveWorkspaceScope(null);
+    const { useSittoOpsStore } = await import('@/store/useSittoOpsStore');
+    useSittoOpsStore.getState().purgarDatosSensiblesSesion();
+  }
 
   const requestId = res.headers.get('x-request-id');
   const rawTime = res.headers.get('X-Response-Time-Ms');

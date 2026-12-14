@@ -17,6 +17,7 @@ import {
 import { ConfirmLogoutModal } from '@/components/common/ConfirmLogoutModal';
 import { SittoProfileGlassBanner } from '@/components/common/SittoProfileGlassBanner';
 import { SittoUserAvatar } from '@/components/common/SittoUserAvatar';
+import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
 import {
   buscarCuentaRegistradaPorIdentificador,
@@ -65,6 +66,17 @@ const AVATAR_ACCENTS = [
   '#0F766E',
   '#334155',
 ] as const;
+
+const WORKSPACE_ACCENTS = [
+  '#6E8B14',
+  '#143D2E',
+  '#0EA5E9',
+  '#D97706',
+  '#7C3AED',
+  '#E11D48',
+] as const;
+
+const EMAIL_SIMPLE_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 const ONBOARDING_ROLE_OPTIONS = [
   { id: 'Product Manager', label: 'Product Manager', icon: Box },
@@ -191,6 +203,10 @@ export function AuthOnboardingModal({
   // Estado Login
   const [loginIdentificador, setLoginIdentificador] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
+  const [loginTouched, setLoginTouched] = useState<{
+    ident: boolean;
+    password: boolean;
+  }>({ ident: false, password: false });
   const [mostrarLoginPass, setMostrarLoginPass] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loginSubmitting, setLoginSubmitting] = useState(false);
@@ -224,6 +240,17 @@ export function AuthOnboardingModal({
   const [regAvatarUrl, setRegAvatarUrl] = useState<string>('');
   const [regDisplayTitle, setRegDisplayTitle] = useState<string>('');
   const [regMarketingConsent, setRegMarketingConsent] = useState(false);
+  const [regWsBrandColor, setRegWsBrandColor] = useState<string>('#6E8B14');
+  const [regTouched, setRegTouched] = useState<{
+    nombre: boolean;
+    username: boolean;
+    email: boolean;
+    password: boolean;
+  }>({ nombre: false, username: false, email: false, password: false });
+  const [handleCheckState, setHandleCheckState] = useState<{
+    status: 'IDLE' | 'CHECKING' | 'AVAILABLE' | 'TAKEN' | 'INVALID';
+    reason?: string;
+  }>({ status: 'IDLE' });
 
   const modoInicialPorProps: ModoOnboarding = initialInviteCode
     ? 'INVITACION'
@@ -355,6 +382,111 @@ export function AuthOnboardingModal({
     );
   }, [busquedaIdentificador, cuentasRegistradas]);
 
+  // Validación en vivo contra PostgreSQL de disponibilidad de @handle (debounced 350ms)
+  useEffect(() => {
+    if (!abierto || tab !== 'REGISTRO' || pasoWizard !== 1) return;
+    const raw = regUsername.trim();
+    const normalized = usernameNormalizadoPreview;
+
+    if (!raw && !regNombre.trim()) {
+      setHandleCheckState({ status: 'IDLE' });
+      return;
+    }
+    if (normalized.length < 3) {
+      setHandleCheckState({
+        status: 'INVALID',
+        reason: 'Mínimo 3 caracteres alfanuméricos o puntos.',
+      });
+      return;
+    }
+    if (usernameDuplicado) {
+      setHandleCheckState({
+        status: 'TAKEN',
+        reason: `@${normalized} ya está en uso.`,
+      });
+      return;
+    }
+
+    const controller = new AbortController();
+    setHandleCheckState({ status: 'CHECKING' });
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/v1/iam/check-handle?handle=${encodeURIComponent(normalized)}`,
+          { signal: controller.signal, cache: 'no-store' }
+        );
+        if (!res.ok) {
+          setHandleCheckState({ status: 'AVAILABLE' });
+          return;
+        }
+        const data = (await res.json()) as {
+          available?: boolean;
+          reason?: string;
+        };
+        if (data.available === false) {
+          setHandleCheckState({
+            status: 'TAKEN',
+            reason: data.reason ?? `@${normalized} no está disponible.`,
+          });
+        } else {
+          setHandleCheckState({ status: 'AVAILABLE' });
+        }
+      } catch (err) {
+        if ((err as { name?: string })?.name !== 'AbortError') {
+          setHandleCheckState({ status: 'AVAILABLE' });
+        }
+      }
+    }, 350);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    abierto,
+    tab,
+    pasoWizard,
+    regUsername,
+    regNombre,
+    usernameNormalizadoPreview,
+    usernameDuplicado,
+  ]);
+
+  const regEmailValid = EMAIL_SIMPLE_RE.test(regEmail.trim());
+  const regPwdChecks = useMemo(
+    () => ({
+      minLen: regPassword.length >= 10,
+      mixedCase: /[a-z]/.test(regPassword) && /[A-Z]/.test(regPassword),
+      numOrSym: /[\d\W_]/.test(regPassword),
+    }),
+    [regPassword]
+  );
+  const regPwdStrength =
+    (regPwdChecks.minLen ? 2 : regPassword.length >= 6 ? 1 : 0) +
+    (regPwdChecks.mixedCase ? 1 : 0) +
+    (regPwdChecks.numOrSym ? 1 : 0);
+
+  const loginIdentClean = loginIdentificador.trim().replace(/^@+/, '');
+  const loginIdentValid =
+    loginIdentClean.includes('@')
+      ? EMAIL_SIMPLE_RE.test(loginIdentClean)
+      : loginIdentClean.length >= 3;
+
+  const marcarOnboardingCompletado = () => {
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem('sitto_ws_first_tour_pending', '1');
+      } catch {
+        // ignore storage errors
+      }
+    }
+    emitSittoToast({
+      nivel: 'success',
+      titulo: '¡Bienvenido a Sitto!',
+      mensaje: 'Tu cuenta Sitto ID está lista.',
+    });
+  };
+
   if (!abierto) return null;
 
   const handleCambioNombre = (valor: string) => {
@@ -406,6 +538,7 @@ export function AuthOnboardingModal({
           companies: data.companies ?? [],
           teammates: data.teammates ?? [],
         });
+        emitSittoToast({ nivel: 'success', titulo: 'Sesión iniciada' });
         onCerrar?.();
         return;
       }
@@ -476,6 +609,7 @@ export function AuthOnboardingModal({
           teammates: data.teammates ?? [],
         });
         setMfaChallenge(null);
+        emitSittoToast({ nivel: 'success', titulo: 'Sesión verificada' });
         onCerrar?.();
         return;
       }
@@ -586,6 +720,7 @@ export function AuthOnboardingModal({
   const handlePaso1Continuar = (e: React.FormEvent) => {
     e.preventDefault();
     setRegError(null);
+    setRegTouched({ nombre: true, username: true, email: true, password: true });
     if (regNombre.trim().length < 2) {
       setRegError('Ingresá tu nombre y apellido completos.');
       return;
@@ -596,13 +731,14 @@ export function AuthOnboardingModal({
       );
       return;
     }
-    if (usernameDuplicado) {
+    if (usernameDuplicado || handleCheckState.status === 'TAKEN') {
       setRegError(
-        `El usuario @${usernameNormalizadoPreview} ya existe. Elegí otro identificador.`
+        handleCheckState.reason ??
+          `El usuario @${usernameNormalizadoPreview} ya existe. Elegí otro identificador.`
       );
       return;
     }
-    if (!regEmail.includes('@') || regEmail.trim().length < 5) {
+    if (!regEmailValid) {
       setRegError('Ingresá un correo electrónico válido.');
       return;
     }
@@ -674,6 +810,7 @@ export function AuthOnboardingModal({
             companies: dataDb.companies ?? [],
             teammates: dataDb.teammates ?? [],
           });
+          marcarOnboardingCompletado();
           onCerrar?.();
           return;
         }
@@ -710,6 +847,7 @@ export function AuthOnboardingModal({
       setRegError(res.error ?? 'No se pudo crear tu cuenta personal.');
       return;
     }
+    marcarOnboardingCompletado();
     onCerrar?.();
   };
 
@@ -794,30 +932,32 @@ export function AuthOnboardingModal({
           zonaPreferida: regZonaPreferida,
           horarioHabitual: horarioPersonalizado,
           mode: 'CREAR_ESPACIO',
-          organizationName: organizacionNombre,
-          teamName: nombreEquipo,
-          avatarAccent: regAvatarAccent,
-          avatarUrl: regAvatarUrl || undefined,
-          displayTitle: regDisplayTitle || regEspecialidad.trim() || undefined,
-          marketingConsent: regMarketingConsent,
-        }),
-      });
-      const dataDb = (await resDb.json().catch(() => ({}))) as {
-        ok?: boolean;
-        error?: string;
-        account?: Parameters<typeof hidratarSesionDesdeServidor>[0]['account'];
-        companies?: Parameters<typeof hidratarSesionDesdeServidor>[0]['companies'];
-        teammates?: Parameters<typeof hidratarSesionDesdeServidor>[0]['teammates'];
-      };
-      if (resDb.ok && dataDb.ok && dataDb.account) {
-        hidratarSesionDesdeServidor({
-          account: dataDb.account,
-          companies: dataDb.companies ?? [],
-          teammates: dataDb.teammates ?? [],
+            organizationName: organizacionNombre,
+            teamName: nombreEquipo,
+            brandColor: regWsBrandColor,
+            avatarAccent: regAvatarAccent,
+            avatarUrl: regAvatarUrl || undefined,
+            displayTitle: regDisplayTitle || regEspecialidad.trim() || undefined,
+            marketingConsent: regMarketingConsent,
+          }),
         });
-        onCerrar?.();
-        return;
-      }
+        const dataDb = (await resDb.json().catch(() => ({}))) as {
+          ok?: boolean;
+          error?: string;
+          account?: Parameters<typeof hidratarSesionDesdeServidor>[0]['account'];
+          companies?: Parameters<typeof hidratarSesionDesdeServidor>[0]['companies'];
+          teammates?: Parameters<typeof hidratarSesionDesdeServidor>[0]['teammates'];
+        };
+        if (resDb.ok && dataDb.ok && dataDb.account) {
+          hidratarSesionDesdeServidor({
+            account: dataDb.account,
+            companies: dataDb.companies ?? [],
+            teammates: dataDb.teammates ?? [],
+          });
+          marcarOnboardingCompletado();
+          onCerrar?.();
+          return;
+        }
       if (resDb.status >= 400 && resDb.status < 500 && dataDb.error) {
         setRegError(dataDb.error);
         return;
@@ -858,6 +998,7 @@ export function AuthOnboardingModal({
       setRegError(res.error ?? 'No se pudo crear la cuenta y el equipo.');
       return;
     }
+    marcarOnboardingCompletado();
     onCerrar?.();
   };
 
@@ -1305,10 +1446,16 @@ export function AuthOnboardingModal({
                     autoComplete="username"
                     value={loginIdentificador}
                     onChange={(e) => setLoginIdentificador(e.target.value)}
+                    onBlur={() => setLoginTouched((p) => ({ ...p, ident: true }))}
                     placeholder="nombre@empresa.com o @usuario"
                     required
                     className={INPUT_CLASS}
                   />
+                  {loginTouched.ident && !loginIdentValid && (
+                    <p className="mt-1 text-[11px] font-medium text-[#B42318] dark:text-rose-300">
+                      Ingresá un correo válido o un @usuario de al menos 3 caracteres.
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -1339,6 +1486,7 @@ export function AuthOnboardingModal({
                       autoComplete="current-password"
                       value={loginPassword}
                       onChange={(e) => setLoginPassword(e.target.value)}
+                      onBlur={() => setLoginTouched((p) => ({ ...p, password: true }))}
                       placeholder="Ingresá tu contraseña"
                       required
                       className={`${INPUT_CLASS} pr-10`}
@@ -1356,6 +1504,11 @@ export function AuthOnboardingModal({
                       <EyeToggleIcon visible={mostrarLoginPass} />
                     </button>
                   </div>
+                  {loginTouched.password && loginPassword.length === 0 && (
+                    <p className="mt-1 text-[11px] font-medium text-[#B42318] dark:text-rose-300">
+                      Ingresá tu contraseña para continuar.
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -1535,32 +1688,41 @@ export function AuthOnboardingModal({
                         autoComplete="name"
                         value={regNombre}
                         onChange={(e) => handleCambioNombre(e.target.value)}
+                        onBlur={() => setRegTouched((p) => ({ ...p, nombre: true }))}
                         placeholder="Ej. Carlos Vega"
                         className={INPUT_CLASS}
                       />
+                      {regTouched.nombre && regNombre.trim().length < 2 && (
+                        <p className="mt-1 text-[11px] font-medium text-[#B42318] dark:text-rose-300">
+                          Ingresá al menos 2 caracteres para tu nombre.
+                        </p>
+                      )}
                     </div>
 
                     <div>
-                      <div className="flex items-center justify-between mb-1">
+                      <div className="flex items-center justify-between mb-1 gap-2">
                         <label
                           htmlFor="sitto-reg-username"
                           className="text-[11.5px] font-semibold text-[var(--studio-body)]"
                         >
                           Usuario único (@handle)
                         </label>
-                        {usernameNormalizadoPreview.length >= 3 && (
-                          <span
-                            className={`text-[10.5px] font-semibold ${
-                              usernameDuplicado
-                                ? 'text-[#B42318] dark:text-rose-300'
-                                : 'text-[#495F08] dark:text-[#CBE766]'
-                            }`}
-                          >
-                            {usernameDuplicado
-                              ? `@${usernameNormalizadoPreview} ya está en uso`
-                              : `@${usernameNormalizadoPreview}`}
+                        {handleCheckState.status === 'CHECKING' ? (
+                          <span className="text-[10.5px] font-semibold text-[var(--studio-muted)]">
+                            Verificando...
                           </span>
-                        )}
+                        ) : handleCheckState.status === 'TAKEN' ||
+                          handleCheckState.status === 'INVALID' ||
+                          usernameDuplicado ? (
+                          <span className="text-[10.5px] font-semibold text-[#B42318] dark:text-rose-300 truncate">
+                            {handleCheckState.reason ??
+                              `@${usernameNormalizadoPreview} ya está en uso`}
+                          </span>
+                        ) : usernameNormalizadoPreview.length >= 3 ? (
+                          <span className="text-[10.5px] font-semibold text-[#495F08] dark:text-[#CBE766]">
+                            @{usernameNormalizadoPreview} disponible
+                          </span>
+                        ) : null}
                       </div>
                       <div className="relative">
                         <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[13px] font-bold text-[var(--studio-muted)]">
@@ -1575,6 +1737,7 @@ export function AuthOnboardingModal({
                             setUsernameEditadoManual(true);
                             setRegUsername(e.target.value);
                           }}
+                          onBlur={() => setRegTouched((p) => ({ ...p, username: true }))}
                           placeholder="carlos.vega"
                           className={`${INPUT_CLASS} pl-8 font-mono`}
                         />
@@ -1589,11 +1752,15 @@ export function AuthOnboardingModal({
                         >
                           Correo electrónico
                         </label>
-                        {emailDuplicado && (
+                        {emailDuplicado ? (
                           <span className="text-[10.5px] font-semibold text-[#B42318] dark:text-rose-300">
                             Correo ya registrado
                           </span>
-                        )}
+                        ) : regEmail.trim().length > 0 && regEmailValid ? (
+                          <span className="text-[10.5px] font-semibold text-[#495F08] dark:text-[#CBE766]">
+                            Correo válido
+                          </span>
+                        ) : null}
                       </div>
                       <input
                         id="sitto-reg-email"
@@ -1601,9 +1768,15 @@ export function AuthOnboardingModal({
                         autoComplete="email"
                         value={regEmail}
                         onChange={(e) => setRegEmail(e.target.value)}
+                        onBlur={() => setRegTouched((p) => ({ ...p, email: true }))}
                         placeholder="carlos@empresa.com"
                         className={INPUT_CLASS}
                       />
+                      {regTouched.email && regEmail.trim().length > 0 && !regEmailValid && (
+                        <p className="mt-1 text-[11px] font-medium text-[#B42318] dark:text-rose-300">
+                          Ingresá un formato de correo válido (ej. nombre@empresa.com).
+                        </p>
+                      )}
                     </div>
 
                     <div>
@@ -1620,6 +1793,7 @@ export function AuthOnboardingModal({
                           autoComplete="new-password"
                           value={regPassword}
                           onChange={(e) => setRegPassword(e.target.value)}
+                          onBlur={() => setRegTouched((p) => ({ ...p, password: true }))}
                           placeholder="Creá una clave segura"
                           className={`${INPUT_CLASS} pr-10`}
                         />
@@ -1636,6 +1810,53 @@ export function AuthOnboardingModal({
                           <EyeToggleIcon visible={mostrarRegPass} />
                         </button>
                       </div>
+                      {(regPassword.length > 0 || regTouched.password) && (
+                        <div className="mt-2 space-y-1.5">
+                          <div className="grid grid-cols-4 gap-1" aria-hidden="true">
+                            {[1, 2, 3, 4].map((bar) => (
+                              <span
+                                key={bar}
+                                className={`h-1 rounded-full transition-colors ${
+                                  regPwdStrength >= bar
+                                    ? regPwdStrength >= 3
+                                      ? 'bg-[#6E8B14]'
+                                      : 'bg-amber-500'
+                                    : 'bg-[var(--studio-border)]'
+                                }`}
+                              />
+                            ))}
+                          </div>
+                          <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10.5px]">
+                            <span
+                              className={
+                                regPwdChecks.minLen
+                                  ? 'text-[#495F08] dark:text-[#CBE766] font-semibold'
+                                  : 'text-[var(--studio-muted)]'
+                              }
+                            >
+                              {regPwdChecks.minLen ? '✓' : '·'} 10+ caracteres
+                            </span>
+                            <span
+                              className={
+                                regPwdChecks.mixedCase
+                                  ? 'text-[#495F08] dark:text-[#CBE766] font-semibold'
+                                  : 'text-[var(--studio-muted)]'
+                              }
+                            >
+                              {regPwdChecks.mixedCase ? '✓' : '·'} Mayúscula y minúscula
+                            </span>
+                            <span
+                              className={
+                                regPwdChecks.numOrSym
+                                  ? 'text-[#495F08] dark:text-[#CBE766] font-semibold'
+                                  : 'text-[var(--studio-muted)]'
+                              }
+                            >
+                              {regPwdChecks.numOrSym ? '✓' : '·'} Número o símbolo
+                            </span>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -1718,6 +1939,23 @@ export function AuthOnboardingModal({
                     </div>
                   </div>
 
+                  <div>
+                    <label
+                      htmlFor="sitto-reg-especialidad-p2"
+                      className="block text-[11.5px] font-semibold text-[var(--studio-body)] mb-1"
+                    >
+                      Especialidad o bio breve (opcional)
+                    </label>
+                    <input
+                      id="sitto-reg-especialidad-p2"
+                      type="text"
+                      value={regEspecialidad}
+                      onChange={(e) => setRegEspecialidad(e.target.value)}
+                      placeholder="Ej. Producto digital, Operaciones PY, Finanzas"
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+
                   <div className="space-y-2 pt-1">
                     <button
                       type="button"
@@ -1793,10 +2031,10 @@ export function AuthOnboardingModal({
                       >
                         <div>
                           <p className="text-[13px] font-bold text-[var(--studio-ink)]">
-                            Empezar en Sitto Workspaces (Plan FREE)
+                            Empezar en Sitto Workspaces
                           </p>
                           <p className="text-[11.5px] text-[var(--studio-muted)] mt-0.5">
-                            Activá tu perfil @{usernameNormalizadoPreview || 'usuario'} con tu espacio personal gratuito para proyectos y tareas.
+                            Activá tu perfil @{usernameNormalizadoPreview || 'usuario'} y creá o sumate a un workspace cuando quieras.
                           </p>
                         </div>
                         <span
@@ -1810,44 +2048,6 @@ export function AuthOnboardingModal({
 
                       {modoOnboarding === 'CUENTA_SOLA' && (
                         <div className="px-3.5 pb-3.5 pt-2 space-y-3 border-t border-[var(--studio-border)]">
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <div>
-                              <label className="block text-[11px] font-semibold text-[var(--studio-body)] mb-1">
-                                Especialidad (opcional)
-                              </label>
-                              <input
-                                type="text"
-                                value={regEspecialidad}
-                                onChange={(e) => setRegEspecialidad(e.target.value)}
-                                placeholder="Ej. Producto, QA, Ventas"
-                                className={INPUT_CLASS}
-                              />
-                            </div>
-                            <div>
-                              <label className="block text-[11px] font-semibold text-[var(--studio-body)] mb-1">
-                                Modalidad habitual
-                              </label>
-                              <div className="relative">
-                                <select
-                                  value={regZonaPreferida}
-                                  onChange={(e) =>
-                                    setRegZonaPreferida(
-                                      e.target.value as ModalidadUbicacion
-                                    )
-                                  }
-                                  className={SELECT_CLASS}
-                                >
-                                  {ORDEN_ZONAS.map((z) => (
-                                    <option key={z} value={z}>
-                                      {ZONAS[z].nombre}
-                                    </option>
-                                  ))}
-                                </select>
-                                <SelectChevron />
-                              </div>
-                            </div>
-                          </div>
-
                           <div className="flex items-center justify-between gap-2 pt-1">
                             <button
                               type="button"
@@ -1861,7 +2061,7 @@ export function AuthOnboardingModal({
                               onClick={() => handleFinalizarCuentaPersonal(false)}
                               className="px-4 py-2.5 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12.5px] font-semibold cursor-pointer"
                             >
-                              Crear cuenta gratuita →
+                              Crear mi cuenta →
                             </button>
                           </div>
                         </div>
@@ -1980,10 +2180,10 @@ export function AuthOnboardingModal({
                       >
                         <div>
                           <p className="text-[13px] font-bold text-[var(--studio-ink)]">
-                            Crear mi organización o equipo
+                            Crear mi Workspace ahora (opcional)
                           </p>
                           <p className="text-[11.5px] text-[var(--studio-muted)] mt-0.5">
-                            Iniciá una organización nueva y configurá tu primer espacio de trabajo.
+                            Iniciá un workspace nuevo para tu empresa o equipo y elegí su color identificatorio.
                           </p>
                         </div>
                         <span
@@ -2065,6 +2265,26 @@ export function AuthOnboardingModal({
                                 className={INPUT_CLASS}
                               />
                             </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[11px] font-semibold text-[var(--studio-body)]">
+                              Color del workspace:
+                            </span>
+                            {WORKSPACE_ACCENTS.map((hex) => (
+                              <button
+                                key={hex}
+                                type="button"
+                                aria-label={`Color de workspace ${hex}`}
+                                onClick={() => setRegWsBrandColor(hex)}
+                                className={`w-5 h-5 rounded-full cursor-pointer transition-transform ${
+                                  regWsBrandColor === hex
+                                    ? 'ring-2 ring-offset-1 ring-[#6E8B14] scale-110'
+                                    : 'opacity-80 hover:opacity-100'
+                                }`}
+                                style={{ backgroundColor: hex }}
+                              />
+                            ))}
                           </div>
 
                           <div>

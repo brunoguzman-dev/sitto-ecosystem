@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
+  clearAllSittoSessionCookies,
   extractIamRequestMeta,
   iamPgErrorResponse,
   resolveDbSessionFromRequest,
-  SITTO_SESSION_COOKIE_NAME,
 } from '@/iam/iam-postgres.service';
 import { deactivateMyAccount } from '@/iam/sitto-id-center-pg.service';
 
@@ -26,11 +26,8 @@ export async function POST(req: NextRequest) {
       userAgent,
     });
 
-    const res = NextResponse.json(result, {
-      status: 200,
-      headers: { 'Cache-Control': 'no-store' },
-    });
-    res.cookies.delete(SITTO_SESSION_COOKIE_NAME);
+    const res = NextResponse.json(result, { status: 200 });
+    clearAllSittoSessionCookies(res, req, { clearSiteData: true });
     return res;
   } catch (err) {
     return iamPgErrorResponse(err);

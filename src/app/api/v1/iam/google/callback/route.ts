@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   IamPgServiceError,
-  SITTO_SESSION_COOKIE_NAME,
+  applyPersistentSessionCookies,
   dbAuthenticateWithGoogleOAuth,
   extractIamRequestMeta,
 } from '@/iam/iam-postgres.service';
@@ -115,15 +115,11 @@ export async function GET(req: NextRequest) {
 
     const sep = nextPath.includes('?') ? '&' : '?';
     const destUrl = new URL(`${nextPath}${sep}oauth=google`, origin);
-    const isHttps = origin.startsWith('https://');
 
     const res = NextResponse.redirect(destUrl.toString());
-    res.cookies.set(SITTO_SESSION_COOKIE_NAME, authResult.sessionToken, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: isHttps,
-      path: '/',
-      maxAge: 24 * 60 * 60,
+    applyPersistentSessionCookies(res, req, {
+      sessionToken: authResult.sessionToken,
+      refreshToken: authResult.refreshToken,
     });
 
     const clearOpts = { path: '/api/v1/iam/google', maxAge: 0 };

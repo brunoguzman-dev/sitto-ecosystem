@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sitto-ops-cache-v4';
+const CACHE_NAME = 'sitto-ops-cache-v5';
 const OFFLINE_URLS = [
   '/',
   '/manifest.json',
@@ -50,6 +50,7 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/acceso') ||
     url.pathname.startsWith('/erp') ||
     url.pathname.startsWith('/gate') ||
+    url.pathname.startsWith('/id') ||
     url.pathname.startsWith('/workspaces') ||
     url.pathname.includes('webpack') ||
     url.pathname.includes('hot-update') ||
@@ -99,6 +100,15 @@ self.addEventListener('fetch', (event) => {
           })
           .catch(() => caches.match(req));
       })
+    );
+  }
+});
+
+// Purga forzada de cachés solicitada por cierre de sesión o acción destructiva
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SITTO_PURGE_CACHE') {
+    event.waitUntil(
+      caches.keys().then((keys) => Promise.all(keys.map((key) => caches.delete(key))))
     );
   }
 });

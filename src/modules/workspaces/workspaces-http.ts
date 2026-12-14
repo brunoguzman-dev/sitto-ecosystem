@@ -203,7 +203,8 @@ export async function withWorkspacesRoute(
   handler: (ctx: { requestId: string }) => Promise<Response>
 ): Promise<Response> {
   const requestId = resolveRequestId(req);
-  const cacheControl = options.cacheControl ?? 'private, no-store';
+  const cacheControl =
+    options.cacheControl ?? 'private, no-store, no-cache, must-revalidate';
 
   return runInRequestTelemetryContext(
     {
@@ -245,6 +246,12 @@ export async function withWorkspacesRoute(
       headers.set('X-Response-Time-Ms', String(metrics.totalMs));
       if (!headers.has('Cache-Control')) {
         headers.set('Cache-Control', cacheControl);
+      }
+      if (!headers.has('Pragma')) {
+        headers.set('Pragma', 'no-cache');
+      }
+      if (!headers.has('Vary')) {
+        headers.set('Vary', 'Cookie, Authorization, x-sitto-workspace-scope');
       }
 
       return new NextResponse(response.body, {

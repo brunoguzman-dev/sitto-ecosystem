@@ -31,6 +31,7 @@ export const WORKSPACE_BRAND_COLORS = [
 ] as const;
 
 export interface WorkspacesSwitcherBarProps {
+  activeScope?: string | null;
   onWorkspaceChanged: (nextScope: string | null) => void;
   onOpenAccountSettings?: (
     tab?:
@@ -98,6 +99,7 @@ function WorkspaceIdentityBadge({
 }
 
 export function WorkspacesSwitcherBar({
+  activeScope,
   onWorkspaceChanged,
   onProjectJoined,
   onCloseMobileDrawer,
@@ -105,7 +107,13 @@ export function WorkspacesSwitcherBar({
   refreshNonce = 0,
 }: WorkspacesSwitcherBarProps) {
   const [context, setContext] = useState<IamAccountWorkspaceContextDto | null>(null);
-  const [scope, setScope] = useState<string>(() => getActiveWorkspaceScope() ?? '');
+  const [scope, setScope] = useState<string>(() => activeScope ?? getActiveWorkspaceScope() ?? '');
+
+  useEffect(() => {
+    if (activeScope !== undefined && activeScope !== null && activeScope !== scope) {
+      setScope(activeScope);
+    }
+  }, [activeScope, scope]);
   const [open, setOpen] = useState(false);
 
   const [actionModalOpen, setActionModalOpen] = useState(false);
@@ -126,6 +134,8 @@ export function WorkspacesSwitcherBar({
   const [joining, setJoining] = useState(false);
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const onWorkspaceChangedRef = useRef(onWorkspaceChanged);
+  onWorkspaceChangedRef.current = onWorkspaceChanged;
 
   useEffect(() => {
     if (externalOpenJoinNonce > 0) {
@@ -163,8 +173,11 @@ export function WorkspacesSwitcherBar({
             (ctx.activeOrgId &&
               ctx.workspaces.find((w) => w.orgId === ctx.activeOrgId)?.orgId) ||
             ctx.workspaces[0].orgId;
+          if (fallbackOrg !== currentStored) {
+            setActiveWorkspaceScope(fallbackOrg);
+            onWorkspaceChangedRef.current(fallbackOrg);
+          }
           setScope(fallbackOrg);
-          setActiveWorkspaceScope(fallbackOrg);
         } else {
           setScope('');
         }

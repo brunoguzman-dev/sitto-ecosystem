@@ -175,6 +175,7 @@ ALTER TABLE ws_tasks ADD COLUMN IF NOT EXISTS version INT NOT NULL DEFAULT 1;
 CREATE INDEX IF NOT EXISTS idx_ws_tasks_project_status ON ws_tasks (project_id, status, position);
 CREATE INDEX IF NOT EXISTS idx_ws_tasks_parent ON ws_tasks (parent_task_id) WHERE parent_task_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_ws_tasks_column_pos ON ws_tasks (column_id, position) WHERE column_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_ws_tasks_col_active_sort ON ws_tasks (column_id, sort_order, created_at, task_id) WHERE archived_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_ws_tasks_project_due ON ws_tasks (project_id, due_at);
 
 -- 4. Responsables asignados a cada tarea

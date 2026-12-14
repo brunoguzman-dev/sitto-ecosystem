@@ -1288,6 +1288,7 @@ export async function verifyLoginMfaChallenge(params: {
   companies: IamCompanySummaryDto[];
   teammates: IamTeammateDto[];
   sessionToken: string;
+  refreshToken: string;
   sessionExpiresAt: string;
 }> {
   await ensureIamOrgSchema();
@@ -1442,6 +1443,7 @@ export async function verifyLoginMfaChallenge(params: {
     companies,
     teammates,
     sessionToken: session.sessionToken,
+    refreshToken: session.refreshToken,
     sessionExpiresAt: session.expiresAt,
   };
 }

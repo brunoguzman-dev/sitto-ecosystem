@@ -8,7 +8,7 @@
 //   - sitto_erp_db: adm_companies, adm_users, adm_company_auth_policies (RLS)
 // ============================================================================
 
-import { NextRequest } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { Pool, type PoolClient } from 'pg';
 import {
   bytesToHex,
@@ -134,7 +134,72 @@ export class IamPgServiceError extends Error {
 }
 
 export const SITTO_SESSION_COOKIE_NAME = 'sitto_id_session';
-const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+export const SITTO_REFRESH_COOKIE_NAME = 'sitto_id_refresh';
+export const SESSION_COOKIE_MAX_AGE_SEC = 30 * 24 * 60 * 60;
+export const REFRESH_COOKIE_MAX_AGE_SEC = 365 * 24 * 60 * 60;
+const SESSION_TTL_MS = SESSION_COOKIE_MAX_AGE_SEC * 1000;
+const REFRESH_TTL_MS = REFRESH_COOKIE_MAX_AGE_SEC * 1000;
+const SESSION_SLIDING_RENEWAL_THRESHOLD_MS = 15 * 24 * 60 * 60 * 1000;
+
+export function isSecureRequestProtocol(req: NextRequest): boolean {
+  return (
+    req.headers.get('x-forwarded-proto') === 'https' ||
+    req.nextUrl.protocol === 'https:'
+  );
+}
+
+export function applyPersistentSessionCookies(
+  res: NextResponse,
+  req: NextRequest,
+  tokens: { sessionToken: string; refreshToken?: string | null }
+): void {
+  const secure = isSecureRequestProtocol(req);
+  res.cookies.set(SITTO_SESSION_COOKIE_NAME, tokens.sessionToken, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure,
+    path: '/',
+    maxAge: SESSION_COOKIE_MAX_AGE_SEC,
+  });
+  if (tokens.refreshToken) {
+    res.cookies.set(SITTO_REFRESH_COOKIE_NAME, tokens.refreshToken, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure,
+      path: '/',
+      maxAge: REFRESH_COOKIE_MAX_AGE_SEC,
+    });
+  }
+  res.headers.set('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+  res.headers.set('Pragma', 'no-cache');
+  res.headers.set('Vary', 'Cookie');
+}
+
+export function clearAllSittoSessionCookies(
+  res: NextResponse,
+  req: NextRequest,
+  options?: { clearSiteData?: boolean }
+): void {
+  const secure = isSecureRequestProtocol(req);
+  const expiredOpts = {
+    httpOnly: true,
+    sameSite: 'lax' as const,
+    secure,
+    path: '/',
+    maxAge: 0,
+  };
+  res.cookies.set(SITTO_SESSION_COOKIE_NAME, '', expiredOpts);
+  res.cookies.set(SITTO_REFRESH_COOKIE_NAME, '', expiredOpts);
+  res.cookies.set('sitto_iam_session', '', expiredOpts);
+  res.cookies.set('sitto_iam_rt', '', expiredOpts);
+  res.headers.set('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+  res.headers.set('Pragma', 'no-cache');
+  res.headers.set('Expires', '0');
+  res.headers.set('Vary', 'Cookie');
+  if (options?.clearSiteData) {
+    res.headers.set('Clear-Site-Data', '"cache", "storage"');
+  }
+}
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_DURATIONS_MS = [5 * 60_000, 15 * 60_000, 60 * 60_000];
 const WEAK_PASSWORDS = new Set([
@@ -383,15 +448,24 @@ export async function ensureIamOrgSchema(): Promise<void> {
         ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS privacy_settings_json JSONB NOT NULL DEFAULT '{"showEmailInProjects":true,"showZoneInProjects":true,"showScheduleInProjects":true,"showBioInDirectory":true}';
 
         CREATE TABLE IF NOT EXISTS iam_sessions (
-          session_id        UUID PRIMARY KEY,
-          sitto_account_id  UUID NOT NULL REFERENCES iam_accounts(sitto_account_id) ON DELETE CASCADE,
-          token_hash_sha256 CHAR(64) NOT NULL UNIQUE,
-          ip_address        INET,
-          user_agent        VARCHAR(300),
-          expires_at        TIMESTAMPTZ NOT NULL,
-          revoked_at        TIMESTAMPTZ,
-          created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          session_id                UUID PRIMARY KEY,
+          sitto_account_id          UUID NOT NULL REFERENCES iam_accounts(sitto_account_id) ON DELETE CASCADE,
+          token_hash_sha256         CHAR(64) NOT NULL UNIQUE,
+          refresh_token_hash_sha256 CHAR(64),
+          ip_address                INET,
+          user_agent                VARCHAR(300),
+          expires_at                TIMESTAMPTZ NOT NULL,
+          refresh_expires_at        TIMESTAMPTZ,
+          last_seen_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          revoked_at                TIMESTAMPTZ,
+          created_at                TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
+        ALTER TABLE iam_sessions ADD COLUMN IF NOT EXISTS refresh_token_hash_sha256 CHAR(64);
+        ALTER TABLE iam_sessions ADD COLUMN IF NOT EXISTS refresh_expires_at TIMESTAMPTZ;
+        ALTER TABLE iam_sessions ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_iam_sessions_refresh_hash
+          ON iam_sessions (refresh_token_hash_sha256)
+          WHERE refresh_token_hash_sha256 IS NOT NULL;
         CREATE INDEX IF NOT EXISTS idx_iam_sessions_account ON iam_sessions (sitto_account_id) WHERE revoked_at IS NULL;
 
         CREATE TABLE IF NOT EXISTS iam_organizations (
@@ -620,23 +694,47 @@ export async function issueDbSession(
   sittoAccountId: string,
   clientIp: string | null,
   userAgent: string
-): Promise<{ sessionId: string; sessionToken: string; expiresAt: string }> {
+): Promise<{
+  sessionId: string;
+  sessionToken: string;
+  refreshToken: string;
+  expiresAt: string;
+  refreshExpiresAt: string;
+}> {
   const sessionId = generateUuidV7();
   const sessionToken = randomBase64Url(48);
-  const tokenHash = await sha256Hex(sessionToken);
-  const expiresAtDate = new Date(Date.now() + SESSION_TTL_MS);
+  const refreshToken = randomBase64Url(64);
+  const [tokenHash, refreshHash] = await Promise.all([
+    sha256Hex(sessionToken),
+    sha256Hex(refreshToken),
+  ]);
+  const nowMs = Date.now();
+  const expiresAtDate = new Date(nowMs + SESSION_TTL_MS);
+  const refreshExpiresAtDate = new Date(nowMs + REFRESH_TTL_MS);
 
   await getIamPgPool().query(
     `INSERT INTO iam_sessions (
-       session_id, sitto_account_id, token_hash_sha256, ip_address, user_agent, expires_at
-     ) VALUES ($1, $2, $3, $4::inet, $5, $6)`,
-    [sessionId, sittoAccountId, tokenHash, clientIp, userAgent, expiresAtDate.toISOString()]
+       session_id, sitto_account_id, token_hash_sha256, refresh_token_hash_sha256,
+       ip_address, user_agent, expires_at, refresh_expires_at, last_seen_at
+     ) VALUES ($1, $2, $3, $4, $5::inet, $6, $7, $8, NOW())`,
+    [
+      sessionId,
+      sittoAccountId,
+      tokenHash,
+      refreshHash,
+      clientIp,
+      userAgent,
+      expiresAtDate.toISOString(),
+      refreshExpiresAtDate.toISOString(),
+    ]
   );
 
   return {
     sessionId,
     sessionToken,
+    refreshToken,
     expiresAt: expiresAtDate.toISOString(),
+    refreshExpiresAt: refreshExpiresAtDate.toISOString(),
   };
 }
 
@@ -912,6 +1010,7 @@ export type DbLoginResult =
       companies: IamCompanySummaryDto[];
       teammates: IamTeammateDto[];
       sessionToken: string;
+      refreshToken: string;
       sessionExpiresAt: string;
     };
 
@@ -1119,6 +1218,7 @@ export async function dbLoginWithCredentials(params: {
     companies,
     teammates,
     sessionToken: session.sessionToken,
+    refreshToken: session.refreshToken,
     sessionExpiresAt: session.expiresAt,
   };
 }
@@ -1153,6 +1253,7 @@ export async function dbAuthenticateWithGoogleOAuth(params: {
   companies: IamCompanySummaryDto[];
   teammates: IamTeammateDto[];
   sessionToken: string;
+  refreshToken: string;
   sessionExpiresAt: string;
   isNewAccount: boolean;
 }> {
@@ -1402,6 +1503,7 @@ export async function dbAuthenticateWithGoogleOAuth(params: {
     companies,
     teammates,
     sessionToken: session.sessionToken,
+    refreshToken: session.refreshToken,
     sessionExpiresAt: session.expiresAt,
     isNewAccount,
   };
@@ -1558,6 +1660,7 @@ export async function dbRegisterAccount(params: {
   taxId?: string;
   sectorPy?: string;
   teamName?: string;
+  brandColor?: string | null;
   inviteToken?: string;
   clientIp: string | null;
   userAgent: string;
@@ -1566,6 +1669,7 @@ export async function dbRegisterAccount(params: {
   companies: IamCompanySummaryDto[];
   teammates: IamTeammateDto[];
   sessionToken: string;
+  refreshToken: string;
   sessionExpiresAt: string;
 }> {
   await ensureIamOrgSchema();
@@ -1790,10 +1894,11 @@ export async function dbRegisterAccount(params: {
         adminEmail: email,
       });
 
+      const safeBrand = sanitizeBrandColor(params.brandColor);
       await iamClient.query(
         `INSERT INTO iam_organizations (
-           org_id, org_slug, legal_name, tax_id, sector_py, erp_company_id, status, created_by
-         ) VALUES ($1, $2, $3, $4, $5, $6, 'ACTIVE', $7)`,
+           org_id, org_slug, legal_name, tax_id, sector_py, erp_company_id, brand_color, status, created_by
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'ACTIVE', $8)`,
         [
           orgId,
           finalOrgSlug,
@@ -1801,6 +1906,7 @@ export async function dbRegisterAccount(params: {
           params.taxId?.trim() || null,
           params.sectorPy?.trim() || 'SERVICIOS',
           erpCompanyId,
+          safeBrand,
           sittoAccountId,
         ]
       );
@@ -1865,6 +1971,7 @@ export async function dbRegisterAccount(params: {
     companies,
     teammates,
     sessionToken: session.sessionToken,
+    refreshToken: session.refreshToken,
     sessionExpiresAt: session.expiresAt,
   };
 }
@@ -1899,6 +2006,7 @@ export async function resolveDbSessionFromRequest(req: NextRequest): Promise<{
   const iamPool = getIamPgPool();
   const sessRes = await iamPool.query<{
     session_id: string;
+    expires_at: Date;
     sitto_account_id: string;
     handle: string;
     full_name: string;
@@ -1907,7 +2015,7 @@ export async function resolveDbSessionFromRequest(req: NextRequest): Promise<{
     mfa_enabled: boolean;
     last_login_at: Date | null;
   }>(
-    `SELECT s.session_id, a.sitto_account_id, a.handle, a.full_name, a.primary_email,
+    `SELECT s.session_id, s.expires_at, a.sitto_account_id, a.handle, a.full_name, a.primary_email,
             a.status, a.mfa_enabled, a.last_login_at
      FROM iam_sessions s
      JOIN iam_accounts a ON a.sitto_account_id = s.sitto_account_id
@@ -1929,6 +2037,18 @@ export async function resolveDbSessionFromRequest(req: NextRequest): Promise<{
 
   const row = sessRes.rows[0];
   const currentSessionId = String(row.session_id);
+  const expiresMs = new Date(row.expires_at).getTime();
+  if (expiresMs - Date.now() < SESSION_SLIDING_RENEWAL_THRESHOLD_MS) {
+    const nextExpiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
+    void iamPool
+      .query(
+        `UPDATE iam_sessions
+         SET expires_at = $2, last_seen_at = NOW()
+         WHERE session_id = $1 AND revoked_at IS NULL`,
+        [currentSessionId, nextExpiresAt]
+      )
+      .catch(() => undefined);
+  }
   const accountId = String(row.sitto_account_id);
   const profile = await loadAccountProfile(accountId);
   const accountDto: IamAccountDto = {
@@ -1983,20 +2103,201 @@ export async function resolveDbSessionFromRequest(req: NextRequest): Promise<{
   };
 }
 
+export async function refreshDbSessionFromToken(params: {
+  refreshToken: string | null | undefined;
+  clientIp: string | null;
+  userAgent: string;
+}): Promise<{
+  sessionId: string;
+  sessionToken: string;
+  refreshToken: string;
+  expiresAt: string;
+  account: IamAccountDto;
+  companies: IamCompanySummaryDto[];
+  teammates: IamTeammateDto[];
+  currentSessionId: string;
+  activeSessionsCount: number;
+  recentSecurityEvents: Array<{
+    eventId: string;
+    eventType: string;
+    ipAddress: string | null;
+    createdAt: string;
+  }>;
+}> {
+  await ensureIamOrgSchema();
+  const cleanRefresh = String(params.refreshToken ?? '').trim();
+  if (!cleanRefresh) {
+    throw new IamPgServiceError(401, 'IAM_UNAUTHENTICATED', 'Iniciá sesión con tu Sitto ID.');
+  }
+
+  const refreshHash = await sha256Hex(cleanRefresh);
+  const iamPool = getIamPgPool();
+  const sessRes = await iamPool.query<{
+    session_id: string;
+    sitto_account_id: string;
+    handle: string;
+    full_name: string;
+    primary_email: string;
+    mfa_enabled: boolean;
+    last_login_at: Date | null;
+  }>(
+    `SELECT s.session_id, a.sitto_account_id, a.handle, a.full_name, a.primary_email,
+            a.mfa_enabled, a.last_login_at
+     FROM iam_sessions s
+     JOIN iam_accounts a ON a.sitto_account_id = s.sitto_account_id
+     WHERE s.refresh_token_hash_sha256 = $1
+       AND s.revoked_at IS NULL
+       AND s.refresh_expires_at IS NOT NULL
+       AND s.refresh_expires_at > NOW()
+       AND a.status = 'ACTIVE'
+     LIMIT 1`,
+    [refreshHash]
+  );
+
+  if (sessRes.rows.length === 0) {
+    throw new IamPgServiceError(
+      401,
+      'IAM_SESSION_INVALID',
+      'Tu sesión de Sitto ID expiró o fue revocada. Iniciá sesión nuevamente.'
+    );
+  }
+
+  const row = sessRes.rows[0];
+  const sessionId = String(row.session_id);
+  const accountId = String(row.sitto_account_id);
+
+  const nextSessionToken = randomBase64Url(48);
+  const nextRefreshToken = randomBase64Url(64);
+  const [nextTokenHash, nextRefreshHash] = await Promise.all([
+    sha256Hex(nextSessionToken),
+    sha256Hex(nextRefreshToken),
+  ]);
+  const nowMs = Date.now();
+  const nextExpiresAt = new Date(nowMs + SESSION_TTL_MS).toISOString();
+  const nextRefreshExpiresAt = new Date(nowMs + REFRESH_TTL_MS).toISOString();
+
+  const updRes = await iamPool.query<{ session_id: string }>(
+    `UPDATE iam_sessions
+     SET token_hash_sha256 = $2,
+         refresh_token_hash_sha256 = $3,
+         expires_at = $4,
+         refresh_expires_at = $5,
+         last_seen_at = NOW(),
+         ip_address = COALESCE($6::inet, ip_address),
+         user_agent = $7
+     WHERE session_id = $1
+       AND refresh_token_hash_sha256 = $8
+       AND revoked_at IS NULL
+     RETURNING session_id`,
+    [
+      sessionId,
+      nextTokenHash,
+      nextRefreshHash,
+      nextExpiresAt,
+      nextRefreshExpiresAt,
+      params.clientIp,
+      params.userAgent,
+      refreshHash,
+    ]
+  );
+
+  if (updRes.rows.length === 0) {
+    throw new IamPgServiceError(
+      401,
+      'IAM_SESSION_INVALID',
+      'Tu sesión fue renovada o revocada en otra solicitud. Reintentá.'
+    );
+  }
+
+  const profile = await loadAccountProfile(accountId);
+  const accountDto: IamAccountDto = {
+    sittoAccountId: accountId,
+    handle: String(row.handle),
+    fullName: String(row.full_name),
+    email: String(row.primary_email),
+    ...profile,
+    mfaEnabled: Boolean(row.mfa_enabled),
+    lastLoginAt: row.last_login_at ? new Date(row.last_login_at).toISOString() : null,
+  };
+
+  const { companies, teammates } = await syncAndLoadAccountOrgs(accountId, accountDto);
+  if (companies.length > 0) {
+    accountDto.rolOperativo = companies[0].roleInCompany;
+  }
+
+  const [cntRes, auditRes] = await Promise.all([
+    iamPool.query<{ cnt: number }>(
+      `SELECT COUNT(*)::int AS cnt
+       FROM iam_sessions
+       WHERE sitto_account_id = $1 AND revoked_at IS NULL AND expires_at > NOW()`,
+      [accountId]
+    ),
+    iamPool.query<{
+      event_id: string;
+      event_type: string;
+      ip_address: string | null;
+      created_at: Date;
+    }>(
+      `SELECT event_id::text, event_type, ip_address::text, created_at
+       FROM iam_security_audit_log
+       WHERE sitto_account_id = $1
+       ORDER BY created_at DESC
+       LIMIT 8`,
+      [accountId]
+    ),
+  ]);
+
+  return {
+    sessionId,
+    sessionToken: nextSessionToken,
+    refreshToken: nextRefreshToken,
+    expiresAt: nextExpiresAt,
+    account: accountDto,
+    companies,
+    teammates,
+    currentSessionId: sessionId,
+    activeSessionsCount: Number(cntRes.rows[0]?.cnt ?? 1),
+    recentSecurityEvents: auditRes.rows.map((e) => ({
+      eventId: String(e.event_id),
+      eventType: String(e.event_type),
+      ipAddress: e.ip_address ? String(e.ip_address) : null,
+      createdAt: new Date(e.created_at).toISOString(),
+    })),
+  };
+}
+
 export async function dbLogoutSession(params: {
-  sessionToken: string | null | undefined;
+  sessionToken?: string | null;
+  refreshToken?: string | null;
   clientIp: string | null;
   userAgent: string;
 }): Promise<void> {
-  if (!params.sessionToken) return;
+  const cleanSess = String(params.sessionToken ?? '').trim();
+  const cleanRefresh = String(params.refreshToken ?? '').trim();
+  if (!cleanSess && !cleanRefresh) return;
   await ensureIamOrgSchema();
-  const tokenHash = await sha256Hex(params.sessionToken);
+  const [tokenHash, refreshHash] = await Promise.all([
+    cleanSess ? sha256Hex(cleanSess) : Promise.resolve<string | null>(null),
+    cleanRefresh ? sha256Hex(cleanRefresh) : Promise.resolve<string | null>(null),
+  ]);
+
+  const clauses: string[] = [];
+  const values: unknown[] = [];
+  if (tokenHash) {
+    values.push(tokenHash);
+    clauses.push(`token_hash_sha256 = $${values.length}`);
+  }
+  if (refreshHash) {
+    values.push(refreshHash);
+    clauses.push(`refresh_token_hash_sha256 = $${values.length}`);
+  }
+
   const res = await getIamPgPool().query<{ sitto_account_id: string }>(
     `UPDATE iam_sessions
      SET revoked_at = NOW()
-     WHERE token_hash_sha256 = $1 AND revoked_at IS NULL
+     WHERE revoked_at IS NULL AND (${clauses.join(' OR ')})
      RETURNING sitto_account_id`,
-    [tokenHash]
+    values
   );
   const accountId = res.rows[0]?.sitto_account_id ? String(res.rows[0].sitto_account_id) : null;
   if (accountId) {
@@ -3726,39 +4027,35 @@ export async function revokeMySessions(params: {
   return { revokedCount: res.rowCount ?? 0 };
 }
 
-export function iamPgErrorResponse(err: unknown) {
+export function iamPgErrorResponse(err: unknown): NextResponse {
   if (err instanceof IamPgServiceError) {
     const headers: Record<string, string> = { 'Cache-Control': 'no-store' };
     if (err.retryAfterSec) {
       headers['Retry-After'] = String(err.retryAfterSec);
     }
-    return new Response(
-      JSON.stringify({
+    return NextResponse.json(
+      {
         ok: false,
         code: err.code,
         error: err.message,
-      }),
+      },
       {
         status: err.statusCode,
-        headers: {
-          'Content-Type': 'application/json',
-          ...headers,
-        },
+        headers,
       }
     );
   }
 
   console.error('[iam-postgres] Error inesperado:', err);
-  return new Response(
-    JSON.stringify({
+  return NextResponse.json(
+    {
       ok: false,
       code: 'IAM_PG_ERROR',
       error: 'Error interno al procesar identidad en Sitto ID.',
-    }),
+    },
     {
       status: 500,
       headers: {
-        'Content-Type': 'application/json',
         'Cache-Control': 'no-store',
       },
     }

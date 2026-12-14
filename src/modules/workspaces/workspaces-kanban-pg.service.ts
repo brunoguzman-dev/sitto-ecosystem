@@ -68,14 +68,56 @@ export interface KanbanBoardDto {
   columns: KanbanColumnDto[];
 }
 
+export interface MovedTaskLightDto {
+  taskId: string;
+  boardId: string | null;
+  columnId: string | null;
+  status: TaskStatus;
+  position: number;
+  sortOrder: number;
+  version: number;
+  updatedAt: string;
+}
+
 export interface MoveKanbanTaskResultDto {
-  task: TaskDetailDto;
+  task: TaskDetailDto | null;
+  movedTask?: MovedTaskLightDto;
   wipWarning: {
     columnId: string;
     columnName: string;
     count: number;
     wipLimit: number;
   } | null;
+  columnCounts: Record<string, number>;
+}
+
+export interface MoveKanbanBatchItemInput {
+  taskId: string;
+  targetColumnId?: string;
+  targetStatus?: TaskStatus;
+  targetPosition?: number;
+  prevTaskId?: string | null;
+  nextTaskId?: string | null;
+  expectedVersion?: number;
+}
+
+export interface MoveKanbanTasksBatchResultDto {
+  results: Array<{
+    taskId: string;
+    boardId: string | null;
+    columnId: string | null;
+    status: TaskStatus;
+    position: number;
+    sortOrder: number;
+    version: number;
+    updatedAt: string;
+    wipWarning: {
+      columnId: string;
+      columnName: string;
+      count: number;
+      wipLimit: number;
+    } | null;
+  }>;
   columnCounts: Record<string, number>;
 }
 
@@ -987,10 +1029,12 @@ export async function moveKanbanTask(params: {
   assigneeIds?: string[];
   autoAssignIfEmpty?: boolean;
   expectedVersion?: number;
+  light?: boolean;
 }): Promise<MoveKanbanTaskResultDto> {
   await ensureWorkspacesPgSchema();
   let wipWarning: MoveKanbanTaskResultDto['wipWarning'] = null;
   const columnCounts: Record<string, number> = {};
+  let movedSummary: MovedTaskLightDto | null = null;
 
   await withWorkspacesTx(
     { sittoAccountId: params.sittoAccountId },
@@ -1008,13 +1052,6 @@ export async function moveKanbanTask(params: {
           'Tu rol en este proyecto es Observador (solo lectura).'
         );
       }
-
-      await runWorkspacesQuery(
-        client,
-        'kanban.move.lock_project',
-        `SELECT project_id FROM ws_projects WHERE project_id = $1 FOR UPDATE`,
-        [project.project_id]
-      );
 
       const freshTaskRes = await runWorkspacesQuery<{
         task_id: string;
@@ -1051,12 +1088,6 @@ export async function moveKanbanTask(params: {
         );
       }
 
-      const defaultBoard = await ensureDefaultBoardForProjectTx(
-        client,
-        project.project_id,
-        params.sittoAccountId
-      );
-
       let targetColumn: RawKanbanColumnRow | null = null;
       if (params.targetColumnId && String(params.targetColumnId).trim() !== '') {
         const colId = assertUuid(String(params.targetColumnId), 'targetColumnId');
@@ -1085,6 +1116,11 @@ export async function moveKanbanTask(params: {
             'Estado destino inválido.'
           );
         }
+        const defaultBoard = await ensureDefaultBoardForProjectTx(
+          client,
+          project.project_id,
+          params.sittoAccountId
+        );
         const boardId = freshTask.board_id ?? defaultBoard.boardId;
         const colRes = await runWorkspacesQuery<RawKanbanColumnRow>(
           client,
@@ -1114,6 +1150,15 @@ export async function moveKanbanTask(params: {
           422,
           'COLUMN_NOT_FOUND',
           'No se encontró columna destino en el tablero.'
+        );
+      }
+
+      if (!freshTask.parent_task_id && targetColumn.wip_limit !== null) {
+        await runWorkspacesQuery(
+          client,
+          'kanban.move.lock_project_wip',
+          `SELECT project_id FROM ws_projects WHERE project_id = $1 FOR UPDATE`,
+          [project.project_id]
         );
       }
 
@@ -1164,25 +1209,28 @@ export async function moveKanbanTask(params: {
       }
 
       // Asignación automática o explícita de responsables
+      let hasExplicitAssignees: boolean | undefined;
       if (params.assigneeIds !== undefined) {
         const validated = await validateAndDedupeProjectAssignees(
           client,
           project.project_id,
           params.assigneeIds
         );
+        hasExplicitAssignees = validated.length > 0;
         await runWorkspacesQuery(
           client,
           'kanban.move.clear_assignees',
           `DELETE FROM ws_task_assignees WHERE task_id = $1`,
           [freshTask.task_id]
         );
-        for (const accId of validated) {
+        if (validated.length > 0) {
           await runWorkspacesQuery(
             client,
-            'kanban.move.insert_assignee',
+            'kanban.move.insert_assignees_batch',
             `INSERT INTO ws_task_assignees (task_id, sitto_account_id)
-             VALUES ($1, $2) ON CONFLICT DO NOTHING`,
-            [freshTask.task_id, accId]
+             SELECT $1, u_id FROM UNNEST($2::uuid[]) AS u_id
+             ON CONFLICT DO NOTHING`,
+            [freshTask.task_id, validated]
           );
         }
       } else if (
@@ -1203,36 +1251,22 @@ export async function moveKanbanTask(params: {
              VALUES ($1, $2) ON CONFLICT DO NOTHING`,
             [freshTask.task_id, params.sittoAccountId]
           );
+          hasExplicitAssignees = true;
         }
       }
 
-      // Cálculo O(1) de sort_order por punto medio entre vecinos (Plane algorithm)
       if (!isSameColumn) {
-        const [assCntRes, comCntRes] = await Promise.all([
-          runWorkspacesQuery<{ cnt: number }>(
-            client,
-            'kanban.move.wf_ass_cnt',
-            `SELECT COUNT(*)::int AS cnt FROM ws_task_assignees WHERE task_id = $1`,
-            [freshTask.task_id]
-          ),
-          runWorkspacesQuery<{ cnt: number }>(
-            client,
-            'kanban.move.wf_com_cnt',
-            `SELECT COUNT(*)::int AS cnt FROM ws_task_comments WHERE task_id = $1`,
-            [freshTask.task_id]
-          ),
-        ]);
         await assertWorkflowTransitionAllowedTx(client, {
           projectId: project.project_id,
+          taskId: freshTask.task_id,
           workItemTypeId: freshTask.work_item_type_id,
           fromColumnId: sourceColumnId,
           toColumnId: targetColumn.column_id,
           actorRole: membership.project_role,
-          hasAssignee: Number(assCntRes.rows[0]?.cnt ?? 0) > 0,
+          hasAssignee: hasExplicitAssignees,
           hasEstimate:
             freshTask.estimate_points !== null &&
             freshTask.estimate_points !== undefined,
-          commentCount: Number(comCntRes.rows[0]?.cnt ?? 0),
         });
       }
 
@@ -1306,7 +1340,10 @@ export async function moveKanbanTask(params: {
         nextSort
       );
 
-      await runWorkspacesQuery(
+      const updRes = await runWorkspacesQuery<{
+        version: number;
+        updated_at: Date | string;
+      }>(
         client,
         'kanban.move.update_task',
         `UPDATE ws_tasks
@@ -1317,7 +1354,8 @@ export async function moveKanbanTask(params: {
                 sort_order = $6,
                 version = version + 1,
                 updated_at = NOW()
-          WHERE task_id = $1`,
+          WHERE task_id = $1
+          RETURNING version, updated_at`,
         [
           freshTask.task_id,
           targetColumn.board_id,
@@ -1327,6 +1365,17 @@ export async function moveKanbanTask(params: {
           sortOrder,
         ]
       );
+      const updRow = updRes.rows[0];
+      movedSummary = {
+        taskId: freshTask.task_id,
+        boardId: targetColumn.board_id,
+        columnId: targetColumn.column_id,
+        status: targetColumn.mapped_status,
+        position: targetPos,
+        sortOrder,
+        version: Number(updRow?.version ?? freshTask.version + 1),
+        updatedAt: updRow?.updated_at ? toIso(updRow.updated_at) : new Date().toISOString(),
+      };
 
       // Rebalanceo automático en 1 CTE únicamente cuando la brecha colapsa (< 0.001)
       if (needsRebalance) {
@@ -1393,9 +1442,390 @@ export async function moveKanbanTask(params: {
     }
   );
 
+  if (params.light) {
+    return {
+      task: null,
+      movedTask: movedSummary ?? undefined,
+      wipWarning,
+      columnCounts,
+    };
+  }
+
   const updatedTask = await getTaskDetail({
     taskId: params.taskId,
     sittoAccountId: params.sittoAccountId,
   });
-  return { task: updatedTask, wipWarning, columnCounts };
+  return { task: updatedTask, movedTask: movedSummary ?? undefined, wipWarning, columnCounts };
+}
+
+export async function moveKanbanTasksBatch(params: {
+  projectId: string;
+  sittoAccountId: string;
+  moves: MoveKanbanBatchItemInput[];
+}): Promise<MoveKanbanTasksBatchResultDto> {
+  await ensureWorkspacesPgSchema();
+  const validProjectId = assertUuid(params.projectId, 'projectId');
+  const moves = Array.isArray(params.moves) ? params.moves : [];
+  if (moves.length === 0) {
+    throw new WorkspacesPgError(
+      422,
+      'BATCH_EMPTY',
+      'Debes enviar al menos un movimiento en el lote.'
+    );
+  }
+  if (moves.length > 30) {
+    throw new WorkspacesPgError(
+      422,
+      'BATCH_TOO_LARGE',
+      'Se permiten hasta 30 movimientos por lote.'
+    );
+  }
+
+  const results: MoveKanbanTasksBatchResultDto['results'] = [];
+  const columnCounts: Record<string, number> = {};
+
+  await withWorkspacesTx(
+    { sittoAccountId: params.sittoAccountId },
+    'kanban.move_batch',
+    async (client) => {
+      const access = await assertProjectAccess(
+        validProjectId,
+        params.sittoAccountId,
+        client
+      );
+      if (access.membership.project_role === 'VIEWER') {
+        throw new WorkspacesPgError(
+          403,
+          'VIEWER_READ_ONLY',
+          'Tu rol en este proyecto es Observador (solo lectura).'
+        );
+      }
+
+      const colsRes = await runWorkspacesQuery<RawKanbanColumnRow>(
+        client,
+        'kanban.move_batch.columns',
+        `SELECT column_id, board_id, project_id, name, mapped_status, color, wip_limit, wip_mode, position, is_done_column
+           FROM ws_kanban_columns
+          WHERE project_id = $1
+          ORDER BY position ASC`,
+        [validProjectId]
+      );
+      const colById = new Map(colsRes.rows.map((c) => [c.column_id, c]));
+      let touchedBoardId: string | null = colsRes.rows[0]?.board_id ?? null;
+
+      for (const move of moves) {
+        const taskId = assertUuid(move.taskId, 'taskId');
+        const freshTaskRes = await runWorkspacesQuery<{
+          task_id: string;
+          board_id: string | null;
+          column_id: string | null;
+          status: TaskStatus;
+          parent_task_id: string | null;
+          work_item_type_id: string | null;
+          estimate_points: number | null;
+          version: number;
+        }>(
+          client,
+          'kanban.move_batch.lock_task',
+          `SELECT task_id, board_id, column_id, status, parent_task_id,
+                  work_item_type_id, estimate_points, version
+             FROM ws_tasks
+            WHERE task_id = $1 AND project_id = $2
+            FOR UPDATE`,
+          [taskId, validProjectId]
+        );
+        const freshTask = freshTaskRes.rows[0];
+        if (!freshTask) {
+          throw new WorkspacesPgError(404, 'TASK_NOT_FOUND', 'Tarea no encontrada.');
+        }
+
+        if (
+          move.expectedVersion !== undefined &&
+          Number(move.expectedVersion) !== Number(freshTask.version ?? 1)
+        ) {
+          throw new WorkspacesPgError(
+            409,
+            'VERSION_CONFLICT',
+            'La tarjeta cambió mientras la movías. Actualiza el tablero.'
+          );
+        }
+
+        let targetColumn: RawKanbanColumnRow | null = null;
+        if (move.targetColumnId && String(move.targetColumnId).trim() !== '') {
+          const colId = assertUuid(String(move.targetColumnId), 'targetColumnId');
+          targetColumn = colById.get(colId) ?? null;
+          if (!targetColumn) {
+            throw new WorkspacesPgError(
+              422,
+              'INVALID_COLUMN',
+              'La columna destino no pertenece a este proyecto.'
+            );
+          }
+        } else if (move.targetStatus) {
+          if (!VALID_TASK_STATUSES.has(move.targetStatus)) {
+            throw new WorkspacesPgError(
+              422,
+              'INVALID_TASK_STATUS',
+              'Estado destino inválido.'
+            );
+          }
+          const boardId: string | null = freshTask.board_id ?? touchedBoardId;
+          targetColumn =
+            colsRes.rows.find(
+              (c) => (!boardId || c.board_id === boardId) && c.mapped_status === move.targetStatus
+            ) ??
+            colsRes.rows.find((c) => c.mapped_status === move.targetStatus) ??
+            null;
+        } else {
+          throw new WorkspacesPgError(
+            422,
+            'TARGET_COLUMN_REQUIRED',
+            'Indica la columna o estado destino para mover la tarjeta.'
+          );
+        }
+
+        if (!targetColumn) {
+          throw new WorkspacesPgError(
+            422,
+            'COLUMN_NOT_FOUND',
+            'No se encontró columna destino en el tablero.'
+          );
+        }
+        touchedBoardId = targetColumn.board_id;
+
+        const sourceColumnId = freshTask.column_id;
+        const isSameColumn = sourceColumnId === targetColumn.column_id;
+
+        const destTasksRes = await runWorkspacesQuery<{
+          task_id: string;
+          sort_order: number;
+        }>(
+          client,
+          'kanban.move_batch.dest_tasks',
+          `SELECT task_id, sort_order
+             FROM ws_tasks
+            WHERE column_id = $1
+              AND task_id <> $2
+              AND archived_at IS NULL
+              AND parent_task_id IS NOT DISTINCT FROM $3
+            ORDER BY sort_order ASC, created_at ASC, task_id ASC`,
+          [targetColumn.column_id, freshTask.task_id, freshTask.parent_task_id]
+        );
+
+        let itemWipWarning: MoveKanbanTaskResultDto['wipWarning'] = null;
+        if (!freshTask.parent_task_id && targetColumn.wip_limit !== null) {
+          const wip = evaluateWipTransition({
+            currentCountInTarget: isSameColumn
+              ? destTasksRes.rows.length + 1
+              : destTasksRes.rows.length,
+            wipLimit: targetColumn.wip_limit,
+            wipMode: targetColumn.wip_mode,
+            isSameColumn,
+          });
+          if (wip.blocked) {
+            throw new WorkspacesPgError(
+              422,
+              'WIP_LIMIT_EXCEEDED',
+              `La columna "${targetColumn.name}" superó su límite WIP estricto (${targetColumn.wip_limit}).`
+            );
+          }
+          if (wip.exceeded) {
+            itemWipWarning = {
+              columnId: targetColumn.column_id,
+              columnName: targetColumn.name,
+              count: wip.nextCount,
+              wipLimit: targetColumn.wip_limit,
+            };
+          }
+        }
+
+        if (!isSameColumn) {
+          await assertWorkflowTransitionAllowedTx(client, {
+            projectId: validProjectId,
+            taskId: freshTask.task_id,
+            workItemTypeId: freshTask.work_item_type_id,
+            fromColumnId: sourceColumnId,
+            toColumnId: targetColumn.column_id,
+            actorRole: access.membership.project_role,
+            hasEstimate:
+              freshTask.estimate_points !== null &&
+              freshTask.estimate_points !== undefined,
+          });
+        }
+
+        const destTasks = destTasksRes.rows;
+        let prevSort: number | null = null;
+        let nextSort: number | null = null;
+        let targetPos = destTasks.length;
+
+        const hasPrev = Boolean(move.prevTaskId && String(move.prevTaskId).trim() !== '');
+        const hasNext = Boolean(move.nextTaskId && String(move.nextTaskId).trim() !== '');
+
+        if (hasPrev || hasNext) {
+          const prevIdx = hasPrev
+            ? destTasks.findIndex((r) => r.task_id === move.prevTaskId)
+            : -1;
+          const nextIdx = hasNext
+            ? destTasks.findIndex((r) => r.task_id === move.nextTaskId)
+            : -1;
+          if (prevIdx >= 0 && nextIdx >= 0) {
+            prevSort = Number(destTasks[prevIdx].sort_order);
+            nextSort = Number(destTasks[nextIdx].sort_order);
+            targetPos = nextIdx;
+          } else if (prevIdx >= 0) {
+            prevSort = Number(destTasks[prevIdx].sort_order);
+            nextSort =
+              prevIdx + 1 < destTasks.length
+                ? Number(destTasks[prevIdx + 1].sort_order)
+                : null;
+            targetPos = prevIdx + 1;
+          } else if (nextIdx >= 0) {
+            prevSort =
+              nextIdx - 1 >= 0 ? Number(destTasks[nextIdx - 1].sort_order) : null;
+            nextSort = Number(destTasks[nextIdx].sort_order);
+            targetPos = nextIdx;
+          } else {
+            prevSort =
+              destTasks.length > 0
+                ? Number(destTasks[destTasks.length - 1].sort_order)
+                : null;
+            targetPos = destTasks.length;
+          }
+        } else if (
+          move.targetPosition !== undefined &&
+          Number.isFinite(Number(move.targetPosition))
+        ) {
+          targetPos = Math.min(
+            Math.max(0, Math.trunc(Number(move.targetPosition))),
+            destTasks.length
+          );
+          prevSort =
+            targetPos > 0 ? Number(destTasks[targetPos - 1].sort_order) : null;
+          nextSort =
+            targetPos < destTasks.length
+              ? Number(destTasks[targetPos].sort_order)
+              : null;
+        } else {
+          prevSort =
+            destTasks.length > 0
+              ? Number(destTasks[destTasks.length - 1].sort_order)
+              : null;
+          targetPos = destTasks.length;
+        }
+
+        const { sortOrder, needsRebalance } = computeMidpointSortOrder(
+          prevSort,
+          nextSort
+        );
+
+        const updRes = await runWorkspacesQuery<{
+          version: number;
+          updated_at: Date | string;
+        }>(
+          client,
+          'kanban.move_batch.update_task',
+          `UPDATE ws_tasks
+              SET board_id = $2,
+                  column_id = $3,
+                  status = $4,
+                  position = $5,
+                  sort_order = $6,
+                  version = version + 1,
+                  updated_at = NOW()
+            WHERE task_id = $1
+            RETURNING version, updated_at`,
+          [
+            freshTask.task_id,
+            targetColumn.board_id,
+            targetColumn.column_id,
+            targetColumn.mapped_status,
+            targetPos,
+            sortOrder,
+          ]
+        );
+        const updRow = updRes.rows[0];
+
+        if (needsRebalance) {
+          await runWorkspacesQuery(
+            client,
+            'kanban.move_batch.rebalance_column_cte',
+            `WITH ranked AS (
+               SELECT task_id,
+                      ROW_NUMBER() OVER (
+                        ORDER BY sort_order ASC, created_at ASC, task_id ASC
+                      ) AS rn
+                 FROM ws_tasks
+                WHERE column_id = $1
+                  AND archived_at IS NULL
+                  AND parent_task_id IS NOT DISTINCT FROM $2
+             )
+             UPDATE ws_tasks t
+                SET sort_order = ranked.rn * 65535.0,
+                    position = (ranked.rn - 1)::int
+               FROM ranked
+              WHERE t.task_id = ranked.task_id`,
+            [targetColumn.column_id, freshTask.parent_task_id]
+          );
+        }
+
+        await recordTaskActivityTx(client, {
+          projectId: validProjectId,
+          taskId: freshTask.task_id,
+          actorAccountId: params.sittoAccountId,
+          fieldName: isSameColumn ? 'sortOrder' : 'columnId',
+          verb: 'MOVED',
+          oldValue: freshTask.status,
+          newValue: targetColumn.mapped_status,
+          metadata: {
+            fromColumnId: sourceColumnId,
+            toColumnId: targetColumn.column_id,
+            sortOrder,
+            rebalanced: needsRebalance,
+            batch: true,
+          },
+        });
+
+        results.push({
+          taskId: freshTask.task_id,
+          boardId: targetColumn.board_id,
+          columnId: targetColumn.column_id,
+          status: targetColumn.mapped_status,
+          position: targetPos,
+          sortOrder,
+          version: Number(updRow?.version ?? freshTask.version + 1),
+          updatedAt: updRow?.updated_at
+            ? toIso(updRow.updated_at)
+            : new Date().toISOString(),
+          wipWarning: itemWipWarning,
+        });
+      }
+
+      if (touchedBoardId) {
+        const countsRes = await runWorkspacesQuery<{ column_id: string; cnt: number }>(
+          client,
+          'kanban.move_batch.column_counts',
+          `SELECT column_id, COUNT(*)::int AS cnt
+             FROM ws_tasks
+            WHERE board_id = $1
+              AND parent_task_id IS NULL
+              AND archived_at IS NULL
+              AND column_id IS NOT NULL
+            GROUP BY column_id`,
+          [touchedBoardId]
+        );
+        for (const row of countsRes.rows) {
+          columnCounts[row.column_id] = Number(row.cnt ?? 0);
+        }
+      }
+
+      await runWorkspacesQuery(
+        client,
+        'kanban.move_batch.touch_project',
+        `UPDATE ws_projects SET updated_at = NOW() WHERE project_id = $1`,
+        [validProjectId]
+      );
+    }
+  );
+
+  return { results, columnCounts };
 }

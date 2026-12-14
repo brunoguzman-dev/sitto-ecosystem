@@ -349,13 +349,14 @@ export async function assertWorkflowTransitionAllowedTx(
   client: PoolClient,
   params: {
     projectId: string;
+    taskId?: string;
     workItemTypeId: string | null | undefined;
     fromColumnId: string | null | undefined;
     toColumnId: string | null | undefined;
     actorRole: ProjectRole;
-    hasAssignee: boolean;
+    hasAssignee?: boolean;
     hasEstimate: boolean;
-    commentCount: number;
+    commentCount?: number;
   }
 ): Promise<void> {
   if (!params.fromColumnId || !params.toColumnId || params.fromColumnId === params.toColumnId) {
@@ -436,15 +437,49 @@ export async function assertWorkflowTransitionAllowedTx(
     requireComment: Boolean(r.require_comment),
   }));
 
+  const matchingRule = rules.find(
+    (r) => r.fromColumnId === params.fromColumnId && r.toColumnId === params.toColumnId
+  );
+
+  let hasAssignee = params.hasAssignee;
+  if (hasAssignee === undefined) {
+    if (matchingRule?.requireAssignee && params.taskId) {
+      const assRes = await runWorkspacesQuery<{ cnt: number }>(
+        client,
+        'workflows.guard.ass_cnt',
+        `SELECT COUNT(*)::int AS cnt FROM ws_task_assignees WHERE task_id = $1`,
+        [params.taskId]
+      );
+      hasAssignee = Number(assRes.rows[0]?.cnt ?? 0) > 0;
+    } else {
+      hasAssignee = true;
+    }
+  }
+
+  let commentCount = params.commentCount;
+  if (commentCount === undefined) {
+    if (matchingRule?.requireComment && params.taskId) {
+      const comRes = await runWorkspacesQuery<{ cnt: number }>(
+        client,
+        'workflows.guard.com_cnt',
+        `SELECT COUNT(*)::int AS cnt FROM ws_task_comments WHERE task_id = $1`,
+        [params.taskId]
+      );
+      commentCount = Number(comRes.rows[0]?.cnt ?? 0);
+    } else {
+      commentCount = 1;
+    }
+  }
+
   const check = evaluateWorkflowTransition({
     enforceTransitions: true,
     fromColumnId: params.fromColumnId,
     toColumnId: params.toColumnId,
     actorRole: params.actorRole,
     transitions: rules,
-    hasAssignee: params.hasAssignee,
+    hasAssignee,
     hasEstimate: params.hasEstimate,
-    commentCount: params.commentCount,
+    commentCount,
     fromColumnName: colNameMap.get(params.fromColumnId),
     toColumnName: colNameMap.get(params.toColumnId),
   });
