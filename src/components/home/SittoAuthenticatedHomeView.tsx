@@ -34,13 +34,6 @@ import {
 import type { ProjectInviteDto } from '@/modules/workspaces/workspaces-project-invites-pg.service';
 import type { MyWorkSnapshotDto } from '@/modules/workspaces/workspaces-projects-pg.service';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
-import type { RolOperativo } from '@/types/sitto-ops';
-
-const ROLE_LABELS: Record<RolOperativo, string> = {
-  ADMIN_CORP: 'Administrador',
-  LIDER_EQUIPO: 'Líder de equipo',
-  COLABORADOR: 'Colaborador',
-};
 
 export function SittoAuthenticatedHomeView({
   onViewPublicLanding,
@@ -180,7 +173,6 @@ export function SittoAuthenticatedHomeView({
 
   const fullName = sesionAuthActiva?.nombre ?? 'Usuario Sitto';
   const firstName = fullName.trim().split(/\s+/)[0] || fullName;
-  const roleLabel = sesionAuthActiva ? ROLE_LABELS[sesionAuthActiva.rol] : 'Miembro';
   const totalInvites = orgInvites.length + projectInvites.length;
 
   return (
@@ -260,9 +252,6 @@ export function SittoAuthenticatedHomeView({
                     @{sesionAuthActiva.username}
                   </span>
                 )}
-                <span className="px-2 py-0.5 rounded-full border border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[11px] font-semibold text-[var(--studio-muted)]">
-                  {roleLabel}
-                </span>
               </p>
               <p className="text-[13px] text-[var(--studio-muted)] max-w-2xl">
                 Accede en 1 clic a tus proyectos activos, canjea invitaciones recibidas o personaliza tu perfil Sitto ID.
@@ -429,11 +418,6 @@ export function SittoAuthenticatedHomeView({
               <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
                 Tus proyectos recientes
               </h2>
-              {myWork && (
-                <span className="text-[11.5px] font-mono tabular-nums text-[var(--studio-muted)]">
-                  {myWork.totals.assignedOpenCount} abiertas · {myWork.totals.dueTodayCount} para hoy
-                </span>
-              )}
             </div>
 
             {loadingSnapshot && !myWork ? (

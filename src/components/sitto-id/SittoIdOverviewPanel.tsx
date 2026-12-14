@@ -3,7 +3,6 @@
 import React from 'react';
 import Link from 'next/link';
 import {
-  Activity,
   ArrowUpRight,
   Building2,
   CheckCircle2,
@@ -19,11 +18,6 @@ import {
 import { SittoProfileGlassBanner } from '@/components/common/SittoProfileGlassBanner';
 import { calcularInicialesNombre } from '@/lib/ops-logic';
 import { isSittoErpEnabled } from '@/lib/sitto-public-flags';
-import {
-  formatIsoDateTime,
-  SittoIdKycBadge,
-  SittoIdStatusBadge,
-} from './SittoIdUiHelpers';
 
 export type SittoIdSectionKey =
   | 'OVERVIEW'
@@ -79,13 +73,9 @@ export function SittoIdOverviewPanel({
               )}
             </div>
             <div className="space-y-1 min-w-0 pt-10 sm:pt-11">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-[22px] sm:text-[26px] font-bold tracking-[-0.03em] text-[var(--studio-ink)] leading-tight">
-                  {account.fullName}
-                </h1>
-                <SittoIdStatusBadge status={account.status} />
-                <SittoIdKycBadge status={account.kycStatus} />
-              </div>
+              <h1 className="text-[22px] sm:text-[26px] font-bold tracking-[-0.03em] text-[var(--studio-ink)] leading-tight">
+                {account.fullName}
+              </h1>
               <p className="text-[13px] text-[var(--studio-body)] flex flex-wrap items-center gap-2">
                 <span className="font-mono text-[#495F08] dark:text-[#B4D927] font-semibold">
                   @{account.handle}
@@ -212,10 +202,10 @@ export function SittoIdOverviewPanel({
           </div>
         </div>
 
-        {/* Checklist de Postura de Identidad + Actividad reciente */}
+        {/* Checklist de Postura de Identidad */}
         <div className="lg:col-span-5 rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-4">
           <h2 className="text-[16px] font-bold tracking-[-0.02em] text-[var(--studio-ink)]">
-            Postura y actividad reciente
+            Postura de identidad
           </h2>
 
           <div className="space-y-2 text-[12.5px]">
@@ -260,28 +250,6 @@ export function SittoIdOverviewPanel({
                 {overview.kyc.status}
               </span>
             </button>
-          </div>
-
-          <div className="pt-2 border-t border-[var(--studio-border)] space-y-2">
-            <p className="text-[12px] font-semibold text-[var(--studio-muted)] flex items-center gap-1.5">
-              <Activity className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Últimos eventos de seguridad</span>
-            </p>
-            <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-              {overview.recentSecurityEvents.slice(0, 6).map((ev) => (
-                <div
-                  key={ev.eventId}
-                  className="px-2.5 py-1.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] flex items-center justify-between gap-2 text-[11.5px]"
-                >
-                  <span className="font-mono font-semibold text-[var(--studio-ink)] truncate">
-                    {ev.eventType}
-                  </span>
-                  <span className="text-[var(--studio-muted)] tabular-nums shrink-0">
-                    {formatIsoDateTime(ev.createdAt)}
-                  </span>
-                </div>
-              ))}
-            </div>
           </div>
         </div>
       </section>

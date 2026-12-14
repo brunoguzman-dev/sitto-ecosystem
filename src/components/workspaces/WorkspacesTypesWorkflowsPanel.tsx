@@ -567,10 +567,18 @@ export function WorkspacesTypesWorkflowsPanel({
                       style={{ backgroundColor: tp.color }}
                     />
                     <div className="min-w-0">
-                      <p className="text-[13px] font-semibold text-[var(--studio-ink)] truncate">
+                      <p
+                        className={`text-[13px] font-semibold truncate ${
+                          selected ? 'text-inherit' : 'text-[var(--studio-ink)]'
+                        }`}
+                      >
                         {tp.name}
                       </p>
-                      <p className="text-[11px] font-mono text-[var(--studio-muted)] tabular-nums">
+                      <p
+                        className={`text-[11px] font-mono tabular-nums ${
+                          selected ? 'opacity-75 text-inherit' : 'text-[var(--studio-muted)]'
+                        }`}
+                      >
                         {tp.typeKey} · {tp.properties.length} props
                       </p>
                     </div>
@@ -686,7 +694,7 @@ export function WorkspacesTypesWorkflowsPanel({
                     <p className="text-[12px] font-semibold text-[var(--studio-ink)]">
                       Agregar propiedad a {activeType.name}
                     </p>
-                    <div className="grid sm:grid-cols-3 gap-2">
+                    <div className="grid sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_auto] gap-2">
                       <input
                         type="text"
                         required
@@ -902,7 +910,7 @@ export function WorkspacesTypesWorkflowsPanel({
                     <p className="text-[12px] font-semibold text-[var(--studio-ink)]">
                       Agregar o actualizar transición permitida
                     </p>
-                    <div className="grid sm:grid-cols-3 gap-2">
+                    <div className="grid sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_auto] gap-2">
                       <select
                         aria-label="Estado origen"
                         value={fromColId}

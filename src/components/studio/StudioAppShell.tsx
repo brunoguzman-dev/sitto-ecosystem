@@ -84,6 +84,7 @@ interface StudioAppShellProps {
   sidebarPrimaryAction?: StudioSidebarPrimaryAction;
   sidebarFooterCard?: React.ReactNode;
   mobilePrimaryItems?: StudioMobileNavItem[];
+  hideMobileMore?: boolean;
   hideSiblingLink?: boolean;
   enableUserMenuTabs?: boolean;
   onOpenSearch?: () => void;
@@ -139,17 +140,19 @@ export function StudioAppShell({
   sidebarPrimaryAction,
   sidebarFooterCard,
   mobilePrimaryItems,
+  hideMobileMore = false,
   hideSiblingLink: _hideSiblingLink = false,
   enableUserMenuTabs = false,
   onOpenSearch,
   disableCommandPalette = false,
   onOpenAuth,
-  onOpenProfile,
+  onOpenProfile: _onOpenProfile,
   closeMobileDrawerNonce = 0,
   children,
 }: StudioAppShellProps) {
   const shortcutLabel = useCommandShortcutLabel();
   void _hideSiblingLink;
+  void _onOpenProfile;
   const {
     sesionAuthActiva,
     temaVisual,
@@ -776,30 +779,56 @@ export function StudioAppShell({
           ref={!isMobileDrawer ? profileMenuRef : undefined}
           className="relative px-3 py-2.5 border-t border-[var(--studio-border)] flex items-center justify-between gap-2"
         >
-          <button
-            type="button"
-            onClick={() => setProfileMenuOpen((v) => !v)}
-            aria-expanded={profileMenuOpen}
-            aria-label="Perfil y cuenta"
-            title={`${userName} · ${userRole}`}
-            className="flex items-center gap-2 min-w-0 flex-1 text-left rounded-[8px] px-1.5 py-1 hover:bg-[var(--studio-elevated)] cursor-pointer transition-colors"
-          >
-            <SittoUserAvatar
-              name={userName}
-              avatarUrl={userAvatarUrl}
-              size="md"
-              showOnlineDot
-              onlineActive={Boolean(sesionAuthActiva)}
-            />
-            <span className="min-w-0 flex-1">
-              <span className="block text-[12px] font-semibold text-[var(--studio-ink)] truncate leading-tight">
-                {userName}
+          {isMobileDrawer ? (
+            <Link
+              href="/id"
+              onClick={() => setDrawerOpen(false)}
+              aria-label="Ir a Centro Sitto ID"
+              title="Centro Sitto ID"
+              className="flex items-center gap-2 min-w-0 flex-1 text-left rounded-[8px] px-1.5 py-1 hover:bg-[var(--studio-elevated)] cursor-pointer transition-colors"
+            >
+              <SittoUserAvatar
+                name={userName}
+                avatarUrl={userAvatarUrl}
+                size="md"
+                showOnlineDot
+                onlineActive={Boolean(sesionAuthActiva)}
+              />
+              <span className="min-w-0 flex-1">
+                <span className="block text-[12px] font-semibold text-[var(--studio-ink)] truncate leading-tight">
+                  {userName}
+                </span>
+                <span className="block text-[10.5px] text-[var(--studio-muted)] truncate leading-tight">
+                  {userHandle}
+                </span>
               </span>
-              <span className="block text-[10.5px] text-[var(--studio-muted)] truncate leading-tight">
-                {userHandle}
+            </Link>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setProfileMenuOpen((v) => !v)}
+              aria-expanded={profileMenuOpen}
+              aria-label="Perfil y cuenta"
+              title={`${userName} · ${userRole}`}
+              className="flex items-center gap-2 min-w-0 flex-1 text-left rounded-[8px] px-1.5 py-1 hover:bg-[var(--studio-elevated)] cursor-pointer transition-colors"
+            >
+              <SittoUserAvatar
+                name={userName}
+                avatarUrl={userAvatarUrl}
+                size="md"
+                showOnlineDot
+                onlineActive={Boolean(sesionAuthActiva)}
+              />
+              <span className="min-w-0 flex-1">
+                <span className="block text-[12px] font-semibold text-[var(--studio-ink)] truncate leading-tight">
+                  {userName}
+                </span>
+                <span className="block text-[10.5px] text-[var(--studio-muted)] truncate leading-tight">
+                  {userHandle}
+                </span>
               </span>
-            </span>
-          </button>
+            </button>
+          )}
 
           <button
             type="button"
@@ -882,19 +911,6 @@ export function StudioAppShell({
           </Link>
         )}
 
-        {onOpenProfile && sesionAuthActiva && (
-          <button
-            type="button"
-            onClick={() => {
-              setProfileMenuOpen(false);
-              onOpenProfile();
-            }}
-            className="w-full text-left px-2.5 py-1.5 rounded-[8px] text-[12px] font-semibold text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] cursor-pointer"
-          >
-            Mi Perfil Sitto ID
-          </button>
-        )}
-
         {onOpenAuth ? (
           <button
             type="button"
@@ -939,7 +955,7 @@ export function StudioAppShell({
 
   const defaultMobileItems: StudioMobileNavItem[] =
     mobilePrimaryItems && mobilePrimaryItems.length > 0
-      ? mobilePrimaryItems.slice(0, 4)
+      ? mobilePrimaryItems.slice(0, hideMobileMore ? 5 : 4)
       : [
           {
             id: 'mob-home',
@@ -1246,17 +1262,17 @@ export function StudioAppShell({
       {/* Barra Móvil Inferior Segura */}
       <nav
         aria-label="Navegación inferior móvil"
-        className={`lg:hidden fixed bottom-0 left-0 right-0 z-40 studio-rail border-t px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] grid gap-1 ${
-          defaultMobileItems.length >= 4
+        className={`lg:hidden fixed bottom-0 left-0 right-0 z-40 studio-rail border-t px-1.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] grid gap-1 ${
+          (hideMobileMore ? defaultMobileItems.length : defaultMobileItems.length + 1) >= 5
             ? 'grid-cols-5'
-            : defaultMobileItems.length === 3
+            : (hideMobileMore ? defaultMobileItems.length : defaultMobileItems.length + 1) === 4
               ? 'grid-cols-4'
-              : defaultMobileItems.length === 2
+              : (hideMobileMore ? defaultMobileItems.length : defaultMobileItems.length + 1) === 3
                 ? 'grid-cols-3'
                 : 'grid-cols-2'
         }`}
       >
-        {defaultMobileItems.slice(0, 4).map((item) => {
+        {defaultMobileItems.slice(0, hideMobileMore ? 5 : 4).map((item) => {
           const itemCls = `min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[9px] text-[10.5px] font-semibold transition-all active:scale-[0.97] cursor-pointer ${
             item.active
               ? 'text-[#495F08] dark:text-[#CBE766] font-bold bg-[var(--studio-elevated)]'
@@ -1265,7 +1281,7 @@ export function StudioAppShell({
           return item.href ? (
             <Link key={item.id} href={item.href} className={itemCls}>
               {item.icon}
-              <span className="truncate max-w-[60px]">{item.label}</span>
+              <span className="truncate max-w-[64px]">{item.label}</span>
             </Link>
           ) : (
             <button
@@ -1275,21 +1291,23 @@ export function StudioAppShell({
               className={itemCls}
             >
               {item.icon}
-              <span className="truncate max-w-[60px]">{item.label}</span>
+              <span className="truncate max-w-[64px]">{item.label}</span>
             </button>
           );
         })}
 
-        <button
-          type="button"
-          onClick={() => setMobileMoreOpen((v) => !v)}
-          aria-label="Mostrar más opciones"
-          aria-expanded={mobileMoreOpen}
-          className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[9px] text-[10.5px] font-semibold text-[var(--studio-muted)] transition-all active:scale-[0.97] cursor-pointer"
-        >
-          <MoreHorizontal className="w-4 h-4" />
-          <span>Más</span>
-        </button>
+        {!hideMobileMore && (
+          <button
+            type="button"
+            onClick={() => setMobileMoreOpen((v) => !v)}
+            aria-label="Mostrar más opciones"
+            aria-expanded={mobileMoreOpen}
+            className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[9px] text-[10.5px] font-semibold text-[var(--studio-muted)] transition-all active:scale-[0.97] cursor-pointer"
+          >
+            <MoreHorizontal className="w-4 h-4" />
+            <span>Más</span>
+          </button>
+        )}
       </nav>
 
       {!disableCommandPalette && <CommandPaletteSitto />}

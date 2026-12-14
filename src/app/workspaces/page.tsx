@@ -17,6 +17,7 @@ import {
   Settings2,
   Table2,
   Target,
+  UserCircle2,
   Users,
   Wallet,
   X,
@@ -202,7 +203,7 @@ const TITULOS_WORKSPACES: Record<SeccionWorkspaces, string> = {
   CUENTA: 'Configuración del Workspace',
   ESPACIOS: 'Espacios y Mapa',
   WALLET: 'Sitto Wallet y Créditos',
-  PERFIL: 'Mi Perfil Sitto ID',
+  PERFIL: 'Centro Sitto ID',
 };
 
 type SubTabEspacios = 'EXPLORAR' | 'MIS_RESERVAS';
@@ -916,61 +917,43 @@ export default function SittoWorkspacesPage() {
     openProjectAtView,
   ]);
 
-  const mobilePrimaryItems: StudioMobileNavItem[] =
-    spacesEnabled || walletEnabled
-      ? [
-          {
-            id: 'ws-mob-panel',
-            label: 'Panel',
-            active: seccion === 'PANEL',
-            onClick: () => seleccionarSeccion('PANEL'),
-            icon: <LayoutDashboard className="w-4 h-4" />,
-          },
-          {
-            id: 'ws-mob-proyectos',
-            label: 'Proyectos',
-            active: seccion === 'PROYECTOS',
-            onClick: () => seleccionarSeccion('PROYECTOS'),
-            icon: <FolderKanban className="w-4 h-4" />,
-          },
-          {
-            id: 'ws-mob-espacios',
-            label: 'Espacios',
-            active: seccion === 'ESPACIOS',
-            onClick: () => seleccionarSeccion('ESPACIOS'),
-            icon: <Compass className="w-4 h-4" />,
-          },
-          {
-            id: 'ws-mob-wallet',
-            label: 'Wallet',
-            active: seccion === 'WALLET',
-            onClick: () => seleccionarSeccion('WALLET'),
-            icon: <Wallet className="w-4 h-4" />,
-          },
-        ]
-      : [
-          {
-            id: 'ws-mob-panel',
-            label: 'Panel',
-            active: seccion === 'PANEL',
-            onClick: () => seleccionarSeccion('PANEL'),
-            icon: <LayoutDashboard className="w-4 h-4" />,
-          },
-          {
-            id: 'ws-mob-proyectos',
-            label: 'Proyectos',
-            active: seccion === 'PROYECTOS',
-            onClick: () => seleccionarSeccion('PROYECTOS'),
-            icon: <FolderKanban className="w-4 h-4" />,
-          },
-          {
-            id: 'ws-mob-equipo',
-            label: 'Equipos',
-            active: seccion === 'EQUIPO',
-            onClick: () => seleccionarSeccion('EQUIPOS'),
-            icon: <Users className="w-4 h-4" />,
-          },
-        ];
+  const mobilePrimaryItems: StudioMobileNavItem[] = [
+    {
+      id: 'ws-mob-panel',
+      label: 'Panel',
+      active: seccion === 'PANEL',
+      onClick: () => seleccionarSeccion('PANEL'),
+      icon: <LayoutDashboard className="w-4 h-4" />,
+    },
+    {
+      id: 'ws-mob-equipo',
+      label: 'Equipo',
+      active: seccion === 'EQUIPO',
+      onClick: () => seleccionarSeccion('EQUIPOS'),
+      icon: <Users className="w-4 h-4" />,
+    },
+    {
+      id: 'ws-mob-proyectos',
+      label: 'Proyectos',
+      active: seccion === 'PROYECTOS',
+      onClick: () => seleccionarSeccion('PROYECTOS'),
+      icon: <FolderKanban className="w-4 h-4" />,
+    },
+    {
+      id: 'ws-mob-dashboard',
+      label: 'Dashboard',
+      active: seccion === 'DASHBOARDS',
+      onClick: () => seleccionarSeccion('DASHBOARDS'),
+      icon: <BarChart3 className="w-4 h-4" />,
+    },
+    {
+      id: 'ws-mob-perfil',
+      label: 'Perfil',
+      href: '/id',
+      active: false,
+      icon: <UserCircle2 className="w-4 h-4" />,
+    },
+  ];
 
   return (
     <StudioAppShell
@@ -978,6 +961,7 @@ export default function SittoWorkspacesPage() {
       breadcrumbCurrent={TITULOS_WORKSPACES[seccion]}
       navGroups={navGroups}
       mobilePrimaryItems={mobilePrimaryItems}
+      hideMobileMore
       hideSiblingLink={esColaborador}
       closeMobileDrawerNonce={closeMobileDrawerNonce}
       onOpenAuth={() => abrirAcceso('LOGIN')}
