@@ -1196,7 +1196,7 @@ export function StudioAppShell({
           </div>
         </header>
 
-        <main className="flex-1 min-w-0 w-full max-w-[1440px] mx-auto px-3.5 sm:px-5 lg:px-7 pt-4 pb-[calc(6.5rem+env(safe-area-inset-bottom,0px))] lg:pb-10">
+        <main className="flex-1 min-w-0 w-full max-w-[1440px] mx-auto px-3.5 sm:px-5 lg:px-7 pt-4 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] lg:pb-10">
           {children}
         </main>
       </div>
@@ -1246,10 +1246,18 @@ export function StudioAppShell({
       {/* Barra Móvil Inferior Segura */}
       <nav
         aria-label="Navegación inferior móvil"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 studio-rail border-t px-2 pt-1.5 pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))] grid grid-cols-5 gap-1"
+        className={`lg:hidden fixed bottom-0 left-0 right-0 z-40 studio-rail border-t px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] grid gap-1 ${
+          defaultMobileItems.length >= 4
+            ? 'grid-cols-5'
+            : defaultMobileItems.length === 3
+              ? 'grid-cols-4'
+              : defaultMobileItems.length === 2
+                ? 'grid-cols-3'
+                : 'grid-cols-2'
+        }`}
       >
-        {defaultMobileItems.map((item) => {
-          const itemCls = `min-h-[40px] flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[9px] text-[10.5px] font-semibold transition-all active:scale-[0.97] cursor-pointer ${
+        {defaultMobileItems.slice(0, 4).map((item) => {
+          const itemCls = `min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[9px] text-[10.5px] font-semibold transition-all active:scale-[0.97] cursor-pointer ${
             item.active
               ? 'text-[#495F08] dark:text-[#CBE766] font-bold bg-[var(--studio-elevated)]'
               : 'text-[var(--studio-muted)]'
@@ -1277,7 +1285,7 @@ export function StudioAppShell({
           onClick={() => setMobileMoreOpen((v) => !v)}
           aria-label="Mostrar más opciones"
           aria-expanded={mobileMoreOpen}
-          className="min-h-[40px] flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[9px] text-[10.5px] font-semibold text-[var(--studio-muted)] transition-all active:scale-[0.97] cursor-pointer"
+          className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[9px] text-[10.5px] font-semibold text-[var(--studio-muted)] transition-all active:scale-[0.97] cursor-pointer"
         >
           <MoreHorizontal className="w-4 h-4" />
           <span>Más</span>

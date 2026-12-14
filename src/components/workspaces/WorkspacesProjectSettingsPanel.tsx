@@ -18,6 +18,7 @@ import {
   Workflow,
   XCircle,
 } from 'lucide-react';
+import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import { WorkspacesTypesWorkflowsPanel } from './WorkspacesTypesWorkflowsPanel';
 import { workspacesFetch } from '@/lib/sitto-workspaces-client';
 import type {
@@ -234,6 +235,11 @@ export function WorkspacesProjectSettingsPanel({
         tipo: 'ok',
         texto: 'Ajustes generales del proyecto actualizados.',
       });
+      emitSittoToast({
+        nivel: 'success',
+        titulo: 'Proyecto actualizado',
+        mensaje: name.trim() || project.name,
+      });
       await onRefresh();
     } catch (err) {
       setMensaje({
@@ -268,6 +274,12 @@ export function WorkspacesProjectSettingsPanel({
           nextStatus === 'ARCHIVED'
             ? 'Proyecto archivado.'
             : 'Proyecto reactivado.',
+      });
+      emitSittoToast({
+        nivel: 'info',
+        titulo:
+          nextStatus === 'ARCHIVED' ? 'Proyecto archivado' : 'Proyecto reactivado',
+        mensaje: project.name,
       });
       await onRefresh();
     } catch (err) {
@@ -306,6 +318,7 @@ export function WorkspacesProjectSettingsPanel({
       setNewColName('');
       setNewColWip('');
       setMensaje({ tipo: 'ok', texto: 'Columna añadida al flujo.' });
+      emitSittoToast({ nivel: 'success', titulo: 'Columna creada' });
       await onRefresh();
     } catch (err) {
       setMensaje({
@@ -333,6 +346,11 @@ export function WorkspacesProjectSettingsPanel({
           body: JSON.stringify(patch),
         }
       );
+      emitSittoToast({
+        nivel: 'success',
+        titulo: 'Columna actualizada',
+        mensaje: col.name,
+      });
       await onRefresh();
     } catch (err) {
       setMensaje({
@@ -356,6 +374,7 @@ export function WorkspacesProjectSettingsPanel({
         `/api/v1/workspaces/projects/${project.projectId}/boards/${activeBoard.boardId}/columns/${colId}`,
         { method: 'DELETE' }
       );
+      emitSittoToast({ nivel: 'info', titulo: 'Columna eliminada' });
       await onRefresh();
     } catch (err) {
       setMensaje({
@@ -389,6 +408,7 @@ export function WorkspacesProjectSettingsPanel({
       setNewLabelName('');
       await loadLabels();
       setMensaje({ tipo: 'ok', texto: 'Etiqueta creada.' });
+      emitSittoToast({ nivel: 'success', titulo: 'Etiqueta creada' });
     } catch (err) {
       setMensaje({
         tipo: 'error',
@@ -410,6 +430,7 @@ export function WorkspacesProjectSettingsPanel({
         )}`,
         { method: 'DELETE' }
       );
+      emitSittoToast({ nivel: 'info', titulo: 'Etiqueta eliminada' });
       await loadLabels();
     } catch (err) {
       setMensaje({
@@ -442,6 +463,7 @@ export function WorkspacesProjectSettingsPanel({
       );
       setInviteIdent('');
       setMensaje({ tipo: 'ok', texto: 'Integrante agregado al proyecto.' });
+      emitSittoToast({ nivel: 'success', titulo: 'Miembro agregado al proyecto' });
       await onRefresh();
     } catch (err) {
       setMensaje({
@@ -474,6 +496,7 @@ export function WorkspacesProjectSettingsPanel({
       );
       setLinkTeamId('');
       setMensaje({ tipo: 'ok', texto: 'Equipo vinculado al proyecto.' });
+      emitSittoToast({ nivel: 'success', titulo: 'Equipo vinculado al proyecto' });
       await onRefresh();
     } catch (err) {
       setMensaje({
@@ -497,6 +520,7 @@ export function WorkspacesProjectSettingsPanel({
         )}`,
         { method: 'DELETE' }
       );
+      emitSittoToast({ nivel: 'info', titulo: 'Equipo desvinculado' });
       await onRefresh();
     } catch (err) {
       setMensaje({
@@ -538,6 +562,7 @@ export function WorkspacesProjectSettingsPanel({
         tipo: 'ok',
         texto: 'Invitación de proyecto generada (vigencia 7 días).',
       });
+      emitSittoToast({ nivel: 'success', titulo: 'Enlace de invitación creado' });
       await loadProjectInvites();
     } catch (err) {
       setMensaje({
@@ -564,6 +589,7 @@ export function WorkspacesProjectSettingsPanel({
         { method: 'DELETE' }
       );
       setMensaje({ tipo: 'ok', texto: 'Invitación revocada.' });
+      emitSittoToast({ nivel: 'info', titulo: 'Invitación revocada' });
       await loadProjectInvites();
     } catch (err) {
       setMensaje({

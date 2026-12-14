@@ -140,7 +140,7 @@ export function WorkspacesProjectsBoard({
           >
             {c.projects.map((p) => (
               <option key={p.projectId} value={p.projectId}>
-                [{p.code}] {p.name} ({p.progressPct}%)
+                [{p.code}] {p.name}
               </option>
             ))}
           </select>
@@ -153,10 +153,12 @@ export function WorkspacesProjectsBoard({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <SittoHelpBubble
-            title="Invitar y gestionar proyectos"
-            text="Usa Invitar para copiar un enlace válido por 7 días o enviar acceso directo por @usuario. Con Nuevo proyecto creas otro tablero independiente."
-          />
+          <span className="hidden sm:inline-flex">
+            <SittoHelpBubble
+              title="Invitar y gestionar proyectos"
+              text="Usa Invitar para copiar un enlace válido por 7 días o enviar acceso directo por @usuario. Con Nuevo proyecto creas otro tablero independiente."
+            />
+          </span>
           {c.activeProject && c.permissions.canManageMembersAndTeams && (
             <button
               type="button"

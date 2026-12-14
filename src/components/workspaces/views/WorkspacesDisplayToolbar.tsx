@@ -122,6 +122,9 @@ export function WorkspacesDisplayToolbar({
 }: WorkspacesDisplayToolbarProps) {
   const [displayOpen, setDisplayOpen] = useState(false);
   const [viewsOpen, setViewsOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const activeFilterCount =
+    (priorityFilter !== 'ALL' ? 1 : 0) + (dueFilter !== 'ALL' ? 1 : 0) + (assigneeFilter !== 'ALL' ? 1 : 0);
   const [newViewName, setNewViewName] = useState('');
   const [newViewVisibility, setNewViewVisibility] =
     useState<SavedViewVisibility>('PROJECT');
@@ -174,7 +177,7 @@ export function WorkspacesDisplayToolbar({
     <div className="space-y-3">
       {/* Fila superior: Layouts en carril único + Display + Vistas + Nueva Tarea */}
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
-        <div className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-0.5 [scrollbar-width:none]">
+        <div className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-0.5 pr-2 snap-x [scrollbar-width:none]">
           {LAYOUT_TABS.map((t) => {
             const active = activeView === t.id;
             return (
@@ -182,7 +185,7 @@ export function WorkspacesDisplayToolbar({
                 key={t.id}
                 type="button"
                 onClick={() => onSelectView(t.id)}
-                className={`shrink-0 whitespace-nowrap min-h-[38px] px-3 py-1.5 rounded-[10px] text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                className={`shrink-0 snap-start whitespace-nowrap min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-[10px] text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                   active
                     ? 'bg-[#6E8B14] text-white'
                     : 'studio-elevated border border-[var(--studio-border)] text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
@@ -195,7 +198,7 @@ export function WorkspacesDisplayToolbar({
           })}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 relative">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 relative">
           {(displayOpen || viewsOpen) && (
             <div
               aria-hidden="true"
@@ -239,10 +242,12 @@ export function WorkspacesDisplayToolbar({
                 <SlidersHorizontal className="w-3.5 h-3.5" />
                 Display
               </button>
-              <SittoHelpBubble
-                title="Display y Filtros"
-                text="Personaliza cómo se agrupan las tarjetas (por columna, prioridad o responsable) y elige qué datos visibles muestra cada tarjeta."
-              />
+              <span className="hidden sm:inline-flex">
+                <SittoHelpBubble
+                  title="Display y Filtros"
+                  text="Personaliza cómo se agrupan las tarjetas (por columna, prioridad o responsable) y elige qué datos visibles muestra cada tarjeta."
+                />
+              </span>
 
               {displayOpen && (
                 <div className="fixed inset-x-3 top-24 max-h-[75vh] overflow-y-auto sm:top-auto sm:inset-x-auto sm:max-h-none sm:overflow-visible sm:absolute sm:right-0 sm:mt-2 w-auto sm:w-72 z-50 studio-card rounded-[14px] border border-[var(--studio-border)] p-4 shadow-2xl space-y-3.5">
@@ -348,7 +353,7 @@ export function WorkspacesDisplayToolbar({
                 setViewsOpen((v) => !v);
                 setDisplayOpen(false);
               }}
-              className="min-h-[38px] px-3 rounded-[10px] studio-elevated border border-[var(--studio-border)] hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[38px] px-2.5 sm:px-3 rounded-[10px] studio-elevated border border-[var(--studio-border)] hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Bookmark className="w-3.5 h-3.5 text-[#6E8B14]" />
               <span>Vistas</span>
@@ -455,7 +460,7 @@ export function WorkspacesDisplayToolbar({
               type="button"
               onClick={onOpenBoardSettings}
               aria-label="Configurar columnas y WIP"
-              className="min-h-[38px] px-3 rounded-[10px] studio-elevated border border-[var(--studio-border)] hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[38px] px-2.5 sm:px-3 rounded-[10px] studio-elevated border border-[var(--studio-border)] hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Columns3 className="w-3.5 h-3.5 text-[#6E8B14]" />
               <span className="hidden sm:inline">Columnas WIP</span>
@@ -466,7 +471,7 @@ export function WorkspacesDisplayToolbar({
             <button
               type="button"
               onClick={onNewTask}
-              className="min-h-[38px] px-3.5 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              className="ml-auto sm:ml-0 min-h-[38px] px-3 sm:px-3.5 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />
               Nueva tarea
@@ -478,15 +483,31 @@ export function WorkspacesDisplayToolbar({
       {/* Fila de filtros rápidos responsiva */}
       {activeView !== 'AJUSTES' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2">
-          <div className="relative sm:col-span-2 lg:col-span-5">
-            <Search className="w-3.5 h-3.5 text-[var(--studio-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchText}
-              onChange={(e) => onChangeSearchText(e.target.value)}
-              placeholder="Filtrar por título, código o etiqueta..."
-              className="w-full min-h-[38px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] pl-8 pr-3 text-[12px] text-[var(--studio-ink)]"
-            />
+          <div className="flex items-center gap-2 sm:col-span-2 lg:col-span-5">
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-3.5 h-3.5 text-[var(--studio-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchText}
+                onChange={(e) => onChangeSearchText(e.target.value)}
+                placeholder="Buscar por título, código..."
+                className="w-full min-h-[38px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] pl-8 pr-3 text-[12px] text-[var(--studio-ink)]"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => setFiltersOpen((v) => !v)}
+              aria-expanded={filtersOpen}
+              aria-label="Mostrar filtros"
+              className={`sm:hidden min-h-[38px] px-3 rounded-[10px] border text-[12px] font-semibold inline-flex items-center gap-1.5 shrink-0 tabular-nums cursor-pointer ${
+                filtersOpen || activeFilterCount > 0
+                  ? 'border-[#6E8B14] bg-[#B4D927]/15 text-[var(--studio-ink)]'
+                  : 'border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[var(--studio-ink)]'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              Filtros{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
+            </button>
           </div>
 
           <select
@@ -495,7 +516,7 @@ export function WorkspacesDisplayToolbar({
             onChange={(e) =>
               onChangePriorityFilter(e.target.value as TaskPriority | 'ALL')
             }
-            className="w-full lg:col-span-2 min-h-[38px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[12px] text-[var(--studio-ink)]"
+            className={`w-full lg:col-span-2 min-h-[38px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[12px] text-[var(--studio-ink)] ${filtersOpen ? '' : 'hidden sm:block'}`}
           >
             <option value="ALL">Todas las prioridades</option>
             <option value="URGENT">Urgente</option>
@@ -508,7 +529,7 @@ export function WorkspacesDisplayToolbar({
             aria-label="Filtrar por vencimiento"
             value={dueFilter}
             onChange={(e) => onChangeDueFilter(e.target.value as DueFilter)}
-            className="w-full lg:col-span-2 min-h-[38px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[12px] text-[var(--studio-ink)]"
+            className={`w-full lg:col-span-2 min-h-[38px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[12px] text-[var(--studio-ink)] ${filtersOpen ? '' : 'hidden sm:block'}`}
           >
             <option value="ALL">Cualquier fecha</option>
             <option value="OVERDUE">Vencidas</option>
@@ -521,7 +542,7 @@ export function WorkspacesDisplayToolbar({
             aria-label="Filtrar por asignado"
             value={assigneeFilter}
             onChange={(e) => onChangeAssigneeFilter(e.target.value)}
-            className="w-full lg:col-span-3 min-h-[38px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[12px] text-[var(--studio-ink)]"
+            className={`w-full lg:col-span-3 min-h-[38px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[12px] text-[var(--studio-ink)] ${filtersOpen ? '' : 'hidden sm:block'}`}
           >
             <option value="ALL">Todo el equipo</option>
             <option value="UNASSIGNED">Sin asignar</option>
@@ -531,6 +552,20 @@ export function WorkspacesDisplayToolbar({
               </option>
             ))}
           </select>
+
+          {activeFilterCount > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                onChangePriorityFilter('ALL');
+                onChangeDueFilter('ALL');
+                onChangeAssigneeFilter('ALL');
+              }}
+              className={`sm:hidden justify-self-start text-[12px] font-semibold text-[#495F08] dark:text-[#CBE766] hover:underline py-1 cursor-pointer ${filtersOpen ? '' : 'hidden'}`}
+            >
+              Limpiar filtros ({activeFilterCount})
+            </button>
+          )}
         </div>
       )}
     </div>

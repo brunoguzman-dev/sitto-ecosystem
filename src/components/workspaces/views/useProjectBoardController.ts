@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import {
   WorkspacesClientError,
   workspacesFetch,
@@ -286,6 +287,11 @@ export function useProjectBoardController(params: {
         tipo: 'ok',
         texto: `Proyecto [${res.data.project.code}] creado correctamente.`,
       });
+      emitSittoToast({
+        nivel: 'success',
+        titulo: 'Proyecto creado',
+        mensaje: payload.name,
+      });
       await loadProjects();
     } catch (err) {
       setMensaje({
@@ -324,6 +330,11 @@ export function useProjectBoardController(params: {
         }
       );
       setShowCreateTask(false);
+      emitSittoToast({
+        nivel: 'success',
+        titulo: 'Tarea creada',
+        mensaje: payload.title,
+      });
       await refreshActiveProject();
     } catch (err) {
       setMensaje({
@@ -376,6 +387,12 @@ export function useProjectBoardController(params: {
           tipo: 'error',
           texto: `Alerta WIP: "${w.columnName}" superó el límite (${w.count}/${w.wipLimit}).`,
         });
+      } else {
+        emitSittoToast({
+          nivel: 'success',
+          titulo: 'Tarea movida',
+          mensaje: moveParams.task.title,
+        });
       }
       await loadProjectBundle(activeProject.projectId);
     } catch (err) {
@@ -399,6 +416,11 @@ export function useProjectBoardController(params: {
       await workspacesFetch(`/api/v1/workspaces/tasks/${task.taskId}`, {
         method: 'PATCH',
         body: JSON.stringify(patch),
+      });
+      emitSittoToast({
+        nivel: 'success',
+        titulo: 'Tarea actualizada',
+        mensaje: task.title,
       });
       await loadProjectBundle(activeProject.projectId);
     } catch (err) {
@@ -426,6 +448,11 @@ export function useProjectBoardController(params: {
       setMensaje({
         tipo: 'ok',
         texto: `${res.data.updatedCount} tarea(s) actualizadas en lote.`,
+      });
+      emitSittoToast({
+        nivel: 'success',
+        titulo: 'Tareas actualizadas',
+        mensaje: `${res.data.updatedCount} tarea(s) modificada(s).`,
       });
       await refreshActiveProject();
     } catch (err) {
@@ -461,6 +488,11 @@ export function useProjectBoardController(params: {
       }
     );
     setMensaje({ tipo: 'ok', texto: `Vista "${viewParams.name}" guardada.` });
+    emitSittoToast({
+      nivel: 'success',
+      titulo: 'Vista guardada',
+      mensaje: viewParams.name,
+    });
     await loadProjectBundle(activeProject.projectId);
   };
 
@@ -492,6 +524,10 @@ export function useProjectBoardController(params: {
       `/api/v1/workspaces/projects/${activeProject.projectId}/views/${viewId}`,
       { method: 'DELETE' }
     );
+    emitSittoToast({
+      nivel: 'info',
+      titulo: 'Vista eliminada',
+    });
     await loadProjectBundle(activeProject.projectId);
   };
 

@@ -20,7 +20,10 @@ import {
 import { SittoLogo } from '@/components/brand/SittoLogo';
 import { ConfirmLogoutModal } from '@/components/common/ConfirmLogoutModal';
 import { SittoUserAvatar } from '@/components/common/SittoUserAvatar';
-import { emitSittoToast } from '@/components/common/ToastNotificacion';
+import {
+  ToastNotificacion,
+  emitSittoToast,
+} from '@/components/common/ToastNotificacion';
 import type { IamPendingOrgInviteDto } from '@/iam/iam-postgres.service';
 import { redeemAnySittoInvite } from '@/lib/sitto-invite-redeem';
 import { isSittoErpEnabled } from '@/lib/sitto-public-flags';
@@ -189,13 +192,6 @@ export function SittoAuthenticatedHomeView({
             <Link href="/" aria-label="Sitto Home" className="inline-flex items-center shrink-0">
               <SittoLogo variant="color" className="h-5 w-auto" />
             </Link>
-            <button
-              type="button"
-              onClick={onViewPublicLanding}
-              className="hidden sm:inline-flex items-center px-2.5 py-1 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[11.5px] font-semibold text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer transition-colors"
-            >
-              Ver información general
-            </button>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -419,7 +415,7 @@ export function SittoAuthenticatedHomeView({
                   Configurar equipo
                 </p>
                 <p className="text-[12px] text-[var(--studio-muted)]">
-                  Invita miembros, define roles y organiza la modalidad semanal.
+                  Invita miembros, define roles y gestiona tu workspace.
                 </p>
               </Link>
             )}
@@ -469,9 +465,6 @@ export function SittoAuthenticatedHomeView({
                       <span className="font-mono text-[11px] font-bold text-[#495F08] dark:text-[#CBE766]">
                         {p.code}
                       </span>
-                      <span className="text-[11px] font-mono tabular-nums text-[var(--studio-muted)]">
-                        {p.progressPct}%
-                      </span>
                     </div>
                     <p className="text-[13px] font-bold text-[var(--studio-ink)] truncate">
                       {p.name}
@@ -483,7 +476,9 @@ export function SittoAuthenticatedHomeView({
                       />
                     </div>
                     <p className="text-[11px] text-[var(--studio-muted)] tabular-nums">
-                      {p.doneCount}/{p.taskCount} completadas
+                      {p.taskCount === 0
+                        ? 'Sin tareas aún'
+                        : `${p.doneCount}/${p.taskCount} completadas · ${p.progressPct}%`}
                     </p>
                   </Link>
                 ))}
@@ -571,6 +566,7 @@ export function SittoAuthenticatedHomeView({
           </section>
         </div>
       </main>
+      <ToastNotificacion />
     </div>
   );
 }

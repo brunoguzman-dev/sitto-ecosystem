@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
+import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import type { SittoIdOverviewDto } from '@/iam/sitto-id-domain';
 import { sittoIdFetch } from '@/lib/sitto-id-client';
 import {
@@ -111,6 +112,11 @@ export function SittoIdSecurityPanel({
         texto:
           '2FA TOTP activado en PostgreSQL. Guardá tus 10 códigos de respaldo en un lugar seguro.',
       });
+      emitSittoToast({
+        nivel: 'success',
+        titulo: '2FA TOTP activado',
+        mensaje: 'Guardá tus códigos de respaldo.',
+      });
     } catch (err) {
       setFeedback({
         tipo: 'err',
@@ -142,6 +148,7 @@ export function SittoIdSecurityPanel({
         tipo: 'ok',
         texto: 'Segundo factor TOTP desactivado.',
       });
+      emitSittoToast({ nivel: 'info', titulo: '2FA TOTP desactivado' });
     } catch (err) {
       setFeedback({
         tipo: 'err',
@@ -179,6 +186,7 @@ export function SittoIdSecurityPanel({
             : ''
         }`,
       });
+      emitSittoToast({ nivel: 'success', titulo: 'Contraseña actualizada' });
     } catch (err) {
       setFeedback({
         tipo: 'err',
@@ -239,6 +247,7 @@ export function SittoIdSecurityPanel({
         tipo: 'ok',
         texto: 'Correo electrónico confirmado correctamente.',
       });
+      emitSittoToast({ nivel: 'success', titulo: 'Correo verificado' });
     } catch (err) {
       setFeedback({
         tipo: 'err',
@@ -262,6 +271,10 @@ export function SittoIdSecurityPanel({
       setFeedback({
         tipo: 'ok',
         texto: revokeOthers ? 'Otras sesiones cerradas.' : 'Sesión revocada.',
+      });
+      emitSittoToast({
+        nivel: 'info',
+        titulo: revokeOthers ? 'Otras sesiones cerradas' : 'Sesión revocada',
       });
     } catch (err) {
       setFeedback({

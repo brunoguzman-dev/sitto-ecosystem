@@ -12,6 +12,7 @@ import {
   UserCircle2,
 } from 'lucide-react';
 import { SittoProfileGlassBanner } from '@/components/common/SittoProfileGlassBanner';
+import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import {
   AVATAR_ACCENT_PRESETS,
   type SittoIdOverviewDto,
@@ -72,6 +73,11 @@ export function SittoIdProfileCustomPanel({
         tipo: 'ok',
         texto: 'Foto optimizada (256x256). Presiona "Guardar customización" para aplicarla en todo Sitto.',
       });
+      emitSittoToast({
+        nivel: 'info',
+        titulo: 'Foto lista',
+        mensaje: 'Tocá "Guardar customización" para aplicar.',
+      });
     } catch (err) {
       setFeedback({
         tipo: 'err',
@@ -120,6 +126,11 @@ export function SittoIdProfileCustomPanel({
       setFeedback({
         tipo: 'ok',
         texto: 'Perfil personal y preferencias guardadas en PostgreSQL.',
+      });
+      emitSittoToast({
+        nivel: 'success',
+        titulo: 'Perfil actualizado',
+        mensaje: 'Tus cambios se guardaron correctamente.',
       });
     } catch (err) {
       setFeedback({

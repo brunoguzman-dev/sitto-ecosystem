@@ -12,6 +12,7 @@ import {
   Shield,
   Trash2,
 } from 'lucide-react';
+import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import type {
   SittoConsentKey,
   SittoIdOverviewDto,
@@ -121,6 +122,7 @@ export function SittoIdSharingPrivacyPanel({
         tipo: 'ok',
         texto: 'Visibilidad de perfil guardada correctamente.',
       });
+      emitSittoToast({ nivel: 'success', titulo: 'Privacidad actualizada' });
     } catch (err) {
       setFeedback({
         tipo: 'err',
@@ -144,6 +146,7 @@ export function SittoIdSharingPrivacyPanel({
         tipo: 'ok',
         texto: 'Preferencias de datos actualizadas.',
       });
+      emitSittoToast({ nivel: 'success', titulo: 'Preferencias guardadas' });
     } catch (err) {
       setFeedback({
         tipo: 'err',
@@ -174,6 +177,7 @@ export function SittoIdSharingPrivacyPanel({
         tipo: 'ok',
         texto: 'Copia de tus datos descargada en formato JSON.',
       });
+      emitSittoToast({ nivel: 'success', titulo: 'Datos exportados' });
     } catch (err) {
       setFeedback({
         tipo: 'err',

@@ -197,11 +197,20 @@ export function WorkspacesSwitcherBar({
   }, [open]);
 
   const handleSelectWorkspace = async (orgId: string) => {
+    const changed = orgId !== scope;
+    const targetWs = context?.workspaces.find((w) => w.orgId === orgId);
     setScope(orgId);
     setOpen(false);
     onCloseMobileDrawer?.();
     setActiveWorkspaceScope(orgId);
     onWorkspaceChanged(orgId);
+    if (changed) {
+      emitSittoToast({
+        nivel: 'info',
+        titulo: 'Workspace cambiado',
+        mensaje: targetWs ? targetWs.legalName : 'Espacio actualizado',
+      });
+    }
 
     try {
       await workspacesFetch('/api/v1/iam/account/context', {

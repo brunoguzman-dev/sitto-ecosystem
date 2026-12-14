@@ -1,9 +1,19 @@
 'use client';
 
-import React, { useEffect, useState, useCallback } from 'react';
-import { SittoIcon } from '@/components/brand/SittoIcon';
-import { SittoCelda, SittoLogo } from '@/components/brand/SittoLogo';
-import { useSittoOpsStore, VistaSitto } from '@/store/useSittoOpsStore';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  CheckCircle2,
+  Download,
+  Laptop,
+  MoreVertical,
+  PlusSquare,
+  Share,
+  Smartphone,
+  Tablet,
+  X,
+} from 'lucide-react';
+import { SittoCelda } from '@/components/brand/SittoLogo';
+import { emitSittoToast } from '@/components/common/ToastNotificacion';
 
 interface BeforeInstallPromptEvent extends Event {
   readonly platforms: string[];
@@ -15,15 +25,22 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 export type DispositivoInstalacion = 'CELULAR' | 'TABLET' | 'COMPUTADORA';
+type PlataformaDetectada = 'ANDROID' | 'IOS' | 'DESKTOP';
 
 export function abrirInstaladorApp() {
   if (typeof window !== 'undefined') {
-    const promptEvent = (window as unknown as { __sittoInstallPrompt?: BeforeInstallPromptEvent }).__sittoInstallPrompt;
+    const promptEvent = (
+      window as unknown as { __sittoInstallPrompt?: BeforeInstallPromptEvent }
+    ).__sittoInstallPrompt;
     if (promptEvent && typeof promptEvent.prompt === 'function') {
       promptEvent
         .prompt()
         .then(() => {
-          (window as unknown as { __sittoInstallPrompt?: BeforeInstallPromptEvent | null }).__sittoInstallPrompt = null;
+          (
+            window as unknown as {
+              __sittoInstallPrompt?: BeforeInstallPromptEvent | null;
+            }
+          ).__sittoInstallPrompt = null;
         })
         .catch(() => {
           window.dispatchEvent(new CustomEvent('sitto:open-install'));
@@ -35,8 +52,6 @@ export function abrirInstaladorApp() {
 }
 
 export function PwaRegistrar() {
-  const { setVista } = useSittoOpsStore();
-
   const [mounted, setMounted] = useState(false);
   const [offline, setOffline] = useState(false);
   const [deferredPrompt, setDeferredPrompt] =
@@ -46,10 +61,10 @@ export function PwaRegistrar() {
   const [bannerCerrado, setBannerCerrado] = useState(false);
   const [dispositivoTab, setDispositivoTab] =
     useState<DispositivoInstalacion>('COMPUTADORA');
+  const [plataforma, setPlataforma] = useState<PlataformaDetectada>('DESKTOP');
   const [mensajeInstalacion, setMensajeInstalacion] = useState<string | null>(
     null
   );
-  const [enlaceCopiado, setEnlaceCopiado] = useState<string | null>(null);
 
   useEffect(() => {
     setMounted(true);
@@ -73,6 +88,7 @@ export function PwaRegistrar() {
     const isIpad =
       /ipad/.test(ua) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isIos = isIpad || /iphone|ipod/.test(ua);
     const isTablet =
       isIpad || (/android/.test(ua) && !/mobile/.test(ua)) || /tablet/.test(ua);
     const isMobile =
@@ -86,6 +102,14 @@ export function PwaRegistrar() {
       setDispositivoTab('TABLET');
     } else {
       setDispositivoTab('COMPUTADORA');
+    }
+
+    if (isIos) {
+      setPlataforma('IOS');
+    } else if (/android/.test(ua)) {
+      setPlataforma('ANDROID');
+    } else {
+      setPlataforma('DESKTOP');
     }
 
     if ('serviceWorker' in navigator) {
@@ -105,7 +129,9 @@ export function PwaRegistrar() {
       }
     }
 
-    const winPrompt = (window as unknown as { __sittoInstallPrompt?: BeforeInstallPromptEvent }).__sittoInstallPrompt;
+    const winPrompt = (
+      window as unknown as { __sittoInstallPrompt?: BeforeInstallPromptEvent }
+    ).__sittoInstallPrompt;
     if (winPrompt) {
       setDeferredPrompt(winPrompt);
     }
@@ -116,7 +142,9 @@ export function PwaRegistrar() {
     };
 
     const handleInstallReady = () => {
-      const p = (window as unknown as { __sittoInstallPrompt?: BeforeInstallPromptEvent }).__sittoInstallPrompt;
+      const p = (
+        window as unknown as { __sittoInstallPrompt?: BeforeInstallPromptEvent }
+      ).__sittoInstallPrompt;
       if (p) setDeferredPrompt(p);
     };
 
@@ -124,8 +152,13 @@ export function PwaRegistrar() {
       setInstalada(true);
       setDeferredPrompt(null);
       setMensajeInstalacion(
-        '¡Aplicación Sitto instalada con éxito en tu dispositivo!'
+        'Ya podés abrir Sitto directo desde tu pantalla de inicio o escritorio.'
       );
+      emitSittoToast({
+        nivel: 'success',
+        titulo: 'Sitto instalada',
+        mensaje: 'Ya podés abrirla desde tu pantalla de inicio.',
+      });
     };
 
     const handleOpenModal = () => {
@@ -173,35 +206,33 @@ export function PwaRegistrar() {
           setInstalada(true);
           setDeferredPrompt(null);
           setMensajeInstalacion(
-            '¡Descarga completada! Ya podés abrir Sitto desde tu pantalla de inicio o escritorio.'
+            '¡Listo! Sitto ya quedó instalada en tu dispositivo.'
           );
+          emitSittoToast({
+            nivel: 'success',
+            titulo: 'Sitto instalada',
+            mensaje: 'Ya podés abrirla desde tu pantalla de inicio.',
+          });
         }
       } catch {
         setMensajeInstalacion(
-          'Seguí los pasos de tu navegador aquí abajo para instalar la app en 2 toques.'
+          'Seguí los 2 pasos de abajo según tu dispositivo para agregarla en segundos.'
         );
       }
     } else {
+      setModalAbierto(true);
       setMensajeInstalacion(
-        'Tu navegador permite instalar la app directamente desde su menú siguiendo los pasos indicados abajo.'
+        'Tu navegador no permite instalar con un toque aquí; seguí los 2 pasos de abajo.'
       );
     }
   }, [deferredPrompt]);
-
-  const copiarEnlaceVista = (vista: VistaSitto, etiqueta: string) => {
-    if (typeof window === 'undefined') return;
-    const url = `${window.location.origin}/?vista=${vista}`;
-    navigator.clipboard?.writeText(url);
-    setEnlaceCopiado(etiqueta);
-    setTimeout(() => setEnlaceCopiado(null), 2500);
-  };
 
   if (!mounted) return null;
 
   return (
     <>
       {!instalada && !bannerCerrado && !offline && (
-        <div className="print:hidden md:hidden fixed bottom-[calc(86px+env(safe-area-inset-bottom,0px))] inset-x-3 z-30 rounded-[12px] bg-[#0E1210] text-white border border-[#243016] p-2.5 px-3 shadow-lg flex items-center justify-between gap-2 animate-fade-up">
+        <div className="print:hidden md:hidden fixed bottom-[calc(76px+env(safe-area-inset-bottom,0px))] inset-x-3 z-30 rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-2.5 pl-3 shadow-pop flex items-center justify-between gap-2.5 animate-fade-up">
           <button
             type="button"
             onClick={() => setModalAbierto(true)}
@@ -209,15 +240,15 @@ export function PwaRegistrar() {
           >
             <SittoCelda
               tone="tinta"
-              className="w-6 h-6 rounded-[6px] shrink-0 border border-stone-800"
-              style={{ width: '24px', height: '24px' }}
+              className="w-8 h-8 rounded-[8px] shrink-0 border border-[var(--studio-border)]"
+              style={{ width: '32px', height: '32px' }}
             />
             <div className="min-w-0 leading-tight">
-              <span className="text-[12px] font-bold text-white block truncate">
-                Instalar Sitto en tu dispositivo
+              <span className="text-[12.5px] font-bold text-[var(--studio-ink)] block truncate">
+                Usá Sitto como una app
               </span>
-              <span className="text-[10px] text-[#B4D927] font-medium block truncate">
-                Acceso rápido y notificaciones en tiempo real
+              <span className="text-[11px] text-[var(--studio-muted)] block truncate">
+                Acceso directo sin tiendas, gratis y más rápido
               </span>
             </div>
           </button>
@@ -227,14 +258,14 @@ export function PwaRegistrar() {
               type="button"
               onClick={() => {
                 if (deferredPrompt) {
-                  handleInstalarNativo();
+                  void handleInstalarNativo();
                 } else {
                   setModalAbierto(true);
                 }
               }}
-              className="px-2.5 py-1 rounded-[7px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[11px] font-bold cursor-pointer transition-colors"
+              className="min-h-[38px] px-3 py-1.5 rounded-[9px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[11.5px] font-bold cursor-pointer transition-colors"
             >
-              Instalar
+              {deferredPrompt ? 'Instalar app' : 'Cómo instalar'}
             </button>
             <button
               type="button"
@@ -244,10 +275,10 @@ export function PwaRegistrar() {
                   localStorage.setItem('sitto-pwa-dismissed', 'true');
                 } catch {}
               }}
-              aria-label="Cerrar sugerencia de descarga"
-              className="p-1 text-stone-400 hover:text-white cursor-pointer"
+              aria-label="Ocultar sugerencia de instalación"
+              className="w-9 h-9 rounded-[9px] flex items-center justify-center text-[var(--studio-muted)] hover:bg-[var(--studio-elevated)] hover:text-[var(--studio-ink)] cursor-pointer"
             >
-              <SittoIcon name="cerrar" className="w-3.5 h-3.5" />
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>
@@ -255,259 +286,226 @@ export function PwaRegistrar() {
 
       {modalAbierto && (
         <div
-          className="fixed inset-0 z-50 bg-[#0E1210]/75 flex items-end sm:items-center justify-center px-0 pt-[calc(env(safe-area-inset-top,0px)+1rem)] sm:p-4 overflow-y-auto"
+          className="fixed inset-0 z-[110] bg-black/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center px-0 pt-[calc(env(safe-area-inset-top,0px)+1rem)] sm:p-4 overflow-y-auto"
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-pwa-install-title"
           onClick={() => setModalAbierto(false)}
         >
           <div
-            className="w-full max-w-xl rounded-t-[22px] sm:rounded-[18px] bg-white border border-[#E4E2DD] shadow-pop p-5 sm:p-6 space-y-5 animate-fade-up max-h-[92vh] overflow-y-auto"
+            className="w-full max-w-lg rounded-t-[20px] sm:rounded-[18px] bg-[var(--studio-surface)] border border-[var(--studio-border)] shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom,0px))] sm:p-6 space-y-4 animate-fade-up max-h-[92dvh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-3 border-b border-[#E4E2DD] pb-4">
-              <div className="flex items-center gap-3">
+            <div className="flex items-start justify-between gap-3 border-b border-[var(--studio-border)] pb-3.5">
+              <div className="flex items-center gap-3 min-w-0">
                 <SittoCelda
                   tone="tinta"
-                  className="w-10 h-10 rounded-[10px] shrink-0 shadow-2xs border border-[#E4E2DD]"
+                  className="w-10 h-10 rounded-[10px] shrink-0 border border-[var(--studio-border)]"
                   style={{ width: '40px', height: '40px' }}
                 />
-                <div>
+                <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="eyebrow text-[#6E8B14]">
-                      APP DESCARGABLE MULTIPLATAFORMA
-                    </span>
+                    <h2
+                      id="modal-pwa-install-title"
+                      className="text-[18px] sm:text-[20px] font-bold text-[var(--studio-ink)] tracking-tight"
+                    >
+                      Instalá Sitto en tu dispositivo
+                    </h2>
                     {instalada && (
-                      <span className="px-2 py-0.5 rounded-[5px] bg-[#ECF4CE] border border-[#8FB31A] text-[#243016] text-[10px] font-bold">
-                        ✓ Instalada
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#B4D927]/15 border border-[#6E8B14]/40 text-[#495F08] dark:text-[#CBE766] text-[11px] font-semibold">
+                        <CheckCircle2 className="w-3 h-3" /> Instalada
                       </span>
                     )}
                   </div>
-                  <h2
-                    id="modal-pwa-install-title"
-                    className="text-[19px] sm:text-[21px] font-bold text-tinta tracking-tight mt-0.5"
-                  >
-                    Descargar Sitto en tu dispositivo
-                  </h2>
+                  <p className="text-[12.5px] text-[var(--studio-body)] mt-0.5">
+                    Abrila directo desde tu pantalla de inicio en pantalla completa, sin barra del navegador, sin App Store ni Play Store y casi sin ocupar espacio.
+                  </p>
                 </div>
               </div>
 
               <button
                 type="button"
                 onClick={() => setModalAbierto(false)}
-                className="w-8 h-8 rounded-[8px] bg-[#EFECE6] hover:bg-[#E4E2DD] flex items-center justify-center text-stone-600 hover:text-tinta cursor-pointer shrink-0"
-                aria-label="Cerrar ventana de descarga"
+                className="w-9 h-9 rounded-[9px] bg-[var(--studio-elevated)] hover:border-[#6E8B14] border border-[var(--studio-border)] flex items-center justify-center text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer shrink-0"
+                aria-label="Cerrar guía de instalación"
               >
-                <SittoIcon name="cerrar" className="w-4 h-4" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-4 rounded-[14px] bg-[#0E1210] text-white space-y-3 border border-[#1F2421]">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <SittoLogo variant="inverso" className="h-5 w-auto" />
-                    <span className="px-2 py-0.5 rounded-[5px] bg-[#243016] text-[#B4D927] text-[10px] font-bold uppercase tracking-wider">
-                      Workspace & Teams
-                    </span>
-                  </div>
-                  <p className="text-[12px] text-stone-300 leading-snug">
-                    Funciona como aplicación nativa en celulares, tablets y computadoras con sincronización local y notificaciones integradas.
+            {deferredPrompt && !instalada && (
+              <div className="rounded-[14px] border border-[#6E8B14]/40 bg-[var(--studio-elevated)] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <p className="text-[13.5px] font-bold text-[var(--studio-ink)]">
+                    Instalación directa disponible
+                  </p>
+                  <p className="text-[12px] text-[var(--studio-body)]">
+                    Agregá Sitto a tu equipo con un solo toque.
                   </p>
                 </div>
-
-                {instalada ? (
-                  <div className="px-3.5 py-2.5 rounded-[10px] bg-[#243016] border border-[#6E8B14] text-[#B4D927] text-[12px] font-bold flex items-center justify-center gap-1.5 shrink-0">
-                    <SittoIcon name="confirmar" className="w-4 h-4" />
-                    <span>App Activa</span>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={handleInstalarNativo}
-                    className="min-h-[44px] px-4 py-2.5 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[13px] font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors shrink-0 shadow-sm"
-                  >
-                    <SittoIcon name="rapido" className="w-4 h-4 text-[#ECF4CE]" />
-                    <span>
-                      {deferredPrompt
-                        ? 'Descargar e Instalar (1-Clic)'
-                        : 'Instalar en este equipo'}
-                    </span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => void handleInstalarNativo()}
+                  className="min-h-[42px] px-4 py-2 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[13px] font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors shrink-0"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Instalar app ahora</span>
+                </button>
               </div>
+            )}
 
-              {mensajeInstalacion && (
-                <div className="p-2.5 rounded-[8px] bg-[#1F2421] border border-[#3B4D1F] text-[#ECF4CE] text-[12px] font-medium flex items-center gap-2">
-                  <SittoIcon
-                    name="confirmar"
-                    className="w-4 h-4 text-[#B4D927] shrink-0"
-                  />
-                  <span>{mensajeInstalacion}</span>
-                </div>
-              )}
-            </div>
+            {mensajeInstalacion && (
+              <div className="p-3 rounded-[10px] border border-[#6E8B14]/45 bg-[#B4D927]/12 text-[12.5px] font-medium text-[var(--studio-ink)] flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-[#6E8B14] shrink-0" />
+                <span>{mensajeInstalacion}</span>
+              </div>
+            )}
 
             <div className="space-y-3">
-              <div className="grid grid-cols-3 gap-1.5 bg-[#EFECE6] p-1 rounded-[11px] border border-[#E4E2DD]">
+              <div className="grid grid-cols-3 gap-1.5 bg-[var(--studio-elevated)] p-1 rounded-[11px] border border-[var(--studio-border)]">
                 {(
                   [
                     {
                       id: 'CELULAR',
-                      label: 'Celulares',
-                      sub: 'Android · iPhone',
+                      label: 'Celular',
+                      icon: Smartphone,
                     },
                     {
                       id: 'TABLET',
-                      label: 'Tablets',
-                      sub: 'iPad · Android',
+                      label: 'Tablet',
+                      icon: Tablet,
                     },
                     {
                       id: 'COMPUTADORA',
                       label: 'PC / Mac',
-                      sub: 'Windows · macOS',
+                      icon: Laptop,
                     },
-                  ] as { id: DispositivoInstalacion; label: string; sub: string }[]
+                  ] as const
                 ).map((tab) => {
                   const active = dispositivoTab === tab.id;
+                  const Icon = tab.icon;
                   return (
                     <button
                       key={tab.id}
                       type="button"
                       onClick={() => setDispositivoTab(tab.id)}
-                      className={`p-2 rounded-[8px] text-center transition-colors cursor-pointer ${
+                      className={`min-h-[38px] px-2 py-1.5 rounded-[8px] flex items-center justify-center gap-1.5 text-[12px] font-semibold transition-colors cursor-pointer ${
                         active
-                          ? 'bg-[#0E1210] text-white shadow-2xs'
-                          : 'text-stone-600 hover:text-tinta'
+                          ? 'bg-[var(--studio-surface)] text-[var(--studio-ink)] border border-[var(--studio-border)] shadow-2xs'
+                          : 'text-[var(--studio-muted)] hover:text-[var(--studio-ink)]'
                       }`}
                     >
-                      <span className="text-[12px] font-bold block leading-tight">
-                        {tab.label}
-                      </span>
-                      <span
-                        className={`text-[10px] block mt-0.5 truncate ${
-                          active ? 'text-[#B4D927]' : 'text-stone-500'
-                        }`}
-                      >
-                        {tab.sub}
-                      </span>
+                      <Icon className="w-3.5 h-3.5 text-[#6E8B14]" />
+                      <span>{tab.label}</span>
                     </button>
                   );
                 })}
               </div>
 
               {dispositivoTab === 'CELULAR' && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[12px] text-stone-700">
-                  <div className="p-3.5 rounded-[12px] bg-[#F7FAEB] border border-[#D8E99D] space-y-1.5">
-                    <span className="font-bold text-[#243016] block">Android (Chrome)</span>
-                    <p>Tocá <strong>Descargar e Instalar</strong> arriba o abrí el menú <strong>(⋮)</strong> y elegí <strong>&ldquo;Instalar aplicación&rdquo;</strong>.</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[12.5px] text-[var(--studio-body)]">
+                  <div
+                    className={`p-3.5 rounded-[12px] border space-y-2 ${
+                      plataforma === 'IOS'
+                        ? 'border-[#6E8B14] bg-[#B4D927]/8'
+                        : 'border-[var(--studio-border)] bg-[var(--studio-elevated)]'
+                    }`}
+                  >
+                    <p className="font-bold text-[var(--studio-ink)] flex items-center justify-between gap-2">
+                      <span>iPhone (Safari)</span>
+                      {plataforma === 'IOS' && (
+                        <span className="text-[10.5px] font-semibold text-[#495F08] dark:text-[#CBE766]">
+                          Tu equipo
+                        </span>
+                      )}
+                    </p>
+                    <ol className="space-y-1.5 list-decimal list-inside">
+                      <li>
+                        Tocá el ícono <Share className="inline w-3.5 h-3.5 text-[#6E8B14] align-text-bottom" /> <strong>Compartir</strong> abajo.
+                      </li>
+                      <li>
+                        Elegí <PlusSquare className="inline w-3.5 h-3.5 text-[#6E8B14] align-text-bottom" /> <strong>Agregar a inicio</strong> y confirmá.
+                      </li>
+                    </ol>
                   </div>
-                  <div className="p-3.5 rounded-[12px] bg-[#EFECE6] border border-[#E4E2DD] space-y-1.5">
-                    <span className="font-bold text-tinta block">iPhone (Safari)</span>
-                    <p>Tocá <strong>Compartir (↑)</strong> en la barra inferior y seleccioná <strong>&ldquo;Agregar a inicio&rdquo;</strong>.</p>
+                  <div
+                    className={`p-3.5 rounded-[12px] border space-y-2 ${
+                      plataforma === 'ANDROID'
+                        ? 'border-[#6E8B14] bg-[#B4D927]/8'
+                        : 'border-[var(--studio-border)] bg-[var(--studio-elevated)]'
+                    }`}
+                  >
+                    <p className="font-bold text-[var(--studio-ink)] flex items-center justify-between gap-2">
+                      <span>Android (Chrome)</span>
+                      {plataforma === 'ANDROID' && (
+                        <span className="text-[10.5px] font-semibold text-[#495F08] dark:text-[#CBE766]">
+                          Tu equipo
+                        </span>
+                      )}
+                    </p>
+                    <ol className="space-y-1.5 list-decimal list-inside">
+                      <li>
+                        Abrí el menú <MoreVertical className="inline w-3.5 h-3.5 text-[#6E8B14] align-text-bottom" /> arriba a la derecha.
+                      </li>
+                      <li>
+                        Tocá <strong>&ldquo;Instalar aplicación&rdquo;</strong> o <strong>&ldquo;Agregar a inicio&rdquo;</strong>.
+                      </li>
+                    </ol>
                   </div>
                 </div>
               )}
 
               {dispositivoTab === 'TABLET' && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[12px] text-stone-700">
-                  <div className="p-3.5 rounded-[12px] bg-[#F7FAEB] border border-[#D8E99D] space-y-1.5">
-                    <span className="font-bold text-[#243016] block">Tablet Android</span>
-                    <p>Tocá el botón verde de instalación o el ícono <strong>Instalar (⬇)</strong> en la barra de direcciones.</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[12.5px] text-[var(--studio-body)]">
+                  <div className="p-3.5 rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] space-y-2">
+                    <p className="font-bold text-[var(--studio-ink)]">iPad (Safari)</p>
+                    <ol className="space-y-1.5 list-decimal list-inside">
+                      <li>
+                        Tocá <Share className="inline w-3.5 h-3.5 text-[#6E8B14] align-text-bottom" /> <strong>Compartir</strong> arriba a la derecha.
+                      </li>
+                      <li>
+                        Elegí <PlusSquare className="inline w-3.5 h-3.5 text-[#6E8B14] align-text-bottom" /> <strong>Agregar a inicio</strong>.
+                      </li>
+                    </ol>
                   </div>
-                  <div className="p-3.5 rounded-[12px] bg-[#EFECE6] border border-[#E4E2DD] space-y-1.5">
-                    <span className="font-bold text-tinta block">iPad (Safari)</span>
-                    <p>Tocá <strong>Compartir (↑)</strong> arriba a la derecha y elegí <strong>&ldquo;Agregar a inicio&rdquo;</strong>.</p>
+                  <div className="p-3.5 rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] space-y-2">
+                    <p className="font-bold text-[var(--studio-ink)]">Tablet Android</p>
+                    <ol className="space-y-1.5 list-decimal list-inside">
+                      <li>
+                        Tocá <Download className="inline w-3.5 h-3.5 text-[#6E8B14] align-text-bottom" /> en la barra superior o abrí el menú <MoreVertical className="inline w-3.5 h-3.5 text-[#6E8B14] align-text-bottom" />.
+                      </li>
+                      <li>
+                        Elegí <strong>&ldquo;Instalar aplicación&rdquo;</strong>.
+                      </li>
+                    </ol>
                   </div>
                 </div>
               )}
 
               {dispositivoTab === 'COMPUTADORA' && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[12px] text-stone-700">
-                  <div className="p-3.5 rounded-[12px] bg-[#F7FAEB] border border-[#D8E99D] space-y-1.5">
-                    <span className="font-bold text-[#243016] block">Chrome / Brave / Edge</span>
-                    <p>Hacé clic en <strong>Descargar e Instalar</strong> arriba o en el ícono <strong>(⬇)</strong> de la barra de URL.</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[12.5px] text-[var(--studio-body)]">
+                  <div className="p-3.5 rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] space-y-2">
+                    <p className="font-bold text-[var(--studio-ink)]">Chrome / Edge / Brave</p>
+                    <ol className="space-y-1.5 list-decimal list-inside">
+                      <li>
+                        Hacé clic en el ícono <Download className="inline w-3.5 h-3.5 text-[#6E8B14] align-text-bottom" /> a la derecha de la barra de direcciones.
+                      </li>
+                      <li>Confirmá <strong>Instalar</strong> y se abrirá como ventana propia.</li>
+                    </ol>
                   </div>
-                  <div className="p-3.5 rounded-[12px] bg-[#EFECE6] border border-[#E4E2DD] space-y-1.5">
-                    <span className="font-bold text-tinta block">Mac (Safari)</span>
-                    <p>En la barra superior abrí <strong>Archivo → Agregar al Dock...</strong> para fijarla como aplicación.</p>
+                  <div className="p-3.5 rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] space-y-2">
+                    <p className="font-bold text-[var(--studio-ink)]">Mac (Safari)</p>
+                    <ol className="space-y-1.5 list-decimal list-inside">
+                      <li>
+                        Abrí el menú superior <strong>Archivo</strong>.
+                      </li>
+                      <li>
+                        Elegí <strong>Agregar al Dock...</strong> para fijar Sitto como app.
+                      </li>
+                    </ol>
                   </div>
                 </div>
               )}
-            </div>
-
-            <div className="pt-3 border-t border-[#E4E2DD] space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
-                  Vistas rápidas para abrir o compartir
-                </span>
-                {enlaceCopiado && (
-                  <span className="text-[11px] font-bold text-[#6E8B14]">
-                    ✓ Enlace de {enlaceCopiado} copiado
-                  </span>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                {(
-                  [
-                    {
-                      vista: 'TORRE' as VistaSitto,
-                      titulo: 'Tablero de Equipo',
-                      equipo: 'Líderes y PMs',
-                      desc: 'Objetivos y desbloqueo 1-Clic',
-                    },
-                    {
-                      vista: 'PISO' as VistaSitto,
-                      titulo: 'Mi Espacio y Tareas',
-                      equipo: 'Colaboradores / Freelancers',
-                      desc: 'Foco personal y check-in',
-                    },
-                    {
-                      vista: 'MODALIDAD' as VistaSitto,
-                      titulo: 'Equipo y Modalidad',
-                      equipo: 'Híbrido / Remoto',
-                      desc: 'Matriz L–V y sesiones',
-                    },
-                  ]
-                ).map((item) => (
-                  <div
-                    key={item.vista}
-                    className="p-2.5 rounded-[10px] bg-[#EFECE6] border border-[#E4E2DD] flex flex-col justify-between gap-2"
-                  >
-                    <div>
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-[#6E8B14] block">
-                        {item.equipo}
-                      </span>
-                      <span className="text-[13px] font-bold text-tinta block">
-                        {item.titulo}
-                      </span>
-                      <span className="text-[11px] text-stone-600 block">
-                        {item.desc}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setVista(item.vista);
-                          setModalAbierto(false);
-                        }}
-                        className="flex-1 py-1 px-2 rounded-[6px] bg-[#0E1210] hover:bg-[#243016] text-white text-[11px] font-semibold cursor-pointer transition-colors"
-                      >
-                        Abrir
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => copiarEnlaceVista(item.vista, item.titulo)}
-                        className="py-1 px-2 rounded-[6px] bg-white hover:bg-stone-100 border border-[#E4E2DD] text-tinta text-[11px] font-semibold cursor-pointer transition-colors"
-                      >
-                        Link
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
             </div>
           </div>
         </div>

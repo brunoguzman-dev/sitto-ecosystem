@@ -169,8 +169,6 @@ export function WorkspacesAgileOverview({
         icon={LayoutDashboard}
         title={`Mi Trabajo · ${sesionAuthActiva?.nombre || 'Sitto Workspaces'}`}
         subtitle="Prioridades del día, entregas pendientes, avance real de proyectos activos."
-        count={snapshot?.totals.assignedOpenCount ?? 0}
-        countLabel="abiertas"
         primaryAction={
           !esColaborador && onNewTask
             ? {
