@@ -9,6 +9,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { SittoColorPicker } from '@/components/common/SittoColorPicker';
 import {
   WorkspacesClientError,
   workspacesFetch,
@@ -50,15 +51,6 @@ const STATE_GROUP_LABELS: { id: StateGroup; label: string }[] = [
   { id: 'STARTED', label: 'En curso' },
   { id: 'COMPLETED', label: 'Completado' },
   { id: 'CANCELLED', label: 'Cancelado' },
-];
-
-const COLUMN_COLORS = [
-  '#94A3B8',
-  '#0EA5E9',
-  '#6E8B14',
-  '#D97706',
-  '#B42318',
-  '#495F08',
 ];
 
 export function WorkspacesKanbanSettingsModal({
@@ -563,22 +555,15 @@ export function WorkspacesKanbanSettingsModal({
                   Agregar
                 </button>
               </div>
-              <div className="sm:col-span-12 flex items-center gap-1.5 pt-1">
-                <span className="text-[10.5px] text-[var(--studio-muted)]">Color:</span>
-                {COLUMN_COLORS.map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    aria-label={`Color columna ${hex}`}
-                    onClick={() => setNewColColor(hex)}
-                    className={`h-4 w-4 rounded-full border ${
-                      newColColor === hex
-                        ? 'ring-2 ring-[#6E8B14] border-white'
-                        : 'border-transparent'
-                    }`}
-                    style={{ backgroundColor: hex }}
-                  />
-                ))}
+              <div className="sm:col-span-12 flex items-center gap-2 pt-1">
+                <span className="text-[11px] font-semibold text-[var(--studio-muted)]">
+                  Color de columna:
+                </span>
+                <SittoColorPicker
+                  ariaLabel="Color de nueva columna"
+                  value={newColColor}
+                  onChange={setNewColColor}
+                />
               </div>
             </form>
           </div>

@@ -11,6 +11,7 @@ import {
   Ticket,
   X,
 } from 'lucide-react';
+import { SittoColorPicker } from '@/components/common/SittoColorPicker';
 import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import { compressAvatarToDataUrl } from '@/lib/client-media-compress';
 import { redeemAnySittoInvite } from '@/lib/sitto-invite-redeem';
@@ -525,22 +526,11 @@ export function WorkspacesSwitcherBar({
                       <span className="block text-[11.5px] font-semibold text-[var(--studio-muted)]">
                         Color identificatorio
                       </span>
-                      <div className="flex items-center gap-1.5">
-                        {WORKSPACE_BRAND_COLORS.map((hex) => (
-                          <button
-                            key={hex}
-                            type="button"
-                            onClick={() => setNewColor(hex)}
-                            aria-label={`Color workspace ${hex}`}
-                            className={`w-6 h-6 rounded-full border-2 cursor-pointer transition-transform ${
-                              newColor === hex
-                                ? 'border-[var(--studio-ink)] scale-110'
-                                : 'border-transparent'
-                            }`}
-                            style={{ backgroundColor: hex }}
-                          />
-                        ))}
-                      </div>
+                      <SittoColorPicker
+                        ariaLabel="Color identificatorio del workspace"
+                        value={newColor}
+                        onChange={setNewColor}
+                      />
                     </div>
 
                     <div className="space-y-1.5">

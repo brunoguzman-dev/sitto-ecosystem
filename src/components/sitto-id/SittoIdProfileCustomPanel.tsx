@@ -11,13 +11,11 @@ import {
   Save,
   UserCircle2,
 } from 'lucide-react';
+import { SittoColorPicker } from '@/components/common/SittoColorPicker';
 import { SittoProfileGlassBanner } from '@/components/common/SittoProfileGlassBanner';
 import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import { validateIamHandle } from '@/iam/handle';
-import {
-  AVATAR_ACCENT_PRESETS,
-  type SittoIdOverviewDto,
-} from '@/iam/sitto-id-domain';
+import { type SittoIdOverviewDto } from '@/iam/sitto-id-domain';
 import { compressAvatarToDataUrl } from '@/lib/client-media-compress';
 import { calcularInicialesNombre } from '@/lib/ops-logic';
 import { sittoIdFetch } from '@/lib/sitto-id-client';
@@ -285,22 +283,11 @@ export function SittoIdProfileCustomPanel({
                 <span className="block text-[11px] font-semibold text-[var(--studio-muted)] mb-1">
                   Color de monograma
                 </span>
-                <div className="flex items-center gap-1.5">
-                  {AVATAR_ACCENT_PRESETS.map((hex) => (
-                    <button
-                      key={hex}
-                      type="button"
-                      aria-label={`Color ${hex}`}
-                      onClick={() => setAvatarAccent(hex)}
-                      className={`w-6 h-6 rounded-full cursor-pointer border-2 transition-transform ${
-                        avatarAccent === hex
-                          ? 'border-[var(--studio-ink)] scale-110'
-                          : 'border-transparent'
-                      }`}
-                      style={{ backgroundColor: hex }}
-                    />
-                  ))}
-                </div>
+                <SittoColorPicker
+                  ariaLabel="Color de monograma del perfil"
+                  value={avatarAccent}
+                  onChange={setAvatarAccent}
+                />
               </div>
             )}
           </div>

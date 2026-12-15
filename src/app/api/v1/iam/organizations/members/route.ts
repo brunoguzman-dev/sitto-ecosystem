@@ -6,6 +6,7 @@ import {
   extractIamRequestMeta,
   iamPgErrorResponse,
   listOrganizationMembers,
+  removeOrganizationMember,
   resolveDbSessionFromRequest,
   revokeDbOrganizationInvite,
   updateOrganizationMember,
@@ -141,8 +142,31 @@ export async function DELETE(req: NextRequest) {
   try {
     const session = await resolveDbSessionFromRequest(req);
     const { clientIp } = extractIamRequestMeta(req);
-    const companyCode = req.nextUrl.searchParams.get('companyCode') ?? '';
-    const inviteId = req.nextUrl.searchParams.get('inviteId') ?? '';
+    const body = (await req.json().catch(() => ({}))) as {
+      companyCode?: string;
+      targetAccountId?: string;
+      inviteId?: string;
+    };
+    const companyCode =
+      req.nextUrl.searchParams.get('companyCode') ?? body.companyCode ?? '';
+    const targetAccountId =
+      req.nextUrl.searchParams.get('targetAccountId') ?? body.targetAccountId ?? '';
+
+    if (targetAccountId) {
+      await removeOrganizationMember({
+        actorAccountId: session.account.sittoAccountId,
+        companyCode,
+        targetAccountId,
+        clientIp,
+      });
+      return NextResponse.json(
+        { ok: true },
+        { status: 200, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+
+    const inviteId =
+      req.nextUrl.searchParams.get('inviteId') ?? body.inviteId ?? '';
     await revokeDbOrganizationInvite({
       actorAccountId: session.account.sittoAccountId,
       companyCode,

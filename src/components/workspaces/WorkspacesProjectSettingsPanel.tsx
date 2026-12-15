@@ -19,7 +19,12 @@ import {
   Workflow,
   XCircle,
 } from 'lucide-react';
+import { SittoColorPicker } from '@/components/common/SittoColorPicker';
 import { emitSittoToast } from '@/components/common/ToastNotificacion';
+import {
+  getProjectRoleMeta,
+  PROJECT_ROLE_META,
+} from '@/lib/sitto-role-descriptions';
 import { TEXT_LIMITS } from '@/lib/text-limits';
 import { WorkspacesTypesWorkflowsPanel } from './WorkspacesTypesWorkflowsPanel';
 import { workspacesFetch } from '@/lib/sitto-workspaces-client';
@@ -99,16 +104,6 @@ const STATUS_OPTIONS: Array<{ id: TaskStatus; label: string }> = [
   { id: 'DONE', label: 'Hecho' },
 ];
 
-const PALETTE = [
-  '#6E8B14',
-  '#243016',
-  '#0EA5E9',
-  '#D97706',
-  '#B42318',
-  '#7C3AED',
-  '#475569',
-];
-
 export function WorkspacesProjectSettingsPanel({
   project,
   members,
@@ -163,6 +158,7 @@ export function WorkspacesProjectSettingsPanel({
   // Tab Miembros & Equipos
   const [inviteIdent, setInviteIdent] = useState('');
   const [inviteRole, setInviteRole] = useState<ProjectRole>('MEMBER');
+  const [confirmRemoveMemberId, setConfirmRemoveMemberId] = useState<string | null>(null);
   const [linkTeamId, setLinkTeamId] = useState('');
   const [linkTeamRole, setLinkTeamRole] = useState<TeamAccessRole>('EDITOR');
   const [projectInvites, setProjectInvites] = useState<ProjectInviteDto[]>([]);
@@ -519,6 +515,77 @@ export function WorkspacesProjectSettingsPanel({
     }
   };
 
+  const handleUpdateMemberRole = async (
+    targetAccountId: string,
+    nextRole: ProjectRole
+  ) => {
+    if (!canManageProject) return;
+    setBusy(true);
+    setMensaje(null);
+    try {
+      await workspacesFetch(
+        `/api/v1/workspaces/projects/${project.projectId}/members`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            sittoAccountId: targetAccountId,
+            projectRole: nextRole,
+          }),
+        }
+      );
+      emitSittoToast({
+        nivel: 'success',
+        titulo: 'Rol actualizado',
+        mensaje: getProjectRoleMeta(nextRole).label,
+      });
+      await onRefresh();
+    } catch (err) {
+      setMensaje({
+        tipo: 'error',
+        texto:
+          err instanceof Error
+            ? err.message
+            : 'No se pudo actualizar el rol del integrante.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRemoveProjectMember = async (
+    targetAccountId: string,
+    fullName: string
+  ) => {
+    if (!canManageProject) return;
+    setBusy(true);
+    setMensaje(null);
+    try {
+      await workspacesFetch(
+        `/api/v1/workspaces/projects/${project.projectId}/members?sittoAccountId=${encodeURIComponent(
+          targetAccountId
+        )}`,
+        { method: 'DELETE' }
+      );
+      setConfirmRemoveMemberId(null);
+      emitSittoToast({
+        nivel: 'info',
+        titulo: 'Miembro eliminado del proyecto',
+        mensaje: fullName,
+      });
+      await onRefresh();
+    } catch (err) {
+      setMensaje({
+        tipo: 'error',
+        texto:
+          err instanceof Error
+            ? err.message
+            : 'No se pudo retirar al integrante del proyecto.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleLinkTeam = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!linkTeamId || !canManageProject) return;
@@ -813,23 +880,12 @@ export function WorkspacesProjectSettingsPanel({
               <span className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1.5">
                 Color identificador del proyecto
               </span>
-              <div className="flex flex-wrap items-center gap-2">
-                {PALETTE.map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    disabled={!canManageProject || busy}
-                    onClick={() => setProjectColor(hex)}
-                    aria-label={`Color de proyecto ${hex}`}
-                    className={`w-6 h-6 rounded-full cursor-pointer border-2 transition-transform ${
-                      projectColor === hex
-                        ? 'border-[var(--studio-ink)] scale-110'
-                        : 'border-transparent opacity-80 hover:opacity-100'
-                    }`}
-                    style={{ backgroundColor: hex }}
-                  />
-                ))}
-              </div>
+              <SittoColorPicker
+                ariaLabel="Color identificador del proyecto"
+                disabled={!canManageProject || busy}
+                value={projectColor}
+                onChange={setProjectColor}
+              />
             </div>
 
             <div className="md:col-span-12">
@@ -1263,23 +1319,14 @@ export function WorkspacesProjectSettingsPanel({
                 </button>
               </div>
               <div className="sm:col-span-12 flex flex-wrap items-center gap-3 pt-1">
-                <span className="text-[11px] text-[var(--studio-muted)]">
+                <span className="text-[11px] font-semibold text-[var(--studio-muted)]">
                   Color:
                 </span>
-                {PALETTE.map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    onClick={() => setNewColColor(hex)}
-                    className={`w-4 h-4 rounded-full border ${
-                      newColColor === hex
-                        ? 'ring-2 ring-[#6E8B14] border-white'
-                        : 'border-transparent'
-                    }`}
-                    style={{ backgroundColor: hex }}
-                    aria-label={`Color ${hex}`}
-                  />
-                ))}
+                <SittoColorPicker
+                  ariaLabel="Color de nueva columna"
+                  value={newColColor}
+                  onChange={setNewColColor}
+                />
                 <input
                   type="number"
                   min={1}
@@ -1327,21 +1374,15 @@ export function WorkspacesProjectSettingsPanel({
                   className="w-full min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 text-[12.5px] text-[var(--studio-ink)]"
                 />
               </div>
-              <div className="flex items-center gap-1.5 pb-2">
-                {PALETTE.map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    onClick={() => setNewLabelColor(hex)}
-                    className={`w-5 h-5 rounded-full border ${
-                      newLabelColor === hex
-                        ? 'ring-2 ring-[#6E8B14] border-white'
-                        : 'border-transparent'
-                    }`}
-                    style={{ backgroundColor: hex }}
-                    aria-label={`Color etiqueta ${hex}`}
-                  />
-                ))}
+              <div className="flex flex-col gap-1">
+                <span className="block text-[11px] font-semibold text-[var(--studio-muted)]">
+                  Color
+                </span>
+                <SittoColorPicker
+                  ariaLabel="Color de nueva etiqueta"
+                  value={newLabelColor}
+                  onChange={setNewLabelColor}
+                />
               </div>
               <button
                 type="submit"
@@ -1400,55 +1441,141 @@ export function WorkspacesProjectSettingsPanel({
             {canManageProject && (
               <form
                 onSubmit={handleInviteMember}
-                className="flex flex-wrap gap-2"
+                className="space-y-2"
               >
-                <input
-                  type="text"
-                  value={inviteIdent}
-                  onChange={(e) => setInviteIdent(e.target.value)}
-                  placeholder="@handle o correo Sitto ID"
-                  className="flex-1 min-w-[160px] min-h-[38px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 text-[12px] text-[var(--studio-ink)]"
-                />
-                <select
-                  value={inviteRole}
-                  onChange={(e) => setInviteRole(e.target.value as ProjectRole)}
-                  className="min-h-[38px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[12px] text-[var(--studio-ink)]"
-                >
-                  <option value="ADMIN">Admin</option>
-                  <option value="LEAD">Líder</option>
-                  <option value="EDITOR">Editor</option>
-                  <option value="COLLABORATOR">Colaborador</option>
-                  <option value="VIEWER">Lector</option>
-                </select>
-                <button
-                  type="submit"
-                  disabled={busy || !inviteIdent.trim()}
-                  className="min-h-[38px] px-3 rounded-[10px] bg-[#6E8B14] text-white text-[12px] font-bold inline-flex items-center gap-1 disabled:opacity-50"
-                >
-                  <UserPlus className="w-3.5 h-3.5" />
-                  Invitar
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    type="text"
+                    value={inviteIdent}
+                    onChange={(e) => setInviteIdent(e.target.value)}
+                    placeholder="@handle o correo Sitto ID"
+                    className="flex-1 min-w-[160px] min-h-[38px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 text-[12px] text-[var(--studio-ink)]"
+                  />
+                  <select
+                    aria-label="Rol del nuevo miembro del proyecto"
+                    value={inviteRole}
+                    onChange={(e) => setInviteRole(e.target.value as ProjectRole)}
+                    className="min-h-[38px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[12px] text-[var(--studio-ink)]"
+                  >
+                    <option value="ADMIN">{PROJECT_ROLE_META.ADMIN.label}</option>
+                    <option value="LEAD">{PROJECT_ROLE_META.LEAD.label}</option>
+                    <option value="EDITOR">{PROJECT_ROLE_META.EDITOR.label}</option>
+                    <option value="MEMBER">{PROJECT_ROLE_META.MEMBER.label}</option>
+                    <option value="COLLABORATOR">
+                      {PROJECT_ROLE_META.COLLABORATOR.label}
+                    </option>
+                    <option value="VIEWER">{PROJECT_ROLE_META.VIEWER.label}</option>
+                  </select>
+                  <button
+                    type="submit"
+                    disabled={busy || !inviteIdent.trim()}
+                    className="min-h-[38px] px-3 rounded-[10px] bg-[#6E8B14] text-white text-[12px] font-bold inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    Invitar
+                  </button>
+                </div>
+                <p className="text-[11px] text-[var(--studio-muted)] leading-snug">
+                  {getProjectRoleMeta(inviteRole).shortDesc}
+                </p>
               </form>
             )}
             <ul className="divide-y divide-[var(--studio-border)]">
-              {members.map((m) => (
-                <li
-                  key={m.sittoAccountId}
-                  className="py-2 flex items-center justify-between gap-2 text-[12px]"
-                >
-                  <div className="min-w-0">
-                    <span className="font-semibold text-[var(--studio-ink)]">
-                      {m.fullName}
-                    </span>{' '}
-                    <span className="font-mono text-[11px] text-[var(--studio-muted)]">
-                      @{m.handle}
-                    </span>
-                  </div>
-                  <span className="px-2 py-0.5 rounded-[6px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] font-mono text-[10.5px] text-[var(--studio-body)]">
-                    {m.projectRole}
-                  </span>
-                </li>
-              ))}
+              {members.map((m) => {
+                const roleMeta = getProjectRoleMeta(m.projectRole);
+                const confirming = confirmRemoveMemberId === m.sittoAccountId;
+                return (
+                  <li
+                    key={m.sittoAccountId}
+                    className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px]"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate">
+                        <span className="font-semibold text-[var(--studio-ink)]">
+                          {m.fullName}
+                        </span>{' '}
+                        <span className="font-mono text-[11px] text-[var(--studio-muted)]">
+                          @{m.handle}
+                        </span>
+                      </p>
+                      <p className="text-[11px] text-[var(--studio-muted)] mt-0.5 leading-snug">
+                        <span className="font-medium text-[var(--studio-body)]">
+                          {roleMeta.label}:
+                        </span>{' '}
+                        {roleMeta.shortDesc}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {canManageProject ? (
+                        <select
+                          aria-label={`Rol en proyecto de ${m.fullName}`}
+                          disabled={busy}
+                          value={m.projectRole}
+                          onChange={(e) =>
+                            void handleUpdateMemberRole(
+                              m.sittoAccountId,
+                              e.target.value as ProjectRole
+                            )
+                          }
+                          className="min-h-[34px] rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2 text-[11.5px] text-[var(--studio-ink)]"
+                        >
+                          <option value="ADMIN">{PROJECT_ROLE_META.ADMIN.label}</option>
+                          <option value="LEAD">{PROJECT_ROLE_META.LEAD.label}</option>
+                          <option value="EDITOR">{PROJECT_ROLE_META.EDITOR.label}</option>
+                          <option value="MEMBER">{PROJECT_ROLE_META.MEMBER.label}</option>
+                          <option value="COLLABORATOR">
+                            {PROJECT_ROLE_META.COLLABORATOR.label}
+                          </option>
+                          <option value="VIEWER">{PROJECT_ROLE_META.VIEWER.label}</option>
+                        </select>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-[6px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] font-mono text-[10.5px] text-[var(--studio-body)]">
+                          {roleMeta.label}
+                        </span>
+                      )}
+
+                      {canManageProject && (
+                        confirming ? (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                void handleRemoveProjectMember(
+                                  m.sittoAccountId,
+                                  m.fullName
+                                )
+                              }
+                              className="min-h-[34px] px-2 rounded-[8px] bg-[#B42318] hover:bg-[#991B1B] text-white text-[11px] font-semibold cursor-pointer"
+                            >
+                              Confirmar
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => setConfirmRemoveMemberId(null)}
+                              className="min-h-[34px] px-2 rounded-[8px] border border-[var(--studio-border)] text-[11px] text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setConfirmRemoveMemberId(m.sittoAccountId)}
+                            aria-label={`Eliminar a ${m.fullName} del proyecto`}
+                            title="Eliminar miembro del proyecto"
+                            className="w-8 h-8 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[var(--studio-muted)] hover:text-[#B42318] dark:hover:text-rose-400 hover:border-rose-500/40 flex items-center justify-center cursor-pointer transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           </section>
 

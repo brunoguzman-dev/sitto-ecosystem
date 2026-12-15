@@ -11,6 +11,7 @@ import {
   GET as membersGet,
   POST as membersPost,
   PATCH as membersPatch,
+  DELETE as membersDelete,
 } from '@/app/api/v1/iam/organizations/members/route';
 import { resetIamPgRateLimiterForTest } from '@/iam/iam-postgres.service';
 
@@ -257,6 +258,29 @@ describe('Etapa 2 — Sitto ID PostgreSQL: Seguridad Industrial, Entidades y Ges
       )
     );
     expect(forbiddenMembersRes.status).toBe(403);
+
+    // Protección último ADMIN_CORP al intentar eliminar (409) y eliminación de miembro LIDER_EQUIPO (200)
+    const removeLastAdminRes = await membersDelete(
+      new NextRequest(
+        `http://localhost:3000/api/v1/iam/organizations/members?companyCode=${encodeURIComponent(companyCode)}&targetAccountId=${encodeURIComponent(sessAdminJson.account.sittoAccountId)}`,
+        {
+          method: 'DELETE',
+          headers: { authorization: `Bearer ${adminCookie}` },
+        }
+      )
+    );
+    expect(removeLastAdminRes.status).toBe(409);
+
+    const removeColabRes = await membersDelete(
+      new NextRequest(
+        `http://localhost:3000/api/v1/iam/organizations/members?companyCode=${encodeURIComponent(companyCode)}&targetAccountId=${encodeURIComponent(colabJson.account.sittoAccountId)}`,
+        {
+          method: 'DELETE',
+          headers: { authorization: `Bearer ${adminCookie}` },
+        }
+      )
+    );
+    expect(removeColabRes.status).toBe(200);
 
     // Admin crea segunda empresa y verifica listado
     const secondOrgRes = await orgsPost(

@@ -14,11 +14,13 @@ import {
   RefreshCw,
   ShieldCheck,
   Ticket,
+  Trash2,
   UserPlus,
   Users,
   Workflow,
   X,
 } from 'lucide-react';
+import { SittoColorPicker } from '@/components/common/SittoColorPicker';
 import { SittoUserAvatar } from '@/components/common/SittoUserAvatar';
 import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import { PlaneToolbarHeader } from '@/components/studio/PlaneOperatePrimitives';
@@ -29,6 +31,10 @@ import {
   WorkspaceLoadingCard,
   useWorkspaceFeedback,
 } from '@/components/workspaces/WorkspacesUiPrimitives';
+import {
+  getWorkspaceRoleMeta,
+  WORKSPACE_ROLE_META,
+} from '@/lib/sitto-role-descriptions';
 import type {
   CompanyRoleDto,
   IamAccountWorkspaceContextDto,
@@ -136,6 +142,7 @@ export function WorkspacesAccountSettingsPanel({
   const [inviteTargetEmail, setInviteTargetEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<CompanyRoleDto>('COLABORADOR');
   const [lastToken, setLastToken] = useState<string | null>(null);
+  const [confirmRemoveMemberId, setConfirmRemoveMemberId] = useState<string | null>(null);
   const [redeemCode, setRedeemCode] = useState('');
 
   useEffect(() => {
@@ -356,6 +363,33 @@ export function WorkspacesAccountSettingsPanel({
       setMensaje({
         tipo: 'error',
         texto: err instanceof Error ? err.message : 'No se pudo cambiar el rol.',
+      });
+    }
+  };
+
+  const handleRemoveMember = async (targetAccountId: string, fullName: string) => {
+    if (!currentOrg) return;
+    try {
+      await workspacesFetch(
+        `/api/v1/iam/organizations/members?companyCode=${encodeURIComponent(
+          currentOrg.companyCode
+        )}&targetAccountId=${encodeURIComponent(targetAccountId)}`,
+        { method: 'DELETE' }
+      );
+      setConfirmRemoveMemberId(null);
+      emitSittoToast({
+        nivel: 'info',
+        titulo: 'Miembro eliminado del workspace',
+        mensaje: fullName,
+      });
+      await loadWorkspaceMembers(currentOrg.companyCode);
+    } catch (err) {
+      setMensaje({
+        tipo: 'error',
+        texto:
+          err instanceof Error
+            ? err.message
+            : 'No se pudo eliminar al integrante del workspace.',
       });
     }
   };
@@ -717,19 +751,16 @@ export function WorkspacesAccountSettingsPanel({
                         (wsName || 'W').slice(0, 2).toUpperCase()
                       )}
                     </span>
-                    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Color del workspace">
-                      {['#6E8B14', '#143D2E', '#0EA5E9', '#D97706', '#7C3AED', '#DC2626'].map((c) => (
-                        <button
-                          key={c}
-                          type="button"
-                          aria-label={`Color ${c}`}
-                          aria-pressed={wsBrand === c}
-                          disabled={callerRole !== 'ADMIN_CORP'}
-                          onClick={() => setWsBrand(c)}
-                          className={`h-8 w-8 rounded-full border-2 ${wsBrand === c ? 'border-[var(--studio-ink)]' : 'border-transparent'}`}
-                          style={{ backgroundColor: c }}
-                        />
-                      ))}
+                    <div className="flex flex-col gap-1">
+                      <span className="text-[11px] font-semibold text-[var(--studio-muted)]">
+                        Color identificador
+                      </span>
+                      <SittoColorPicker
+                        ariaLabel="Color del workspace"
+                        disabled={callerRole !== 'ADMIN_CORP'}
+                        value={wsBrand}
+                        onChange={setWsBrand}
+                      />
                     </div>
                     {callerRole === 'ADMIN_CORP' && (
                       <div className="flex items-center gap-2">
@@ -994,11 +1025,19 @@ export function WorkspacesAccountSettingsPanel({
                         className="px-2.5 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[12px] text-[var(--studio-ink)] min-h-[40px]"
                       >
                         {callerRole === 'ADMIN_CORP' && (
-                          <option value="ADMIN_CORP">Administrador</option>
+                          <option value="ADMIN_CORP">
+                            {WORKSPACE_ROLE_META.ADMIN_CORP.label}
+                          </option>
                         )}
-                        <option value="LIDER_EQUIPO">Líder de Equipo</option>
-                        <option value="COLABORADOR">Miembro</option>
-                        <option value="GUEST">Invitado (Guest)</option>
+                        <option value="LIDER_EQUIPO">
+                          {WORKSPACE_ROLE_META.LIDER_EQUIPO.label}
+                        </option>
+                        <option value="COLABORADOR">
+                          {WORKSPACE_ROLE_META.COLABORADOR.label}
+                        </option>
+                        <option value="GUEST">
+                          {WORKSPACE_ROLE_META.GUEST.label}
+                        </option>
                       </select>
                       <input
                         type="text"
@@ -1008,6 +1047,9 @@ export function WorkspacesAccountSettingsPanel({
                         className="px-2.5 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[12px] text-[var(--studio-ink)] min-h-[40px]"
                       />
                     </div>
+                    <p className="text-[11px] text-[var(--studio-muted)] leading-snug">
+                      {getWorkspaceRoleMeta(addRole).shortDesc}
+                    </p>
                     <button
                       type="submit"
                       className="w-full py-2 rounded-[9px] bg-[#6E8B14] hover:bg-[#5B7410] text-white text-[12.5px] font-semibold cursor-pointer min-h-[40px]"
@@ -1044,6 +1086,9 @@ export function WorkspacesAccountSettingsPanel({
                       <option value="COLABORADOR">Miembro</option>
                       <option value="GUEST">Invitado (Guest)</option>
                     </select>
+                    <p className="text-[11px] text-[var(--studio-muted)] leading-snug">
+                      {getWorkspaceRoleMeta(inviteRole).shortDesc}
+                    </p>
                     <button
                       type="submit"
                       className="w-full py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] text-[12.5px] font-semibold text-[var(--studio-ink)] flex items-center justify-center gap-1.5 cursor-pointer min-h-[40px]"
@@ -1072,55 +1117,105 @@ export function WorkspacesAccountSettingsPanel({
               )}
 
               <div className="space-y-2">
-                {members.map((m) => (
-                  <div
-                    key={m.sittoAccountId}
-                    className="p-3 rounded-[11px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] flex flex-wrap items-center justify-between gap-3"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <SittoUserAvatar
-                        name={m.fullName}
-                        avatarUrl={m.avatarUrl}
-                        size="md"
-                      />
-                      <div className="min-w-0">
-                        <p className="text-[13px] font-semibold text-[var(--studio-ink)] truncate">
-                          {m.fullName}{' '}
-                          <span className="font-mono text-[11.5px] font-normal text-[var(--studio-muted)]">
-                            @{m.handle}
+                {members.map((m) => {
+                  const roleMeta = getWorkspaceRoleMeta(m.companyRole);
+                  const isSelf = m.sittoAccountId === context?.account.sittoAccountId;
+                  const canEditTarget =
+                    canManageWorkspace &&
+                    (callerRole === 'ADMIN_CORP' || m.companyRole !== 'ADMIN_CORP');
+                  const confirming = confirmRemoveMemberId === m.sittoAccountId;
+
+                  return (
+                    <div
+                      key={m.sittoAccountId}
+                      className="p-3 rounded-[11px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] flex flex-wrap items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        <SittoUserAvatar
+                          name={m.fullName}
+                          avatarUrl={m.avatarUrl}
+                          size="md"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-[13px] font-semibold text-[var(--studio-ink)] truncate">
+                            {m.fullName}{' '}
+                            <span className="font-mono text-[11.5px] font-normal text-[var(--studio-muted)]">
+                              @{m.handle}
+                            </span>
+                          </p>
+                          <p className="text-[11.5px] text-[var(--studio-muted)] truncate">
+                            {m.email} · {m.teamName}
+                          </p>
+                          <p className="text-[11px] text-[var(--studio-muted)] mt-0.5 leading-snug">
+                            <span className="font-medium text-[var(--studio-body)]">
+                              {roleMeta.label}:
+                            </span>{' '}
+                            {roleMeta.shortDesc}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {canEditTarget ? (
+                          <select
+                            aria-label={`Rol de ${m.fullName}`}
+                            value={m.companyRole}
+                            onChange={(e) =>
+                              void handleUpdateMemberRole(
+                                m.sittoAccountId,
+                                e.target.value as CompanyRoleDto
+                              )
+                            }
+                            className="px-2.5 py-1.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[12px] text-[var(--studio-ink)] min-h-[36px]"
+                          >
+                            {callerRole === 'ADMIN_CORP' && (
+                              <option value="ADMIN_CORP">Administrador</option>
+                            )}
+                            <option value="LIDER_EQUIPO">Líder de Equipo</option>
+                            <option value="COLABORADOR">Miembro</option>
+                            <option value="GUEST">Invitado (Guest)</option>
+                          </select>
+                        ) : (
+                          <span className="px-2.5 py-1 rounded-full border border-[var(--studio-border)] text-[11.5px] font-semibold text-[var(--studio-body)]">
+                            {ROLE_LABELS[m.companyRole]}
                           </span>
-                        </p>
-                        <p className="text-[11.5px] text-[var(--studio-muted)] truncate">
-                          {m.email} · {m.teamName}
-                        </p>
+                        )}
+
+                        {canEditTarget && !isSelf && (
+                          confirming ? (
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleRemoveMember(m.sittoAccountId, m.fullName)
+                                }
+                                className="min-h-[34px] px-2.5 rounded-[8px] bg-[#B42318] hover:bg-[#991B1B] text-white text-[11px] font-semibold cursor-pointer"
+                              >
+                                Confirmar
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmRemoveMemberId(null)}
+                                className="min-h-[34px] px-2 rounded-[8px] border border-[var(--studio-border)] text-[11px] text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer"
+                              >
+                                Cancelar
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmRemoveMemberId(m.sittoAccountId)}
+                              aria-label={`Eliminar a ${m.fullName} del workspace`}
+                              title="Eliminar miembro del workspace"
+                              className="w-9 h-9 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-muted)] hover:text-[#B42318] dark:hover:text-rose-400 hover:border-rose-500/40 flex items-center justify-center cursor-pointer transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )
+                        )}
                       </div>
                     </div>
-                    {canManageWorkspace ? (
-                      <select
-                        aria-label={`Rol de ${m.fullName}`}
-                        value={m.companyRole}
-                        onChange={(e) =>
-                          void handleUpdateMemberRole(
-                            m.sittoAccountId,
-                            e.target.value as CompanyRoleDto
-                          )
-                        }
-                        className="px-2.5 py-1.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[12px] text-[var(--studio-ink)] min-h-[36px]"
-                      >
-                        {callerRole === 'ADMIN_CORP' && (
-                          <option value="ADMIN_CORP">Administrador</option>
-                        )}
-                        <option value="LIDER_EQUIPO">Líder de Equipo</option>
-                        <option value="COLABORADOR">Miembro</option>
-                        <option value="GUEST">Invitado (Guest)</option>
-                      </select>
-                    ) : (
-                      <span className="px-2.5 py-1 rounded-full border border-[var(--studio-border)] text-[11.5px] font-semibold text-[var(--studio-body)]">
-                        {ROLE_LABELS[m.companyRole]}
-                      </span>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               {invites.length > 0 && (

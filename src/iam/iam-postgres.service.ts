@@ -2999,6 +2999,109 @@ export async function updateOrganizationMember(params: {
   return updatedRow;
 }
 
+export async function removeOrganizationMember(params: {
+  actorAccountId: string;
+  companyCode: string;
+  targetAccountId: string;
+  clientIp: string | null;
+}): Promise<void> {
+  await ensureIamOrgSchema();
+  const targetId = params.targetAccountId.trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetId)) {
+    throw new IamPgServiceError(400, 'IAM_INVALID_MEMBER', 'Cuenta destino inválida.');
+  }
+
+  const iamPool = getIamPgPool();
+  const client = await iamPool.connect();
+  try {
+    await client.query('BEGIN');
+    const org = await resolveCallerOrgMembership(client, params.actorAccountId, params.companyCode);
+
+    if (org.callerRole !== 'ADMIN_CORP' && org.callerRole !== 'LIDER_EQUIPO') {
+      throw new IamPgServiceError(
+        403,
+        'IAM_ROLE_REQUIRED',
+        'No tenés permisos para eliminar integrantes de este workspace.'
+      );
+    }
+
+    const targetRes = await client.query<{
+      sitto_account_id: string;
+      company_role: string;
+      status: string;
+      handle: string;
+    }>(
+      `SELECT m.sitto_account_id, m.company_role, m.status, a.handle
+       FROM iam_organization_members m
+       JOIN iam_accounts a ON a.sitto_account_id = m.sitto_account_id
+       WHERE m.org_id = $1 AND m.sitto_account_id = $2
+       LIMIT 1
+       FOR UPDATE OF m`,
+      [org.orgId, targetId]
+    );
+
+    if (targetRes.rows.length === 0) {
+      throw new IamPgServiceError(
+        404,
+        'IAM_MEMBER_NOT_FOUND',
+        'El integrante no forma parte de este workspace.'
+      );
+    }
+
+    const target = targetRes.rows[0];
+    const targetRole = normalizeCompanyRole(target.company_role);
+
+    if (org.callerRole === 'LIDER_EQUIPO' && targetRole === 'ADMIN_CORP') {
+      throw new IamPgServiceError(
+        403,
+        'IAM_ADMIN_PROTECTED',
+        'Solo un Administrador puede retirar a otro Administrador.'
+      );
+    }
+
+    if (targetRole === 'ADMIN_CORP' && target.status === 'ACTIVE') {
+      const adminCntRes = await client.query<{ cnt: number }>(
+        `SELECT COUNT(*)::int AS cnt
+         FROM iam_organization_members
+         WHERE org_id = $1 AND company_role = 'ADMIN_CORP' AND status = 'ACTIVE'`,
+        [org.orgId]
+      );
+      if (Number(adminCntRes.rows[0]?.cnt ?? 0) <= 1) {
+        throw new IamPgServiceError(
+          409,
+          'IAM_LAST_ADMIN_PROTECTED',
+          'No podés retirar al último Administrador activo del workspace.'
+        );
+      }
+    }
+
+    await client.query(
+      `DELETE FROM iam_organization_members
+       WHERE org_id = $1 AND sitto_account_id = $2`,
+      [org.orgId, targetId]
+    );
+
+    await client.query(
+      `INSERT INTO iam_org_audit_log (org_id, actor_account_id, target_account_id, action, details_json, ip_address)
+       VALUES ($1, $2, $3, 'ORG_MEMBER_REMOVED', $4::jsonb, $5::inet)`,
+      [
+        org.orgId,
+        params.actorAccountId,
+        targetId,
+        JSON.stringify({ removedRole: targetRole, handle: target.handle }),
+        params.clientIp,
+      ]
+    );
+
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 export async function revokeDbOrganizationInvite(params: {
   actorAccountId: string;
   companyCode: string;

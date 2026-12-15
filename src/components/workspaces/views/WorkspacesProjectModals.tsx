@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Copy, Link2, Plus, Send, UserPlus, X } from 'lucide-react';
+import { SittoColorPicker } from '@/components/common/SittoColorPicker';
 import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import type { KanbanColumnDto } from '@/modules/workspaces/workspaces-kanban-pg.service';
 import type {
@@ -20,8 +21,6 @@ interface ActorCompanyOption {
   orgId: string;
   legalName: string;
 }
-
-const PROJECT_COLORS = ['#6E8B14', '#243016', '#0EA5E9', '#D97706', '#7C3AED'];
 
 export function CreateProjectModal({
   open,
@@ -49,7 +48,7 @@ export function CreateProjectModal({
   const [code, setCode] = useState('');
   const [description, setDescription] = useState('');
   const [orgId, setOrgId] = useState('');
-  const [color, setColor] = useState(PROJECT_COLORS[0]);
+  const [color, setColor] = useState('#6E8B14');
   const [visibility, setVisibility] = useState<ProjectVisibility>('PRIVATE');
   const [startDate, setStartDate] = useState('');
   const [targetDate, setTargetDate] = useState('');
@@ -203,20 +202,15 @@ export function CreateProjectModal({
               className="w-full rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 py-2 text-[12.5px] text-[var(--studio-ink)]"
             />
           </div>
-          <div className="sm:col-span-12 flex items-center gap-2">
-            <span className="text-[11px] text-[var(--studio-muted)]">Color:</span>
-            {PROJECT_COLORS.map((hex) => (
-              <button
-                key={hex}
-                type="button"
-                onClick={() => setColor(hex)}
-                aria-label={`Color proyecto ${hex}`}
-                className={`w-5 h-5 rounded-full border ${
-                  color === hex ? 'ring-2 ring-[#6E8B14] border-white' : 'border-transparent'
-                }`}
-                style={{ backgroundColor: hex }}
-              />
-            ))}
+          <div className="sm:col-span-12 flex items-center gap-2.5">
+            <span className="text-[11px] font-semibold text-[var(--studio-muted)]">
+              Color del proyecto:
+            </span>
+            <SittoColorPicker
+              ariaLabel="Color identificador del proyecto"
+              value={color}
+              onChange={setColor}
+            />
           </div>
         </div>
 

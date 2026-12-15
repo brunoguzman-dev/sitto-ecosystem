@@ -14,6 +14,7 @@ import {
   Workflow,
   X,
 } from 'lucide-react';
+import { SittoColorPicker } from '@/components/common/SittoColorPicker';
 import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import { PlaneToolbarHeader } from '@/components/studio/PlaneOperatePrimitives';
 import {
@@ -1024,12 +1025,10 @@ export function WorkspacesTypesWorkflowsPanel({
                   placeholder="Clave (ej. RFC)"
                   className="px-3 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[12.5px] font-mono text-[var(--studio-ink)] min-h-[40px]"
                 />
-                <input
-                  type="color"
-                  aria-label="Color del tipo"
+                <SittoColorPicker
+                  ariaLabel="Color del tipo de elemento"
                   value={newTypeColor}
-                  onChange={(e) => setNewTypeColor(e.target.value)}
-                  className="w-full h-[40px] rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] px-1 cursor-pointer"
+                  onChange={setNewTypeColor}
                 />
               </div>
               <label className="inline-flex items-center gap-2 text-[12.5px] text-[var(--studio-body)] cursor-pointer">
