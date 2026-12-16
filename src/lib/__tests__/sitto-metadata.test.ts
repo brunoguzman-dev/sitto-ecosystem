@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import robots from '@/app/robots';
 import {
   resolveAccesoMetadata,
   resolveErpMetadata,
@@ -38,5 +39,16 @@ describe('Metadatos dinámicos Open Graph y Twitter Cards por vista', () => {
 
     const erpFinance = resolveErpMetadata(['finance', 'journal']);
     expect(erpFinance.title).toContain('Finanzas');
+  });
+
+  it('genera robots.txt con rutas públicas permitidas, privadas bloqueadas y sitemap.xml', () => {
+    const config = robots();
+    const firstRule = Array.isArray(config.rules) ? config.rules[0] : config.rules;
+    expect(firstRule.allow).toContain('/home');
+    expect(firstRule.allow).toContain('/connect');
+    expect(firstRule.disallow).toContain('/api/');
+    expect(firstRule.disallow).toContain('/overview');
+    expect(firstRule.disallow).toContain('/connect/admin');
+    expect(config.sitemap).toMatch(/\/sitemap\.xml$/);
   });
 });
