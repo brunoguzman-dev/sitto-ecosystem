@@ -6,11 +6,8 @@ import {
   ChevronDown,
   ChevronUp,
   Download,
-  ExternalLink,
   Eye,
-  Plus,
   Shield,
-  Trash2,
 } from 'lucide-react';
 import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import type {
@@ -23,7 +20,6 @@ import { purgeSittoClientData } from '@/lib/sitto-logout';
 import {
   FIELD_INPUT_CLS,
   FIELD_LABEL_CLS,
-  formatIsoDateTime,
   SittoIdFeedbackBanner,
 } from './SittoIdUiHelpers';
 
@@ -87,15 +83,6 @@ export function SittoIdSharingPrivacyPanel({
   });
   const [savingConsents, setSavingConsents] = useState(false);
   const [exporting, setExporting] = useState(false);
-
-  // Apps conectadas (terceros)
-  const [showAddApp, setShowAddApp] = useState(false);
-  const [partnerKey, setPartnerKey] = useState('');
-  const [partnerName, setPartnerName] = useState('');
-  const [partnerCategory, setPartnerCategory] = useState('CONTABILIDAD');
-  const [grantScopes, setGrantScopes] = useState('profile:basic,org:read');
-  const [grantFields, setGrantFields] = useState('handle,fullName,companyCode');
-  const [busyThirdParty, setBusyThirdParty] = useState(false);
 
   // Desactivación voluntaria (colapsada por defecto)
   const [showDeactivate, setShowDeactivate] = useState(false);
@@ -186,61 +173,6 @@ export function SittoIdSharingPrivacyPanel({
     }
   };
 
-  const handleCreateGrant = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setFeedback(null);
-    setBusyThirdParty(true);
-    try {
-      await sittoIdFetch('/api/v1/iam/id/third-party', {
-        method: 'POST',
-        body: JSON.stringify({
-          partnerKey,
-          partnerName,
-          partnerCategory,
-          scopes: grantScopes.split(',').map((s) => s.trim()).filter(Boolean),
-          sharedFields: grantFields.split(',').map((s) => s.trim()).filter(Boolean),
-        }),
-      });
-      setPartnerKey('');
-      setPartnerName('');
-      setShowAddApp(false);
-      await onReload();
-      setFeedback({
-        tipo: 'ok',
-        texto: 'Aplicación autorizada correctamente.',
-      });
-    } catch (err) {
-      setFeedback({
-        tipo: 'err',
-        texto: err instanceof Error ? err.message : 'No se pudo autorizar la aplicación.',
-      });
-    } finally {
-      setBusyThirdParty(false);
-    }
-  };
-
-  const handleRevokeGrant = async (grantId: string) => {
-    setFeedback(null);
-    setBusyThirdParty(true);
-    try {
-      await sittoIdFetch(`/api/v1/iam/id/third-party?grantId=${encodeURIComponent(grantId)}`, {
-        method: 'DELETE',
-      });
-      await onReload();
-      setFeedback({
-        tipo: 'ok',
-        texto: 'Acceso revocado inmediatamente.',
-      });
-    } catch (err) {
-      setFeedback({
-        tipo: 'err',
-        texto: err instanceof Error ? err.message : 'No se pudo revocar el acceso.',
-      });
-    } finally {
-      setBusyThirdParty(false);
-    }
-  };
-
   const handleDeactivateAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
@@ -269,9 +201,6 @@ export function SittoIdSharingPrivacyPanel({
 
   const optionalConsents = overview.consents.filter((c) => !c.mandatory);
   const mandatoryCount = overview.consents.filter((c) => c.mandatory).length;
-  const activeGrantsCount = overview.thirdPartyGrants.filter(
-    (g) => g.status === 'ACTIVE'
-  ).length;
 
   return (
     <div className="space-y-5 max-w-4xl mx-auto">
@@ -280,7 +209,7 @@ export function SittoIdSharingPrivacyPanel({
           Privacidad y Datos
         </h1>
         <p className="text-[13px] text-[var(--studio-muted)]">
-          Definí qué ven tus equipos, gestioná tus consentimientos, descargá una copia de tus datos o revocá integraciones.
+          Definí qué ven tus equipos, gestioná tus consentimientos o descargá una copia de tus datos.
         </p>
       </div>
 
@@ -450,155 +379,18 @@ export function SittoIdSharingPrivacyPanel({
         )}
       </section>
 
-      {/* 3. Apps conectadas y control de cuenta */}
-      <section className="rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-[15.5px] font-bold text-[var(--studio-ink)] flex items-center gap-2">
-              <ExternalLink className="w-4 h-4 text-[#6E8B14]" aria-hidden="true" />
-              <span>Aplicaciones conectadas ({activeGrantsCount})</span>
-            </h2>
-            <p className="text-[12px] text-[var(--studio-muted)]">
-              Permisos externos autorizados sobre tu cuenta Sitto ID.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowAddApp((v) => !v)}
-            className="min-h-[36px] px-3 py-1.5 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5 text-[#6E8B14]" aria-hidden="true" />
-            <span>{showAddApp ? 'Cerrar' : 'Conectar app'}</span>
-          </button>
+      {/* 3. Control de cuenta */}
+      <section className="rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-3">
+        <div>
+          <h2 className="text-[15.5px] font-bold text-[var(--studio-ink)]">
+            Control de cuenta
+          </h2>
+          <p className="text-[12px] text-[var(--studio-muted)]">
+            Si necesitás pausar tu acceso, podés desactivar tu cuenta en cualquier momento.
+          </p>
         </div>
 
-        {showAddApp && (
-          <form
-            onSubmit={handleCreateGrant}
-            className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] p-4 grid grid-cols-1 sm:grid-cols-2 gap-3"
-          >
-            <div>
-              <label htmlFor="id-3p-key" className={FIELD_LABEL_CLS}>
-                Identificador técnico
-              </label>
-              <input
-                id="id-3p-key"
-                type="text"
-                required
-                value={partnerKey}
-                onChange={(e) => setPartnerKey(e.target.value)}
-                placeholder="ej. webhook-tablero"
-                className={`${FIELD_INPUT_CLS} font-mono`}
-              />
-            </div>
-            <div>
-              <label htmlFor="id-3p-name" className={FIELD_LABEL_CLS}>
-                Nombre de la app
-              </label>
-              <input
-                id="id-3p-name"
-                type="text"
-                required
-                value={partnerName}
-                onChange={(e) => setPartnerName(e.target.value)}
-                placeholder="Ej. Automatización Externa"
-                className={FIELD_INPUT_CLS}
-              />
-            </div>
-            <div>
-              <label htmlFor="id-3p-cat" className={FIELD_LABEL_CLS}>
-                Categoría
-              </label>
-              <select
-                id="id-3p-cat"
-                value={partnerCategory}
-                onChange={(e) => setPartnerCategory(e.target.value)}
-                className={FIELD_INPUT_CLS}
-              >
-                <option value="INTEGRATION">Automatización / Webhook</option>
-                <option value="CONTABILIDAD">Estudio Contable</option>
-                <option value="BANCA">Conciliación Bancaria</option>
-                <option value="ANALYTICS">Analítica</option>
-              </select>
-            </div>
-            <div>
-              <label htmlFor="id-3p-scopes" className={FIELD_LABEL_CLS}>
-                Permisos (coma)
-              </label>
-              <input
-                id="id-3p-scopes"
-                type="text"
-                value={grantScopes}
-                onChange={(e) => setGrantScopes(e.target.value)}
-                className={`${FIELD_INPUT_CLS} font-mono`}
-              />
-            </div>
-            <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 pt-1">
-              <span className="text-[11px] text-[var(--studio-muted)] font-mono">
-                Campos: {grantFields}
-              </span>
-              <button
-                type="submit"
-                disabled={busyThirdParty}
-                className="min-h-[36px] px-4 py-1.5 rounded-[9px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12px] font-semibold cursor-pointer"
-              >
-                {busyThirdParty ? 'Autorizando...' : 'Autorizar app'}
-              </button>
-            </div>
-          </form>
-        )}
-
-        {overview.thirdPartyGrants.length === 0 ? (
-          <p className="text-[12.5px] text-[var(--studio-muted)] rounded-[12px] border border-dashed border-[var(--studio-border)] px-4 py-4">
-            No tenés aplicaciones externas autorizadas.
-          </p>
-        ) : (
-          <div className="space-y-2">
-            {overview.thirdPartyGrants.map((grant) => (
-              <div
-                key={grant.grantId}
-                className="px-3.5 py-2.5 rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] flex flex-wrap items-center justify-between gap-3"
-              >
-                <div className="min-w-0 space-y-0.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[13px] font-bold text-[var(--studio-ink)]">
-                      {grant.partnerName}
-                    </span>
-                    <span className="font-mono text-[10.5px] text-[var(--studio-muted)]">
-                      {grant.partnerKey}
-                    </span>
-                    <span
-                      className={`px-1.5 py-0.5 rounded-[5px] text-[10px] font-bold ${
-                        grant.status === 'ACTIVE'
-                          ? 'bg-[#B4D927]/15 text-[#495F08] dark:text-[#CBE766]'
-                          : 'bg-rose-500/10 text-[#B42318] dark:text-rose-300'
-                      }`}
-                    >
-                      {grant.status}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-[var(--studio-muted)]">
-                    {grant.scopes.join(', ')} · {formatIsoDateTime(grant.grantedAt)}
-                  </p>
-                </div>
-                {grant.status === 'ACTIVE' && (
-                  <button
-                    type="button"
-                    disabled={busyThirdParty}
-                    onClick={() => void handleRevokeGrant(grant.grantId)}
-                    className="min-h-[34px] px-2.5 py-1 rounded-[8px] border border-rose-500/40 bg-rose-500/10 text-[#B42318] dark:text-rose-300 text-[11.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Revocar</span>
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Desactivación discreta colapsable */}
-        <div className="pt-3 border-t border-[var(--studio-border)]">
+        <div>
           <button
             type="button"
             onClick={() => setShowDeactivate((v) => !v)}

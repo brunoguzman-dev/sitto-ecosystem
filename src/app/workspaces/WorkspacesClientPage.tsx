@@ -1119,13 +1119,13 @@ export default function SittoWorkspacesPage() {
                 href="/acceso?producto=workspaces"
                 className="min-h-[40px] px-4 py-2 rounded-[8px] bg-[#6E8B14] hover:bg-[#5B7410] text-white text-[13px] font-semibold inline-flex items-center transition-colors"
               >
-                Iniciar sesión con Sitto ID
+                Iniciar sesión
               </Link>
               <Link
                 href="/acceso?producto=workspaces&tab=registro"
                 className="min-h-[40px] px-4 py-2 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14] text-[13px] font-semibold text-[var(--studio-ink)] inline-flex items-center transition-colors"
               >
-                Crear cuenta gratuita
+                Crear cuenta
               </Link>
             </div>
 

@@ -60,7 +60,7 @@ export function ConfirmLogoutModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-sm rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 shadow-2xl space-y-4"
+        className="sitto-modal-in w-full max-w-sm rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 shadow-2xl space-y-4"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-start gap-3">

@@ -89,11 +89,22 @@ export function buildSittoPageMetadata(spec: SittoMetadataSpec): Metadata {
 
 export function resolveHomeMetadata(): Metadata {
   return buildSittoPageMetadata({
-    title: 'Sitto — Workspaces, Proyectos y Gestión para Equipos',
+    title: 'Sitto Ecosystems — Workspaces, Connect y Sitto ID',
     description:
-      'Organiza proyectos, tableros Kanban, iniciativas, dashboards y equipos desde un espacio rápido y unificado con Sitto ID.',
-    path: '/',
-    badge: 'Sitto Ecosystem',
+      'Ecosistema dual para MiPymes en Paraguay: organizá proyectos en Workspaces, conectá con aliados verificados en Connect y gestioná tu acceso único con Sitto ID.',
+    path: '/home',
+    badge: 'Sitto Ecosystems',
+  });
+}
+
+export function resolveOverviewMetadata(): Metadata {
+  return buildSittoPageMetadata({
+    title: 'Overview | Sitto Ecosystems',
+    description:
+      'Centro de control unificado de tu operación en Sitto Workspaces, tu actividad en Sitto Connect y tu identidad Sitto ID.',
+    path: '/overview',
+    badge: 'Overview · Sitto',
+    noIndex: true,
   });
 }
 
@@ -287,18 +298,9 @@ export function resolveSittoIdMetadata(
     return buildSittoPageMetadata({
       title: 'Privacidad y Accesos | Centro Sitto ID',
       description:
-        'Controla tus preferencias de visibilidad organizacional, consentimientos y aplicaciones conectadas.',
+        'Controla tus preferencias de visibilidad organizacional y consentimientos de datos.',
       path: '/id?seccion=SHARING',
       badge: 'Privacidad · Sitto ID',
-    });
-  }
-  if (seccion === 'BILLING_KYC') {
-    return buildSittoPageMetadata({
-      title: 'Facturación PY y Verificación | Centro Sitto ID',
-      description:
-        'Gestiona tu RUC, razón social y estado de verificación de identidad en Sitto ID.',
-      path: '/id?seccion=BILLING_KYC',
-      badge: 'Facturación · Sitto ID',
     });
   }
 
@@ -421,5 +423,96 @@ export function resolveErpGateMetadata(path = '/erp/gate'): Metadata {
       'Selecciona tu empresa habilitada o canjea una invitación corporativa para operar en Sitto ERP.',
     path,
     badge: 'Sitto ERP Gate',
+  });
+}
+
+export function resolveConnectMetadata(
+  searchParams?: SittoSearchParams
+): Metadata {
+  const kind = (pickParam(searchParams, 'kind') ?? '').toUpperCase();
+  const city = pickParam(searchParams, 'city');
+
+  if (kind === 'SPACE') {
+    return buildSittoPageMetadata({
+      title: city
+        ? `Espacios Privados en ${city} | Sitto Connect`
+        : 'Espacios Privados y Coworkings | Sitto Connect',
+      description:
+        'Explora coworkings, oficinas privadas, salas de reuniones y espacios auditados en Paraguay con mapa interactivo.',
+      path: '/connect?kind=SPACE',
+      badge: 'Sitto Connect · Espacios',
+    });
+  }
+
+  if (kind === 'SERVICE') {
+    return buildSittoPageMetadata({
+      title: city
+        ? `Servicios Profesionales en ${city} | Sitto Connect`
+        : 'Servicios Profesionales | Sitto Connect',
+      description:
+        'Conecta con consultores, estudios contables, ingeniería, marketing y tecnología verificados por Sitto.',
+      path: '/connect?kind=SERVICE',
+      badge: 'Sitto Connect · Servicios',
+    });
+  }
+
+  return buildSittoPageMetadata({
+    title: 'Sitto Connect — Servicios y Espacios Verificados',
+    description:
+      'Catálogo dual de servicios profesionales y espacios privados auditados por Sitto en Paraguay, con mapa OpenFreeMap y contacto directo.',
+    path: '/connect',
+    badge: 'Sitto Connect',
+  });
+}
+
+export function resolveConnectListingMetadata(
+  listing: {
+    slug: string;
+    title: string;
+    summary: string;
+    natureLabel: string;
+    city: string;
+    listingKind: 'SERVICE' | 'SPACE';
+    allyDisplayName?: string;
+    priceFormatted?: string;
+  } | null,
+  fallbackSlug?: string
+): Metadata {
+  if (!listing) {
+    const cleanSlug = fallbackSlug ? decodeURIComponent(fallbackSlug) : 'oferta';
+    return buildSittoPageMetadata({
+      title: 'Oferta en Sitto Connect | Sitto',
+      description:
+        'Consulta tarifas, condiciones, ubicación y contacto directo verificado en Sitto Connect.',
+      path: `/connect/${encodeURIComponent(cleanSlug)}`,
+      badge: 'Sitto Connect',
+    });
+  }
+
+  const locationPart = listing.city ? ` · ${listing.city}` : '';
+  const pricePart = listing.priceFormatted ? ` (${listing.priceFormatted})` : '';
+  return buildSittoPageMetadata({
+    title: `${listing.title} | Sitto Connect`,
+    ogTitle: `${listing.title}${pricePart}`,
+    description:
+      listing.summary ||
+      `${listing.natureLabel}${locationPart} publicado por ${
+        listing.allyDisplayName ?? 'aliado verificado'
+      } en Sitto Connect.`,
+    path: `/connect/${encodeURIComponent(listing.slug)}`,
+    badge:
+      listing.listingKind === 'SPACE'
+        ? `Espacio${locationPart}`
+        : `Servicio${locationPart}`,
+  });
+}
+
+export function resolveConnectActivityMetadata(): Metadata {
+  return buildSittoPageMetadata({
+    title: 'Mi Actividad | Sitto Connect',
+    description:
+      'Consulta tu historial de contactos en Sitto Connect, confirma usos efectivos, califica aliados verificados o gestiona tu bandeja de confirmaciones.',
+    path: '/connect/actividad',
+    badge: 'Actividad · Sitto Connect',
   });
 }

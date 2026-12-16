@@ -65,6 +65,20 @@ export function SittoIdProfileCustomPanel({
 
   const initials = calcularInicialesNombre(fullName || handle || overview.account.handle);
 
+  const hasUnsavedChanges =
+    handle.trim().toLowerCase().replace(/^@+/, '') !== overview.account.handle.toLowerCase() ||
+    fullName.trim() !== overview.account.fullName.trim() ||
+    displayTitle.trim() !== overview.profile.displayTitle.trim() ||
+    avatarAccent !== overview.profile.avatarAccent ||
+    bio.trim() !== overview.profile.bio.trim() ||
+    especialidad.trim() !== overview.profile.especialidad.trim() ||
+    area.trim() !== overview.profile.area.trim() ||
+    skillsText.trim() !== overview.profile.skills.join(', ').trim() ||
+    phonePrivate.trim() !== (overview.profile.phonePrivate ?? '').trim() ||
+    locale !== (overview.account.locale || 'es-PY') ||
+    timezoneIana !== (overview.account.timezoneIana || 'America/Asuncion') ||
+    JSON.stringify(notifPrefs) !== JSON.stringify(overview.profile.notificationPreferences);
+
   useEffect(() => {
     const clean = handle.trim().toLowerCase().replace(/^@+/, '');
     if (clean === overview.account.handle.toLowerCase()) {
@@ -116,27 +130,103 @@ export function SittoIdProfileCustomPanel({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    if (file.size > 12 * 1024 * 1024) {
+      const msg = 'La imagen supera los 12 MB permitidos.';
+      setFeedback({ tipo: 'err', texto: msg });
+      emitSittoToast({ nivel: 'error', titulo: 'Archivo demasiado grande', mensaje: msg });
+      return;
+    }
+
     setUploadingPhoto(true);
     setFeedback(null);
     try {
-      const compactDataUrl = await compressAvatarToDataUrl(file);
-      setAvatarUrl(compactDataUrl);
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await sittoIdFetch<{
+        ok: true;
+        avatarUrl: string;
+        originalBytes: number;
+        finalBytes: number;
+        savedPercent: number;
+      }>('/api/v1/iam/id/avatar', {
+        method: 'POST',
+        body: fd,
+      });
+
+      const nextUrl = res.data.avatarUrl;
+      setAvatarUrl(nextUrl);
+      useSittoOpsStore.getState().actualizarIdentidadSesion({
+        avatarUrl: nextUrl,
+      });
+      await onReload();
+
+      const origKb = Math.max(1, Math.round(res.data.originalBytes / 1024));
+      const finalKb = Math.max(1, Math.round(res.data.finalBytes / 1024));
+      const ahorroTxt =
+        res.data.savedPercent > 0
+          ? ` (${origKb} KB a ${finalKb} KB · -${res.data.savedPercent}%)`
+          : ` (${finalKb} KB)`;
       setFeedback({
         tipo: 'ok',
-        texto: 'Foto optimizada (256x256). Presiona "Guardar customización" para aplicarla en todo Sitto.',
+        texto: `Foto de perfil optimizada y guardada automáticamente${ahorroTxt}.`,
       });
       emitSittoToast({
-        nivel: 'info',
-        titulo: 'Foto lista',
-        mensaje: 'Tocá "Guardar customización" para aplicar.',
+        nivel: 'success',
+        titulo: 'Foto de perfil actualizada',
+        mensaje: `Optimizada en servidor${ahorroTxt}.`,
       });
+    } catch {
+      try {
+        const compactDataUrl = await compressAvatarToDataUrl(file);
+        const res = await sittoIdFetch<{ ok: true; avatarUrl: string }>(
+          '/api/v1/iam/id/avatar',
+          {
+            method: 'POST',
+            body: JSON.stringify({ dataUrl: compactDataUrl }),
+          }
+        );
+        const nextUrl = res.data.avatarUrl;
+        setAvatarUrl(nextUrl);
+        useSittoOpsStore.getState().actualizarIdentidadSesion({
+          avatarUrl: nextUrl,
+        });
+        await onReload();
+        setFeedback({
+          tipo: 'ok',
+          texto: 'Foto de perfil optimizada y guardada en tu cuenta.',
+        });
+        emitSittoToast({
+          nivel: 'success',
+          titulo: 'Foto de perfil actualizada',
+        });
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'No se pudo procesar la foto seleccionada.';
+        setFeedback({ tipo: 'err', texto: msg });
+        emitSittoToast({ nivel: 'error', titulo: 'Error al subir foto', mensaje: msg });
+      }
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    setUploadingPhoto(true);
+    setFeedback(null);
+    try {
+      await sittoIdFetch('/api/v1/iam/id/avatar', { method: 'DELETE' });
+      setAvatarUrl('');
+      useSittoOpsStore.getState().actualizarIdentidadSesion({
+        avatarUrl: null,
+      });
+      await onReload();
+      emitSittoToast({ nivel: 'info', titulo: 'Foto de perfil eliminada' });
     } catch (err) {
       setFeedback({
         tipo: 'err',
-        texto:
-          err instanceof Error
-            ? err.message
-            : 'No se pudo procesar la foto seleccionada.',
+        texto: err instanceof Error ? err.message : 'No se pudo quitar la foto.',
       });
     } finally {
       setUploadingPhoto(false);
@@ -206,36 +296,43 @@ export function SittoIdProfileCustomPanel({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-[22px] font-bold tracking-[-0.03em] text-[var(--studio-ink)]">
-            Perfil y Customización de Identidad
+            Perfil y Preferencias de Identidad
           </h1>
           <p className="text-[13px] text-[var(--studio-muted)]">
             Datos personales, foto de perfil o monograma, biografía, idioma y zona horaria.
           </p>
         </div>
-        <button
-          type="submit"
-          disabled={saving}
-          className="min-h-[40px] px-4 py-2 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12.5px] font-semibold inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
-        >
-          <Save className="w-4 h-4" aria-hidden="true" />
-          <span>{saving ? 'Guardando...' : 'Guardar customización'}</span>
-        </button>
+        <div className="flex items-center gap-2.5">
+          {hasUnsavedChanges && (
+            <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full border border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300">
+              Cambios sin guardar
+            </span>
+          )}
+          <button
+            type="submit"
+            disabled={saving}
+            className="min-h-[40px] px-4 py-2 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12.5px] font-semibold inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
+          >
+            <Save className="w-4 h-4" aria-hidden="true" />
+            <span>{saving ? 'Guardando...' : 'Guardar cambios'}</span>
+          </button>
+        </div>
       </div>
 
       <SittoIdFeedbackBanner feedback={feedback} onDismiss={() => setFeedback(null)} />
 
-      {/* Vista previa de tarjeta de identidad + personalización visual Apple Glass */}
-      <section className="relative isolate rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] overflow-hidden">
+      {/* Tarjeta minimalista de identidad y foto de perfil */}
+      <section className="rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] overflow-hidden">
         <SittoProfileGlassBanner
           avatarUrl={avatarUrl}
           accentColor={avatarAccent}
           heightClass="h-24"
         />
-        <div className="relative z-10 p-5 -mt-10 flex flex-wrap items-end justify-between gap-4">
-          <div className="flex items-end gap-4 min-w-0">
+        <div className="p-5 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-4 min-w-0">
             <div
-              className="relative z-10 w-16 h-16 rounded-[16px] border-2 border-[var(--studio-surface)] ring-1 ring-[var(--studio-border)]/40 text-white text-[20px] font-bold flex items-center justify-center overflow-hidden shrink-0 shadow-md"
-              style={{ backgroundColor: avatarAccent }}
+              className="w-16 h-16 rounded-2xl border border-[var(--studio-border)] text-white text-[20px] font-bold flex items-center justify-center overflow-hidden shrink-0"
+              style={{ backgroundColor: avatarUrl ? 'var(--studio-elevated)' : avatarAccent }}
             >
               {avatarUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -244,7 +341,7 @@ export function SittoIdProfileCustomPanel({
                 <span>{initials}</span>
               )}
             </div>
-            <div className="pt-10 min-w-0">
+            <div className="min-w-0 space-y-0.5">
               <p className="text-[17px] font-bold text-[var(--studio-ink)] truncate">{fullName}</p>
               <p className="text-[12.5px] text-[var(--studio-muted)] truncate">
                 <span className="font-mono text-[#495F08] dark:text-[#B4D927]">
@@ -255,9 +352,9 @@ export function SittoIdProfileCustomPanel({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-4 pt-2 sm:pt-10">
-            <div className="flex items-center gap-2">
-              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-ink)] cursor-pointer">
+          <div className="flex flex-wrap items-end gap-3 w-full sm:w-auto">
+            <div className="flex items-center gap-2.5">
+              <label className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-ink)] cursor-pointer transition-colors">
                 <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>{uploadingPhoto ? 'Optimizando...' : 'Subir foto'}</span>
                 <input
@@ -271,8 +368,9 @@ export function SittoIdProfileCustomPanel({
               {avatarUrl && (
                 <button
                   type="button"
-                  onClick={() => setAvatarUrl('')}
-                  className="text-[11.5px] font-semibold text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer"
+                  disabled={uploadingPhoto || saving}
+                  onClick={() => void handleRemoveAvatar()}
+                  className="min-h-[40px] px-2 text-[12px] font-semibold text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer disabled:opacity-50"
                 >
                   Quitar foto
                 </button>

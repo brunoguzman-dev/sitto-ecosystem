@@ -20,7 +20,7 @@ const PATH_SITTO_WORDMARK =
  */
 export function SittoLogo({
   variant = 'color',
-  className = 'h-6 w-auto',
+  className = 'h-[22px] w-auto',
   style,
 }: SittoLogoProps) {
   const boxFill =
@@ -39,27 +39,31 @@ export function SittoLogo({
     <svg
       xmlns="http://www.w3.org/2000/svg"
       viewBox="0 0 2809.50 727.00"
-      width="112"
-      height="29"
+      width="85"
+      height="22"
       role="img"
       aria-label="Sitto"
+      shapeRendering="geometricPrecision"
       className={`block shrink-0 aspect-[2809.5/727] ${className}`}
       style={{
         maxWidth: '100%',
-        height: 'auto',
         display: 'block',
         ...style,
       }}
     >
       <rect
-        x="0"
-        y="0"
-        width="714"
-        height="714"
+        x="8"
+        y="18"
+        width="690"
+        height="690"
+        rx="148"
+        ry="148"
         fill={boxFill}
         className={variant === 'color' ? 'sitto-logo-box' : undefined}
       />
-      <path d={PATH_CELDA_TT} fill={ttFill} />
+      <g transform="translate(8, 18) scale(0.9664)">
+        <path d={PATH_CELDA_TT} fill={ttFill} />
+      </g>
       <path
         d={PATH_SITTO_WORDMARK}
         fill={textFill}
@@ -71,7 +75,7 @@ export function SittoLogo({
 
 /**
  * Isotipo oficial "La Celda" (tt) de Sitto 2.0
- * Defensas integradas: fallback HTML width/height y inline styles defensivos.
+ * Defensas integradas: fallback HTML width/height y bordes redondeados ópticos.
  */
 export function SittoCelda({
   tone = 'oliva',
@@ -98,9 +102,10 @@ export function SittoCelda({
     <svg
       xmlns="http://www.w3.org/2000/svg"
       viewBox="0 0 714 714"
-      width="24"
-      height="24"
+      width="22"
+      height="22"
       aria-hidden="true"
+      shapeRendering="geometricPrecision"
       className={`block shrink-0 ${className}`}
       style={{
         maxWidth: '100%',
@@ -109,7 +114,7 @@ export function SittoCelda({
         ...style,
       }}
     >
-      <rect x="0" y="0" width="714" height="714" fill={bg} />
+      <rect x="0" y="0" width="714" height="714" rx="148" ry="148" fill={bg} />
       <path d={PATH_CELDA_TT} fill={fg} />
     </svg>
   );

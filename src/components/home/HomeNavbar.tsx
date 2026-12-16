@@ -1,0 +1,134 @@
+'use client';
+
+import React, { useState } from 'react';
+import Link from 'next/link';
+import { Menu, Moon, Sun, X } from 'lucide-react';
+import { SittoLogo } from '@/components/brand/SittoLogo';
+import { useSittoOpsStore } from '@/store/useSittoOpsStore';
+
+const NAV_LINKS = [
+  { href: '#soluciones', label: 'Workspace' },
+  { href: '#connect', label: 'Connect' },
+  { href: '#sitto-id', label: 'Centro ID' },
+  { href: '#hoja-de-ruta', label: 'Sitto ERP' },
+  { href: '#faq', label: 'FAQ' },
+] as const;
+
+export function HomeNavbar({
+  isAuthenticated,
+}: {
+  isAuthenticated: boolean;
+}) {
+  const { temaVisual, setTemaVisual } = useSittoOpsStore();
+  const esOscuro = temaVisual !== 'CLARO';
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  return (
+    <header className="sitto-safe-header sticky top-0 z-40 w-full bg-[var(--studio-canvas)]/88 backdrop-blur-md">
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+        <div className="flex items-center gap-6 min-w-0">
+          <Link
+            href="/home"
+            aria-label="Sitto Ecosystems"
+            className="inline-flex items-center shrink-0"
+          >
+            <SittoLogo />
+          </Link>
+
+          <nav
+            aria-label="Navegación principal"
+            className="hidden lg:flex items-center gap-1"
+          >
+            {NAV_LINKS.map((item) => (
+              <a
+                key={item.href}
+                href={item.href}
+                className="px-3 py-1.5 rounded-lg text-[13px] font-medium text-[var(--studio-body)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] transition-colors whitespace-nowrap"
+              >
+                {item.label}
+              </a>
+            ))}
+          </nav>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setTemaVisual(esOscuro ? 'CLARO' : 'OSCURO')}
+            aria-label={esOscuro ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+            className="sitto-motion-btn flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-ink)] hover:border-[var(--studio-border-strong)] cursor-pointer"
+          >
+            {esOscuro ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </button>
+
+          {isAuthenticated ? (
+            <Link
+              href="/overview"
+              className="sitto-motion-btn inline-flex min-h-[38px] items-center justify-center rounded-lg bg-[#6E8B14] hover:bg-[#556D10] dark:bg-[#B4D927] dark:hover:bg-[#a3c71f] px-3.5 py-2 text-xs sm:text-[13px] font-semibold text-white dark:text-zinc-950 whitespace-nowrap"
+            >
+              Ir a mi Overview
+            </Link>
+          ) : (
+            <>
+              <Link
+                href="/acceso?tab=login&returnUrl=%2Foverview"
+                className="sitto-motion-btn hidden sm:inline-flex min-h-[38px] items-center rounded-lg px-3 py-2 text-[13px] font-semibold text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] whitespace-nowrap"
+              >
+                Iniciar sesión
+              </Link>
+              <Link
+                href="/connect"
+                className="sitto-motion-btn inline-flex min-h-[38px] items-center justify-center rounded-lg bg-[#6E8B14] hover:bg-[#556D10] dark:bg-[#B4D927] dark:hover:bg-[#a3c71f] px-3.5 py-2 text-xs sm:text-[13px] font-semibold text-white dark:text-zinc-950 whitespace-nowrap"
+              >
+                Explorar Connect
+              </Link>
+            </>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((prev) => !prev)}
+            aria-label={mobileMenuOpen ? 'Cerrar menú' : 'Abrir menú'}
+            aria-expanded={mobileMenuOpen}
+            className="sitto-motion-btn lg:hidden flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-ink)] cursor-pointer"
+          >
+            {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+          </button>
+        </div>
+      </div>
+
+      {mobileMenuOpen && (
+        <div className="lg:hidden mx-4 mb-3 rounded-2xl sitto-glass-surface sitto-popover-in px-3 py-3 space-y-1.5">
+          {NAV_LINKS.map((item) => (
+            <a
+              key={item.href}
+              href={item.href}
+              onClick={() => setMobileMenuOpen(false)}
+              className="block px-3 py-2 rounded-lg text-sm font-medium text-[var(--studio-body)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)]"
+            >
+              {item.label}
+            </a>
+          ))}
+          {!isAuthenticated && (
+            <div className="pt-2 border-t border-[var(--studio-border)] flex items-center gap-2">
+              <Link
+                href="/acceso?tab=login&returnUrl=%2Foverview"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex-1 min-h-[40px] inline-flex items-center justify-center rounded-lg border border-[var(--studio-border)] text-xs font-semibold text-[var(--studio-ink)]"
+              >
+                Iniciar sesión
+              </Link>
+              <Link
+                href="/acceso?tab=registro&returnUrl=%2Foverview"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex-1 min-h-[40px] inline-flex items-center justify-center rounded-lg bg-[#6E8B14] dark:bg-[#B4D927] text-xs font-semibold text-white dark:text-zinc-950"
+              >
+                Crear cuenta
+              </Link>
+            </div>
+          )}
+        </div>
+      )}
+    </header>
+  );
+}

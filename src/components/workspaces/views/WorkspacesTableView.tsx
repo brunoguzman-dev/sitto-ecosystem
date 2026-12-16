@@ -1,7 +1,14 @@
 'use client';
 
-import React, { useState } from 'react';
-import { Archive, CheckSquare, UserPlus, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Archive,
+  CheckSquare,
+  ChevronLeft,
+  ChevronRight,
+  UserPlus,
+  X,
+} from 'lucide-react';
 import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import {
   PLANE_PRIORITY_META,
@@ -57,15 +64,30 @@ export function WorkspacesTableView({
 }: WorkspacesTableViewProps) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
+
+  const totalPages = Math.max(1, Math.ceil(tasks.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+
+  useEffect(() => {
+    setPage((prev) => Math.min(prev, Math.max(1, Math.ceil(tasks.length / pageSize))));
+  }, [tasks.length, pageSize]);
+
+  const paginatedTasks = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return tasks.slice(start, start + pageSize);
+  }, [tasks, safePage, pageSize]);
 
   const allSelected =
-    tasks.length > 0 && tasks.every((t) => selectedIds.includes(t.taskId));
+    paginatedTasks.length > 0 &&
+    paginatedTasks.every((t) => selectedIds.includes(t.taskId));
 
   const toggleAll = () => {
     if (allSelected) {
       setSelectedIds([]);
     } else {
-      setSelectedIds(tasks.map((t) => t.taskId));
+      setSelectedIds(paginatedTasks.map((t) => t.taskId));
     }
   };
 
@@ -249,7 +271,7 @@ export function WorkspacesTableView({
                 </td>
               </tr>
             ) : (
-              tasks.map((task) => {
+              paginatedTasks.map((task) => {
                 const isSelected = selectedIds.includes(task.taskId);
                 const statusMeta =
                   statusPopoverOptions.find((s) => s.value === task.status) ??
@@ -430,6 +452,60 @@ export function WorkspacesTableView({
           </tbody>
         </table>
       </div>
+
+      {tasks.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11.5px] text-[var(--studio-muted)]">
+          <span className="tabular-nums">
+            Mostrando{' '}
+            <strong className="text-[var(--studio-ink)]">
+              {(safePage - 1) * pageSize + 1}–
+              {Math.min(safePage * pageSize, tasks.length)}
+            </strong>{' '}
+            de <strong className="text-[var(--studio-ink)]">{tasks.length}</strong>{' '}
+            tareas
+          </span>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Filas por página"
+              value={pageSize}
+              onChange={(e) => {
+                setPageSize(Number(e.target.value) || 15);
+                setPage(1);
+              }}
+              className="h-8 px-2 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[11.5px] text-[var(--studio-ink)] tabular-nums"
+            >
+              <option value={15}>15 / pág.</option>
+              <option value={25}>25 / pág.</option>
+              <option value={50}>50 / pág.</option>
+            </select>
+
+            <div className="inline-flex items-center gap-1">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                aria-label="Página anterior"
+                className="h-8 px-2 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-ink)] hover:border-[#6E8B14] disabled:opacity-40 cursor-pointer"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+              <span className="px-2 tabular-nums font-semibold text-[var(--studio-ink)]">
+                Página {safePage} de {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                aria-label="Página siguiente"
+                className="h-8 px-2 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-ink)] hover:border-[#6E8B14] disabled:opacity-40 cursor-pointer"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

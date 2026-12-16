@@ -34,6 +34,7 @@ import type {
 } from '@/types/sitto-ops';
 import { SittoIcon } from '@/components/brand/SittoIcon';
 import { SittoLogo } from '@/components/brand/SittoLogo';
+import { compressAvatarToDataUrl } from '@/lib/client-media-compress';
 
 interface AuthOnboardingModalProps {
   abierto: boolean;
@@ -700,21 +701,21 @@ export function AuthOnboardingModal({
     }
   };
 
-  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    if (file.size > 180 * 1024) {
-      setRegError('La imagen de perfil no puede superar 180 KB.');
-      return;
+    try {
+      const compactDataUrl = await compressAvatarToDataUrl(file);
+      setRegAvatarUrl(compactDataUrl);
+      setRegError(null);
+    } catch (err) {
+      setRegError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo procesar la imagen seleccionada (máx. 12 MB).'
+      );
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setRegAvatarUrl(reader.result);
-        setRegError(null);
-      }
-    };
-    reader.readAsDataURL(file);
   };
 
   const handlePaso1Continuar = (e: React.FormEvent) => {
@@ -1884,7 +1885,7 @@ export function AuthOnboardingModal({
                       }}
                       className="font-semibold text-[#495F08] dark:text-[#B4D927] hover:underline cursor-pointer"
                     >
-                      Iniciar sesión →
+                      Iniciar sesión
                     </button>
                   </div>
                 </form>
@@ -2152,7 +2153,7 @@ export function AuthOnboardingModal({
                               onClick={() => handleFinalizarCuentaPersonal(true)}
                               className="px-4 py-2.5 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12.5px] font-semibold cursor-pointer"
                             >
-                              Crear cuenta y unirme →
+                              Crear cuenta
                             </button>
                           </div>
                         </div>

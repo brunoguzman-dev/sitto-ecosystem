@@ -27,6 +27,10 @@ import {
   X,
 } from 'lucide-react';
 import { SittoCelda, SittoLogo } from '@/components/brand/SittoLogo';
+import {
+  SittoSolutionMark,
+  type SittoMarkId,
+} from '@/components/brand/SittoSolutionMarks';
 import { SelectorContextoDinamico } from '@/components/common/SelectorContextoDinamico';
 import { CommandPaletteSitto } from '@/components/common/CommandPaletteSitto';
 import { ConfirmLogoutModal } from '@/components/common/ConfirmLogoutModal';
@@ -37,7 +41,7 @@ import { isSittoErpEnabled } from '@/lib/sitto-public-flags';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
 import type { RolOperativo } from '@/types/sitto-ops';
 
-export type StudioProductKey = 'HOME' | 'ERP' | 'WORKSPACES' | 'ID';
+export type StudioProductKey = 'HOME' | 'ERP' | 'WORKSPACES' | 'CONNECT' | 'ID';
 
 export interface StudioNavItem {
   id: string;
@@ -85,6 +89,7 @@ interface StudioAppShellProps {
   sidebarFooterCard?: React.ReactNode;
   mobilePrimaryItems?: StudioMobileNavItem[];
   hideMobileMore?: boolean;
+  hideMobileBottomNav?: boolean;
   hideSiblingLink?: boolean;
   enableUserMenuTabs?: boolean;
   onOpenSearch?: () => void;
@@ -100,9 +105,9 @@ const PRODUCT_META: Record<
   { name: string; subtitle: string; href: string; badge: string }
 > = {
   HOME: {
-    name: 'Sitto Home',
-    subtitle: 'Ecosistema Dual',
-    href: '/',
+    name: 'Home',
+    subtitle: 'Página principal y novedades',
+    href: '/overview',
     badge: 'Home',
   },
   ERP: {
@@ -112,17 +117,31 @@ const PRODUCT_META: Record<
     badge: 'ERP',
   },
   WORKSPACES: {
-    name: 'Sitto Workspaces',
+    name: 'Workspace',
     subtitle: 'Proyectos, Kanban y Equipos',
     href: '/workspaces',
     badge: 'WS',
   },
+  CONNECT: {
+    name: 'Connect',
+    subtitle: 'Servicios y Espacios Auditados',
+    href: '/connect',
+    badge: 'SC',
+  },
   ID: {
-    name: 'Sitto ID',
+    name: 'Centro ID',
     subtitle: 'Identidad, Perfil y Accesos',
     href: '/id',
     badge: 'ID',
   },
+};
+
+const PRODUCT_MARK_ID: Record<StudioProductKey, SittoMarkId> = {
+  HOME: 'ecosystem',
+  ERP: 'erp',
+  WORKSPACES: 'workspaces',
+  CONNECT: 'connect',
+  ID: 'id',
 };
 
 const ROL_LABEL: Record<RolOperativo, string> = {
@@ -141,6 +160,7 @@ export function StudioAppShell({
   sidebarFooterCard,
   mobilePrimaryItems,
   hideMobileMore = false,
+  hideMobileBottomNav = false,
   hideSiblingLink: _hideSiblingLink = false,
   enableUserMenuTabs = false,
   onOpenSearch,
@@ -324,9 +344,9 @@ export function StudioAppShell({
   const baseKeys: StudioProductKey[] =
     product === 'ERP'
       ? ['HOME', 'ERP', 'ID']
-      : product === 'WORKSPACES'
-        ? ['HOME', 'WORKSPACES', 'ID']
-        : ['HOME', 'ERP', 'WORKSPACES', 'ID'];
+      : product === 'WORKSPACES' || product === 'CONNECT'
+        ? ['HOME', 'WORKSPACES', 'CONNECT', 'ID']
+        : ['HOME', 'ERP', 'WORKSPACES', 'CONNECT', 'ID'];
   const visibleProductKeys: StudioProductKey[] = erpEnabled
     ? baseKeys
     : baseKeys.filter((k) => k !== 'ERP');
@@ -501,8 +521,8 @@ export function StudioAppShell({
         <div className="px-3.5 pt-3.5 pb-3 border-b border-[var(--studio-border)] space-y-3 shrink-0">
           <div className="flex items-center justify-between gap-2">
             <Link
-              href="/"
-              aria-label="Sitto Home"
+              href={sesionAuthActiva ? '/overview' : '/home'}
+              aria-label="Home"
               onClick={() => setDrawerOpen(false)}
               className="inline-flex items-center"
             >
@@ -542,17 +562,7 @@ export function StudioAppShell({
               className="w-full px-2.5 py-2 rounded-[10px] bg-[var(--studio-surface)] border border-[var(--studio-border)] hover:border-[var(--studio-border-strong)] flex items-center justify-between gap-2 text-left cursor-pointer transition-colors"
             >
               <div className="flex items-center gap-2 min-w-0">
-                <span className="w-6 h-6 rounded-[7px] bg-[#6E8B14] text-white flex items-center justify-center shrink-0">
-                  {product === 'HOME' ? (
-                    <Home className="w-3.5 h-3.5" />
-                  ) : product === 'ERP' ? (
-                    <Building2 className="w-3.5 h-3.5" />
-                  ) : product === 'ID' ? (
-                    <ShieldCheck className="w-3.5 h-3.5" />
-                  ) : (
-                    <Layers className="w-3.5 h-3.5" />
-                  )}
-                </span>
+                <SittoSolutionMark id={PRODUCT_MARK_ID[product]} size="sm" />
                 <div className="min-w-0">
                   <p className="text-[12.5px] font-bold text-[var(--studio-ink)] truncate leading-tight">
                     {currentMeta.name}
@@ -569,7 +579,7 @@ export function StudioAppShell({
               <div
                 role="menu"
                 aria-label="Cambiar de solución Sitto"
-                className="absolute left-0 right-0 mt-1.5 z-50 rounded-[14px] studio-card p-2 shadow-pop space-y-1 border border-[var(--studio-border)]"
+                className="sitto-glass-surface sitto-popover-in absolute left-0 right-0 mt-1.5 z-50 rounded-[14px] p-2 space-y-1"
               >
                 <p className="px-2 pt-0.5 pb-1 text-[10.5px] font-semibold text-[var(--studio-muted)]">
                   Ecosistema Sitto
@@ -593,23 +603,7 @@ export function StudioAppShell({
                       }`}
                     >
                       <span className="flex items-center gap-2.5 min-w-0">
-                        <span
-                          className={`w-7 h-7 rounded-[8px] flex items-center justify-center shrink-0 ${
-                            selected
-                              ? 'bg-[#6E8B14] text-white'
-                              : 'bg-[var(--studio-elevated)] text-[var(--studio-body)] border border-[var(--studio-border)]'
-                          }`}
-                        >
-                          {key === 'HOME' ? (
-                            <Home className="w-3.5 h-3.5" />
-                          ) : key === 'ERP' ? (
-                            <Building2 className="w-3.5 h-3.5" />
-                          ) : key === 'ID' ? (
-                            <ShieldCheck className="w-3.5 h-3.5" />
-                          ) : (
-                            <Layers className="w-3.5 h-3.5" />
-                          )}
-                        </span>
+                        <SittoSolutionMark id={PRODUCT_MARK_ID[key]} size="sm" />
                         <span className="min-w-0">
                           <span className="block text-[12.5px] font-bold truncate leading-tight">
                             {meta.name}
@@ -930,7 +924,7 @@ export function StudioAppShell({
           >
             {sesionAuthActiva
               ? 'Gestionar cuenta y accesos'
-              : 'Iniciar sesión / Crear cuenta'}
+              : 'Iniciar sesión'}
           </Link>
         )}
 
@@ -960,7 +954,7 @@ export function StudioAppShell({
           {
             id: 'mob-home',
             label: 'Home',
-            href: '/',
+            href: sesionAuthActiva ? '/overview' : '/home',
             active: product === 'HOME',
             icon: <Home className="w-4 h-4" />,
           },
@@ -997,9 +991,9 @@ export function StudioAppShell({
         >
           <div className="flex flex-col items-center gap-2 w-full px-1.5">
             <Link
-              href="/"
-              aria-label="Ir a Sitto Home"
-              title="Sitto Home"
+              href={sesionAuthActiva ? '/overview' : '/home'}
+              aria-label="Ir a Home"
+              title="Home"
               className="w-9 h-9 rounded-[9px] flex items-center justify-center hover:opacity-90 transition-opacity"
             >
               <SittoCelda tone={esOscuro ? 'oliva' : 'monte'} className="w-6 h-6" />
@@ -1132,7 +1126,7 @@ export function StudioAppShell({
       {/* Área Principal */}
       <div className="flex-1 min-w-0 flex flex-col min-h-screen">
         {/* Top Global Header estilo Plane */}
-        <header className="sticky top-0 z-30 sitto-safe-header border-b border-[var(--studio-border)] bg-[var(--studio-rail)] lg:bg-[var(--studio-rail)]/95 lg:backdrop-blur-sm">
+        <header className="sticky top-0 z-30 sitto-safe-header bg-[var(--studio-rail)]/90 backdrop-blur-md">
           <div className="h-12 px-3.5 sm:px-5 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 min-w-0">
               <button
@@ -1149,7 +1143,7 @@ export function StudioAppShell({
                 className="flex items-center gap-1.5 text-[12px] min-w-0"
               >
                 <Link
-                  href="/"
+                  href={sesionAuthActiva ? '/overview' : '/home'}
                   className="font-semibold text-[var(--studio-muted)] hover:text-[var(--studio-ink)] shrink-0"
                 >
                   Sitto
@@ -1222,14 +1216,14 @@ export function StudioAppShell({
         <div
           role="dialog"
           aria-label="Más opciones Studio"
-          className="lg:hidden fixed bottom-[calc(4.6rem+env(safe-area-inset-bottom,0px))] right-3 z-50 w-60 rounded-[14px] studio-card p-2 shadow-pop space-y-1 animate-fade-up"
+          className="lg:hidden fixed bottom-[calc(4.6rem+env(safe-area-inset-bottom,0px))] right-3 z-50 w-60 rounded-[14px] sitto-glass-surface sitto-popover-in p-2 space-y-1"
         >
           <Link
-            href="/"
+            href={sesionAuthActiva ? '/overview' : '/home'}
             onClick={() => setMobileMoreOpen(false)}
             className="block px-3 py-2 rounded-[9px] text-[12.5px] font-semibold text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)]"
           >
-            Sitto Home
+            Home
           </Link>
           {visibleProductKeys.includes('ERP') && (
             <Link
@@ -1249,66 +1243,77 @@ export function StudioAppShell({
               Sitto Workspaces
             </Link>
           )}
+          {visibleProductKeys.includes('CONNECT') && (
+            <Link
+              href="/connect"
+              onClick={() => setMobileMoreOpen(false)}
+              className="block px-3 py-2 rounded-[9px] text-[12.5px] font-semibold text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)]"
+            >
+              Sitto Connect
+            </Link>
+          )}
           <Link
             href="/acceso"
             onClick={() => setMobileMoreOpen(false)}
             className="block px-3 py-2 rounded-[9px] text-[12.5px] font-semibold text-[#495F08] dark:text-[#CBE766] hover:bg-[var(--studio-elevated)]"
           >
-            {sesionAuthActiva ? 'Mi cuenta' : 'Iniciar sesión / Registro'}
+            {sesionAuthActiva ? 'Mi cuenta' : 'Iniciar sesión'}
           </Link>
         </div>
       )}
 
       {/* Barra Móvil Inferior Segura */}
-      <nav
-        aria-label="Navegación inferior móvil"
-        className={`lg:hidden fixed bottom-0 left-0 right-0 z-40 studio-rail border-t px-1.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] grid gap-1 ${
-          (hideMobileMore ? defaultMobileItems.length : defaultMobileItems.length + 1) >= 5
-            ? 'grid-cols-5'
-            : (hideMobileMore ? defaultMobileItems.length : defaultMobileItems.length + 1) === 4
-              ? 'grid-cols-4'
-              : (hideMobileMore ? defaultMobileItems.length : defaultMobileItems.length + 1) === 3
-                ? 'grid-cols-3'
-                : 'grid-cols-2'
-        }`}
-      >
-        {defaultMobileItems.slice(0, hideMobileMore ? 5 : 4).map((item) => {
-          const itemCls = `min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[9px] text-[10.5px] font-semibold transition-all active:scale-[0.97] cursor-pointer ${
-            item.active
-              ? 'text-[#495F08] dark:text-[#CBE766] font-bold bg-[var(--studio-elevated)]'
-              : 'text-[var(--studio-muted)]'
-          }`;
-          return item.href ? (
-            <Link key={item.id} href={item.href} className={itemCls}>
-              {item.icon}
-              <span className="truncate max-w-[64px]">{item.label}</span>
-            </Link>
-          ) : (
-            <button
-              key={item.id}
-              type="button"
-              onClick={item.onClick}
-              className={itemCls}
-            >
-              {item.icon}
-              <span className="truncate max-w-[64px]">{item.label}</span>
-            </button>
-          );
-        })}
+      {!hideMobileBottomNav && (
+        <nav
+          aria-label="Navegación inferior móvil"
+          className={`lg:hidden fixed bottom-0 left-0 right-0 z-40 studio-rail border-t px-1.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] grid gap-1 ${
+            (hideMobileMore ? defaultMobileItems.length : defaultMobileItems.length + 1) >= 5
+              ? 'grid-cols-5'
+              : (hideMobileMore ? defaultMobileItems.length : defaultMobileItems.length + 1) === 4
+                ? 'grid-cols-4'
+                : (hideMobileMore ? defaultMobileItems.length : defaultMobileItems.length + 1) === 3
+                  ? 'grid-cols-3'
+                  : 'grid-cols-2'
+          }`}
+        >
+          {defaultMobileItems.slice(0, hideMobileMore ? 5 : 4).map((item) => {
+            const itemCls = `min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[9px] text-[10.5px] font-semibold transition-all active:scale-[0.97] cursor-pointer ${
+              item.active
+                ? 'text-[#495F08] dark:text-[#CBE766] font-bold bg-[var(--studio-elevated)]'
+                : 'text-[var(--studio-muted)]'
+            }`;
+            return item.href ? (
+              <Link key={item.id} href={item.href} className={itemCls}>
+                {item.icon}
+                <span className="truncate max-w-[64px]">{item.label}</span>
+              </Link>
+            ) : (
+              <button
+                key={item.id}
+                type="button"
+                onClick={item.onClick}
+                className={itemCls}
+              >
+                {item.icon}
+                <span className="truncate max-w-[64px]">{item.label}</span>
+              </button>
+            );
+          })}
 
-        {!hideMobileMore && (
-          <button
-            type="button"
-            onClick={() => setMobileMoreOpen((v) => !v)}
-            aria-label="Mostrar más opciones"
-            aria-expanded={mobileMoreOpen}
-            className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[9px] text-[10.5px] font-semibold text-[var(--studio-muted)] transition-all active:scale-[0.97] cursor-pointer"
-          >
-            <MoreHorizontal className="w-4 h-4" />
-            <span>Más</span>
-          </button>
-        )}
-      </nav>
+          {!hideMobileMore && (
+            <button
+              type="button"
+              onClick={() => setMobileMoreOpen((v) => !v)}
+              aria-label="Mostrar más opciones"
+              aria-expanded={mobileMoreOpen}
+              className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[9px] text-[10.5px] font-semibold text-[var(--studio-muted)] transition-all active:scale-[0.97] cursor-pointer"
+            >
+              <MoreHorizontal className="w-4 h-4" />
+              <span>Más</span>
+            </button>
+          )}
+        </nav>
+      )}
 
       {!disableCommandPalette && <CommandPaletteSitto />}
       <ConfirmLogoutModal

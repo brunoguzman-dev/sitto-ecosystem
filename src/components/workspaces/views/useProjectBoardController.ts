@@ -202,7 +202,7 @@ export function useProjectBoardController(params: {
           workspacesFetch<{
             tasks: TaskSummaryDto[];
             meta?: { nextCursor?: string | null };
-          }>(`/api/v1/workspaces/projects/${projectId}/tasks?limit=100`),
+          }>(`/api/v1/workspaces/projects/${projectId}/tasks?limit=40`),
           workspacesFetch<{ views?: SavedViewDto[] }>(
             `/api/v1/workspaces/projects/${projectId}/views`
           ).catch(() => ({ data: { views: [] } })),
@@ -738,7 +738,7 @@ export function useProjectBoardController(params: {
       tasks: TaskSummaryDto[];
       meta?: { nextCursor?: string | null };
     }>(
-      `/api/v1/workspaces/projects/${activeProject.projectId}/tasks?limit=100&cursor=${encodeURIComponent(
+      `/api/v1/workspaces/projects/${activeProject.projectId}/tasks?limit=40&cursor=${encodeURIComponent(
         nextCursor
       )}`
     );

@@ -485,11 +485,16 @@ export function validateUploadedAttachmentBinary(params: {
       message: 'El archivo adjunto está vacío.',
     };
   }
-  if (sizeBytes > MAX_ATTACHMENT_BYTES) {
+  const detectedEarlyImage = detectImageMimeFromMagicBytes(buf);
+  const isIncomingImage = mime.startsWith('image/') || Boolean(detectedEarlyImage);
+  const maxAllowedBytes = isIncomingImage ? 12 * 1024 * 1024 : MAX_ATTACHMENT_BYTES;
+  if (sizeBytes > maxAllowedBytes) {
     return {
       ok: false,
       code: 'ATTACHMENT_TOO_LARGE',
-      message: `El archivo "${params.fileName}" supera el límite de 4 MB.`,
+      message: isIncomingImage
+        ? `La imagen "${params.fileName}" supera el límite de 12 MB.`
+        : `El archivo "${params.fileName}" supera el límite de 4 MB.`,
     };
   }
 

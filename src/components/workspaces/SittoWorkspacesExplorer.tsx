@@ -868,7 +868,7 @@ export function SittoWorkspacesExplorer({
                     onClick={onRequestAuth}
                     className="flex-1 min-h-[40px] px-4 py-2.5 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[13px] font-bold cursor-pointer transition-colors"
                   >
-                    Iniciar sesión para hacer check-in o reservar
+                    Iniciar sesión
                   </button>
                   <Link
                     href="/acceso?producto=workspaces&tab=registro"

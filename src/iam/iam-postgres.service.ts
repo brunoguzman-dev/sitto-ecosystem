@@ -31,6 +31,7 @@ import {
 } from '@/iam/sitto-id-domain';
 import type { IamPasswordDigest } from '@/iam/types';
 import { buildPgPoolConfig } from '@/lib/pg-ssl';
+import { optimizeAvatarDataUrlServer } from '@/lib/server-media-optimizer';
 
 export type CompanyRoleDto = 'ADMIN_CORP' | 'LIDER_EQUIPO' | 'COLABORADOR' | 'GUEST';
 export type ZonaDto = 'OFICINA_PROPIA' | 'COWORKING' | 'HOME';
@@ -677,7 +678,8 @@ export async function writeSecurityAuditLog(params: {
   metadata?: Record<string, unknown>;
 }): Promise<void> {
   try {
-    await getIamPgPool().query(
+    const pool = getIamPgPool();
+    await pool.query(
       `INSERT INTO iam_security_audit_log (
          sitto_account_id, client_id, event_type, provider, ip_address, user_agent, metadata_json
        ) VALUES ($1, 'sitto-id', $2, 'PASSWORD', $3::inet, $4, $5::jsonb)`,
@@ -689,6 +691,21 @@ export async function writeSecurityAuditLog(params: {
         JSON.stringify(params.metadata ?? {}),
       ]
     );
+
+    if (params.sittoAccountId) {
+      await pool.query(
+        `DELETE FROM iam_security_audit_log
+         WHERE sitto_account_id = $1
+           AND event_id NOT IN (
+             SELECT event_id
+             FROM iam_security_audit_log
+             WHERE sitto_account_id = $1
+             ORDER BY created_at DESC
+             LIMIT 10
+           )`,
+        [params.sittoAccountId]
+      );
+    }
   } catch {
     // No interrumpir flujo si falla la bitácora secundaria, aunque se intenta siempre
   }
@@ -3333,8 +3350,18 @@ export async function updateMyProfile(params: {
     );
   }
 
+  let rawAvatarInput = params.avatarUrl;
+  if (
+    typeof rawAvatarInput === 'string' &&
+    rawAvatarInput.trim().startsWith('data:image/') &&
+    rawAvatarInput.trim().length > 60_000
+  ) {
+    const opt = await optimizeAvatarDataUrlServer(rawAvatarInput.trim());
+    rawAvatarInput = opt.dataUrl;
+  }
+
   const nextAvatar =
-    params.avatarUrl !== undefined ? sanitizeAvatarUrl(params.avatarUrl) : current.avatarUrl;
+    rawAvatarInput !== undefined ? sanitizeAvatarUrl(rawAvatarInput) : current.avatarUrl;
   const nextBio =
     params.bio !== undefined ? params.bio.trim().slice(0, 400) : current.bio;
   const nextEspecialidad =

@@ -23,6 +23,62 @@ import {
   SittoIdFeedbackBanner,
 } from './SittoIdUiHelpers';
 
+const SECURITY_EVENT_LABELS: Record<string, string> = {
+  REGISTER: 'Registro de cuenta Sitto ID',
+  LOGIN_SUCCESS: 'Inicio de sesión',
+  LOGIN_FAILED: 'Intento de acceso fallido',
+  ACCOUNT_LOCKED: 'Bloqueo preventivo temporal',
+  OAUTH_GOOGLE_REGISTER: 'Registro con Google',
+  OAUTH_GOOGLE_LOGIN: 'Acceso con Google',
+  OAUTH_LINKED: 'Cuenta vinculada',
+  OAUTH_UNLINKED: 'Cuenta desvinculada',
+  LOGOUT_GLOBAL: 'Cierre de sesiones',
+  MFA_ENABLED: 'Verificación 2FA activada',
+  MFA_DISABLED: 'Verificación 2FA desactivada',
+  MFA_VERIFIED: 'Verificación 2FA completada',
+  MFA_RECOVERY_USED: 'Uso de código de respaldo 2FA',
+  PASSWORD_CHANGED: 'Contraseña actualizada',
+  PASSWORD_RESET: 'Contraseña restablecida',
+  EMAIL_VERIFIED: 'Correo electrónico verificado',
+  PROFILE_UPDATED: 'Perfil actualizado',
+  PROFILE_AVATAR_UPDATED: 'Foto de perfil actualizada',
+  PROFILE_AVATAR_REMOVED: 'Foto de perfil eliminada',
+  CONSENT_UPDATED: 'Preferencias de privacidad actualizadas',
+  DATA_EXPORTED: 'Exportación de datos personales',
+  ACCOUNT_STATUS_CHANGED: 'Cambio de estado de cuenta',
+};
+
+function formatSecurityEventLabel(eventType: string): string {
+  return SECURITY_EVENT_LABELS[eventType] ?? 'Actividad de cuenta';
+}
+
+function parseDeviceAndBrowser(userAgent: string | null): {
+  device: string;
+  browser: string;
+} {
+  const ua = (userAgent ?? '').trim();
+  if (!ua) {
+    return { device: 'Dispositivo web', browser: 'Navegador Sitto' };
+  }
+
+  let device = 'Computadora';
+  if (/iPhone/i.test(ua)) device = 'iPhone';
+  else if (/iPad/i.test(ua)) device = 'iPad';
+  else if (/Android/i.test(ua)) device = 'Android';
+  else if (/Macintosh|Mac OS X/i.test(ua)) device = 'Mac';
+  else if (/Windows/i.test(ua)) device = 'Windows';
+  else if (/Linux/i.test(ua)) device = 'Linux';
+
+  let browser = 'Navegador web';
+  if (/Edg\//i.test(ua)) browser = 'Edge';
+  else if (/OPR\/|Opera/i.test(ua)) browser = 'Opera';
+  else if (/Firefox\//i.test(ua)) browser = 'Firefox';
+  else if (/Chrome\//i.test(ua) && !/Edg\//i.test(ua)) browser = 'Chrome';
+  else if (/Safari\//i.test(ua) && !/Chrome\//i.test(ua)) browser = 'Safari';
+
+  return { device, browser };
+}
+
 export function SittoIdSecurityPanel({
   overview,
   onReload,
@@ -110,7 +166,7 @@ export function SittoIdSecurityPanel({
       setFeedback({
         tipo: 'ok',
         texto:
-          '2FA TOTP activado en PostgreSQL. Guardá tus 10 códigos de respaldo en un lugar seguro.',
+          '2FA TOTP activado correctamente. Guardá tus 10 códigos de respaldo en un lugar seguro.',
       });
       emitSittoToast({
         nivel: 'success',
@@ -609,58 +665,58 @@ export function SittoIdSecurityPanel({
           </div>
 
           <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-            {sessions.map((s) => (
-              <div
-                key={s.sessionId}
-                className="p-3 rounded-[11px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] flex items-center justify-between gap-3"
-              >
-                <div className="min-w-0 space-y-0.5">
-                  <p className="text-[12.5px] font-semibold text-[var(--studio-ink)] truncate">
-                    {s.userAgent || 'Navegador Sitto'}
-                    {s.isCurrent && (
-                      <span className="ml-2 px-1.5 py-0.5 rounded-[5px] bg-[#B4D927]/20 text-[#495F08] dark:text-[#CBE766] text-[10px] font-bold">
-                        Actual
-                      </span>
-                    )}
-                  </p>
-                  <p className="text-[11px] font-mono text-[var(--studio-muted)] tabular-nums">
-                    IP: {s.ipAddress ?? 'local'} · {formatIsoDateTime(s.createdAt)}
-                  </p>
+            {sessions.map((s) => {
+              const { device, browser } = parseDeviceAndBrowser(s.userAgent);
+              return (
+                <div
+                  key={s.sessionId}
+                  className="p-3 rounded-[11px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-[12.5px] font-semibold text-[var(--studio-ink)] truncate">
+                      {device} · {browser}
+                      {s.isCurrent && (
+                        <span className="ml-2 px-1.5 py-0.5 rounded-[5px] bg-[#B4D927]/20 text-[#495F08] dark:text-[#CBE766] text-[10px] font-bold">
+                          Actual
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                  {!s.isCurrent && (
+                    <button
+                      type="button"
+                      onClick={() => void handleRevokeSession(s.sessionId)}
+                      className="min-h-[36px] px-2.5 py-1 rounded-[8px] border border-[var(--studio-border)] hover:border-rose-500 text-[11.5px] font-semibold text-[var(--studio-body)] inline-flex items-center gap-1 cursor-pointer shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Revocar</span>
+                    </button>
+                  )}
                 </div>
-                {!s.isCurrent && (
-                  <button
-                    type="button"
-                    onClick={() => void handleRevokeSession(s.sessionId)}
-                    className="min-h-[36px] px-2.5 py-1 rounded-[8px] border border-[var(--studio-border)] hover:border-rose-500 text-[11.5px] font-semibold text-[var(--studio-body)] inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Revocar</span>
-                  </button>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
 
         <section className="rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-3">
-          <h2 className="text-[15.5px] font-bold text-[var(--studio-ink)] flex items-center gap-2">
-            <Lock className="w-4 h-4 text-[#6E8B14]" aria-hidden="true" />
-            <span>Bitácora de eventos de identidad</span>
-          </h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-[15.5px] font-bold text-[var(--studio-ink)] flex items-center gap-2">
+              <Lock className="w-4 h-4 text-[#6E8B14]" aria-hidden="true" />
+              <span>Bitácora de eventos de identidad</span>
+            </h2>
+            <span className="text-[11px] text-[var(--studio-muted)] tabular-nums">
+              Últimos 10
+            </span>
+          </div>
           <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
-            {recentSecurityEvents.map((ev) => (
+            {recentSecurityEvents.slice(0, 10).map((ev) => (
               <div
                 key={ev.eventId}
                 className="px-3 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] flex items-center justify-between gap-2 text-[11.5px]"
               >
-                <div className="min-w-0">
-                  <p className="font-mono font-semibold text-[var(--studio-ink)] truncate">
-                    {ev.eventType}
-                  </p>
-                  <p className="text-[11px] text-[var(--studio-muted)] truncate">
-                    IP: {ev.ipAddress ?? 'local'}
-                  </p>
-                </div>
+                <p className="font-medium text-[var(--studio-ink)] truncate">
+                  {formatSecurityEventLabel(ev.eventType)}
+                </p>
                 <span className="text-[11px] text-[var(--studio-muted)] tabular-nums shrink-0">
                   {formatIsoDateTime(ev.createdAt)}
                 </span>

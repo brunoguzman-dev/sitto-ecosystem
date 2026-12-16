@@ -1,0 +1,362 @@
+'use client';
+
+import React, { useState } from 'react';
+import Link from 'next/link';
+import { ChevronDown } from 'lucide-react';
+import { SittoLogo } from '@/components/brand/SittoLogo';
+import { ConnectAllyOnboardingModal } from '@/components/connect/ConnectAllyOnboardingModal';
+import {
+  SITTO_PUBLIC_FAQ_CATEGORIES,
+  type SittoFaqCategoryId,
+  buildOfficialAllyContactLinks,
+} from '@/config/sitto-ecosystem';
+
+export function HomeFaqAndFooter({
+  isAuthenticated,
+}: {
+  isAuthenticated: boolean;
+}) {
+  const [activeCategoryId, setActiveCategoryId] = useState<SittoFaqCategoryId>(
+    SITTO_PUBLIC_FAQ_CATEGORIES[0].id
+  );
+  const [openFaqIds, setOpenFaqIds] = useState<string[]>([
+    SITTO_PUBLIC_FAQ_CATEGORIES[0].items[0].id,
+  ]);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+
+  const activeCategory =
+    SITTO_PUBLIC_FAQ_CATEGORIES.find((cat) => cat.id === activeCategoryId) ??
+    SITTO_PUBLIC_FAQ_CATEGORIES[0];
+
+  const allExpanded = activeCategory.items.every((item) =>
+    openFaqIds.includes(item.id)
+  );
+  const allyLinks = buildOfficialAllyContactLinks();
+
+  const handleSelectCategory = (categoryId: SittoFaqCategoryId) => {
+    setActiveCategoryId(categoryId);
+    const nextCat = SITTO_PUBLIC_FAQ_CATEGORIES.find((c) => c.id === categoryId);
+    if (nextCat && nextCat.items.length > 0) {
+      setOpenFaqIds((prev) =>
+        prev.includes(nextCat.items[0].id) ? prev : [...prev, nextCat.items[0].id]
+      );
+    }
+  };
+
+  const toggleFaq = (id: string) => {
+    setOpenFaqIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const toggleAllFaqs = () => {
+    const categoryIds = activeCategory.items.map((item) => item.id);
+    if (allExpanded) {
+      setOpenFaqIds((prev) => prev.filter((id) => !categoryIds.includes(id)));
+    } else {
+      setOpenFaqIds((prev) => Array.from(new Set([...prev, ...categoryIds])));
+    }
+  };
+
+  return (
+    <>
+      {/* FAQ Split */}
+      <section
+        id="faq"
+        className="border-t border-[var(--studio-border)] mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-20 sm:py-24 space-y-8"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div className="space-y-1.5">
+            <h2 className="sitto-h1 text-[var(--studio-ink)]">
+              Preguntas frecuentes
+            </h2>
+            <p className="text-sm text-[var(--studio-body)]">
+              Elegí un tema para resolver dudas sobre Workspace, Connect, Centro ID y la evolución de Sitto.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={toggleAllFaqs}
+            className="sitto-motion-btn self-start sm:self-auto min-h-[38px] rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[var(--studio-border-strong)] px-3.5 py-1.5 text-xs font-semibold text-[var(--studio-ink)] cursor-pointer shrink-0"
+          >
+            {allExpanded ? 'Contraer categoría' : 'Expandir categoría'}
+          </button>
+        </div>
+
+        {/* Selector de categorías temáticas */}
+        <div
+          role="tablist"
+          aria-label="Categorías de preguntas frecuentes"
+          className="flex flex-wrap gap-2"
+        >
+          {SITTO_PUBLIC_FAQ_CATEGORIES.map((category) => {
+            const isSelected = category.id === activeCategory.id;
+            return (
+              <button
+                key={category.id}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                onClick={() => handleSelectCategory(category.id)}
+                className={`sitto-motion-btn min-h-[38px] rounded-xl border px-3.5 py-1.5 text-xs font-semibold cursor-pointer ${
+                  isSelected
+                    ? 'border-[#6E8B14] dark:border-[#B4D927] bg-[#6E8B14]/10 dark:bg-[#B4D927]/12 text-[#495F08] dark:text-[#CBE766]'
+                    : 'border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-body)] hover:text-[var(--studio-ink)] hover:border-[var(--studio-border-strong)]'
+                }`}
+              >
+                {category.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          {/* Izquierda: Acordeón FAQ por categoría */}
+          <div
+            key={activeCategory.id}
+            role="tabpanel"
+            aria-label={activeCategory.label}
+            className="lg:col-span-8 sitto-panel-in divide-y divide-[var(--studio-border)] border-y border-[var(--studio-border)]"
+          >
+            {activeCategory.items.map((item) => {
+              const isOpen = openFaqIds.includes(item.id);
+              return (
+                <div key={item.id} className="py-4">
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    onClick={() => toggleFaq(item.id)}
+                    className="w-full flex items-center justify-between gap-4 text-left cursor-pointer group"
+                  >
+                    <span className="text-sm font-semibold text-[var(--studio-ink)] group-hover:text-[#495F08] dark:group-hover:text-[#B4D927] transition-colors">
+                      {item.question}
+                    </span>
+                    <ChevronDown
+                      className={`w-4 h-4 text-[var(--studio-muted)] shrink-0 transition-transform duration-200 ${
+                        isOpen ? 'rotate-180' : ''
+                      }`}
+                      aria-hidden="true"
+                    />
+                  </button>
+                  {isOpen && (
+                    <p className="sitto-panel-in text-sm text-[var(--studio-body)] leading-relaxed pt-2.5 pr-4 sm:pr-6">
+                      {item.answer}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Derecha: 2 Tarjetas laterales */}
+          <div className="lg:col-span-4 space-y-4">
+            <div className="sitto-motion-card rounded-2xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-3.5">
+              <p className="text-xs font-semibold text-[#495F08] dark:text-[#B4D927]">
+                Acceso libre
+              </p>
+              <h3 className="sitto-h2 text-[var(--studio-ink)]">
+                Explorá el catálogo de Connect
+              </h3>
+              <p className="text-xs text-[var(--studio-body)] leading-relaxed">
+                Filtrá servicios profesionales y espacios privados por ciudad, rubro o tarifa máxima antes de crear tu cuenta.
+              </p>
+              <Link
+                href="/connect"
+                className="sitto-motion-btn inline-flex min-h-[40px] w-full items-center justify-center rounded-xl border border-[var(--studio-border-strong)] bg-[var(--studio-canvas)] hover:bg-[var(--studio-elevated)] px-4 py-2 text-xs font-semibold text-[var(--studio-ink)]"
+              >
+                Abrir catálogo público
+              </Link>
+            </div>
+
+            <div className="sitto-motion-card rounded-2xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-3.5">
+              <p className="text-xs font-semibold text-[#495F08] dark:text-[#B4D927]">
+                Red de Aliados
+              </p>
+              <h3 className="sitto-h2 text-[var(--studio-ink)]">
+                Postulate como aliado auditado
+              </h3>
+              <p className="text-xs text-[var(--studio-body)] leading-relaxed">
+                ¿Ofrecés servicios profesionales o espacios privados? Enviá tu postulación usando tu usuario de Centro ID.
+              </p>
+              <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() => setOnboardingOpen(true)}
+                  className="sitto-motion-btn inline-flex min-h-[40px] w-full items-center justify-center rounded-xl bg-[#6E8B14] hover:bg-[#556D10] dark:bg-[#B4D927] dark:hover:bg-[#a3c71f] px-4 py-2 text-xs font-semibold text-white dark:text-zinc-950 cursor-pointer"
+                >
+                  Postularme como aliado
+                </button>
+                <div className="flex items-center justify-between gap-2 pt-1 text-[11px]">
+                  <a
+                    href={allyLinks.whatsappHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[var(--studio-body)] hover:text-[var(--studio-ink)] font-medium"
+                  >
+                    WhatsApp
+                  </a>
+                  <a
+                    href={allyLinks.mailtoHref}
+                    className="text-[var(--studio-body)] hover:text-[var(--studio-ink)] font-medium truncate"
+                  >
+                    {allyLinks.emailAddress}
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Banner Final Centrado (sin logos decorativos ni glow) */}
+      <section className="border-t border-[var(--studio-border)]">
+        <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-20 text-center space-y-6">
+          <div className="max-w-xl mx-auto space-y-2.5">
+            <h2 className="sitto-h1 text-[var(--studio-ink)]">
+              Empezá a operar con Sitto hoy
+            </h2>
+            <p className="sitto-body text-[var(--studio-body)]">
+              Creá tu cuenta en Centro ID en segundos, sumá a tu equipo o explorá aliados verificados en Paraguay.
+            </p>
+          </div>
+
+          <div>
+            {isAuthenticated ? (
+              <Link
+                href="/overview"
+                className="inline-flex min-h-[46px] items-center justify-center rounded-xl bg-[#6E8B14] hover:bg-[#556D10] dark:bg-[#B4D927] dark:hover:bg-[#a3c71f] px-6 py-2.5 text-sm font-semibold text-white dark:text-zinc-950 transition-colors"
+              >
+                Ir a mi Overview
+              </Link>
+            ) : (
+              <Link
+                href="/acceso?tab=registro&returnUrl=%2Foverview"
+                className="inline-flex min-h-[46px] items-center justify-center rounded-xl bg-[#6E8B14] hover:bg-[#556D10] dark:bg-[#B4D927] dark:hover:bg-[#a3c71f] px-6 py-2.5 text-sm font-semibold text-white dark:text-zinc-950 transition-colors"
+              >
+                Crear cuenta
+              </Link>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Footer 4 Columnas */}
+      <footer className="border-t border-[var(--studio-border)] bg-[var(--studio-rail)] mt-auto">
+        <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 text-xs">
+          <div className="space-y-3">
+            <SittoLogo />
+            <p className="text-[var(--studio-muted)] leading-relaxed">
+              Soluciones para MiPymes y equipos en Paraguay conectadas en una única plataforma.
+            </p>
+          </div>
+
+          <div className="space-y-2.5">
+            <p className="font-semibold text-[var(--studio-ink)]">Soluciones</p>
+            <ul className="space-y-2 text-[var(--studio-body)]">
+              <li>
+                <Link href="/workspaces" className="hover:text-[var(--studio-ink)]">
+                  Workspace
+                </Link>
+              </li>
+              <li>
+                <Link href="/connect" className="hover:text-[var(--studio-ink)]">
+                  Connect
+                </Link>
+              </li>
+              <li>
+                <Link href="/id" className="hover:text-[var(--studio-ink)]">
+                  Centro ID
+                </Link>
+              </li>
+              <li className="text-[var(--studio-muted)] flex items-center gap-2">
+                <span>Sitto ERP</span>
+                <span className="rounded px-1.5 py-0.5 text-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)]">
+                  Próximamente
+                </span>
+              </li>
+            </ul>
+          </div>
+
+          <div className="space-y-2.5">
+            <p className="font-semibold text-[var(--studio-ink)]">Red y Soporte</p>
+            <ul className="space-y-2 text-[var(--studio-body)]">
+              <li>
+                <Link href="/connect" className="hover:text-[var(--studio-ink)]">
+                  Catálogo público
+                </Link>
+              </li>
+              <li>
+                <Link
+                  href="/connect/actividad"
+                  className="hover:text-[var(--studio-ink)]"
+                >
+                  Mi Actividad
+                </Link>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => setOnboardingOpen(true)}
+                  className="hover:text-[var(--studio-ink)] cursor-pointer text-left"
+                >
+                  Sumarme como aliado
+                </button>
+              </li>
+              <li>
+                <a
+                  href={`mailto:${allyLinks.emailAddress}`}
+                  className="hover:text-[var(--studio-ink)]"
+                >
+                  {allyLinks.emailAddress}
+                </a>
+              </li>
+            </ul>
+          </div>
+
+          <div className="space-y-2.5">
+            <p className="font-semibold text-[var(--studio-ink)]">Cuenta</p>
+            <ul className="space-y-2 text-[var(--studio-body)]">
+              {isAuthenticated ? (
+                <li>
+                  <Link href="/overview" className="hover:text-[var(--studio-ink)]">
+                    Ir a mi Overview
+                  </Link>
+                </li>
+              ) : (
+                <>
+                  <li>
+                    <Link
+                      href="/acceso?tab=login&returnUrl=%2Foverview"
+                      className="hover:text-[var(--studio-ink)]"
+                    >
+                      Iniciar sesión
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      href="/acceso?tab=registro&returnUrl=%2Foverview"
+                      className="hover:text-[var(--studio-ink)]"
+                    >
+                      Crear cuenta
+                    </Link>
+                  </li>
+                </>
+              )}
+              <li>
+                <a href="#faq" className="hover:text-[var(--studio-ink)]">
+                  Preguntas frecuentes
+                </a>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </footer>
+
+      <ConnectAllyOnboardingModal
+        open={onboardingOpen}
+        onClose={() => setOnboardingOpen(false)}
+      />
+    </>
+  );
+}

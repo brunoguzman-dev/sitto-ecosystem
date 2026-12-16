@@ -80,6 +80,8 @@ export function WorkspacesBoardView({
   const [inlineColumnKey, setInlineColumnKey] = useState<string | null>(null);
   const [inlineTitle, setInlineTitle] = useState('');
   const [creatingKey, setCreatingKey] = useState<string | null>(null);
+  const [columnLimits, setColumnLimits] = useState<Record<string, number>>({});
+  const INITIAL_COLUMN_LIMIT = 8;
 
   const groups = useMemo(
     () =>
@@ -427,10 +429,33 @@ export function WorkspacesBoardView({
                     </span>
                   </header>
 
-                  <div className="space-y-2 flex-1 min-h-[48px]">
-                    {colTasks.map((task, idx) =>
-                      renderCard(task, group, colTasks, idx)
-                    )}
+                  <div className="space-y-2 flex-1 min-h-[48px] max-h-[calc(100vh-280px)] overflow-y-auto pr-1">
+                    {(() => {
+                      const limit = columnLimits[cellDropKey] ?? INITIAL_COLUMN_LIMIT;
+                      const visibleTasks = colTasks.slice(0, limit);
+                      const remaining = colTasks.length - visibleTasks.length;
+                      return (
+                        <>
+                          {visibleTasks.map((task, idx) =>
+                            renderCard(task, group, colTasks, idx)
+                          )}
+                          {remaining > 0 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setColumnLimits((prev) => ({
+                                  ...prev,
+                                  [cellDropKey]: limit + INITIAL_COLUMN_LIMIT,
+                                }))
+                              }
+                              className="w-full min-h-[34px] rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] px-2.5 py-1.5 text-[11.5px] font-semibold text-[#495F08] dark:text-[#B4D927] tabular-nums cursor-pointer transition-colors"
+                            >
+                              Mostrar más ({remaining} restantes)
+                            </button>
+                          )}
+                        </>
+                      );
+                    })()}
                   </div>
 
                   {/* Añadir tarea inline anclado al fondo estilo Plane */}

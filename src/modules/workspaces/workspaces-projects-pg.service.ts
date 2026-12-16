@@ -1,6 +1,7 @@
 import { gunzipSync, gzipSync } from 'node:zlib';
 import type { PoolClient } from 'pg';
 import { generateUuidV7 } from '@/iam/crypto';
+import { optimizeRasterMediaBufferServer } from '@/lib/server-media-optimizer';
 import { TEXT_LIMITS } from '@/lib/text-limits';
 import { getIamPgPool } from '@/iam/iam-postgres.service';
 import { recordTaskActivityTx } from '@/modules/workspaces/workspaces-activity-pg.service';
@@ -248,6 +249,8 @@ export interface TaskDetailDto extends TaskSummaryDto {
   columnName: string | null;
   attachments: TaskAttachmentDto[];
   comments: TaskCommentDto[];
+  commentsTotalCount?: number;
+  commentsHasMore?: boolean;
 }
 
 export interface AgileOverviewProjectDto {
@@ -3095,7 +3098,7 @@ export async function getTaskDetail(params: {
     throw new WorkspacesPgError(404, 'TASK_NOT_FOUND', 'Tarea no encontrada.');
   }
 
-  const [attRes, comRes, parentRes, colRes] = await Promise.all([
+  const [attRes, comRes, comCountRes, parentRes, colRes] = await Promise.all([
     wsPool.query<{
       attachment_id: string;
       task_id: string;
@@ -3130,7 +3133,12 @@ export async function getTaskDetail(params: {
       `SELECT comment_id, task_id, author_account_id, body, parent_comment_id, created_at, updated_at
          FROM ws_task_comments
         WHERE task_id = $1
-        ORDER BY created_at ASC`,
+        ORDER BY created_at ASC
+        LIMIT 10`,
+      [task.task_id]
+    ),
+    wsPool.query<{ cnt: number }>(
+      `SELECT COUNT(*)::int AS cnt FROM ws_task_comments WHERE task_id = $1`,
       [task.task_id]
     ),
     task.parent_task_id
@@ -3201,6 +3209,9 @@ export async function getTaskDetail(params: {
         updatedAt: toIso(c.updated_at),
       };
     }),
+    commentsTotalCount: Number(comCountRes.rows[0]?.cnt ?? comRes.rows.length),
+    commentsHasMore:
+      Number(comCountRes.rows[0]?.cnt ?? comRes.rows.length) > comRes.rows.length,
   };
 }
 
@@ -3770,11 +3781,35 @@ export async function addTaskFileAttachment(params: {
   const attachmentId = generateUuidV7();
   const downloadUrl = `/api/v1/workspaces/tasks/${task.task_id}/attachments/${attachmentId}`;
 
-  // Compresión gzip en servidor cuando reduce el tamaño almacenado en PostgreSQL
+  // Optimización raster + compresión gzip en servidor antes de persistir en PostgreSQL
   const originalSizeBytes = params.buffer.byteLength;
-  const gzipped = gzipSync(params.buffer, { level: 9 });
-  const useGzip = gzipped.byteLength < originalSizeBytes;
-  const storedBuffer = useGzip ? gzipped : params.buffer;
+  let workingBuffer = params.buffer;
+  let finalMimeType = validation.mimeType;
+
+  if (validation.kind === 'IMAGE' && validation.mimeType !== 'image/gif') {
+    const optimized = await optimizeRasterMediaBufferServer(params.buffer, {
+      maxDimension: 1920,
+      quality: 80,
+      originalMime:
+        validation.mimeType === 'image/png' ||
+        validation.mimeType === 'image/jpeg' ||
+        validation.mimeType === 'image/webp'
+          ? validation.mimeType
+          : undefined,
+      originalExt:
+        validation.mimeType === 'image/png'
+          ? 'png'
+          : validation.mimeType === 'image/jpeg'
+            ? 'jpg'
+            : 'webp',
+    });
+    workingBuffer = optimized.buffer;
+    finalMimeType = optimized.mime;
+  }
+
+  const gzipped = gzipSync(workingBuffer, { level: 9 });
+  const useGzip = gzipped.byteLength < workingBuffer.byteLength;
+  const storedBuffer = useGzip ? gzipped : workingBuffer;
   const storedSizeBytes = storedBuffer.byteLength;
   const contentEncoding: 'gzip' | 'identity' = useGzip ? 'gzip' : 'identity';
 
@@ -3805,7 +3840,7 @@ export async function addTaskFileAttachment(params: {
       validation.kind,
       cleanTitle,
       downloadUrl,
-      validation.mimeType,
+      finalMimeType,
       storedSizeBytes,
       originalSizeBytes,
       contentEncoding,
@@ -3951,6 +3986,78 @@ export async function deleteTaskAttachment(params: {
   await wsPool.query(`DELETE FROM ws_task_attachments WHERE attachment_id = $1`, [
     validAttachmentId,
   ]);
+}
+
+export async function listTaskCommentsPaged(params: {
+  taskId: string;
+  sittoAccountId: string;
+  limit?: number;
+  offset?: number;
+}): Promise<{
+  comments: TaskCommentDto[];
+  limit: number;
+  offset: number;
+  totalCount: number;
+  hasMore: boolean;
+}> {
+  const { task } = await resolveTaskProjectMembership(
+    params.taskId,
+    params.sittoAccountId
+  );
+  const wsPool = getWorkspacesPgPool();
+  const limit = Math.min(Math.max(1, Math.trunc(params.limit ?? 10)), 50);
+  const offset = Math.max(0, Math.trunc(params.offset ?? 0));
+
+  const [rowsRes, countRes] = await Promise.all([
+    wsPool.query<{
+      comment_id: string;
+      task_id: string;
+      author_account_id: string;
+      body: string;
+      parent_comment_id: string | null;
+      created_at: Date | string;
+      updated_at: Date | string;
+    }>(
+      `SELECT comment_id, task_id, author_account_id, body, parent_comment_id, created_at, updated_at
+         FROM ws_task_comments
+        WHERE task_id = $1
+        ORDER BY created_at ASC
+        LIMIT $2 OFFSET $3`,
+      [task.task_id, limit, offset]
+    ),
+    wsPool.query<{ cnt: number }>(
+      `SELECT COUNT(*)::int AS cnt FROM ws_task_comments WHERE task_id = $1`,
+      [task.task_id]
+    ),
+  ]);
+
+  const profileMap = await hydrateIamProfilesMap(
+    rowsRes.rows.map((c) => c.author_account_id)
+  );
+  const totalCount = Number(countRes.rows[0]?.cnt ?? 0);
+  const comments: TaskCommentDto[] = rowsRes.rows.map((c) => {
+    const p = profileMap.get(c.author_account_id);
+    return {
+      commentId: c.comment_id,
+      taskId: c.task_id,
+      authorAccountId: c.author_account_id,
+      authorHandle: p?.handle ?? 'usuario',
+      authorName: p?.fullName ?? 'Integrante',
+      authorAvatarUrl: p?.avatarUrl ?? null,
+      body: c.body,
+      parentCommentId: c.parent_comment_id,
+      createdAt: toIso(c.created_at),
+      updatedAt: toIso(c.updated_at),
+    };
+  });
+
+  return {
+    comments,
+    limit,
+    offset,
+    totalCount,
+    hasMore: offset + comments.length < totalCount,
+  };
 }
 
 export async function addTaskComment(params: {

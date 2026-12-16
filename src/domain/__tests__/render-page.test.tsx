@@ -12,7 +12,7 @@ vi.mock('@/store/useSittoOpsStore', async (importOriginal) => {
   return { ...actual, useSittoOpsStore: wrapped };
 });
 
-import SittoWorkspacePage from '@/app/page';
+import SittoWorkspacePage from '@/app/HomeClientPage';
 import SittoErpPage from '@/app/erp/page';
 import SittoErpSubmodulePage from '@/app/erp/[...slug]/page';
 import SittoErpGatePage from '@/app/erp/gate/page';

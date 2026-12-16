@@ -4,7 +4,8 @@
 // ancho de banda y espacio en PostgreSQL/Supabase.
 // ============================================================================
 
-export const CLIENT_MAX_UPLOAD_BYTES = 4 * 1024 * 1024; // 4 MB
+export const CLIENT_MAX_UPLOAD_BYTES = 12 * 1024 * 1024; // 12 MB
+export const CLIENT_PFP_MAX_INPUT_BYTES = 12 * 1024 * 1024; // 12 MB para fotos de celular
 
 export interface CompressedUploadResult {
   file: File;
@@ -180,6 +181,9 @@ export async function compressAvatarToDataUrl(file: File): Promise<string> {
   const mime = (file.type || '').toLowerCase();
   if (!mime.startsWith('image/') && !hasImageExtension(file.name)) {
     throw new Error('Selecciona una imagen válida (PNG, JPG, WEBP o GIF) para tu foto de perfil.');
+  }
+  if (file.size > CLIENT_PFP_MAX_INPUT_BYTES) {
+    throw new Error('La foto de perfil supera el límite máximo permitido de 12 MB.');
   }
   if (typeof window === 'undefined' || typeof document === 'undefined') {
     return blobToDataUrl(file);

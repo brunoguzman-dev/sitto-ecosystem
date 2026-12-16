@@ -80,6 +80,9 @@ export function WorkspacesAllWorkView({
   const [priorityFilter, setPriorityFilter] = useState<string>('');
   const [searchText, setSearchText] = useState('');
   const [layout, setLayout] = useState<'LIST' | 'TABLE' | 'BY_PROJECT'>('LIST');
+  const [pageOffset, setPageOffset] = useState(0);
+  const [pageLimit] = useState(20);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   // Modal de creación rápida cross-project
   const [createOpen, setCreateOpen] = useState(false);
@@ -92,44 +95,70 @@ export function WorkspacesAllWorkView({
   const [newDueAt, setNewDueAt] = useState('');
   const [creating, setCreating] = useState(false);
 
-  const loadWorkItems = useCallback(async () => {
-    setLoading(true);
-    try {
-      const sp = new URLSearchParams();
-      sp.set('viewScope', viewScope);
-      sp.set('limit', '80');
-      if (projectFilter) sp.set('projectId', projectFilter);
-      if (stateGroupFilter) sp.set('stateGroup', stateGroupFilter);
-      if (priorityFilter) sp.set('priority', priorityFilter);
-      if (searchText.trim()) sp.set('search', searchText.trim());
-
-      const res = await workspacesFetch<WorkspaceWorkItemsResultDto & { ok: boolean }>(
-        `/api/v1/workspaces/work-items?${sp.toString()}`
-      );
-      setResult(res.data);
-      if (res.data.projects.length > 0) {
-        setNewProjectId((prev) => prev || res.data.projects[0].projectId);
+  const loadWorkItems = useCallback(
+    async (opts?: { nextOffset?: number; append?: boolean }) => {
+      const effOffset = opts?.nextOffset ?? pageOffset;
+      if (opts?.append) {
+        setLoadingMore(true);
+      } else {
+        setLoading(true);
       }
-    } catch (err) {
-      setMensaje({
-        tipo: 'error',
-        texto: err instanceof Error ? err.message : 'No se pudo cargar Todo el Trabajo.',
-      });
-    } finally {
-      setLoading(false);
-    }
-  }, [
-    viewScope,
-    projectFilter,
-    stateGroupFilter,
-    priorityFilter,
-    searchText,
-    setMensaje,
-  ]);
+      try {
+        const sp = new URLSearchParams();
+        sp.set('viewScope', viewScope);
+        sp.set('limit', String(pageLimit));
+        sp.set('offset', String(effOffset));
+        if (projectFilter) sp.set('projectId', projectFilter);
+        if (stateGroupFilter) sp.set('stateGroup', stateGroupFilter);
+        if (priorityFilter) sp.set('priority', priorityFilter);
+        if (searchText.trim()) sp.set('search', searchText.trim());
+
+        const res = await workspacesFetch<WorkspaceWorkItemsResultDto & { ok: boolean }>(
+          `/api/v1/workspaces/work-items?${sp.toString()}`
+        );
+        setResult((prev) =>
+          opts?.append && prev
+            ? {
+                ...res.data,
+                items: [
+                  ...prev.items,
+                  ...res.data.items.filter(
+                    (it) => !prev.items.some((p) => p.taskId === it.taskId)
+                  ),
+                ],
+              }
+            : res.data
+        );
+        if (res.data.projects.length > 0) {
+          setNewProjectId((prev) => prev || res.data.projects[0].projectId);
+        }
+      } catch (err) {
+        setMensaje({
+          tipo: 'error',
+          texto: err instanceof Error ? err.message : 'No se pudo cargar Todo el Trabajo.',
+        });
+      } finally {
+        setLoading(false);
+        setLoadingMore(false);
+      }
+    },
+    [
+      viewScope,
+      projectFilter,
+      stateGroupFilter,
+      priorityFilter,
+      searchText,
+      pageLimit,
+      pageOffset,
+      setMensaje,
+    ]
+  );
 
   useEffect(() => {
-    void loadWorkItems();
-  }, [loadWorkItems, refreshNonce]);
+    setPageOffset(0);
+    void loadWorkItems({ nextOffset: 0, append: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewScope, projectFilter, stateGroupFilter, priorityFilter, searchText, refreshNonce]);
 
   useEffect(() => {
     if (!createOpen || !newProjectId) return;
@@ -566,6 +595,65 @@ export function WorkspacesAllWorkView({
               );
             })}
           </ul>
+
+          {result && result.totalCount > 0 && (
+            <div className="px-4 py-3 border-t border-[var(--studio-border)] bg-[var(--studio-rail)] flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--studio-muted)]">
+              <span className="tabular-nums">
+                Mostrando <strong className="text-[var(--studio-ink)]">{result.items.length}</strong> de{' '}
+                <strong className="text-[var(--studio-ink)]">{result.totalCount}</strong> elementos
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                {result.items.length < result.totalCount && (
+                  <button
+                    type="button"
+                    disabled={loadingMore}
+                    onClick={() => {
+                      const nextOffset = result.items.length;
+                      setPageOffset(nextOffset);
+                      void loadWorkItems({ nextOffset, append: true });
+                    }}
+                    className="h-8 px-3 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-xs font-semibold text-[#495F08] dark:text-[#B4D927] tabular-nums cursor-pointer disabled:opacity-50"
+                  >
+                    {loadingMore
+                      ? 'Cargando...'
+                      : `Mostrar más (${result.totalCount - result.items.length} restantes)`}
+                  </button>
+                )}
+                {Math.ceil(result.totalCount / pageLimit) > 1 && (
+                  <div className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={pageOffset <= 0 || loading}
+                      onClick={() => {
+                        const prevOffset = Math.max(0, pageOffset - pageLimit);
+                        setPageOffset(prevOffset);
+                        void loadWorkItems({ nextOffset: prevOffset, append: false });
+                      }}
+                      className="h-8 px-2.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-xs text-[var(--studio-ink)] disabled:opacity-40 cursor-pointer"
+                    >
+                      Anterior
+                    </button>
+                    <span className="px-1.5 tabular-nums font-semibold text-[var(--studio-ink)]">
+                      Página {Math.floor(pageOffset / pageLimit) + 1} /{' '}
+                      {Math.max(1, Math.ceil(result.totalCount / pageLimit))}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={pageOffset + pageLimit >= result.totalCount || loading}
+                      onClick={() => {
+                        const nextOffset = pageOffset + pageLimit;
+                        setPageOffset(nextOffset);
+                        void loadWorkItems({ nextOffset, append: false });
+                      }}
+                      className="h-8 px-2.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-xs text-[var(--studio-ink)] disabled:opacity-40 cursor-pointer"
+                    >
+                      Siguiente
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </section>
       )}
 

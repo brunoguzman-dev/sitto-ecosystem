@@ -44,6 +44,7 @@ export default function AccesoSittoPage() {
   const [rolSugerido, setRolSugerido] = useState<RolOperativo | undefined>(undefined);
   const [pilotoRef, setPilotoRef] = useState('');
   const [oauthErrorMsg, setOauthErrorMsg] = useState<string | null>(null);
+  const [returnUrl, setReturnUrl] = useState<string>('');
   const [targetProduct, setTargetProduct] = useState<'HOME' | 'ERP' | 'WORKSPACES'>(
     erpEnabled ? 'HOME' : 'WORKSPACES'
   );
@@ -96,6 +97,12 @@ export default function AccesoSittoPage() {
         setPilotoRef(piloto);
         setRequestedTab('REGISTRO');
       }
+
+      const rawReturnUrl =
+        params.get('returnUrl')?.trim() || params.get('next')?.trim() || '';
+      if (rawReturnUrl.startsWith('/') && !rawReturnUrl.startsWith('//')) {
+        setReturnUrl(rawReturnUrl);
+      }
     }
   }, [erpEnabled]);
 
@@ -104,11 +111,12 @@ export default function AccesoSittoPage() {
     : requestedTab ?? (sesionAuthActiva ? 'CUENTA' : 'LOGIN');
 
   const redirectTarget =
-    targetProduct === 'ERP' && erpEnabled
+    returnUrl ||
+    (targetProduct === 'ERP' && erpEnabled
       ? '/erp'
-      : targetProduct === 'WORKSPACES' || !erpEnabled
+      : targetProduct === 'WORKSPACES'
         ? '/workspaces'
-        : '/';
+        : '/overview');
 
   return (
     <div className="min-h-dvh studio-canvas flex flex-col">

@@ -19,6 +19,7 @@ loadLocalEnvFiles();
 const SQL_FILES = [
   'prisma/sitto_iam_schema.sql',
   'prisma/sitto_workspaces_schema.sql',
+  'prisma/sitto_connect_schema.sql',
 ];
 
 async function main() {
@@ -52,7 +53,7 @@ async function main() {
       SELECT tablename
       FROM pg_tables
       WHERE schemaname = 'public'
-        AND (tablename LIKE 'iam_%' OR tablename LIKE 'ws_%' OR tablename LIKE 'wal_%')
+        AND (tablename LIKE 'iam_%' OR tablename LIKE 'ws_%' OR tablename LIKE 'wal_%' OR tablename LIKE 'sc_%')
       ORDER BY tablename
     `);
     console.log(`\nTablas activas en Supabase (${check.rowCount}):`);

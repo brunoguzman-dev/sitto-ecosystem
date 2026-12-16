@@ -150,7 +150,10 @@ export function getDatabaseTargets(target = 'prod') {
         url:
           process.env.TEST_WORKSPACES_DATABASE_URL ??
           'postgresql://postgres:postgres@127.0.0.1:54322/sitto_workspaces_test',
-        sqlFiles: ['prisma/sitto_workspaces_schema.sql'],
+        sqlFiles: [
+          'prisma/sitto_workspaces_schema.sql',
+          'prisma/sitto_connect_schema.sql',
+        ],
       },
       {
         key: 'erpGate',
@@ -204,7 +207,10 @@ export function getDatabaseTargets(target = 'prod') {
         process.env.WORKSPACES_DATABASE_URL ??
         process.env.DATABASE_URL ??
         'postgresql://postgres:postgres@127.0.0.1:54322/sitto_workspaces_db',
-      sqlFiles: ['prisma/sitto_workspaces_schema.sql'],
+      sqlFiles: [
+        'prisma/sitto_workspaces_schema.sql',
+        'prisma/sitto_connect_schema.sql',
+      ],
     },
     {
       key: 'erpGate',

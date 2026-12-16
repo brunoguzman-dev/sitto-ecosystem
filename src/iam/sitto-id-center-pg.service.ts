@@ -48,6 +48,9 @@ import {
 import { validateIamHandle } from '@/iam/handle';
 import { TEXT_LIMITS } from '@/lib/text-limits';
 import {
+  optimizeAvatarDataUrlServer,
+} from '@/lib/server-media-optimizer';
+import {
   ACCOUNT_STATUS_META,
   canTransitionAccountStatus,
   DEFAULT_SITTO_CONSENTS,
@@ -280,6 +283,78 @@ async function fetchOrganizationSubscriptionsSnapshot(
 // 1. OVERVIEW CONSOLIDADO DEL CENTRO SITTO ID
 // ============================================================================
 
+export async function updateAccountAvatarUrl(params: {
+  sittoAccountId: string;
+  avatarUrl: string | null;
+  clientIp?: string | null;
+  userAgent?: string | null;
+}): Promise<string | null> {
+  await ensureIamOrgSchema();
+  const iamPool = getIamPgPool();
+  const sanitized = sanitizeAvatarUrl(params.avatarUrl);
+
+  const client = await iamPool.connect();
+  try {
+    await client.query('BEGIN');
+    const upd = await client.query(
+      `UPDATE iam_accounts
+          SET avatar_url = $2,
+              updated_at = NOW()
+        WHERE sitto_account_id = $1`,
+      [params.sittoAccountId, sanitized]
+    );
+    if ((upd.rowCount ?? 0) === 0) {
+      throw new IamPgServiceError(
+        404,
+        'IAM_ACCOUNT_NOT_FOUND',
+        'Cuenta Sitto ID no encontrada.'
+      );
+    }
+
+    await client.query(
+      `INSERT INTO iam_account_profiles (
+         sitto_account_id,
+         rol_operativo,
+         especialidad,
+         area,
+         equipo_nombre,
+         zona_preferida,
+         horario_habitual,
+         avatar_url,
+         updated_at
+       )
+       VALUES ($1, 'LIDER_EQUIPO', 'Integrante operativo', 'Operaciones', 'Equipo Principal', 'OFICINA_PROPIA', '08:00 a 17:00', $2, NOW())
+       ON CONFLICT (sitto_account_id) DO UPDATE
+       SET avatar_url = EXCLUDED.avatar_url,
+           updated_at = NOW()`,
+      [params.sittoAccountId, sanitized]
+    );
+
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+
+  await writeSecurityAuditLog({
+    sittoAccountId: params.sittoAccountId,
+    eventType: sanitized ? 'PROFILE_AVATAR_UPDATED' : 'PROFILE_AVATAR_REMOVED',
+    clientIp: params.clientIp ?? null,
+    userAgent: params.userAgent ? params.userAgent.slice(0, 240) : '',
+    metadata: {
+      mode: sanitized?.startsWith('data:')
+        ? 'INLINE_WEBP'
+        : sanitized
+          ? 'STORAGE_URL'
+          : 'CLEARED',
+    },
+  });
+
+  return sanitized;
+}
+
 export async function getSittoIdOverview(params: {
   sittoAccountId: string;
   currentSessionId?: string;
@@ -324,20 +399,28 @@ export async function getSittoIdOverview(params: {
   const acc = accRes.rows[0];
 
   const [
-    baseProf,
     profExtRes,
     billRes,
     kycRes,
     consentsRes,
     grantsRes,
+    historyRes,
+    auditRes,
+    personalSubRes,
+    pendingInvites,
+    sessions,
   ] = await Promise.all([
-    loadAccountProfile(params.sittoAccountId),
     iamPool.query<{
       avatar_url: string | null;
       display_title: string | null;
       avatar_accent: string | null;
       cover_style: string | null;
       bio: string | null;
+      especialidad: string | null;
+      area: string | null;
+      equipo_nombre: string | null;
+      zona_preferida: string | null;
+      horario_habitual: string | null;
       skills_json: unknown;
       phone_private: string | null;
       active_org_id: string | null;
@@ -346,9 +429,10 @@ export async function getSittoIdOverview(params: {
       notification_preferences_json: Partial<SittoNotificationPreferences> | null;
       updated_at: Date | null;
     }>(
-      `SELECT avatar_url, display_title, avatar_accent, cover_style, bio, skills_json,
-              phone_private, active_org_id, privacy_settings_json, ui_preferences_json,
-              notification_preferences_json, updated_at
+      `SELECT avatar_url, display_title, avatar_accent, cover_style, bio,
+              especialidad, area, equipo_nombre, zona_preferida, horario_habitual,
+              skills_json, phone_private, active_org_id, privacy_settings_json,
+              ui_preferences_json, notification_preferences_json, updated_at
        FROM iam_account_profiles
        WHERE sitto_account_id = $1
        LIMIT 1`,
@@ -430,71 +514,82 @@ export async function getSittoIdOverview(params: {
        LIMIT 50`,
       [params.sittoAccountId]
     ),
+    iamPool.query<{
+      history_id: string;
+      prev_status: string | null;
+      next_status: string;
+      reason: string;
+      actor_handle: string | null;
+      created_at: Date;
+    }>(
+      `SELECT h.history_id::text, h.prev_status, h.next_status, h.reason,
+              actor.handle AS actor_handle, h.created_at
+       FROM iam_account_status_history h
+       LEFT JOIN iam_accounts actor ON actor.sitto_account_id = h.actor_account_id
+       WHERE h.sitto_account_id = $1
+       ORDER BY h.created_at DESC
+       LIMIT 20`,
+      [params.sittoAccountId]
+    ),
+    iamPool.query<{
+      event_id: string;
+      event_type: string;
+      ip_address: string | null;
+      user_agent: string | null;
+      created_at: Date;
+    }>(
+      `SELECT event_id::text, event_type, ip_address::text, user_agent, created_at
+       FROM iam_security_audit_log
+       WHERE sitto_account_id = $1
+       ORDER BY created_at DESC
+       LIMIT 10`,
+      [params.sittoAccountId]
+    ),
+    iamPool.query<{
+      plan_code: 'FREE' | 'CORE' | 'PRO' | 'ENTERPRISE';
+      status: 'ACTIVE' | 'TRIAL' | 'PAST_DUE' | 'SUSPENDED' | 'CANCELLED';
+      erp_access_enabled: boolean;
+      workspaces_access_enabled: boolean;
+      valid_from: Date;
+      valid_until: Date | null;
+      activation_channel: string;
+      notes: string;
+    }>(
+      `SELECT plan_code, status, erp_access_enabled, workspaces_access_enabled,
+              valid_from, valid_until, activation_channel, notes
+       FROM iam_account_subscriptions
+       WHERE sitto_account_id = $1
+       LIMIT 1`,
+      [params.sittoAccountId]
+    ),
+    listMyPendingOrgInvites({ sittoAccountId: params.sittoAccountId }),
+    listMyActiveSessions({
+      sittoAccountId: params.sittoAccountId,
+      currentSessionId: params.currentSessionId,
+    }),
   ]);
 
-  const [historyRes, auditRes, personalSubRes, pendingInvites, sessions] =
-    await Promise.all([
-      iamPool.query<{
-        history_id: string;
-        prev_status: string | null;
-        next_status: string;
-        reason: string;
-        actor_handle: string | null;
-        created_at: Date;
-      }>(
-        `SELECT h.history_id::text, h.prev_status, h.next_status, h.reason,
-                actor.handle AS actor_handle, h.created_at
-         FROM iam_account_status_history h
-         LEFT JOIN iam_accounts actor ON actor.sitto_account_id = h.actor_account_id
-         WHERE h.sitto_account_id = $1
-         ORDER BY h.created_at DESC
-         LIMIT 20`,
-        [params.sittoAccountId]
-      ),
-      iamPool.query<{
-        event_id: string;
-        event_type: string;
-        ip_address: string | null;
-        user_agent: string | null;
-        created_at: Date;
-      }>(
-        `SELECT event_id::text, event_type, ip_address::text, user_agent, created_at
-         FROM iam_security_audit_log
-         WHERE sitto_account_id = $1
-         ORDER BY created_at DESC
-         LIMIT 25`,
-        [params.sittoAccountId]
-      ),
-      iamPool.query<{
-        plan_code: 'FREE' | 'CORE' | 'PRO' | 'ENTERPRISE';
-        status: 'ACTIVE' | 'TRIAL' | 'PAST_DUE' | 'SUSPENDED' | 'CANCELLED';
-        erp_access_enabled: boolean;
-        workspaces_access_enabled: boolean;
-        valid_from: Date;
-        valid_until: Date | null;
-        activation_channel: string;
-        notes: string;
-      }>(
-        `SELECT plan_code, status, erp_access_enabled, workspaces_access_enabled,
-                valid_from, valid_until, activation_channel, notes
-         FROM iam_account_subscriptions
-         WHERE sitto_account_id = $1
-         LIMIT 1`,
-        [params.sittoAccountId]
-      ),
-      listMyPendingOrgInvites({ sittoAccountId: params.sittoAccountId }),
-      listMyActiveSessions({
-        sittoAccountId: params.sittoAccountId,
-        currentSessionId: params.currentSessionId,
-      }),
-    ]);
+  const profExt = profExtRes.rows[0];
+  const resolvedEspecialidad =
+    (profExt?.especialidad ?? '').trim() || 'Integrante operativo';
+  const resolvedArea = (profExt?.area ?? '').trim() || 'Operaciones';
+  const resolvedEquipo = (profExt?.equipo_nombre ?? '').trim() || 'Equipo Principal';
+  const resolvedZona = normalizeZonaSafe(profExt?.zona_preferida);
+  const resolvedHorario = (profExt?.horario_habitual ?? '').trim() || '08:00 a 17:00';
+  const resolvedAvatarUrl = profExt?.avatar_url ?? acc.avatar_url ?? null;
 
   const extendedAccount: SittoIdExtendedAccountDto = {
     sittoAccountId: String(acc.sitto_account_id),
     handle: String(acc.handle),
     fullName: String(acc.full_name),
     email: String(acc.primary_email),
-    ...baseProf,
+    rolOperativo: 'COLABORADOR',
+    especialidad: resolvedEspecialidad,
+    area: resolvedArea,
+    equipoNombre: resolvedEquipo,
+    zonaPreferida: resolvedZona,
+    horarioHabitual: resolvedHorario,
+    avatarUrl: resolvedAvatarUrl,
     mfaEnabled: Boolean(acc.mfa_enabled),
     lastLoginAt: toIsoSafe(acc.last_login_at),
     status: normalizeAccountStatus(acc.status),
@@ -521,18 +616,17 @@ export async function getSittoIdOverview(params: {
 
   const orgSubscriptions = await fetchOrganizationSubscriptionsSnapshot(companies);
 
-  const profExt = profExtRes.rows[0];
   const fullProfile: SittoIdFullProfileDto = {
-    avatarUrl: profExt?.avatar_url ?? acc.avatar_url ?? null,
+    avatarUrl: resolvedAvatarUrl,
     displayTitle: profExt?.display_title ?? '',
     avatarAccent: profExt?.avatar_accent ?? '#6E8B14',
     coverStyle: profExt?.cover_style ?? 'OBSIDIAN_GRID',
     bio: profExt?.bio ?? '',
-    especialidad: baseProf.especialidad,
-    area: baseProf.area,
-    equipoNombre: baseProf.equipoNombre,
-    zonaPreferida: baseProf.zonaPreferida,
-    horarioHabitual: baseProf.horarioHabitual,
+    especialidad: resolvedEspecialidad,
+    area: resolvedArea,
+    equipoNombre: resolvedEquipo,
+    zonaPreferida: resolvedZona,
+    horarioHabitual: resolvedHorario,
     skills: normalizeSkills(profExt?.skills_json),
     phonePrivate: profExt?.phone_private ?? null,
     activeOrgId: profExt?.active_org_id ? String(profExt.active_org_id) : null,
@@ -797,9 +891,15 @@ export async function updateSittoIdProfileAndPreferences(params: {
       ? params.timezoneIana.trim().slice(0, 60)
       : current.account.timezoneIana;
 
+  let rawAvatarInput = params.avatarUrl;
+  if (typeof rawAvatarInput === 'string' && rawAvatarInput.trim().startsWith('data:image/')) {
+    const opt = await optimizeAvatarDataUrlServer(rawAvatarInput.trim());
+    rawAvatarInput = opt.dataUrl;
+  }
+
   const nextAvatar =
-    params.avatarUrl !== undefined
-      ? sanitizeAvatarUrl(params.avatarUrl)
+    rawAvatarInput !== undefined
+      ? sanitizeAvatarUrl(rawAvatarInput)
       : current.profile.avatarUrl;
 
   const nextDisplayTitle =

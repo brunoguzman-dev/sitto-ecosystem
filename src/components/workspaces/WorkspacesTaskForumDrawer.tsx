@@ -48,6 +48,7 @@ import type {
   ChecklistItemDto,
   ProjectMemberDto,
   ProjectRole,
+  TaskCommentDto,
   TaskDetailDto,
   TaskPriority,
   TaskStatus,
@@ -162,6 +163,7 @@ export function WorkspacesTaskForumDrawer({
   const [relType, setRelType] = useState<TaskRelationType>('BLOCKS');
 
   const [loading, setLoading] = useState(false);
+  const [loadingMoreComments, setLoadingMoreComments] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -660,6 +662,44 @@ export function WorkspacesTaskForumDrawer({
       );
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleLoadMoreComments = async () => {
+    if (!task || loadingMoreComments) return;
+    setLoadingMoreComments(true);
+    try {
+      const res = await workspacesFetch<{
+        comments: TaskCommentDto[];
+        pagination?: { totalCount: number; hasMore: boolean };
+      }>(
+        `/api/v1/workspaces/tasks/${task.taskId}/comments?limit=10&offset=${task.comments.length}`
+      );
+      const nextComments = res.data.comments ?? [];
+      setTask((prev) =>
+        prev
+          ? {
+              ...prev,
+              comments: [
+                ...prev.comments,
+                ...nextComments.filter(
+                  (c) => !prev.comments.some((p) => p.commentId === c.commentId)
+                ),
+              ],
+              commentsTotalCount:
+                res.data.pagination?.totalCount ?? prev.commentsTotalCount,
+              commentsHasMore: res.data.pagination?.hasMore ?? false,
+            }
+          : prev
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'No se pudieron cargar más comentarios.'
+      );
+    } finally {
+      setLoadingMoreComments(false);
     }
   };
 
@@ -1481,7 +1521,7 @@ export function WorkspacesTaskForumDrawer({
                       }`}
                     >
                       <MessageSquare className="h-3.5 w-3.5" />
-                      Comentarios ({task.comments.length})
+                      Comentarios ({task.commentsTotalCount ?? task.comments.length})
                     </button>
                     <button
                       type="button"
@@ -1624,6 +1664,25 @@ export function WorkspacesTaskForumDrawer({
                         )}
                       </div>
                     ))}
+
+                    {(task.commentsHasMore ||
+                      task.comments.length <
+                        (task.commentsTotalCount ?? task.comments.length)) && (
+                      <button
+                        type="button"
+                        disabled={loadingMoreComments}
+                        onClick={() => void handleLoadMoreComments()}
+                        className="w-full min-h-[36px] rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] px-3 py-1.5 text-xs font-semibold text-[#495F08] dark:text-[#CBE766] tabular-nums cursor-pointer disabled:opacity-50"
+                      >
+                        {loadingMoreComments
+                          ? 'Cargando comentarios...'
+                          : `Mostrar más comentarios (${Math.max(
+                              1,
+                              (task.commentsTotalCount ?? task.comments.length) -
+                                task.comments.length
+                            )} restantes)`}
+                      </button>
+                    )}
                   </div>
                 )}
 

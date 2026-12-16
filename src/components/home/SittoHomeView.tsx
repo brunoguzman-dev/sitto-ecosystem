@@ -92,7 +92,7 @@ export function SittoHomeView() {
               href="/acceso?tab=registro"
               className="inline-flex min-h-[40px] items-center rounded-[10px] bg-[#6E8B14] px-4 text-sm font-semibold text-white hover:bg-[#556D10]"
             >
-              Crear cuenta gratis
+              Crear cuenta
             </Link>
           </div>
         </div>
@@ -112,7 +112,7 @@ export function SittoHomeView() {
               href="/acceso?tab=registro"
               className="inline-flex min-h-[48px] items-center gap-2 rounded-[12px] bg-[#6E8B14] px-6 text-sm font-semibold text-white hover:bg-[#556D10]"
             >
-              Crear cuenta gratis <ArrowRight className="h-4 w-4" />
+              Crear cuenta <ArrowRight className="h-4 w-4" />
             </Link>
             <Link
               href="/acceso?tab=login"
@@ -187,10 +187,18 @@ export function SittoHomeView() {
           </div>
 
           <div className="mt-6 rounded-2xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5">
-            <h3 className="flex items-center gap-2 text-base font-semibold text-[var(--studio-ink)]">
-              <Sparkles className="h-4 w-4 text-[#6E8B14]" aria-hidden="true" />
-              Espacios y servicios aliados
-            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="flex items-center gap-2 text-base font-semibold text-[var(--studio-ink)]">
+                <Sparkles className="h-4 w-4 text-[#6E8B14]" aria-hidden="true" />
+                Sitto Connect · Espacios y servicios aliados
+              </h3>
+              <Link
+                href="/connect"
+                className="inline-flex items-center gap-1 text-sm font-semibold text-[#495F08] dark:text-[#CBE766] hover:underline"
+              >
+                Explorar catálogo <ArrowRight className="h-4 w-4" />
+              </Link>
+            </div>
             <ul className="mt-3 flex flex-wrap gap-2 text-sm text-[var(--studio-body)]">
               {[
                 { label: 'Coworkings', icon: Building2 },
@@ -236,7 +244,7 @@ export function SittoHomeView() {
               href="/acceso?tab=registro"
               className="inline-flex min-h-[48px] items-center gap-2 rounded-[12px] bg-[#6E8B14] px-6 text-sm font-semibold text-white hover:bg-[#556D10]"
             >
-              Crear cuenta gratis <ArrowRight className="h-4 w-4" />
+              Crear cuenta <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
         </section>

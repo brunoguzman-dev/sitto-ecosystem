@@ -7,7 +7,6 @@ import {
   Eye,
   LayoutDashboard,
   Lock,
-  Receipt,
   RefreshCw,
   ShieldAlert,
   UserCircle2,
@@ -25,7 +24,6 @@ import {
   sincronizarSesionServidorSiAplica,
   useSittoOpsStore,
 } from '@/store/useSittoOpsStore';
-import { SittoIdBillingKycPanel } from './SittoIdBillingKycPanel';
 import { SittoIdOrganizationsPanel } from './SittoIdOrganizationsPanel';
 import {
   SittoIdOverviewPanel,
@@ -38,8 +36,7 @@ import { SittoIdSharingPrivacyPanel } from './SittoIdSharingPrivacyPanel';
 
 const SECTION_TITLES: Record<SittoIdSectionKey, string> = {
   OVERVIEW: 'Resumen de Identidad',
-  PROFILE: 'Perfil y Customización',
-  BILLING_KYC: 'Facturación PY y KYC',
+  PROFILE: 'Perfil y Preferencias',
   SECURITY: 'Seguridad, 2FA y Sesiones',
   ORGANIZATIONS: 'Organizaciones y Roles',
   SHARING: 'Privacidad y Datos',
@@ -122,8 +119,6 @@ export function SittoIdCenterShell({
     overview?.account.platformRole === 'PLATFORM_ADMIN' ||
     overview?.account.platformRole === 'PLATFORM_OPERATOR';
 
-  const isOrgGroup =
-    section === 'ORGANIZATIONS' || section === 'BILLING_KYC';
   const isSecurityGroup = section === 'SECURITY' || section === 'SHARING';
 
   const navGroups: StudioNavGroup[] = useMemo(() => {
@@ -148,7 +143,7 @@ export function SittoIdCenterShell({
           {
             id: 'id-orgs',
             label: 'Organizaciones',
-            active: isOrgGroup,
+            active: section === 'ORGANIZATIONS',
             onClick: () => selectSection('ORGANIZATIONS'),
             badge: overview ? overview.organizations.length : undefined,
             icon: <Building2 className="w-4 h-4" />,
@@ -171,7 +166,7 @@ export function SittoIdCenterShell({
         items: [
           {
             id: 'id-platform-admin',
-            label: 'Gobernanza y KYC',
+            label: 'Gobernanza de Plataforma',
             active: section === 'PLATFORM_ADMIN',
             onClick: () => selectSection('PLATFORM_ADMIN'),
             icon: <ShieldAlert className="w-4 h-4" />,
@@ -181,7 +176,7 @@ export function SittoIdCenterShell({
     }
 
     return base;
-  }, [section, selectSection, overview, isPlatformAdmin, isOrgGroup, isSecurityGroup]);
+  }, [section, selectSection, overview, isPlatformAdmin, isSecurityGroup]);
 
   const mobilePrimaryItems: StudioMobileNavItem[] = [
     {
@@ -201,7 +196,7 @@ export function SittoIdCenterShell({
     {
       id: 'id-mob-orgs',
       label: 'Orgs',
-      active: isOrgGroup,
+      active: section === 'ORGANIZATIONS',
       onClick: () => selectSection('ORGANIZATIONS'),
       icon: <Building2 className="w-4 h-4" />,
     },
@@ -215,45 +210,45 @@ export function SittoIdCenterShell({
   ];
 
   // Bloqueo limpio a visitantes sin sesión verificada en PostgreSQL
-  if (authRequired || (!overview && !sesionAuthActiva)) {
+  if (!loading && (authRequired || (!overview && !sesionAuthActiva))) {
     return (
       <div className="min-h-dvh studio-canvas flex items-center justify-center p-4">
-        <div className="max-w-lg w-full rounded-[18px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-6 sm:p-8 space-y-5">
+        <div className="sitto-glass-surface sitto-panel-in max-w-lg w-full rounded-[18px] p-6 sm:p-8 space-y-5">
           <div className="flex items-center justify-between gap-3">
             <SittoLogo variant="color" className="h-6 w-auto" />
             <span className="px-2.5 py-0.5 rounded-[6px] border border-[#6E8B14]/40 bg-[#B4D927]/15 text-[#495F08] dark:text-[#CBE766] text-[11px] font-semibold">
-              Sitto ID
+              Centro ID
             </span>
           </div>
 
           <div className="space-y-2">
             <h1 className="text-[22px] font-bold tracking-[-0.03em] text-[var(--studio-ink)]">
-              Centro de Identidad Única Sitto ID
+              Centro de Identidad Única Centro ID
             </h1>
             <p className="text-[13.5px] text-[var(--studio-body)] leading-relaxed">
-              Iniciá sesión con tus credenciales verificadas de Sitto ID para administrar tu perfil, facturación Paraguay, verificación KYC, 2FA TOTP, suscripciones y privacidad en 3 ejes.
+              Iniciá sesión con tus credenciales para administrar tu perfil, preferencias, sesiones activas y privacidad en todo el ecosistema.
             </p>
           </div>
 
           <div className="flex flex-wrap gap-2.5">
             <Link
               href="/acceso?tab=login"
-              className="min-h-[42px] px-4 py-2.5 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[13px] font-semibold inline-flex items-center transition-colors"
+              className="sitto-motion-btn min-h-[42px] px-4 py-2.5 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[13px] font-semibold inline-flex items-center"
             >
-              Iniciar sesión con Sitto ID
+              Iniciar sesión
             </Link>
             <Link
               href="/acceso?tab=registro"
-              className="min-h-[42px] px-4 py-2.5 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14] text-[13px] font-semibold text-[var(--studio-ink)] inline-flex items-center transition-colors"
+              className="sitto-motion-btn min-h-[42px] px-4 py-2.5 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14] text-[13px] font-semibold text-[var(--studio-ink)] inline-flex items-center"
             >
-              Crear cuenta Sitto ID
+              Crear cuenta
             </Link>
           </div>
 
           <div className="pt-3 border-t border-[var(--studio-border)] text-[12px] text-[var(--studio-muted)] flex items-center justify-between gap-2">
-            <span>Autenticación nativa por credenciales + TOTP</span>
+            <span>Acceso unificado a toda la plataforma</span>
             <Link href="/" className="font-semibold text-[var(--studio-ink)] hover:underline">
-              Sitto Home →
+              Home →
             </Link>
           </div>
         </div>
@@ -281,7 +276,10 @@ export function SittoIdCenterShell({
     >
       {loading && !overview ? (
         <div className="max-w-4xl mx-auto rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-8 text-center text-[13.5px] text-[var(--studio-muted)]">
-          Cargando Centro Sitto ID desde PostgreSQL...
+          <div className="space-y-3 text-center">
+            <div className="h-3 w-40 mx-auto rounded-full bg-[var(--studio-elevated)] animate-pulse" />
+            <p className="text-xs text-[var(--studio-muted)]">Cargando Centro Sitto ID...</p>
+          </div>
         </div>
       ) : errorMsg ? (
         <div className="max-w-3xl mx-auto rounded-[16px] border border-rose-500/40 bg-rose-500/10 p-6 space-y-3">
@@ -299,43 +297,6 @@ export function SittoIdCenterShell({
         </div>
       ) : overview ? (
         <div className="space-y-4">
-          {isOrgGroup && (
-            <div className="max-w-6xl mx-auto flex flex-wrap items-center gap-1.5 border-b border-[var(--studio-border)] pb-3">
-              {(
-                [
-                  {
-                    id: 'ORGANIZATIONS' as const,
-                    label: 'Organizaciones y Proyectos',
-                    icon: Building2,
-                  },
-                  {
-                    id: 'BILLING_KYC' as const,
-                    label: 'Facturación PY y KYC',
-                    icon: Receipt,
-                  },
-                ] as const
-              ).map((tabItem) => {
-                const TabIcon = tabItem.icon;
-                const active = section === tabItem.id;
-                return (
-                  <button
-                    key={tabItem.id}
-                    type="button"
-                    onClick={() => selectSection(tabItem.id)}
-                    className={`min-h-[38px] px-3.5 py-1.5 rounded-[9px] text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                      active
-                        ? 'bg-[#6E8B14] text-white'
-                        : 'border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
-                    }`}
-                  >
-                    <TabIcon className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>{tabItem.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
           {isSecurityGroup && (
             <div className="max-w-6xl mx-auto flex flex-wrap items-center gap-1.5 border-b border-[var(--studio-border)] pb-3">
               {(
@@ -378,9 +339,6 @@ export function SittoIdCenterShell({
           )}
           {section === 'PROFILE' && (
             <SittoIdProfileCustomPanel overview={overview} onReload={loadOverview} />
-          )}
-          {section === 'BILLING_KYC' && (
-            <SittoIdBillingKycPanel overview={overview} onReload={loadOverview} />
           )}
           {section === 'SECURITY' && (
             <SittoIdSecurityPanel overview={overview} onReload={loadOverview} />

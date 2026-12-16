@@ -7,6 +7,7 @@ import {
   Building2,
   Check,
   CheckSquare,
+  Compass,
   FolderKanban,
   Layers,
   LogOut,
@@ -331,7 +332,7 @@ export function SittoAuthenticatedHomeView({
         {/* Acciones rápidas */}
         <section className="space-y-3">
           <h2 className="sitto-h2 text-[var(--studio-ink)]">Acciones rápidas</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <Link
               href="/workspaces"
               className="rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] p-4 space-y-2 transition-colors"
@@ -377,6 +378,23 @@ export function SittoAuthenticatedHomeView({
               </p>
             </Link>
 
+            <Link
+              href="/connect"
+              className="group rounded-2xl border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] p-4 transition-colors flex flex-col justify-between gap-3"
+            >
+              <div>
+                <Compass className="w-5 h-5 text-[#6E8B14]" aria-hidden="true" />
+                <p className="text-sm font-semibold text-[var(--studio-ink)] mt-2.5">
+                  Sitto Connect
+                </p>
+                <p className="text-xs text-[var(--studio-body)] mt-1">
+                  Servicios profesionales y espacios auditados con mapa en vivo.
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#495F08] dark:text-[#CBE766]">
+                Explorar catálogo <ArrowRight className="w-3.5 h-3.5" />
+              </span>
+            </Link>
             {erpEnabled ? (
               <Link
                 href="/erp"

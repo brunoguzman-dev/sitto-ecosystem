@@ -154,7 +154,7 @@ export function SittoIdBillingKycPanel({
       setFeedback({
         tipo: 'ok',
         texto:
-          'Verificación KYC enviada con cifrado AES-256-GCM. Un Administrador de Plataforma Sitto revisará tu solicitud.',
+          'Solicitud de verificación KYC enviada de forma segura. Un administrador de Sitto revisará tu documentación.',
       });
     } catch (err) {
       setFeedback({
@@ -410,7 +410,7 @@ export function SittoIdBillingKycPanel({
 
             <div>
               <label htmlFor="id-kyc-docnum" className={FIELD_LABEL_CLS}>
-                Número de documento (cifrado AES-256-GCM)
+                Número de documento
               </label>
               <input
                 id="id-kyc-docnum"
@@ -454,7 +454,7 @@ export function SittoIdBillingKycPanel({
           <div className="rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] p-3 text-[11.5px] text-[var(--studio-muted)] flex items-start gap-2">
             <ShieldCheck className="w-4 h-4 text-[#6E8B14] shrink-0 mt-0.5" aria-hidden="true" />
             <span>
-              El número documental completo se cifra con AES-256-GCM antes de guardarse en PostgreSQL; solo se exponen los últimos 4 caracteres en pantalla.
+              Tu número de documento se almacena cifrado de extremo a extremo; solo se muestran los últimos 4 caracteres en pantalla para tu protección.
             </span>
           </div>
 
