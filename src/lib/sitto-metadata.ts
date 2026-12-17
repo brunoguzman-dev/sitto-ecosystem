@@ -29,43 +29,71 @@ function pickParam(
   return typeof raw === 'string' ? raw.trim() || undefined : undefined;
 }
 
+export const SITTO_MIPYME_KEYWORDS: string[] = [
+  'Sitto',
+  'Sitto Ecosystems',
+  'software para mipymes paraguay',
+  'gestion de proyectos mipymes',
+  'tableros kanban paraguay',
+  'servicios profesionales asuncion',
+  'salas de reuniones y coworking paraguay',
+  'asesoria contable legal mipymes paraguay',
+  'sitto workspace',
+  'sitto connect',
+  'centro id sitto',
+];
+
 export interface SittoMetadataSpec {
   title: string;
   description: string;
   path: string;
   badge?: string;
   ogTitle?: string;
+  metaNote?: string;
+  keywords?: string[];
   noIndex?: boolean;
 }
 
 export function buildSittoPageMetadata(spec: SittoMetadataSpec): Metadata {
   const ogTitle = spec.ogTitle ?? spec.title;
-  const badge = spec.badge ?? 'Sitto';
+  const badge = spec.badge ?? 'Sitto Ecosystems';
   const ogParams = new URLSearchParams({
     title: ogTitle.slice(0, 90),
     desc: spec.description.slice(0, 160),
     badge: badge.slice(0, 32),
   });
+  if (spec.metaNote) {
+    ogParams.set('meta', spec.metaNote.slice(0, 56));
+  }
   const ogImageUrl = `/api/og?${ogParams.toString()}`;
 
   return {
     title: spec.title,
     description: spec.description,
+    keywords: spec.keywords ?? SITTO_MIPYME_KEYWORDS,
     alternates: {
       canonical: spec.path,
     },
-    ...(spec.noIndex
+    robots: spec.noIndex
       ? {
-          robots: {
-            index: false,
-            follow: false,
-          },
+          index: false,
+          follow: false,
         }
-      : {}),
+      : {
+          index: true,
+          follow: true,
+          googleBot: {
+            index: true,
+            follow: true,
+            'max-image-preview': 'large',
+            'max-snippet': -1,
+            'max-video-preview': -1,
+          },
+        },
     openGraph: {
       type: 'website',
       locale: 'es_PY',
-      siteName: 'Sitto',
+      siteName: 'Sitto Ecosystems',
       url: spec.path,
       title: ogTitle,
       description: spec.description,
@@ -89,11 +117,13 @@ export function buildSittoPageMetadata(spec: SittoMetadataSpec): Metadata {
 
 export function resolveHomeMetadata(): Metadata {
   return buildSittoPageMetadata({
-    title: 'Sitto Ecosystems — Workspaces, Connect y Sitto ID',
+    title: 'Sitto Ecosystems — Plataforma para MiPymes en Paraguay',
+    ogTitle: 'Sitto Ecosystems — Ordená tu MiPyme y conectá con aliados en Paraguay',
     description:
-      'Ecosistema dual para MiPymes en Paraguay: organizá proyectos en Workspaces, conectá con aliados verificados en Connect y gestioná tu acceso único con Sitto ID.',
+      'Plataforma para MiPymes en Paraguay: organizá proyectos y entregas en Workspace, encontrá servicios profesionales y espacios verificados en Connect, todo con una sola cuenta en Centro ID.',
     path: '/home',
-    badge: 'Sitto Ecosystems',
+    badge: 'MiPymes · Paraguay',
+    metaNote: 'Gratis para empezar · Workspace + Connect',
   });
 }
 
@@ -435,33 +465,37 @@ export function resolveConnectMetadata(
   if (kind === 'SPACE') {
     return buildSittoPageMetadata({
       title: city
-        ? `Espacios Privados en ${city} | Sitto Connect`
-        : 'Espacios Privados y Coworkings | Sitto Connect',
+        ? `Espacios Privados en ${city} para MiPymes | Sitto Connect`
+        : 'Espacios Privados para MiPymes en Paraguay | Sitto Connect',
       description:
-        'Explora coworkings, oficinas privadas, salas de reuniones y espacios auditados en Paraguay con mapa interactivo.',
+        'Oficinas privadas, salas de reuniones y puestos de trabajo verificados para MiPymes en Paraguay con capacidad, conectividad y mapa interactivo.',
       path: '/connect?kind=SPACE',
-      badge: 'Sitto Connect · Espacios',
+      badge: 'Connect · Espacios',
+      metaNote: city ? `${city} · Tarifas claras en Gs. / USD` : 'Espacios auditados · Paraguay',
     });
   }
 
   if (kind === 'SERVICE') {
     return buildSittoPageMetadata({
       title: city
-        ? `Servicios Profesionales en ${city} | Sitto Connect`
-        : 'Servicios Profesionales | Sitto Connect',
+        ? `Servicios Profesionales en ${city} para MiPymes | Sitto Connect`
+        : 'Servicios Profesionales Verificados para MiPymes | Sitto Connect',
       description:
-        'Conecta con consultores, estudios contables, ingeniería, marketing y tecnología verificados por Sitto.',
+        'Estudios contables, asesoría legal, ingeniería, marketing y tecnología auditados para empresas en Paraguay con tarifas y contacto directo.',
       path: '/connect?kind=SERVICE',
-      badge: 'Sitto Connect · Servicios',
+      badge: 'Connect · Servicios',
+      metaNote: city ? `${city} · Contacto directo` : 'Aliados verificados · Paraguay',
     });
   }
 
   return buildSittoPageMetadata({
-    title: 'Sitto Connect — Servicios y Espacios Verificados',
+    title: 'Connect — Servicios y Espacios Verificados para MiPymes | Sitto',
+    ogTitle: 'Connect — Red de servicios profesionales y espacios en Paraguay',
     description:
-      'Catálogo dual de servicios profesionales y espacios privados auditados por Sitto en Paraguay, con mapa OpenFreeMap y contacto directo.',
+      'Catálogo verificado para MiPymes en Paraguay: encontrá estudios contables, asesoría legal, consultores y espacios privados con tarifas claras y contacto directo.',
     path: '/connect',
-    badge: 'Sitto Connect',
+    badge: 'Connect · Paraguay',
+    metaNote: 'Servicios y espacios auditados · Sitto',
   });
 }
 
@@ -481,29 +515,32 @@ export function resolveConnectListingMetadata(
   if (!listing) {
     const cleanSlug = fallbackSlug ? decodeURIComponent(fallbackSlug) : 'oferta';
     return buildSittoPageMetadata({
-      title: 'Oferta en Sitto Connect | Sitto',
+      title: 'Oferta verificada para MiPymes | Sitto Connect',
       description:
-        'Consulta tarifas, condiciones, ubicación y contacto directo verificado en Sitto Connect.',
+        'Consultá tarifas claras, entregables, ubicación y contacto directo con aliados verificados en Connect.',
       path: `/connect/${encodeURIComponent(cleanSlug)}`,
-      badge: 'Sitto Connect',
+      badge: 'Connect · Sitto',
+      metaNote: 'Aliados verificados en Paraguay',
     });
   }
 
   const locationPart = listing.city ? ` · ${listing.city}` : '';
-  const pricePart = listing.priceFormatted ? ` (${listing.priceFormatted})` : '';
+  const pricePart = listing.priceFormatted ? ` — ${listing.priceFormatted}` : '';
+  const metaParts = [listing.allyDisplayName, listing.priceFormatted, listing.city].filter(Boolean);
   return buildSittoPageMetadata({
     title: `${listing.title} | Sitto Connect`,
     ogTitle: `${listing.title}${pricePart}`,
     description:
       listing.summary ||
-      `${listing.natureLabel}${locationPart} publicado por ${
+      `${listing.natureLabel}${locationPart} ofrecido por ${
         listing.allyDisplayName ?? 'aliado verificado'
-      } en Sitto Connect.`,
+      } en Connect para MiPymes de Paraguay.`,
     path: `/connect/${encodeURIComponent(listing.slug)}`,
     badge:
       listing.listingKind === 'SPACE'
         ? `Espacio${locationPart}`
         : `Servicio${locationPart}`,
+    metaNote: metaParts.join(' · ') || 'Oferta verificada · Sitto',
   });
 }
 

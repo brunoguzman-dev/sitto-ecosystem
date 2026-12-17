@@ -13,10 +13,10 @@ export function ModuleBentoShowcase() {
       >
         <div className="text-center max-w-2xl mx-auto space-y-3">
           <h2 className="sitto-h1 text-[var(--studio-ink)]">
-            Workspace para ordenar proyectos y equipos
+            Workspace para entregar proyectos a tiempo
           </h2>
           <p className="sitto-body text-[var(--studio-body)]">
-            Gestión ágil sin fricción: desde tableros Kanban y vistas en tabla hasta coordinación por workspace y proyectos compartidos.
+            Dejá atrás las planillas sueltas y mensajes perdidos: asigná responsables, fechas y prioridades claras en tableros Kanban y vistas en tabla.
           </p>
         </div>
 
@@ -116,10 +116,10 @@ export function ModuleBentoShowcase() {
       >
         <div className="text-center max-w-2xl mx-auto space-y-3">
           <h2 className="sitto-h1 text-[var(--studio-ink)]">
-            Connect para encontrar servicios y espacios auditados
+            Connect: aliados y espacios confiables para tu MiPyme
           </h2>
           <p className="sitto-body text-[var(--studio-body)]">
-            Explorá ofertas reales en Paraguay que más se adaptan a tu problema con mapa interactivo, filtros y trazabilidad transparente de cada contacto.
+            Encontrá contadores, estudios jurídicos, consultores y salas privadas en Paraguay con tarifas visibles, mapa real y contacto directo.
           </p>
         </div>
 

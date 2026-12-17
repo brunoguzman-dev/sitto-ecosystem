@@ -4,7 +4,15 @@ import { JetBrains_Mono, Plus_Jakarta_Sans } from 'next/font/google';
 import './globals.css';
 import { PwaRegistrar } from '@/components/PwaRegistrar';
 import { SittoRouteProgress } from '@/components/common/SittoRouteProgress';
-import { resolveSittoBaseUrl, resolveHomeMetadata } from '@/lib/sitto-metadata';
+import {
+  resolveHomeMetadata,
+  resolveSittoBaseUrl,
+  SITTO_MIPYME_KEYWORDS,
+} from '@/lib/sitto-metadata';
+import {
+  buildOrganizationAndWebsiteJsonLd,
+  serializeJsonLd,
+} from '@/lib/sitto-structured-data';
 
 const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ['latin'],
@@ -21,20 +29,32 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 const homeDefaults = resolveHomeMetadata();
+const sittoBaseUrl = resolveSittoBaseUrl();
+const organizationWebsiteJsonLd = serializeJsonLd(
+  buildOrganizationAndWebsiteJsonLd(sittoBaseUrl.origin)
+);
 
 export const metadata: Metadata = {
-  metadataBase: resolveSittoBaseUrl(),
-  applicationName: 'Sitto',
+  metadataBase: sittoBaseUrl,
+  applicationName: 'Sitto Ecosystems',
   title: homeDefaults.title,
   description: homeDefaults.description,
+  keywords: SITTO_MIPYME_KEYWORDS,
+  authors: [{ name: 'Sitto Ecosystems' }],
+  creator: 'Sitto Ecosystems',
+  publisher: 'Sitto Ecosystems',
+  category: 'business',
+  robots: homeDefaults.robots,
   openGraph: homeDefaults.openGraph,
   twitter: homeDefaults.twitter,
   manifest: '/manifest.json',
   icons: {
     icon: [
+      { url: '/icon.svg', type: 'image/svg+xml' },
       { url: '/icons/icon-192x192.png', sizes: '192x192', type: 'image/png' },
       { url: '/icons/icon-512x512.png', sizes: '512x512', type: 'image/png' },
     ],
+    shortcut: ['/icon.svg'],
     apple: [
       { url: '/icons/apple-touch-icon.png', sizes: '180x180', type: 'image/png' },
     ],
@@ -133,6 +153,10 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-screen bg-papel text-tinta selection:bg-oliva selection:text-white">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: organizationWebsiteJsonLd }}
+        />
         <Suspense fallback={null}>
           <SittoRouteProgress />
         </Suspense>

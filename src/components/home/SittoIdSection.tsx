@@ -15,10 +15,10 @@ export function SittoIdSection({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
         <div className="lg:col-span-6 space-y-5 min-w-0">
           <h2 className="sitto-h1 text-[var(--studio-ink)]">
-            Centro ID une tu identidad en cada solución
+            Centro ID unifica el acceso de toda tu organización
           </h2>
           <p className="sitto-body text-[var(--studio-body)] max-w-xl">
-            Una sola cuenta para clientes MiPyme y aliados. Administrá tu perfil público, privacidad, seguridad y organizaciones desde un solo lugar.
+            Una sola identidad segura para dueños de MiPymes, equipos y aliados comerciales. Administrá tu perfil, empresas y permisos sin repetir registros.
           </p>
 
           <ul className="space-y-3 text-sm text-[var(--studio-body)] pt-1">

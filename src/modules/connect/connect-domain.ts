@@ -217,6 +217,8 @@ export function buildAllyOnboardingWhatsAppUrl(params: {
   city: string;
   sittoHandle: string;
   contactPhone?: string;
+  contactEmail?: string;
+  notes?: string;
 }): string {
   const digits =
     normalizeParaguayWhatsAppDigits(params.sittoWhatsapp || '595981555100') ||
@@ -232,6 +234,12 @@ export function buildAllyOnboardingWhatsAppUrl(params: {
     `• Cuenta Centro Sitto ID (obligatoria): @${cleanHandle}`,
     params.contactPhone?.trim()
       ? `• Teléfono / WhatsApp comercial: ${params.contactPhone.trim()}`
+      : null,
+    params.contactEmail?.trim()
+      ? `• Correo comercial: ${params.contactEmail.trim()}`
+      : null,
+    params.notes?.trim()
+      ? `• Descripción y tarifas: ${params.notes.trim()}`
       : null,
   ].filter(Boolean);
 

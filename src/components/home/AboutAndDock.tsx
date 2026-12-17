@@ -7,19 +7,19 @@ import {
 
 const PILLARS = [
   {
-    title: 'Ecosistema',
+    title: 'Menos caos, más control operativo',
     description:
-      'Operá proyectos internos con tu equipo mientras contratás servicios o espacios auditados en Paraguay sin cambiar de plataforma.',
+      'Coordiná entregas y vencimientos con tu equipo mientras contratás proveedores o espacios confiables en Paraguay sin dispersarte en chats sueltos.',
   },
   {
-    title: 'Identidad Centro ID',
+    title: 'Una cuenta para toda tu empresa',
     description:
-      'Una sola cuenta protege tu perfil, organizaciones, privacidad y trazabilidad tanto para clientes MiPyme como para aliados.',
+      'Con Centro ID administrás tu perfil, empresas vinculadas y permisos de equipo desde un único punto tanto para clientes MiPyme como para aliados.',
   },
   {
-    title: 'Modular y listo para escalar',
+    title: 'Crecé a tu ritmo, sin barreras',
     description:
-      'Empezá hoy con Workspace y Connect sin barreras; sumá Sitto ERP cuando tu empresa requiera administración integrada.',
+      'Empezá gratis hoy con Workspace y Connect; sumá Sitto ERP cuando tu negocio necesite administración comercial y contable integrada.',
   },
 ] as const;
 
@@ -29,10 +29,10 @@ export function AboutAndDock() {
       <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-20 sm:py-24 space-y-12">
         <div className="text-center max-w-2xl mx-auto space-y-3">
           <h2 className="sitto-h1 text-[var(--studio-ink)]">
-            Soluciones conectadas a una sola motivación
+            Herramientas pensadas para el día a día de tu empresa
           </h2>
           <p className="sitto-body text-[var(--studio-body)]">
-            Sitto articula herramientas de gestión y red comercial alrededor de un solo estándar visual, empeño técnico y humano.
+            Diseñado para dueños de negocios, equipos operativos y estudios profesionales que necesitan avanzar rápido sin configuraciones pesadas.
           </p>
         </div>
 

@@ -13,10 +13,10 @@ export function FutureRoadmapSection() {
         <div className="lg:col-span-7 p-6 sm:p-8 flex flex-col justify-between gap-6 min-w-0">
           <div className="space-y-4">
             <h2 className="sitto-h1 text-[var(--studio-ink)]">
-              {erpModule.name}: hoja de ruta empresarial
+              {erpModule.name}: próximo paso para administrar tu negocio
             </h2>
             <p className="sitto-body text-[var(--studio-body)]">
-              {erpModule.description}
+              Estamos preparando la solución de ventas, finanzas, caja y facturación pensada para la realidad de las MiPymes paraguayas, conectada desde el día uno con tus equipos de Workspace y tu cuenta en Centro ID.
             </p>
           </div>
 

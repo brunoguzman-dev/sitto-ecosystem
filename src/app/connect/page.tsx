@@ -3,8 +3,13 @@ import type { Metadata } from 'next';
 import { ConnectCatalogClient } from '@/components/connect/ConnectCatalogClient';
 import {
   resolveConnectMetadata,
+  resolveSittoBaseUrl,
   type SittoSearchParams,
 } from '@/lib/sitto-metadata';
+import {
+  buildConnectCatalogJsonLd,
+  serializeJsonLd,
+} from '@/lib/sitto-structured-data';
 
 export function generateMetadata({
   searchParams,
@@ -33,11 +38,20 @@ export default function ConnectPage({
     ? searchParams?.city[0]
     : searchParams?.city;
 
+  const baseUrl = resolveSittoBaseUrl().origin;
+  const catalogJsonLd = serializeJsonLd(buildConnectCatalogJsonLd(baseUrl));
+
   return (
-    <ConnectCatalogClient
-      initialKind={initialKind}
-      initialSearch={rawSearch?.trim() ?? ''}
-      initialCity={rawCity?.trim() ?? ''}
-    />
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: catalogJsonLd }}
+      />
+      <ConnectCatalogClient
+        initialKind={initialKind}
+        initialSearch={rawSearch?.trim() ?? ''}
+        initialCity={rawCity?.trim() ?? ''}
+      />
+    </>
   );
 }

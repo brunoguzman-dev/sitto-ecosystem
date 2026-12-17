@@ -2,7 +2,7 @@ import { optimizeRasterMediaBufferServer } from '@/lib/server-media-optimizer';
 import { ConnectPgError } from '@/modules/connect/connect-pg';
 
 export const CONNECT_MEDIA_MAX_BYTES = 12 * 1024 * 1024; // 12 MB entrada (se comprime en servidor)
-export const CONNECT_LOCAL_INLINE_MAX_BYTES = 700 * 1024; // 700 KB
+export const CONNECT_LOCAL_INLINE_MAX_BYTES = 1200 * 1024; // 1.2 MB fallback local sin Storage
 
 export interface ValidatedConnectImage {
   mime: 'image/webp' | 'image/jpeg' | 'image/png';
@@ -88,8 +88,9 @@ export async function uploadConnectListingMediaBinary(params: {
   const useSupabase = Boolean(supabaseUrl && serviceKey);
 
   const optimized = await optimizeRasterMediaBufferServer(params.buffer, {
-    maxDimension: 1600,
-    quality: 80,
+    maxDimension: 2048,
+    quality: 88,
+    highDetail: true,
     maxOutputBytes: useSupabase ? undefined : CONNECT_LOCAL_INLINE_MAX_BYTES,
     originalMime: validated.mime,
     originalExt: validated.ext,

@@ -10,6 +10,7 @@ import {
   type SittoFaqCategoryId,
   buildOfficialAllyContactLinks,
 } from '@/config/sitto-ecosystem';
+import { resolveWhatsAppExternalUrl } from '@/components/connect/connect-ui-helpers';
 
 export function HomeFaqAndFooter({
   isAuthenticated,
@@ -189,7 +190,7 @@ export function HomeFaqAndFooter({
                 </button>
                 <div className="flex items-center justify-between gap-2 pt-1 text-[11px]">
                   <a
-                    href={allyLinks.whatsappHref}
+                    href={resolveWhatsAppExternalUrl(allyLinks.whatsappHref)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="text-[var(--studio-body)] hover:text-[var(--studio-ink)] font-medium"

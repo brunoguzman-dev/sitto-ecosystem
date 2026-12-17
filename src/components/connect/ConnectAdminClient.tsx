@@ -844,31 +844,42 @@ export function ConnectAdminClient() {
 
     setUploadingMedia(true);
     try {
-      const compressed = await compressFileForUpload(file, {
-        maxDimension: 1800,
-        quality: 0.85,
-        maxUploadBytes: 12 * 1024 * 1024,
-      });
+      let uploadFile: File = file;
+      let clientSavedPercent = 0;
+
+      // Evitar doble compresión pérdida+pérdida en fotos <= 10 MB; sharp optimiza en alta nitidez en el servidor.
+      if (file.size > 10 * 1024 * 1024) {
+        const compressed = await compressFileForUpload(file, {
+          maxDimension: 2400,
+          quality: 0.92,
+          maxUploadBytes: 12 * 1024 * 1024,
+        });
+        uploadFile = compressed.file;
+        clientSavedPercent = compressed.savedPercent;
+      }
 
       const fd = new FormData();
-      fd.append('file', compressed.file);
+      fd.append('file', uploadFile);
       fd.append('altText', mediaAltText.trim());
       fd.append('isCover', mediaAsCover ? 'true' : 'false');
 
       const res = await adminFetch<{
         storageBackend: string;
         sizeBytes: number;
+        savedPercent?: number;
       }>(`/api/v1/connect/admin/listings/${mediaListingId}/media`, {
         method: 'POST',
         body: fd,
       });
 
+      const effectiveSaved = res.savedPercent ?? clientSavedPercent;
       emitSittoToast({
         nivel: 'success',
-        titulo: 'Imagen optimizada y guardada',
-        mensaje: compressed.compressed
-          ? `Ahorro ${compressed.savedPercent}% (${Math.round(res.sizeBytes / 1024)} KB · ${res.storageBackend})`
-          : `${Math.round(res.sizeBytes / 1024)} KB · ${res.storageBackend}`,
+        titulo: 'Imagen guardada en alta nitidez',
+        mensaje:
+          effectiveSaved > 0
+            ? `Ahorro ${effectiveSaved}% (${Math.round(res.sizeBytes / 1024)} KB · ${res.storageBackend})`
+            : `${Math.round(res.sizeBytes / 1024)} KB · ${res.storageBackend}`,
       });
       setMediaAltText('');
       await loadAllAdminData();

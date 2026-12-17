@@ -37,6 +37,10 @@ import {
 } from 'lucide-react';
 import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import {
+  buildConnectListingJsonLd,
+  serializeJsonLd,
+} from '@/lib/sitto-structured-data';
+import {
   ConnectContactCard,
   ConnectMobileContactBar,
 } from '@/components/connect/ConnectContactCard';
@@ -44,6 +48,7 @@ import { ConnectSpaceGallery } from '@/components/connect/ConnectSpaceGallery';
 import {
   buildExternalMapsUrl,
   resolveAmenityIconKey,
+  resolveWhatsAppExternalUrl,
   splitHighlightedSegments,
   type ConnectAmenityIconKey,
 } from '@/components/connect/connect-ui-helpers';
@@ -238,10 +243,17 @@ export function ConnectListingDetailClient({ slug }: ConnectListingDetailClientP
     setContactPending(channel);
     setContactError(null);
 
-    const preOpenedTab =
-      channel === 'WHATSAPP' && typeof window !== 'undefined'
-        ? window.open('about:blank', '_blank', 'noopener,noreferrer')
-        : null;
+    let preOpenedTab: Window | null = null;
+    if (channel === 'WHATSAPP' && typeof window !== 'undefined') {
+      preOpenedTab = window.open('', '_blank');
+      if (preOpenedTab) {
+        try {
+          preOpenedTab.opener = null;
+        } catch {
+          // noop
+        }
+      }
+    }
 
     try {
       const res = await fetch(
@@ -263,22 +275,36 @@ export function ConnectListingDetailClient({ slug }: ConnectListingDetailClientP
         );
       }
 
-      setLastContact(json.contact);
+      const targetUrl =
+        channel === 'WHATSAPP'
+          ? resolveWhatsAppExternalUrl(json.contact.launchUrl)
+          : json.contact.launchUrl;
+
+      setLastContact({
+        ...json.contact,
+        launchUrl: targetUrl,
+      });
       emitSittoToast({
         nivel: 'success',
         titulo: 'Contacto directo habilitado',
         mensaje: `Referencia ${json.contact.attributionCode} registrada en Sitto Connect.`,
       });
 
-      if (typeof window !== 'undefined' && json.contact.launchUrl) {
+      if (typeof window !== 'undefined' && targetUrl) {
         if (channel === 'WHATSAPP') {
           if (preOpenedTab && !preOpenedTab.closed) {
-            preOpenedTab.location.href = json.contact.launchUrl;
+            preOpenedTab.location.replace(targetUrl);
           } else {
-            window.open(json.contact.launchUrl, '_blank', 'noopener,noreferrer');
+            const anchor = document.createElement('a');
+            anchor.href = targetUrl;
+            anchor.target = '_blank';
+            anchor.rel = 'noopener noreferrer';
+            document.body.appendChild(anchor);
+            anchor.click();
+            document.body.removeChild(anchor);
           }
         } else {
-          window.location.href = json.contact.launchUrl;
+          window.location.href = targetUrl;
         }
       }
     } catch (err) {
@@ -385,6 +411,15 @@ export function ConnectListingDetailClient({ slug }: ConnectListingDetailClientP
   const spaceRules = listing?.spaceSpecs?.rules ?? listing?.conditions ?? [];
   const spaceRequirements = listing?.requirements ?? [];
 
+  const listingJsonLd = useMemo(() => {
+    if (!listing) return null;
+    const origin =
+      typeof window !== 'undefined'
+        ? window.location.origin
+        : 'https://sitto-ecosystem.vercel.app';
+    return serializeJsonLd(buildConnectListingJsonLd(origin, listing));
+  }, [listing]);
+
   return (
     <StudioAppShell
       product="CONNECT"
@@ -438,6 +473,12 @@ export function ConnectListingDetailClient({ slug }: ConnectListingDetailClientP
 
         {!loading && listing && (
           <>
+            {listingJsonLd && (
+              <script
+                type="application/ld+json"
+                dangerouslySetInnerHTML={{ __html: listingJsonLd }}
+              />
+            )}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
               {/* Columna Principal */}
               <div className="lg:col-span-8 min-w-0">
@@ -484,17 +525,27 @@ export function ConnectListingDetailClient({ slug }: ConnectListingDetailClientP
                       </>
                     )}
 
-                    {listing.verifiedReviewsCount > 0 && (
-                      <>
-                        <span className="text-[var(--studio-border-strong)]" aria-hidden="true">
-                          ·
+                    <span className="text-[var(--studio-border-strong)]" aria-hidden="true">
+                      ·
+                    </span>
+                    <a
+                      href="#resenas"
+                      className="inline-flex items-center gap-1 font-semibold text-[var(--studio-ink)] hover:text-[#495F08] dark:hover:text-[#B4D927] transition-colors tabular-nums"
+                    >
+                      <Star className="w-3.5 h-3.5 fill-[#6E8B14] text-[#6E8B14]" />
+                      {listing.verifiedReviewsCount > 0 ? (
+                        <span>
+                          {listing.avgRating.toFixed(1)} · {listing.verifiedReviewsCount}{' '}
+                          {listing.verifiedReviewsCount === 1
+                            ? 'reseña'
+                            : 'reseñas'}
                         </span>
-                        <span className="inline-flex items-center gap-1 font-semibold text-[var(--studio-ink)] tabular-nums">
-                          <Star className="w-3.5 h-3.5 fill-[#6E8B14] text-[#6E8B14]" />
-                          {listing.avgRating.toFixed(1)} ({listing.verifiedReviewsCount})
+                      ) : (
+                        <span className="font-medium text-[var(--studio-muted)]">
+                          Sin reseñas aún
                         </span>
-                      </>
-                    )}
+                      )}
+                    </a>
 
                     {listing.ally.verifiedBadge && (
                       <span className="inline-flex items-center gap-1 rounded-md bg-[var(--studio-elevated)] px-2 py-0.5 text-[11px] font-medium text-[var(--studio-ink)]">
@@ -815,6 +866,98 @@ export function ConnectListingDetailClient({ slug }: ConnectListingDetailClientP
                 )}
 
                 {/* ===================================================== */}
+                {/* RESEÑAS VERIFICADAS (DESTACADO ARRIBA DEL MAPA)       */}
+                {/* ===================================================== */}
+                <section
+                  id="resenas"
+                  className="scroll-mt-20 border-t border-[var(--studio-border)] pt-7 mt-7 space-y-4"
+                >
+                  <div className="rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <h2 className="sitto-h2 text-[var(--studio-ink)]">
+                        Reseñas verificadas
+                      </h2>
+                      <p className="text-xs text-[var(--studio-muted)]">
+                        Solo clientes con atención confirmada en Mi Actividad pueden calificar.
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-3 shrink-0">
+                      {listing.verifiedReviewsCount > 0 ? (
+                        <div className="text-right">
+                          <p className="text-xl font-bold text-[var(--studio-ink)] tabular-nums inline-flex items-center gap-1.5">
+                            <Star className="w-4 h-4 fill-[#6E8B14] text-[#6E8B14]" />
+                            <span>{listing.avgRating.toFixed(1)}</span>
+                          </p>
+                          <p className="text-[11px] text-[var(--studio-muted)] tabular-nums">
+                            {listing.verifiedReviewsCount}{' '}
+                            {listing.verifiedReviewsCount === 1
+                              ? 'valoración'
+                              : 'valoraciones'}
+                          </p>
+                        </div>
+                      ) : (
+                        <span className="text-xs font-medium text-[var(--studio-muted)] tabular-nums">
+                          0 valoraciones
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {reviews.length === 0 ? (
+                    <div className="flex items-start gap-2.5 text-xs sm:text-sm text-[var(--studio-muted)] px-1">
+                      <MessageSquare className="w-4 h-4 shrink-0 mt-0.5" />
+                      <p>
+                        Aún no hay reseñas verificadas para esta oferta. Al concretar una atención, confirmala en Mi Actividad para dejar la primera valoración.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {reviews.map((rev) => (
+                          <div
+                            key={rev.reviewId}
+                            className="rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 space-y-2"
+                          >
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <span className="font-semibold text-[var(--studio-ink)] truncate">
+                                {rev.authorName}{' '}
+                                <span className="font-normal text-[var(--studio-muted)]">
+                                  @{rev.authorHandle}
+                                </span>
+                              </span>
+                              <span className="inline-flex items-center gap-1 font-semibold text-[var(--studio-ink)] tabular-nums shrink-0">
+                                <Star className="w-3.5 h-3.5 fill-[#6E8B14] text-[#6E8B14]" />
+                                {rev.rating.toFixed(1)}
+                              </span>
+                            </div>
+                            {rev.comment && (
+                              <p className="text-xs sm:text-[13px] text-[var(--studio-body)] leading-relaxed">
+                                {rev.comment}
+                              </p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                      {reviews.length < listing.verifiedReviewsCount && (
+                        <button
+                          type="button"
+                          disabled={reviewsLoadingMore}
+                          onClick={() => void handleLoadMoreReviews()}
+                          className="sitto-motion-btn min-h-[38px] px-3.5 py-1.5 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-xs font-semibold text-[#495F08] dark:text-[#B4D927] tabular-nums cursor-pointer disabled:opacity-50"
+                        >
+                          {reviewsLoadingMore
+                            ? 'Cargando reseñas...'
+                            : `Mostrar más reseñas (${
+                                listing.verifiedReviewsCount - reviews.length
+                              } restantes)`}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </section>
+
+                {/* ===================================================== */}
                 {/* UBICACIÓN Y COBERTURA (Condicional en servicios)      */}
                 {/* ===================================================== */}
                 <section className="border-t border-[var(--studio-border)] pt-7 mt-7 space-y-3">
@@ -885,69 +1028,6 @@ export function ConnectListingDetailClient({ slug }: ConnectListingDetailClientP
                           cardCtaMode="maps"
                         />
                       </div>
-                    </div>
-                  )}
-                </section>
-
-                {/* ===================================================== */}
-                {/* RESEÑAS VERIFICADAS SOBRE LIENZO LIMPIO               */}
-                {/* ===================================================== */}
-                <section className="border-t border-[var(--studio-border)] pt-7 mt-7 space-y-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="sitto-h2 text-[var(--studio-ink)]">
-                      Reseñas verificadas
-                    </h2>
-                    <span className="text-xs text-[var(--studio-muted)] tabular-nums">
-                      {listing.verifiedReviewsCount} valoración(es)
-                    </span>
-                  </div>
-
-                  {reviews.length === 0 ? (
-                    <div className="flex items-start gap-2.5 text-sm text-[var(--studio-muted)]">
-                      <MessageSquare className="w-4 h-4 shrink-0 mt-0.5" />
-                      <p>
-                        Aún no hay reseñas verificadas. Solo usuarios que confirmaron el uso efectivo del servicio o espacio pueden publicar calificaciones.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="space-y-3">
-                      <div className="divide-y divide-[var(--studio-border)]">
-                        {reviews.map((rev) => (
-                          <div key={rev.reviewId} className="py-3 first:pt-0 space-y-1">
-                            <div className="flex items-center justify-between gap-2 text-xs">
-                              <span className="font-semibold text-[var(--studio-ink)]">
-                                {rev.authorName}{' '}
-                                <span className="font-normal text-[var(--studio-muted)]">
-                                  @{rev.authorHandle}
-                                </span>
-                              </span>
-                              <span className="inline-flex items-center gap-1 font-semibold text-[var(--studio-ink)] tabular-nums">
-                                <Star className="w-3.5 h-3.5 fill-[#6E8B14] text-[#6E8B14]" />
-                                {rev.rating.toFixed(1)}
-                              </span>
-                            </div>
-                            {rev.comment && (
-                              <p className="text-xs sm:text-sm text-[var(--studio-body)]">
-                                {rev.comment}
-                              </p>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                      {reviews.length < listing.verifiedReviewsCount && (
-                        <button
-                          type="button"
-                          disabled={reviewsLoadingMore}
-                          onClick={() => void handleLoadMoreReviews()}
-                          className="min-h-[38px] px-3.5 py-1.5 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-xs font-semibold text-[#495F08] dark:text-[#B4D927] tabular-nums cursor-pointer disabled:opacity-50"
-                        >
-                          {reviewsLoadingMore
-                            ? 'Cargando reseñas...'
-                            : `Mostrar más reseñas (${
-                                listing.verifiedReviewsCount - reviews.length
-                              } restantes)`}
-                        </button>
-                      )}
                     </div>
                   )}
                 </section>

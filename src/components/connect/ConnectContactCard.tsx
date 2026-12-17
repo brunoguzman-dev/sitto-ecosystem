@@ -9,8 +9,10 @@ import {
   Lock,
   Mail,
   MessageCircle,
+  Star,
   Users,
 } from 'lucide-react';
+import { resolveWhatsAppExternalUrl } from '@/components/connect/connect-ui-helpers';
 import {
   formatConnectPrice,
   type ConnectContactChannel,
@@ -126,13 +128,34 @@ export function ConnectContactCard({
             </p>
           )}
 
-          {/* 4. Micro-señal de confianza en una línea */}
-          <div className="flex items-center gap-1.5 text-xs text-[var(--studio-body)] pt-1">
-            <CheckCircle2 className="w-3.5 h-3.5 text-[#495F08] dark:text-[#B4D927] shrink-0" />
-            <span className="truncate tabular-nums">
-              Aliado auditado por Sitto
-              {responseTime ? ` · Respuesta ${responseTime}` : ''}
-            </span>
+          {/* 4. Micro-señal de confianza en una línea + ancla a reseñas */}
+          <div className="space-y-1.5 pt-1">
+            <div className="flex items-center gap-1.5 text-xs text-[var(--studio-body)]">
+              <CheckCircle2 className="w-3.5 h-3.5 text-[#495F08] dark:text-[#B4D927] shrink-0" />
+              <span className="truncate tabular-nums">
+                Aliado auditado por Sitto
+                {responseTime ? ` · Respuesta ${responseTime}` : ''}
+              </span>
+            </div>
+
+            <a
+              href="#resenas"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--studio-ink)] hover:text-[#495F08] dark:hover:text-[#B4D927] transition-colors tabular-nums"
+            >
+              <Star className="w-3.5 h-3.5 fill-[#6E8B14] text-[#6E8B14] shrink-0" />
+              {listing.verifiedReviewsCount > 0 ? (
+                <span>
+                  {listing.avgRating.toFixed(1)} · {listing.verifiedReviewsCount}{' '}
+                  {listing.verifiedReviewsCount === 1
+                    ? 'reseña verificada'
+                    : 'reseñas verificadas'}
+                </span>
+              ) : (
+                <span className="text-[var(--studio-muted)]">
+                  Ver reseñas verificadas
+                </span>
+              )}
+            </a>
           </div>
         </div>
 
@@ -224,7 +247,11 @@ export function ConnectContactCard({
                 </p>
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                   <a
-                    href={lastContact.launchUrl}
+                    href={
+                      lastContact.channel === 'WHATSAPP'
+                        ? resolveWhatsAppExternalUrl(lastContact.launchUrl)
+                        : lastContact.launchUrl
+                    }
                     target={lastContact.channel === 'WHATSAPP' ? '_blank' : undefined}
                     rel={
                       lastContact.channel === 'WHATSAPP'

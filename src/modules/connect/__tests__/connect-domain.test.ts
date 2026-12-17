@@ -11,6 +11,7 @@ import {
   filterAllyActivities,
   filterAndSortClientActivities,
   resolveAmenityIconKey,
+  resolveWhatsAppExternalUrl,
   splitHighlightedSegments,
 } from '@/components/connect/connect-ui-helpers';
 import {
@@ -174,9 +175,21 @@ describe('Sitto Connect — Dominio puro, metadata y SSR', () => {
       category: 'Finanzas',
       city: 'Asunción',
       sittoHandle: '@alpha.py',
+      contactEmail: 'hola@alpha.com.py',
+      notes: 'Auditoría fiscal mensual desde Gs. 650.000',
     });
     expect(waUrl.startsWith('https://wa.me/595981555100?text=')).toBe(true);
     expect(decodeURIComponent(waUrl)).toContain('@alpha.py');
+    expect(decodeURIComponent(waUrl)).toContain('hola@alpha.com.py');
+    expect(decodeURIComponent(waUrl)).toContain('Auditoría fiscal mensual');
+
+    const desktopWaUrl = resolveWhatsAppExternalUrl(waUrl);
+    expect(desktopWaUrl).toContain('https://api.whatsapp.com/send/');
+    expect(desktopWaUrl).toContain('phone=595981555100');
+    expect(desktopWaUrl).toContain('app_absent=0');
+    expect(resolveWhatsAppExternalUrl('mailto:hola@sitto.py')).toBe(
+      'mailto:hola@sitto.py'
+    );
 
     const mailUrl = buildAllyOnboardingMailtoUrl({
       businessName: 'Hub Morra',

@@ -215,6 +215,36 @@ export function buildExternalMapsUrl(params: {
   )}`;
 }
 
+/**
+ * Normaliza enlaces wa.me hacia api.whatsapp.com/send para evitar bloqueos o
+ * páginas en blanco al abrir WhatsApp Web / Desktop en PC y notebooks,
+ * conservando la apertura directa de app en dispositivos móviles.
+ */
+export function resolveWhatsAppExternalUrl(rawUrl: string): string {
+  const clean = String(rawUrl ?? '').trim();
+  if (!clean || clean === '#') return clean;
+  try {
+    const parsed = new URL(clean);
+    if (parsed.hostname === 'wa.me' || parsed.hostname === 'www.wa.me') {
+      const digits = parsed.pathname.replace(/\D+/g, '');
+      if (digits.length >= 6) {
+        const text = parsed.searchParams.get('text') ?? '';
+        const target = new URL('https://api.whatsapp.com/send/');
+        target.searchParams.set('phone', digits);
+        if (text) {
+          target.searchParams.set('text', text);
+        }
+        target.searchParams.set('type', 'phone_number');
+        target.searchParams.set('app_absent', '0');
+        return target.toString();
+      }
+    }
+  } catch {
+    // Si no es una URL absoluta válida, devolver sin modificar
+  }
+  return clean;
+}
+
 export type ConnectClientActivityStatusFilter =
   | 'ALL'
   | 'CONFIRMED'

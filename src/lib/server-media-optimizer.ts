@@ -116,6 +116,7 @@ export async function optimizeRasterMediaBufferServer(
     maxDimension?: number;
     quality?: number;
     maxOutputBytes?: number;
+    highDetail?: boolean;
     originalMime?: 'image/webp' | 'image/jpeg' | 'image/png';
     originalExt?: 'webp' | 'jpg' | 'png';
   }
@@ -131,14 +132,21 @@ export async function optimizeRasterMediaBufferServer(
   const baseMaxDim = opts?.maxDimension ?? 1600;
   const baseQuality = opts?.quality ?? 80;
   const maxOutputBytes = opts?.maxOutputBytes;
+  const highDetail = Boolean(opts?.highDetail);
   const fallbackMime = opts?.originalMime ?? 'image/webp';
   const fallbackExt = opts?.originalExt ?? 'webp';
 
-  const attempts: Array<{ dim: number; quality: number }> = [
-    { dim: baseMaxDim, quality: baseQuality },
-    { dim: baseMaxDim, quality: Math.min(68, baseQuality) },
-    { dim: Math.min(1280, baseMaxDim), quality: 56 },
-  ];
+  const attempts: Array<{ dim: number; quality: number }> = highDetail
+    ? [
+        { dim: baseMaxDim, quality: baseQuality },
+        { dim: baseMaxDim, quality: Math.max(78, baseQuality - 8) },
+        { dim: Math.min(1600, baseMaxDim), quality: 72 },
+      ]
+    : [
+        { dim: baseMaxDim, quality: baseQuality },
+        { dim: baseMaxDim, quality: Math.min(68, baseQuality) },
+        { dim: Math.min(1280, baseMaxDim), quality: 56 },
+      ];
 
   try {
     let bestBuffer: Buffer | null = null;
@@ -150,7 +158,12 @@ export async function optimizeRasterMediaBufferServer(
           fit: 'inside',
           withoutEnlargement: true,
         })
-        .webp({ quality: step.quality, effort: 4 })
+        .webp({
+          quality: step.quality,
+          effort: highDetail ? 5 : 4,
+          smartSubsample: highDetail,
+          alphaQuality: 95,
+        })
         .toBuffer();
 
       if (!bestBuffer || candidate.byteLength < bestBuffer.byteLength) {
