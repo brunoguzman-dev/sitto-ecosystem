@@ -1,5 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
+import { ArrowUpRight } from 'lucide-react';
 import {
   SITTO_CORE_MODULE,
   SITTO_SOLUTIONS,
@@ -24,6 +25,8 @@ const PILLARS = [
 ] as const;
 
 export function AboutAndDock() {
+  const orderedModules = [...SITTO_SOLUTIONS, SITTO_CORE_MODULE];
+
   return (
     <section className="border-t border-[var(--studio-border)]">
       <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-20 sm:py-24 space-y-12">
@@ -51,29 +54,51 @@ export function AboutAndDock() {
           ))}
         </div>
 
-        {/* Dock Horizontal Tipográfico Limpio */}
+        {/* Barra arquitectónica unificada de soluciones y núcleo */}
         <div
           aria-label="Soluciones de Sitto Ecosystems"
-          className="flex flex-wrap items-center justify-center gap-2.5 pt-2"
+          className="rounded-2xl border border-[var(--studio-border)] bg-[var(--studio-surface)] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[var(--studio-border)] overflow-hidden"
         >
-          {SITTO_SOLUTIONS.map((mod) => {
+          {orderedModules.map((mod) => {
+            const isCore = mod.role === 'core';
+            const isComingSoon = mod.status === 'coming_soon' || !mod.href;
+
             const inner = (
-              <div className="text-left">
-                <span className="block text-xs font-bold text-[var(--studio-ink)] leading-tight">
-                  {mod.shortName}
-                </span>
-                <span className="block text-[10.5px] text-[var(--studio-muted)] leading-tight mt-0.5">
-                  {mod.dockLabel}
-                </span>
+              <div className="p-4 sm:px-5 sm:py-4 h-full flex items-center justify-between gap-3">
+                <div className="min-w-0 space-y-0.5">
+                  <span className="block text-[13px] font-bold text-[var(--studio-ink)] truncate">
+                    {mod.shortName}
+                  </span>
+                  <span
+                    className={`block text-[11.5px] truncate ${
+                      isCore
+                        ? 'text-[#495F08] dark:text-[#B4D927] font-semibold'
+                        : 'text-[var(--studio-muted)]'
+                    }`}
+                  >
+                    {mod.dockLabel}
+                  </span>
+                </div>
+
+                {isComingSoon ? (
+                  <span className="shrink-0 rounded-md border border-dashed border-[var(--studio-border-strong)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--studio-muted)]">
+                    Planificado
+                  </span>
+                ) : (
+                  <ArrowUpRight
+                    aria-hidden="true"
+                    className="w-4 h-4 text-[var(--studio-muted)] group-hover:text-[#495F08] dark:group-hover:text-[#B4D927] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0"
+                  />
+                )}
               </div>
             );
 
-            if (!mod.href) {
+            if (isComingSoon || !mod.href) {
               return (
                 <div
                   key={mod.id}
                   aria-disabled="true"
-                  className="inline-flex items-center rounded-2xl border border-dashed border-[var(--studio-border)] bg-[var(--studio-surface)]/75 px-4 py-2.5 opacity-85"
+                  className="bg-[var(--studio-canvas)]/45 opacity-85"
                 >
                   {inner}
                 </div>
@@ -84,31 +109,12 @@ export function AboutAndDock() {
               <Link
                 key={mod.id}
                 href={mod.href}
-                className="inline-flex items-center rounded-2xl border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] dark:hover:border-[#B4D927] px-4 py-2.5 transition-colors"
+                className="group block hover:bg-[var(--studio-elevated)]/70 transition-colors"
               >
                 {inner}
               </Link>
             );
           })}
-
-          <span
-            className="hidden sm:inline-block h-6 w-px bg-[var(--studio-border-strong)] mx-1"
-            aria-hidden="true"
-          />
-
-          <Link
-            href={SITTO_CORE_MODULE.href ?? '/id'}
-            className="inline-flex items-center rounded-2xl border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] dark:hover:border-[#B4D927] px-4 py-2.5 transition-colors"
-          >
-            <div className="text-left">
-              <span className="block text-xs font-bold text-[var(--studio-ink)] leading-tight">
-                {SITTO_CORE_MODULE.shortName}
-              </span>
-              <span className="block text-[10.5px] text-[#495F08] dark:text-[#B4D927] font-semibold leading-tight mt-0.5">
-                {SITTO_CORE_MODULE.dockLabel}
-              </span>
-            </div>
-          </Link>
         </div>
       </div>
     </section>

@@ -16,9 +16,10 @@ export function buildOrganizationAndWebsiteJsonLd(
       {
         '@type': 'Organization',
         '@id': `${origin}/#organization`,
-        name: 'Sitto Ecosystems',
-        alternateName: 'Sitto Paraguay',
-        url: origin,
+        name: 'Sitto',
+        legalName: 'Sitto Ecosystems',
+        alternateName: ['Sitto Ecosystems', 'Sitto Paraguay', 'Sitto App'],
+        url: `${origin}/`,
         logo: {
           '@type': 'ImageObject',
           url: `${origin}/icons/icon-512x512.png`,
@@ -34,10 +35,16 @@ export function buildOrganizationAndWebsiteJsonLd(
       {
         '@type': 'WebSite',
         '@id': `${origin}/#website`,
-        url: origin,
-        name: 'Sitto Ecosystems',
+        url: `${origin}/`,
+        name: 'Sitto',
+        alternateName: [
+          'Sitto Ecosystems',
+          'Sitto Paraguay',
+          'Sitto Workspace',
+          'Sitto Connect',
+        ],
         description:
-          'Plataforma integral para MiPymes en Paraguay: gestión de proyectos y equipos en Workspace, catálogo verificado de servicios y espacios en Connect, e identidad única con Centro ID.',
+          'Sitto — Plataforma para MiPymes en Paraguay: organizá proyectos con tu equipo en Workspace y encontrá servicios profesionales y espacios verificados en Connect.',
         inLanguage: 'es-PY',
         publisher: {
           '@id': `${origin}/#organization`,

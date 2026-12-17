@@ -36,12 +36,12 @@ const organizationWebsiteJsonLd = serializeJsonLd(
 
 export const metadata: Metadata = {
   metadataBase: sittoBaseUrl,
-  applicationName: 'Sitto Ecosystems',
+  applicationName: 'Sitto',
   title: homeDefaults.title,
   description: homeDefaults.description,
   keywords: SITTO_MIPYME_KEYWORDS,
-  authors: [{ name: 'Sitto Ecosystems' }],
-  creator: 'Sitto Ecosystems',
+  authors: [{ name: 'Sitto' }],
+  creator: 'Sitto',
   publisher: 'Sitto Ecosystems',
   category: 'business',
   robots: homeDefaults.robots,
@@ -50,11 +50,14 @@ export const metadata: Metadata = {
   manifest: '/manifest.json',
   icons: {
     icon: [
-      { url: '/icon.svg', type: 'image/svg+xml' },
+      { url: '/favicon.ico', sizes: '48x48', type: 'image/x-icon' },
+      { url: '/icons/favicon-48x48.png', sizes: '48x48', type: 'image/png' },
+      { url: '/icons/favicon-96x96.png', sizes: '96x96', type: 'image/png' },
       { url: '/icons/icon-192x192.png', sizes: '192x192', type: 'image/png' },
       { url: '/icons/icon-512x512.png', sizes: '512x512', type: 'image/png' },
+      { url: '/icon.svg', type: 'image/svg+xml' },
     ],
-    shortcut: ['/icon.svg'],
+    shortcut: ['/favicon.ico'],
     apple: [
       { url: '/icons/apple-touch-icon.png', sizes: '180x180', type: 'image/png' },
     ],

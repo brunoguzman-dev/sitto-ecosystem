@@ -721,28 +721,32 @@ export function WorkspacesProjectSettingsPanel({
         />
       )}
 
-      {/* Navegación interna de Ajustes del Proyecto (4 pestañas esenciales) */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--studio-border)] pb-3">
+      {/* Navegación interna de Ajustes del Proyecto (carril único limpio en móvil) */}
+      <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] border-b border-[var(--studio-border)] pb-2.5 pr-2">
         {(
           [
             {
               id: 'GENERAL',
               label: 'General',
+              mobileLabel: 'General',
               icon: <Settings2 className="w-3.5 h-3.5" />,
             },
             {
               id: 'FLUJO_Y_TIPOS',
               label: 'Flujo y Tipos',
+              mobileLabel: 'Flujo',
               icon: <Workflow className="w-3.5 h-3.5" />,
             },
             {
               id: 'ETIQUETAS',
               label: 'Etiquetas',
+              mobileLabel: 'Etiquetas',
               icon: <Tag className="w-3.5 h-3.5" />,
             },
             {
               id: 'MIEMBROS',
               label: 'Accesos y Miembros',
+              mobileLabel: 'Miembros',
               icon: <Users className="w-3.5 h-3.5" />,
             },
           ] as const
@@ -751,14 +755,15 @@ export function WorkspacesProjectSettingsPanel({
             key={item.id}
             type="button"
             onClick={() => setTab(item.id)}
-            className={`min-h-[40px] px-3.5 py-2 rounded-[10px] text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+            className={`sitto-motion-btn shrink-0 whitespace-nowrap min-h-[36px] sm:min-h-[38px] px-3 py-1.5 rounded-[10px] text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
               tab === item.id
                 ? 'bg-[#6E8B14] text-white'
                 : 'studio-elevated border border-[var(--studio-border)] text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
             }`}
           >
             {item.icon}
-            {item.label}
+            <span className="sm:hidden">{item.mobileLabel}</span>
+            <span className="hidden sm:inline">{item.label}</span>
           </button>
         ))}
       </div>
@@ -766,10 +771,10 @@ export function WorkspacesProjectSettingsPanel({
       {tab === 'GENERAL' && (
         <form
           onSubmit={handleSaveGeneral}
-          className="studio-card rounded-[16px] p-5 space-y-4"
+          className="studio-card rounded-[16px] p-4 sm:p-5 space-y-4 overflow-hidden"
         >
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
-            <div className="md:col-span-6">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 sm:gap-4">
+            <div className="md:col-span-6 min-w-0">
               <label className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1">
                 Nombre del proyecto
               </label>
@@ -780,11 +785,11 @@ export function WorkspacesProjectSettingsPanel({
                 disabled={!canManageProject || busy}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="w-full min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 text-[13px] text-[var(--studio-ink)]"
+                className="w-full min-w-0 min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 text-[13px] text-[var(--studio-ink)]"
               />
             </div>
 
-            <div className="md:col-span-3">
+            <div className="md:col-span-3 min-w-0">
               <label className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1">
                 Visibilidad
               </label>
@@ -794,7 +799,7 @@ export function WorkspacesProjectSettingsPanel({
                 onChange={(e) =>
                   setVisibility(e.target.value as ProjectVisibility)
                 }
-                className="w-full min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 text-[12.5px] text-[var(--studio-ink)]"
+                className="w-full min-w-0 min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 text-[12.5px] text-[var(--studio-ink)]"
               >
                 <option value="PRIVATE">Privado (miembros)</option>
                 <option value="TEAM">Equipos vinculados</option>
@@ -802,7 +807,7 @@ export function WorkspacesProjectSettingsPanel({
               </select>
             </div>
 
-            <div className="md:col-span-3">
+            <div className="md:col-span-3 min-w-0">
               <label className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1">
                 Estado del proyecto
               </label>
@@ -810,7 +815,7 @@ export function WorkspacesProjectSettingsPanel({
                 disabled={!canManageProject || busy}
                 value={status}
                 onChange={(e) => setStatus(e.target.value as ProjectStatus)}
-                className="w-full min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 text-[12.5px] text-[var(--studio-ink)]"
+                className="w-full min-w-0 min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 text-[12.5px] text-[var(--studio-ink)]"
               >
                 <option value="ACTIVE">Activo</option>
                 <option value="PAUSED">Pausado</option>
@@ -819,7 +824,7 @@ export function WorkspacesProjectSettingsPanel({
               </select>
             </div>
 
-            <div className="md:col-span-3">
+            <div className="md:col-span-3 min-w-0">
               <label className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1">
                 Fecha inicio
               </label>
@@ -828,11 +833,11 @@ export function WorkspacesProjectSettingsPanel({
                 disabled={!canManageProject || busy}
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
-                className="w-full min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 text-[12.5px] tabular-nums text-[var(--studio-ink)]"
+                className="block w-full min-w-0 max-w-full appearance-none min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 text-[12.5px] tabular-nums text-[var(--studio-ink)]"
               />
             </div>
 
-            <div className="md:col-span-3">
+            <div className="md:col-span-3 min-w-0">
               <label className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1">
                 Fecha objetivo
               </label>
@@ -841,11 +846,11 @@ export function WorkspacesProjectSettingsPanel({
                 disabled={!canManageProject || busy}
                 value={targetDate}
                 onChange={(e) => setTargetDate(e.target.value)}
-                className="w-full min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 text-[12.5px] tabular-nums text-[var(--studio-ink)]"
+                className="block w-full min-w-0 max-w-full appearance-none min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 text-[12.5px] tabular-nums text-[var(--studio-ink)]"
               />
             </div>
 
-            <div className="md:col-span-6">
+            <div className="md:col-span-6 min-w-0">
               <label
                 htmlFor="proj-code-input"
                 className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1"

@@ -8,9 +8,19 @@ export default function robots(): MetadataRoute.Robots {
     rules: [
       {
         userAgent: '*',
-        allow: ['/home', '/connect', '/acceso'],
+        allow: [
+          '/',
+          '/home',
+          '/connect',
+          '/acceso',
+          '/favicon.ico',
+          '/icon.svg',
+          '/icons/',
+          '/manifest.json',
+          '/api/og',
+        ],
         disallow: [
-          '/api/',
+          '/api/v1/',
           '/overview',
           '/workspaces',
           '/id',

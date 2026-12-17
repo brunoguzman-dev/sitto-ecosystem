@@ -57,7 +57,9 @@ describe('Metadatos dinámicos Open Graph y Twitter Cards por vista', () => {
     const firstRule = Array.isArray(config.rules) ? config.rules[0] : config.rules;
     expect(firstRule.allow).toContain('/home');
     expect(firstRule.allow).toContain('/connect');
-    expect(firstRule.disallow).toContain('/api/');
+    expect(firstRule.allow).toContain('/favicon.ico');
+    expect(firstRule.allow).toContain('/api/og');
+    expect(firstRule.disallow).toContain('/api/v1/');
     expect(firstRule.disallow).toContain('/overview');
     expect(firstRule.disallow).toContain('/connect/admin');
     expect(config.sitemap).toMatch(/\/sitemap\.xml$/);

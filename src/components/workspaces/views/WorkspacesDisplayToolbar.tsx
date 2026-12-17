@@ -177,7 +177,7 @@ export function WorkspacesDisplayToolbar({
     <div className="space-y-3">
       {/* Fila superior: Layouts en carril único + Display + Vistas + Nueva Tarea */}
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
-        <div className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-0.5 pr-2 snap-x [scrollbar-width:none]">
+        <div className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-0.5 pr-4 snap-x [scrollbar-width:none]">
           {LAYOUT_TABS.map((t) => {
             const active = activeView === t.id;
             return (
@@ -185,7 +185,7 @@ export function WorkspacesDisplayToolbar({
                 key={t.id}
                 type="button"
                 onClick={() => onSelectView(t.id)}
-                className={`shrink-0 snap-start whitespace-nowrap min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-[10px] text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                className={`sitto-motion-btn shrink-0 snap-start whitespace-nowrap min-h-[36px] sm:min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-[10px] text-[11.5px] sm:text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
                   active
                     ? 'bg-[#6E8B14] text-white'
                     : 'studio-elevated border border-[var(--studio-border)] text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
@@ -198,7 +198,8 @@ export function WorkspacesDisplayToolbar({
           })}
         </div>
 
-        <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 relative">
+        {activeView !== 'AJUSTES' && (
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 relative">
           {(displayOpen || viewsOpen) && (
             <div
               aria-hidden="true"
@@ -225,8 +226,7 @@ export function WorkspacesDisplayToolbar({
           )}
 
           {/* Popover Display */}
-          {activeView !== 'AJUSTES' && (
-            <div ref={displayWrapRef} className="relative flex items-center gap-1">
+          <div ref={displayWrapRef} className="relative flex items-center gap-1">
               <button
                 type="button"
                 onClick={() => {
@@ -343,7 +343,6 @@ export function WorkspacesDisplayToolbar({
                 </div>
               )}
             </div>
-          )}
 
           {/* Vistas Guardadas */}
           <div ref={viewsWrapRef} className="relative">
@@ -477,7 +476,8 @@ export function WorkspacesDisplayToolbar({
               Nueva tarea
             </button>
           )}
-        </div>
+          </div>
+        )}
       </div>
 
       {/* Fila de filtros rápidos responsiva */}

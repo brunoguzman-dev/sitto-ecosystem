@@ -93,7 +93,7 @@ export function buildSittoPageMetadata(spec: SittoMetadataSpec): Metadata {
     openGraph: {
       type: 'website',
       locale: 'es_PY',
-      siteName: 'Sitto Ecosystems',
+      siteName: 'Sitto',
       url: spec.path,
       title: ogTitle,
       description: spec.description,
@@ -117,12 +117,12 @@ export function buildSittoPageMetadata(spec: SittoMetadataSpec): Metadata {
 
 export function resolveHomeMetadata(): Metadata {
   return buildSittoPageMetadata({
-    title: 'Sitto Ecosystems — Plataforma para MiPymes en Paraguay',
-    ogTitle: 'Sitto Ecosystems — Ordená tu MiPyme y conectá con aliados en Paraguay',
+    title: 'Sitto — Plataforma para MiPymes en Paraguay | Workspace y Connect',
+    ogTitle: 'Sitto — Ordená tu MiPyme y conectá con aliados reales en Paraguay',
     description:
-      'Plataforma para MiPymes en Paraguay: organizá proyectos y entregas en Workspace, encontrá servicios profesionales y espacios verificados en Connect, todo con una sola cuenta en Centro ID.',
+      'Sitto reúne las soluciones que tu MiPyme necesita en Paraguay: organizá proyectos y entregas en Workspace y encontrá servicios profesionales o espacios privados verificados en Connect con Centro ID.',
     path: '/home',
-    badge: 'MiPymes · Paraguay',
+    badge: 'Sitto · Paraguay',
     metaNote: 'Gratis para empezar · Workspace + Connect',
   });
 }

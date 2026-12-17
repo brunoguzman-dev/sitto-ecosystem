@@ -12,6 +12,7 @@ import {
   CalendarClock,
   Car,
   Check,
+  CheckCircle2,
   Clock,
   Coffee,
   FileCheck,
@@ -130,6 +131,13 @@ function HighlightedText({ text }: { text: string }) {
       )}
     </>
   );
+}
+
+function getReviewerInitials(name: string): string {
+  const parts = String(name ?? '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'ST';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase();
 }
 
 function formatFullAddress(address: string, city: string): string {
@@ -872,7 +880,7 @@ export function ConnectListingDetailClient({ slug }: ConnectListingDetailClientP
                   id="resenas"
                   className="scroll-mt-20 border-t border-[var(--studio-border)] pt-7 mt-7 space-y-4"
                 >
-                  <div className="rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+                  <div className="rounded-2xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
                     <div className="space-y-1">
                       <h2 className="sitto-h2 text-[var(--studio-ink)]">
                         Reseñas verificadas
@@ -884,11 +892,24 @@ export function ConnectListingDetailClient({ slug }: ConnectListingDetailClientP
 
                     <div className="flex items-center gap-3 shrink-0">
                       {listing.verifiedReviewsCount > 0 ? (
-                        <div className="text-right">
-                          <p className="text-xl font-bold text-[var(--studio-ink)] tabular-nums inline-flex items-center gap-1.5">
-                            <Star className="w-4 h-4 fill-[#6E8B14] text-[#6E8B14]" />
-                            <span>{listing.avgRating.toFixed(1)}</span>
-                          </p>
+                        <div className="text-right space-y-1">
+                          <div className="inline-flex items-center justify-end gap-2">
+                            <div className="flex items-center gap-0.5" aria-hidden="true">
+                              {[1, 2, 3, 4, 5].map((n) => (
+                                <Star
+                                  key={n}
+                                  className={`w-3.5 h-3.5 ${
+                                    n <= Math.round(listing.avgRating)
+                                      ? 'fill-[#6E8B14] text-[#6E8B14] dark:fill-[#B4D927] dark:text-[#B4D927]'
+                                      : 'text-[var(--studio-border-strong)]'
+                                  }`}
+                                />
+                              ))}
+                            </div>
+                            <span className="text-xl font-bold text-[var(--studio-ink)] tabular-nums">
+                              {listing.avgRating.toFixed(1)}
+                            </span>
+                          </div>
                           <p className="text-[11px] text-[var(--studio-muted)] tabular-nums">
                             {listing.verifiedReviewsCount}{' '}
                             {listing.verifiedReviewsCount === 1
@@ -913,30 +934,57 @@ export function ConnectListingDetailClient({ slug }: ConnectListingDetailClientP
                     </div>
                   ) : (
                     <div className="space-y-3">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                         {reviews.map((rev) => (
-                          <div
+                          <article
                             key={rev.reviewId}
-                            className="rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 space-y-2"
+                            className="rounded-2xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 flex flex-col justify-between gap-3"
                           >
-                            <div className="flex items-center justify-between gap-2 text-xs">
-                              <span className="font-semibold text-[var(--studio-ink)] truncate">
-                                {rev.authorName}{' '}
-                                <span className="font-normal text-[var(--studio-muted)]">
-                                  @{rev.authorHandle}
-                                </span>
-                              </span>
-                              <span className="inline-flex items-center gap-1 font-semibold text-[var(--studio-ink)] tabular-nums shrink-0">
-                                <Star className="w-3.5 h-3.5 fill-[#6E8B14] text-[#6E8B14]" />
-                                {rev.rating.toFixed(1)}
+                            <div className="space-y-3">
+                              <div className="flex items-start justify-between gap-3">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <span className="w-8 h-8 rounded-full border border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[11px] font-bold text-[var(--studio-ink)] flex items-center justify-center shrink-0">
+                                    {getReviewerInitials(rev.authorName || rev.authorHandle)}
+                                  </span>
+                                  <div className="min-w-0">
+                                    <p className="text-xs font-semibold text-[var(--studio-ink)] truncate">
+                                      {rev.authorName}
+                                    </p>
+                                    <p className="text-[11px] text-[var(--studio-muted)] truncate tabular-nums">
+                                      @{rev.authorHandle}
+                                      {rev.createdAt
+                                        ? ` · ${new Date(rev.createdAt).toLocaleDateString('es-PY', {
+                                            day: 'numeric',
+                                            month: 'short',
+                                            year: 'numeric',
+                                          })}`
+                                        : ''}
+                                    </p>
+                                  </div>
+                                </div>
+
+                                <div className="inline-flex items-center gap-1 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-canvas)] px-2 py-1 shrink-0">
+                                  <Star className="w-3 h-3 fill-[#6E8B14] text-[#6E8B14] dark:fill-[#B4D927] dark:text-[#B4D927]" />
+                                  <span className="text-[11.5px] font-bold text-[var(--studio-ink)] tabular-nums">
+                                    {rev.rating.toFixed(1)}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {rev.comment && (
+                                <p className="text-[13px] text-[var(--studio-body)] leading-relaxed">
+                                  {rev.comment}
+                                </p>
+                              )}
+                            </div>
+
+                            <div className="pt-2.5 border-t border-[var(--studio-border)] flex items-center justify-between gap-2 text-[11px]">
+                              <span className="inline-flex items-center gap-1 font-medium text-[#495F08] dark:text-[#B4D927]">
+                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                                <span>Atención confirmada</span>
                               </span>
                             </div>
-                            {rev.comment && (
-                              <p className="text-xs sm:text-[13px] text-[var(--studio-body)] leading-relaxed">
-                                {rev.comment}
-                              </p>
-                            )}
-                          </div>
+                          </article>
                         ))}
                       </div>
                       {reviews.length < listing.verifiedReviewsCount && (

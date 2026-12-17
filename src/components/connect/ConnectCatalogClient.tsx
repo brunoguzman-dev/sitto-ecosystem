@@ -701,9 +701,9 @@ export function ConnectCatalogClient({
                           prev === item.listingId ? null : prev
                         )
                       }
-                      className={`group block rounded-xl border transition-colors bg-[var(--studio-surface)] overflow-hidden ${
+                      className={`group sitto-motion-card block rounded-2xl border bg-[var(--studio-surface)] overflow-hidden ${
                         isSelected && viewMode === 'split'
-                          ? 'border-[#6E8B14]'
+                          ? 'border-[#6E8B14] dark:border-[#B4D927]'
                           : isHovered && viewMode === 'split'
                             ? 'border-[var(--studio-border-strong)] dark:border-white/25'
                             : 'border-[var(--studio-border)] hover:border-[var(--studio-border-strong)] dark:hover:border-white/25'
@@ -728,7 +728,7 @@ export function ConnectCatalogClient({
                             <img
                               src={item.coverImageUrl}
                               alt={item.title}
-                              className="w-full h-full object-cover"
+                              className="sitto-img-zoom group-hover:scale-[1.03] w-full h-full object-cover"
                             />
                           ) : (
                             <div className="w-full h-full flex items-center justify-center text-[var(--studio-muted)]">
@@ -741,73 +741,73 @@ export function ConnectCatalogClient({
                           )}
                         </div>
 
-                        <div className="p-3.5 flex-1 min-w-0 flex flex-col justify-between gap-2.5">
-                          <div>
-                            <div className="flex items-start justify-between gap-2">
-                              <h2 className="sitto-h2 text-[var(--studio-ink)] line-clamp-1 group-hover:underline">
-                                {item.title}
-                              </h2>
-                              {item.isPopular && (
-                                <span className="shrink-0 bg-[#6E8B14]/12 text-[#495F08] dark:text-[#B4D927] rounded-md px-2 py-0.5 text-[11px] font-semibold">
-                                  Popular
-                                </span>
-                              )}
+                        <div className="p-4 flex-1 min-w-0 flex flex-col justify-between gap-3">
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between gap-2 text-[11px]">
+                              <span className="text-[var(--studio-muted)] truncate font-medium">
+                                {item.listingKind === 'SPACE' ? 'Espacio' : 'Servicio'} ·{' '}
+                                {item.natureLabel}
+                              </span>
+
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {item.verifiedReviewsCount > 0 && (
+                                  <span className="inline-flex items-center gap-1 font-semibold text-[var(--studio-ink)] tabular-nums">
+                                    <Star className="w-3 h-3 fill-[#6E8B14] text-[#6E8B14]" />
+                                    {item.avgRating.toFixed(1)}
+                                  </span>
+                                )}
+                                {item.isPopular && (
+                                  <span className="bg-[#6E8B14]/12 text-[#495F08] dark:text-[#B4D927] rounded-md px-2 py-0.5 font-semibold">
+                                    Popular
+                                  </span>
+                                )}
+                              </div>
                             </div>
 
-                            <p className="text-[11px] text-[var(--studio-muted)] mt-1 truncate">
-                              {item.listingKind === 'SPACE' ? 'Espacio' : 'Servicio'} ·{' '}
-                              {item.natureLabel}
-                            </p>
+                            <h2 className="text-[15px] font-bold tracking-[-0.02em] text-[var(--studio-ink)] line-clamp-1 group-hover:underline">
+                              {item.title}
+                            </h2>
 
-                            <p className="text-xs text-[var(--studio-body)] mt-1.5 line-clamp-2">
+                            <p className="text-xs text-[var(--studio-body)] line-clamp-2 leading-relaxed">
                               {item.summary}
                             </p>
                           </div>
 
-                          <div className="space-y-1.5 pt-2 mt-auto">
-                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                              <div className="flex items-center gap-1.5 min-w-0 text-[var(--studio-body)]">
-                                {item.ally.verifiedBadge && (
-                                  <BadgeCheck className="w-3.5 h-3.5 text-[#6E8B14] shrink-0" />
-                                )}
-                                <span className="font-medium text-[var(--studio-ink)] truncate">
-                                  {item.ally.displayName}
-                                </span>
-                                <span className="text-[var(--studio-muted)]">·</span>
-                                <span className="text-[var(--studio-muted)] truncate">
-                                  {CONNECT_COVERAGE_LABELS[item.coverageMode]}
-                                  {item.city ? ` · ${item.city}` : ''}
-                                </span>
-                              </div>
-
-                              {item.verifiedReviewsCount > 0 && (
-                                <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--studio-ink)] tabular-nums shrink-0">
-                                  <Star className="w-3.5 h-3.5 fill-[#6E8B14] text-[#6E8B14]" />
-                                  {item.avgRating.toFixed(1)} ({item.verifiedReviewsCount})
-                                </span>
+                          <div className="pt-2.5 border-t border-[var(--studio-border)] flex flex-wrap items-center justify-between gap-2 mt-auto">
+                            <div className="flex items-center gap-1.5 min-w-0 text-xs text-[var(--studio-body)]">
+                              {item.ally.verifiedBadge && (
+                                <BadgeCheck className="w-3.5 h-3.5 text-[#6E8B14] dark:text-[#B4D927] shrink-0" />
+                              )}
+                              <span className="font-medium text-[var(--studio-ink)] truncate">
+                                {item.ally.displayName}
+                              </span>
+                              {item.city && (
+                                <>
+                                  <span className="text-[var(--studio-muted)]">·</span>
+                                  <span className="text-[var(--studio-muted)] truncate">
+                                    {item.city}
+                                  </span>
+                                </>
                               )}
                             </div>
 
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-2.5">
-                                <span className="text-sm font-bold text-[var(--studio-ink)] tabular-nums">
-                                  {formatConnectPrice(
-                                    item.priceAmount,
-                                    item.currency,
-                                    item.priceUnit
-                                  )}
+                            <div className="flex items-center gap-2 shrink-0">
+                              {item.capacity !== null && item.capacity > 0 && (
+                                <span className="inline-flex items-center gap-1 text-[11px] text-[var(--studio-muted)] tabular-nums">
+                                  <Users className="w-3 h-3" />
+                                  {item.capacity}
                                 </span>
-                                {item.capacity !== null && item.capacity > 0 && (
-                                  <span className="inline-flex items-center gap-1 text-[11px] text-[var(--studio-muted)] tabular-nums">
-                                    <Users className="w-3 h-3" />
-                                    {item.capacity}
-                                  </span>
+                              )}
+                              <span className="text-sm font-bold text-[var(--studio-ink)] tabular-nums">
+                                {formatConnectPrice(
+                                  item.priceAmount,
+                                  item.currency,
+                                  item.priceUnit
                                 )}
-                              </div>
-
+                              </span>
                               <ArrowUpRight
                                 aria-hidden="true"
-                                className="w-4 h-4 text-[var(--studio-muted)] opacity-50 group-hover:opacity-100 group-hover:text-[var(--studio-ink)] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0"
+                                className="w-4 h-4 text-[var(--studio-muted)] opacity-60 group-hover:opacity-100 group-hover:text-[var(--studio-ink)] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0"
                               />
                             </div>
                           </div>

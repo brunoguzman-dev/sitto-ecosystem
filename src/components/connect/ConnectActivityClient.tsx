@@ -91,6 +91,8 @@ export function ConnectActivityClient() {
   const [clientSearch, setClientSearch] = useState('');
   const [clientSort, setClientSort] = useState<ConnectClientActivitySort>('RECENT');
 
+  const [clientFiltersOpen, setClientFiltersOpen] = useState(false);
+
   const [allyStatusFilter, setAllyStatusFilter] =
     useState<ConnectAllyActivityStatusFilter>('ALL');
   const [allyKindFilter, setAllyKindFilter] =
@@ -516,51 +518,51 @@ export function ConnectActivityClient() {
           </div>
         ) : overview ? (
           <>
-            {/* KPI Strip */}
-            <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <div className="rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-3.5">
-                <p className="text-[11px] text-[var(--studio-muted)]">
+            {/* KPI Strip compacto */}
+            <section className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+              <div className="rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-3 sm:p-3.5">
+                <p className="text-[11px] text-[var(--studio-muted)] truncate">
                   Contactos realizados
                 </p>
-                <p className="sitto-kpi text-[var(--studio-ink)] mt-1">
+                <p className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--studio-ink)] tabular-nums mt-0.5">
                   {overview.counts.totalContacts}
                 </p>
               </div>
-              <div className="rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-3.5">
-                <p className="text-[11px] text-[var(--studio-muted)]">
+              <div className="rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-3 sm:p-3.5">
+                <p className="text-[11px] text-[var(--studio-muted)] truncate">
                   Pendientes del aliado
                 </p>
-                <p className="sitto-kpi text-[var(--studio-ink)] mt-1">
+                <p className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--studio-ink)] tabular-nums mt-0.5">
                   {overview.counts.pendingAllyConfirmations}
                 </p>
               </div>
-              <div className="rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-3.5">
-                <p className="text-[11px] text-[var(--studio-muted)]">
+              <div className="rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-3 sm:p-3.5">
+                <p className="text-[11px] text-[var(--studio-muted)] truncate">
                   Usos verificados
                 </p>
-                <p className="sitto-kpi text-[#6E8B14] dark:text-[#B4D927] mt-1">
+                <p className="text-xl sm:text-2xl font-bold tracking-tight text-[#495F08] dark:text-[#B4D927] tabular-nums mt-0.5">
                   {overview.counts.verifiedClientUses}
                 </p>
               </div>
-              <div className="rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-3.5">
-                <p className="text-[11px] text-[var(--studio-muted)]">
+              <div className="rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-3 sm:p-3.5">
+                <p className="text-[11px] text-[var(--studio-muted)] truncate">
                   Bandeja de aliado
                 </p>
-                <p className="sitto-kpi text-[var(--studio-ink)] mt-1">
+                <p className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--studio-ink)] tabular-nums mt-0.5">
                   {overview.counts.allyPendingInbox}
                 </p>
               </div>
             </section>
 
-            {/* Tabs */}
-            <div className="flex flex-wrap gap-2">
+            {/* Control segmentado limpio */}
+            <div className="grid grid-cols-2 sm:inline-grid sm:grid-cols-2 gap-1 p-1 rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)]">
               <button
                 type="button"
                 onClick={() => setTab('CLIENT')}
-                className={`px-3.5 py-2 rounded-lg border text-xs font-semibold tabular-nums transition-colors ${
+                className={`sitto-motion-btn px-3 sm:px-4 py-2 rounded-lg text-xs font-semibold tabular-nums cursor-pointer text-center ${
                   tab === 'CLIENT'
-                    ? 'border-[#6E8B14] bg-[#6E8B14] text-white'
-                    : 'border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
+                    ? 'bg-[#6E8B14] text-white dark:bg-[#B4D927] dark:text-zinc-950'
+                    : 'text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
                 }`}
               >
                 Mis solicitudes ({overview.clientItems.length})
@@ -568,13 +570,13 @@ export function ConnectActivityClient() {
               <button
                 type="button"
                 onClick={() => setTab('ALLY')}
-                className={`px-3.5 py-2 rounded-lg border text-xs font-semibold tabular-nums transition-colors ${
+                className={`sitto-motion-btn px-3 sm:px-4 py-2 rounded-lg text-xs font-semibold tabular-nums cursor-pointer text-center ${
                   tab === 'ALLY'
-                    ? 'border-[#6E8B14] bg-[#6E8B14] text-white'
-                    : 'border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
+                    ? 'bg-[#6E8B14] text-white dark:bg-[#B4D927] dark:text-zinc-950'
+                    : 'text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
                 }`}
               >
-                Bandeja de Aliado ({overview.counts.allyPendingInbox} pendientes)
+                Bandeja de Aliado ({overview.counts.allyPendingInbox})
               </button>
             </div>
 
@@ -599,9 +601,9 @@ export function ConnectActivityClient() {
                   </div>
                 ) : (
                   <>
-                    {/* Controles de segmentación y filtrado */}
-                    <div className="rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-3.5 space-y-3">
-                      <div className="flex flex-wrap items-center gap-1.5">
+                    {/* Controles de segmentación y filtrado responsivos */}
+                    <div className="rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-3 sm:p-3.5 space-y-2.5">
+                      <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] pb-0.5">
                         {(
                           [
                             {
@@ -637,7 +639,7 @@ export function ConnectActivityClient() {
                               key={chip.id}
                               type="button"
                               onClick={() => setClientStatusFilter(chip.id)}
-                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold tabular-nums transition-colors cursor-pointer ${
+                              className={`sitto-motion-btn shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold tabular-nums cursor-pointer ${
                                 active
                                   ? 'border-[#6E8B14] bg-[#6E8B14]/15 text-[#495F08] dark:text-[#B4D927]'
                                   : 'border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
@@ -652,61 +654,88 @@ export function ConnectActivityClient() {
                         })}
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2">
-                        <div className="relative flex-1 min-w-[200px]">
-                          <Search className="w-3.5 h-3.5 text-[var(--studio-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                          <input
-                            type="search"
-                            aria-label="Buscar en mis solicitudes"
-                            value={clientSearch}
-                            onChange={(e) => setClientSearch(e.target.value)}
-                            placeholder="Buscar oferta, aliado, rubro o código..."
-                            className="w-full h-9 pl-8 pr-3 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-xs text-[var(--studio-ink)] placeholder:text-[var(--studio-muted)] focus:outline-none focus:border-[#6E8B14]"
-                          />
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                        <div className="flex items-center gap-2 flex-1 min-w-0">
+                          <div className="relative flex-1 min-w-0">
+                            <Search className="w-3.5 h-3.5 text-[var(--studio-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              type="search"
+                              aria-label="Buscar en mis solicitudes"
+                              value={clientSearch}
+                              onChange={(e) => setClientSearch(e.target.value)}
+                              placeholder="Buscar oferta, aliado, rubro o código..."
+                              className="w-full h-9 pl-8 pr-3 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-xs text-[var(--studio-ink)] placeholder:text-[var(--studio-muted)] focus:outline-none focus:border-[#6E8B14]"
+                            />
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => setClientFiltersOpen((prev) => !prev)}
+                            aria-expanded={clientFiltersOpen}
+                            className={`sm:hidden shrink-0 h-9 px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                              clientFiltersOpen ||
+                              clientKindFilter !== 'ALL' ||
+                              clientChannelFilter !== 'ALL' ||
+                              clientSort !== 'RECENT'
+                                ? 'border-[#6E8B14] bg-[#6E8B14]/10 text-[#495F08] dark:text-[#B4D927]'
+                                : 'border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[var(--studio-body)]'
+                            }`}
+                          >
+                            <Filter className="w-3.5 h-3.5" />
+                            <span>Filtros</span>
+                          </button>
                         </div>
 
-                        <select
-                          aria-label="Filtrar por categoría"
-                          value={clientKindFilter}
-                          onChange={(e) =>
-                            setClientKindFilter(
-                              e.target.value as 'ALL' | ConnectListingKind
-                            )
-                          }
-                          className="h-9 px-2.5 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-xs text-[var(--studio-ink)]"
+                        <div
+                          className={`${
+                            clientFiltersOpen ? 'grid' : 'hidden sm:flex'
+                          } grid-cols-2 sm:flex-row sm:items-center gap-2 shrink-0`}
                         >
-                          <option value="ALL">Servicios y Espacios</option>
-                          <option value="SERVICE">Solo Servicios</option>
-                          <option value="SPACE">Solo Espacios</option>
-                        </select>
+                          <select
+                            aria-label="Filtrar por categoría"
+                            value={clientKindFilter}
+                            onChange={(e) =>
+                              setClientKindFilter(
+                                e.target.value as 'ALL' | ConnectListingKind
+                              )
+                            }
+                            className="h-9 px-2.5 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-xs text-[var(--studio-ink)]"
+                          >
+                            <option value="ALL">Todos los tipos</option>
+                            <option value="SERVICE">Solo Servicios</option>
+                            <option value="SPACE">Solo Espacios</option>
+                          </select>
 
-                        <select
-                          aria-label="Filtrar por canal"
-                          value={clientChannelFilter}
-                          onChange={(e) =>
-                            setClientChannelFilter(
-                              e.target.value as 'ALL' | ConnectContactChannel
-                            )
-                          }
-                          className="h-9 px-2.5 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-xs text-[var(--studio-ink)]"
-                        >
-                          <option value="ALL">Todos los canales</option>
-                          <option value="WHATSAPP">WhatsApp</option>
-                          <option value="EMAIL">Correo</option>
-                        </select>
+                          <select
+                            aria-label="Filtrar por canal"
+                            value={clientChannelFilter}
+                            onChange={(e) =>
+                              setClientChannelFilter(
+                                e.target.value as 'ALL' | ConnectContactChannel
+                              )
+                            }
+                            className="h-9 px-2.5 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-xs text-[var(--studio-ink)]"
+                          >
+                            <option value="ALL">Todos los canales</option>
+                            <option value="WHATSAPP">WhatsApp</option>
+                            <option value="EMAIL">Correo</option>
+                          </select>
 
-                        <select
-                          aria-label="Ordenar actividad"
-                          value={clientSort}
-                          onChange={(e) =>
-                            setClientSort(e.target.value as ConnectClientActivitySort)
-                          }
-                          className="h-9 px-2.5 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-xs text-[var(--studio-ink)]"
-                        >
-                          <option value="RECENT">Más recientes</option>
-                          <option value="MOST_USED">Más usados primero</option>
-                          <option value="PENDING_FIRST">Pendientes primero</option>
-                        </select>
+                          <select
+                            aria-label="Ordenar actividad"
+                            value={clientSort}
+                            onChange={(e) =>
+                              setClientSort(
+                                e.target.value as ConnectClientActivitySort
+                              )
+                            }
+                            className="col-span-2 sm:col-span-1 h-9 px-2.5 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-xs text-[var(--studio-ink)]"
+                          >
+                            <option value="RECENT">Más recientes</option>
+                            <option value="MOST_USED">Más usados primero</option>
+                            <option value="PENDING_FIRST">Pendientes primero</option>
+                          </select>
+                        </div>
                       </div>
                     </div>
 
@@ -743,46 +772,57 @@ export function ConnectActivityClient() {
                         return (
                           <article
                             key={item.contactEventId}
-                            className="rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 space-y-3"
+                            className="rounded-2xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 sm:p-5 space-y-4"
                           >
-                            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                              <div className="min-w-0 space-y-1">
-                                <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                                  <span className="font-mono font-semibold px-2 py-0.5 rounded-md border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[var(--studio-ink)] tabular-nums">
-                                    {item.attributionCode}
-                                  </span>
-                                  <span className="inline-flex items-center gap-1 text-[var(--studio-muted)]">
-                                    {item.channel === 'WHATSAPP' ? (
-                                      <MessageCircle className="w-3 h-3 text-[#6E8B14]" />
-                                    ) : (
-                                      <Mail className="w-3 h-3 text-[#6E8B14]" />
-                                    )}
-                                    {item.channel}
-                                  </span>
-                                  <span className="text-[var(--studio-muted)] tabular-nums">
-                                    {new Date(item.contactedAt).toLocaleString('es-PY')}
-                                  </span>
-                                  {badge ? (
-                                    <span
-                                      className={`px-2 py-0.5 rounded-full border font-semibold ${badge.cls}`}
-                                    >
-                                      {badge.label}
-                                    </span>
+                            {/* Fila superior: Referencia + Estado */}
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-mono font-semibold px-2 py-0.5 rounded-md border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[var(--studio-ink)] tabular-nums">
+                                  {item.attributionCode}
+                                </span>
+                                <span className="inline-flex items-center gap-1 text-[var(--studio-muted)] font-medium">
+                                  {item.channel === 'WHATSAPP' ? (
+                                    <MessageCircle className="w-3 h-3 text-[#6E8B14] dark:text-[#B4D927]" />
                                   ) : (
-                                    <span className="px-2 py-0.5 rounded-full border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[var(--studio-muted)] font-medium">
-                                      Solo consultado
-                                    </span>
+                                    <Mail className="w-3 h-3 text-[#6E8B14] dark:text-[#B4D927]" />
                                   )}
-                                  {usageStats && usageStats.contactsCount >= 2 && (
-                                    <span className="px-2 py-0.5 rounded-full border border-[#6E8B14]/35 bg-[#6E8B14]/10 text-[#495F08] dark:text-[#B4D927] font-semibold tabular-nums">
-                                      {usageStats.verifiedCount > 0
-                                        ? `${usageStats.verifiedCount} uso(s) · ${usageStats.contactsCount} consultas`
-                                        : `${usageStats.contactsCount} consultas`}
-                                    </span>
-                                  )}
-                                </div>
+                                  {item.channel === 'WHATSAPP' ? 'WhatsApp' : 'Correo'}
+                                </span>
+                                <span className="text-[var(--studio-muted)] tabular-nums">
+                                  {new Date(item.contactedAt).toLocaleDateString('es-PY', {
+                                    day: 'numeric',
+                                    month: 'short',
+                                    year: 'numeric',
+                                  })}
+                                </span>
+                              </div>
 
-                                <h2 className="sitto-h2 text-[var(--studio-ink)]">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {badge ? (
+                                  <span
+                                    className={`px-2.5 py-0.5 rounded-full border font-semibold ${badge.cls}`}
+                                  >
+                                    {badge.label}
+                                  </span>
+                                ) : (
+                                  <span className="px-2.5 py-0.5 rounded-full border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[var(--studio-muted)] font-medium">
+                                    Solo consultado
+                                  </span>
+                                )}
+                                {usageStats && usageStats.contactsCount >= 2 && (
+                                  <span className="px-2.5 py-0.5 rounded-full border border-[#6E8B14]/35 bg-[#6E8B14]/10 text-[#495F08] dark:text-[#B4D927] font-semibold tabular-nums">
+                                    {usageStats.verifiedCount > 0
+                                      ? `${usageStats.verifiedCount} uso(s)`
+                                      : `${usageStats.contactsCount} consultas`}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Contenido principal: Oferta + Aliado + Precio + Acciones */}
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+                              <div className="min-w-0 space-y-1.5">
+                                <h2 className="text-base font-bold tracking-[-0.02em] text-[var(--studio-ink)] leading-snug">
                                   <Link
                                     href={`/connect/${encodeURIComponent(item.listingSlug)}`}
                                     className="hover:underline"
@@ -791,24 +831,30 @@ export function ConnectActivityClient() {
                                   </Link>
                                 </h2>
 
-                                <p className="text-xs text-[var(--studio-body)] flex flex-wrap items-center gap-1.5 tabular-nums">
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--studio-body)]">
                                   <span className="inline-flex items-center gap-1 font-medium text-[var(--studio-ink)]">
                                     {item.allyVerifiedBadge && (
-                                      <BadgeCheck className="w-3.5 h-3.5 text-[#6E8B14]" />
+                                      <BadgeCheck className="w-3.5 h-3.5 text-[#6E8B14] dark:text-[#B4D927] shrink-0" />
                                     )}
-                                    {item.allyDisplayName}
+                                    <span>{item.allyDisplayName}</span>
                                   </span>
-                                  <span>·</span>
-                                  <span>{item.natureLabel}</span>
-                                  <span>·</span>
-                                  <span className="font-semibold text-[var(--studio-ink)]">
+                                  <span className="text-[var(--studio-border-strong)]" aria-hidden="true">
+                                    ·
+                                  </span>
+                                  <span className="text-[var(--studio-muted)]">
+                                    {item.natureLabel}
+                                  </span>
+                                  <span className="text-[var(--studio-border-strong)]" aria-hidden="true">
+                                    ·
+                                  </span>
+                                  <span className="font-bold text-[var(--studio-ink)] tabular-nums">
                                     {formatConnectPrice(
                                       item.priceAmount,
                                       item.currency,
                                       item.priceUnit
                                     )}
                                   </span>
-                                </p>
+                                </div>
                               </div>
 
                               <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -819,7 +865,7 @@ export function ConnectActivityClient() {
                                     onClick={() =>
                                       void handleConfirmClient(item.contactEventId)
                                     }
-                                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#6E8B14] hover:bg-[#5E7810] disabled:opacity-60 px-3 py-2 text-xs font-semibold text-white cursor-pointer"
+                                    className="sitto-motion-btn inline-flex items-center gap-1.5 rounded-lg bg-[#6E8B14] hover:bg-[#5E7810] dark:bg-[#B4D927] dark:hover:bg-[#a3c71f] disabled:opacity-60 px-3.5 py-2 min-h-[38px] text-xs font-semibold text-white dark:text-zinc-950 cursor-pointer"
                                   >
                                     <CheckCircle2 className="w-3.5 h-3.5" />
                                     <span>
@@ -833,10 +879,10 @@ export function ConnectActivityClient() {
                                 {item.canRequestAgain ? (
                                   <Link
                                     href={`/connect/${encodeURIComponent(item.listingSlug)}`}
-                                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--studio-border)] hover:border-[#6E8B14] px-3 py-2 text-xs font-semibold text-[var(--studio-ink)]"
+                                    className="sitto-motion-btn inline-flex items-center gap-1.5 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-canvas)] hover:border-[#6E8B14] px-3 py-2 min-h-[38px] text-xs font-semibold text-[var(--studio-ink)]"
                                   >
                                     <span>Volver a contactar</span>
-                                    <ExternalLink className="w-3 h-3" />
+                                    <ExternalLink className="w-3 h-3 text-[var(--studio-muted)]" />
                                   </Link>
                                 ) : (
                                   <span className="text-[11px] text-[var(--studio-muted)]">
@@ -848,25 +894,29 @@ export function ConnectActivityClient() {
 
                             {/* Bloque de Reseña post-confirmación del cliente */}
                             {conf && conf.status !== 'EXPIRED' && (
-                              <div className="pt-3 border-t border-[var(--studio-border)] space-y-2.5">
-                                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                                  <span className="font-semibold text-[var(--studio-ink)]">
+                              <div className="rounded-xl border border-[var(--studio-border)] bg-[var(--studio-canvas)] p-3.5 space-y-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="text-xs font-semibold text-[var(--studio-ink)]">
                                     Calificación de atención
                                   </span>
                                   <span className="text-[11px] text-[var(--studio-muted)] tabular-nums">
                                     {conf.status === 'VERIFIED'
-                                      ? 'Verificación completa · Tu reseña se muestra públicamente'
-                                      : `Se publicará al confirmar el aliado (vence ${new Date(
+                                      ? 'Verificada · Visible en ficha'
+                                      : `Se publica al confirmar el aliado · vence ${new Date(
                                           conf.expiresAt
-                                        ).toLocaleDateString('es-PY')})`}
+                                        ).toLocaleDateString('es-PY', {
+                                          day: 'numeric',
+                                          month: 'short',
+                                          year: 'numeric',
+                                        })}`}
                                   </span>
                                 </div>
 
-                                <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
+                                <div className="flex items-center justify-between gap-2">
                                   <div
                                     role="group"
                                     aria-label="Puntuación de 1 a 5 estrellas"
-                                    className="inline-flex items-center gap-1 shrink-0"
+                                    className="inline-flex items-center gap-1"
                                   >
                                     {[1, 2, 3, 4, 5].map((star) => (
                                       <button
@@ -879,19 +929,24 @@ export function ConnectActivityClient() {
                                           }))
                                         }
                                         aria-label={`${star} estrella(s)`}
-                                        className="p-1 rounded-md hover:bg-[var(--studio-elevated)] cursor-pointer"
+                                        className="p-1.5 rounded-lg hover:bg-[var(--studio-elevated)] cursor-pointer transition-colors"
                                       >
                                         <Star
                                           className={`w-4 h-4 ${
                                             star <= currentRating
-                                              ? 'fill-[#6E8B14] text-[#6E8B14]'
+                                              ? 'fill-[#6E8B14] text-[#6E8B14] dark:fill-[#B4D927] dark:text-[#B4D927]'
                                               : 'text-[var(--studio-muted)]'
                                           }`}
                                         />
                                       </button>
                                     ))}
                                   </div>
+                                  <span className="text-[11px] font-semibold text-[var(--studio-body)] tabular-nums">
+                                    {currentRating}.0 / 5
+                                  </span>
+                                </div>
 
+                                <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
                                   <input
                                     type="text"
                                     maxLength={600}
@@ -904,7 +959,7 @@ export function ConnectActivityClient() {
                                     }
                                     placeholder="Contá brevemente tu experiencia con este aliado (opcional)"
                                     aria-label="Comentario de reseña"
-                                    className="flex-1 h-9 px-3 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-xs text-[var(--studio-ink)]"
+                                    className="flex-1 min-h-[40px] px-3 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] text-xs text-[var(--studio-ink)] placeholder:text-[var(--studio-muted)] focus:outline-none focus:border-[#6E8B14]"
                                   />
 
                                   <button
@@ -915,7 +970,7 @@ export function ConnectActivityClient() {
                                     onClick={() =>
                                       void handleSubmitReview(conf.confirmationId)
                                     }
-                                    className="h-9 px-3.5 rounded-lg border border-[var(--studio-border)] hover:border-[#6E8B14] text-xs font-semibold text-[var(--studio-ink)] shrink-0 cursor-pointer"
+                                    className="sitto-motion-btn min-h-[40px] px-4 rounded-lg border border-[var(--studio-border-strong)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-xs font-semibold text-[var(--studio-ink)] shrink-0 cursor-pointer disabled:opacity-60"
                                   >
                                     {item.review ? 'Actualizar reseña' : 'Guardar reseña'}
                                   </button>
