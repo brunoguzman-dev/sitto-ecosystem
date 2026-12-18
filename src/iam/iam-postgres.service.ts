@@ -2765,7 +2765,7 @@ export async function addOrganizationMemberByIdentifier(params: {
     isActive: true,
   });
 
-  void iamPool
+  await iamPool
     .query<{ full_name: string; handle: string }>(
       `SELECT full_name, handle FROM iam_accounts WHERE sitto_account_id = $1 LIMIT 1`,
       [params.actorAccountId]

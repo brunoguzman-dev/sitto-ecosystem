@@ -245,12 +245,12 @@ export async function createWorkspaceNotifications(params: {
       .catch(() => {});
   }
 
-  void dispatchWebPushBestEffort(recipients, {
+  await dispatchWebPushBestEffort(recipients, {
     title: cleanTitle,
     body: cleanBody,
     url: targetUrl,
     tag: `${params.eventType}:${params.taskId || params.projectId || params.orgId || 'ws'}`,
-  });
+  }).catch(() => {});
 
   return recipients.length;
 }

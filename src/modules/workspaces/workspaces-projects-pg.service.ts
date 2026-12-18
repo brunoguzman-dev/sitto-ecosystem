@@ -1975,7 +1975,7 @@ export async function addProjectMemberByIdentifier(params: {
   const actorProfile = (await hydrateIamProfilesMap([params.actorAccountId])).get(
     params.actorAccountId
   );
-  void createWorkspaceNotifications({
+  await createWorkspaceNotifications({
     recipientAccountIds: [target.sittoAccountId],
     actorAccountId: params.actorAccountId,
     actorName: actorProfile?.fullName ?? '',
@@ -3063,7 +3063,7 @@ export async function createProjectTask(params: {
     const actorProfile = (await hydrateIamProfilesMap([params.sittoAccountId])).get(
       params.sittoAccountId
     );
-    void createWorkspaceNotifications({
+    await createWorkspaceNotifications({
       recipientAccountIds: createdTask.assignees.map((a) => a.sittoAccountId),
       actorAccountId: params.sittoAccountId,
       actorName: actorProfile?.fullName ?? '',
@@ -3699,7 +3699,7 @@ export async function updateProjectTask(params: {
     const actorProfile = (await hydrateIamProfilesMap([params.sittoAccountId])).get(
       params.sittoAccountId
     );
-    void createWorkspaceNotifications({
+    await createWorkspaceNotifications({
       recipientAccountIds: newlyAddedAssigneeIds,
       actorAccountId: params.sittoAccountId,
       actorName: actorProfile?.fullName ?? '',
@@ -4194,7 +4194,7 @@ export async function addTaskComment(params: {
   const p = profiles.get(params.sittoAccountId);
   const row = res.rows[0];
 
-  void (async () => {
+  await (async () => {
     const [subsRes, assRes] = await Promise.all([
       wsPool
         .query<{ sitto_account_id: string }>(
