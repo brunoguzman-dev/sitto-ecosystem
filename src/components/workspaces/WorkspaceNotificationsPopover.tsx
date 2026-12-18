@@ -34,6 +34,7 @@ export function WorkspaceNotificationsPopover({
   const [devicePushActive, setDevicePushActive] = useState(false);
   const [vapidConfigured, setVapidConfigured] = useState(true);
   const [subscribing, setSubscribing] = useState(false);
+  const [testingPush, setTestingPush] = useState(false);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const lastSeenCreatedAtRef = useRef<string | null>(null);
@@ -190,6 +191,45 @@ export function WorkspaceNotificationsPopover({
     }
   };
 
+  const handleTestPush = async () => {
+    if (testingPush) return;
+    setTestingPush(true);
+    try {
+      await syncDevicePushSubscriptionIfGranted();
+      const res = await workspacesFetch<{
+        subscriptionsCount?: number;
+        sent?: number;
+        failed?: number;
+        lastStatus?: number;
+        lastError?: string;
+      }>('/api/v1/workspaces/push-subscriptions/test', { method: 'POST' });
+      if ((res.data.sent ?? 0) > 0) {
+        emitSittoToast({
+          nivel: 'success',
+          titulo: 'Push enviado al dispositivo',
+          mensaje: 'Si no aparece en pantalla, revisá Ajustes del Sistema → Notificaciones en tu Mac.',
+        });
+      } else {
+        emitSittoToast({
+          nivel: 'warning',
+          titulo: 'No se pudo entregar el Push',
+          mensaje:
+            res.data.lastError ||
+            (res.data.subscriptionsCount === 0
+              ? 'Este dispositivo aún no está suscrito. Tocá Vincular.'
+              : `Estado HTTP ${res.data.lastStatus ?? 'desconocido'}`),
+        });
+      }
+    } catch {
+      emitSittoToast({
+        nivel: 'error',
+        titulo: 'Error al probar Push',
+      });
+    } finally {
+      setTestingPush(false);
+    }
+  };
+
   const handleMarkAllRead = async () => {
     setUnreadCount(0);
     setItems((prev) =>
@@ -295,6 +335,16 @@ export function WorkspaceNotificationsPopover({
                     : permission === 'granted'
                       ? 'Vincular'
                       : 'Activar'}
+                </button>
+              )}
+              {permission === 'granted' && devicePushActive && (
+                <button
+                  type="button"
+                  disabled={testingPush}
+                  onClick={() => void handleTestPush()}
+                  className="shrink-0 min-h-[28px] px-2.5 rounded-lg border border-[var(--studio-border)] hover:border-[#6E8B14] text-[var(--studio-ink)] text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {testingPush ? 'Enviando...' : 'Probar'}
                 </button>
               )}
             </div>

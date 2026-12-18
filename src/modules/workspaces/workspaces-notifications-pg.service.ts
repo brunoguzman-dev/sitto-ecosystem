@@ -120,10 +120,27 @@ function encryptWebPushPayload(
 async function dispatchWebPushBestEffort(
   recipientAccountIds: string[],
   payload: { title: string; body: string; url: string; tag: string }
-): Promise<void> {
-  const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim();
-  const privateKey = process.env.VAPID_PRIVATE_KEY?.trim();
-  if (!publicKey || !privateKey || recipientAccountIds.length === 0) return;
+): Promise<{
+  subscriptionsCount: number;
+  sent: number;
+  failed: number;
+  lastStatus?: number;
+  lastError?: string;
+}> {
+  const publicKey = (
+    process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ||
+    process.env.VAPID_PUBLIC_KEY ||
+    ''
+  ).trim();
+  const privateKey = (process.env.VAPID_PRIVATE_KEY || '').trim();
+  if (!publicKey || !privateKey || recipientAccountIds.length === 0) {
+    return {
+      subscriptionsCount: 0,
+      sent: 0,
+      failed: 0,
+      lastError: !publicKey || !privateKey ? 'VAPID_MISSING' : undefined,
+    };
+  }
 
   const pool = getWorkspacesPgPool();
   const subsRes = await pool.query<{
@@ -137,7 +154,14 @@ async function dispatchWebPushBestEffort(
       WHERE sitto_account_id = ANY($1::uuid[])`,
     [recipientAccountIds]
   );
-  if (subsRes.rows.length === 0) return;
+  if (subsRes.rows.length === 0) {
+    return { subscriptionsCount: 0, sent: 0, failed: 0 };
+  }
+
+  let sent = 0;
+  let failed = 0;
+  let lastStatus: number | undefined;
+  let lastError: string | undefined;
 
   const jsonBody = JSON.stringify(payload);
   await Promise.all(
@@ -145,29 +169,62 @@ async function dispatchWebPushBestEffort(
       try {
         const auth = buildVapidAuthHeader(sub.endpoint, publicKey, privateKey);
         const encrypted = encryptWebPushPayload(sub.p256dh, sub.auth_secret, jsonBody);
-        if (!auth || !encrypted) return;
+        if (!auth || !encrypted) {
+          failed += 1;
+          lastError = !auth ? 'VAPID_SIGN_FAILED' : 'ENCRYPT_FAILED';
+          return;
+        }
         const res = await fetch(sub.endpoint, {
           method: 'POST',
           headers: {
             Authorization: auth,
             TTL: '86400',
+            Urgency: 'high',
             'Content-Type': 'application/octet-stream',
             'Content-Encoding': 'aes128gcm',
           },
           body: new Uint8Array(encrypted),
         });
-        if (res.status === 404 || res.status === 410) {
-          await pool
-            .query(`DELETE FROM ws_push_subscriptions WHERE subscription_id = $1`, [
-              sub.subscription_id,
-            ])
-            .catch(() => {});
+        lastStatus = res.status;
+        if (res.ok) {
+          sent += 1;
+        } else {
+          failed += 1;
+          const errText = await res.text().catch(() => '');
+          lastError = errText.slice(0, 180) || `HTTP ${res.status}`;
+          console.warn('[ws-push] Push rechazado:', res.status, lastError);
+          if (res.status === 404 || res.status === 410) {
+            await pool
+              .query(`DELETE FROM ws_push_subscriptions WHERE subscription_id = $1`, [
+                sub.subscription_id,
+              ])
+              .catch(() => {});
+          }
         }
-      } catch {
-        // Silencioso: no bloquear mutación principal
+      } catch (err) {
+        failed += 1;
+        lastError = err instanceof Error ? err.message : String(err);
       }
     })
   );
+
+  return {
+    subscriptionsCount: subsRes.rows.length,
+    sent,
+    failed,
+    lastStatus,
+    lastError,
+  };
+}
+
+export async function sendTestWorkspacePush(sittoAccountId: string) {
+  await ensureWorkspacesPgSchema();
+  return dispatchWebPushBestEffort([sittoAccountId], {
+    title: 'Sitto Workspace',
+    body: 'Las notificaciones Push en tu dispositivo están funcionando.',
+    url: '/workspaces',
+    tag: 'sitto-ws-test',
+  });
 }
 
 export async function createWorkspaceNotifications(params: {
