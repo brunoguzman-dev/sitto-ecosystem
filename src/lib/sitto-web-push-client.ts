@@ -24,33 +24,31 @@ export async function ensureServiceWorkerRegistration(): Promise<ServiceWorkerRe
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return null;
   try {
     const existing = await navigator.serviceWorker.getRegistration('/');
-    if (existing) return existing;
-    return await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    if (!existing) {
+      await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    }
+    return await navigator.serviceWorker.ready;
   } catch {
     return null;
   }
 }
 
-export async function requestAndSubscribeWorkspacePush(): Promise<{
+export async function syncDevicePushSubscriptionIfGranted(): Promise<{
   permission: BrowserPushPermission;
   subscribedToPushManager: boolean;
+  vapidConfigured: boolean;
 }> {
   if (typeof window === 'undefined' || !('Notification' in window)) {
-    return { permission: 'unsupported', subscribedToPushManager: false };
+    return { permission: 'unsupported', subscribedToPushManager: false, vapidConfigured: false };
   }
-
-  const permission =
-    Notification.permission === 'granted'
-      ? 'granted'
-      : await Notification.requestPermission();
-
-  if (permission !== 'granted') {
-    return { permission, subscribedToPushManager: false };
+  const perm = Notification.permission;
+  if (perm !== 'granted') {
+    return { permission: perm, subscribedToPushManager: false, vapidConfigured: true };
   }
 
   const reg = await ensureServiceWorkerRegistration();
   if (!reg || !('pushManager' in reg)) {
-    return { permission: 'granted', subscribedToPushManager: false };
+    return { permission: 'granted', subscribedToPushManager: false, vapidConfigured: true };
   }
 
   try {
@@ -64,7 +62,7 @@ export async function requestAndSubscribeWorkspacePush(): Promise<{
     const vapidKey =
       statusJson.vapidPublicKey || process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim();
     if (!vapidKey) {
-      return { permission: 'granted', subscribedToPushManager: false };
+      return { permission: 'granted', subscribedToPushManager: false, vapidConfigured: false };
     }
 
     let sub = await reg.pushManager.getSubscription();
@@ -78,7 +76,7 @@ export async function requestAndSubscribeWorkspacePush(): Promise<{
 
     const raw = sub.toJSON();
     if (raw.endpoint && raw.keys?.p256dh && raw.keys?.auth) {
-      await fetch('/api/v1/workspaces/push-subscriptions', {
+      const saveRes = await fetch('/api/v1/workspaces/push-subscriptions', {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -87,13 +85,37 @@ export async function requestAndSubscribeWorkspacePush(): Promise<{
           keys: { p256dh: raw.keys.p256dh, auth: raw.keys.auth },
         }),
       });
-      return { permission: 'granted', subscribedToPushManager: true };
+      return {
+        permission: 'granted',
+        subscribedToPushManager: saveRes.ok,
+        vapidConfigured: true,
+      };
     }
   } catch {
-    // El permiso sigue activo para notificaciones locales vía Service Worker
+    // Silencioso: el permiso local sigue activo
+  }
+  return { permission: 'granted', subscribedToPushManager: false, vapidConfigured: true };
+}
+
+export async function requestAndSubscribeWorkspacePush(): Promise<{
+  permission: BrowserPushPermission;
+  subscribedToPushManager: boolean;
+  vapidConfigured: boolean;
+}> {
+  if (typeof window === 'undefined' || !('Notification' in window)) {
+    return { permission: 'unsupported', subscribedToPushManager: false, vapidConfigured: false };
   }
 
-  return { permission: 'granted', subscribedToPushManager: false };
+  const permission =
+    Notification.permission === 'granted'
+      ? 'granted'
+      : await Notification.requestPermission();
+
+  if (permission !== 'granted') {
+    return { permission, subscribedToPushManager: false, vapidConfigured: true };
+  }
+
+  return syncDevicePushSubscriptionIfGranted();
 }
 
 export async function showLocalServiceWorkerNotification(params: {

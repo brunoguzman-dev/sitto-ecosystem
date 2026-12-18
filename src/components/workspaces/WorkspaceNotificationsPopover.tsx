@@ -7,6 +7,7 @@ import {
   getBrowserNotificationPermission,
   requestAndSubscribeWorkspacePush,
   showLocalServiceWorkerNotification,
+  syncDevicePushSubscriptionIfGranted,
   type BrowserPushPermission,
 } from '@/lib/sitto-web-push-client';
 import { workspacesFetch } from '@/lib/sitto-workspaces-client';
@@ -30,6 +31,8 @@ export function WorkspaceNotificationsPopover({
   const [items, setItems] = useState<WorkspaceNotificationDto[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [permission, setPermission] = useState<BrowserPushPermission>('default');
+  const [devicePushActive, setDevicePushActive] = useState(false);
+  const [vapidConfigured, setVapidConfigured] = useState(true);
   const [subscribing, setSubscribing] = useState(false);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -38,7 +41,14 @@ export function WorkspaceNotificationsPopover({
   const initializedRef = useRef(false);
 
   useEffect(() => {
-    setPermission(getBrowserNotificationPermission());
+    const p = getBrowserNotificationPermission();
+    setPermission(p);
+    if (p === 'granted') {
+      void syncDevicePushSubscriptionIfGranted().then((res) => {
+        setDevicePushActive(res.subscribedToPushManager);
+        setVapidConfigured(res.vapidConfigured);
+      });
+    }
   }, []);
 
   const fetchNotifications = useCallback(async (isInitial: boolean) => {
@@ -146,11 +156,17 @@ export function WorkspaceNotificationsPopover({
     try {
       const res = await requestAndSubscribeWorkspacePush();
       setPermission(res.permission);
+      setDevicePushActive(res.subscribedToPushManager);
+      setVapidConfigured(res.vapidConfigured);
       if (res.permission === 'granted') {
         emitSittoToast({
           nivel: 'success',
-          titulo: 'Notificaciones activadas',
-          mensaje: 'Recibirás avisos de tareas, comentarios e invitaciones en este dispositivo.',
+          titulo: res.subscribedToPushManager
+            ? 'Notificaciones Push del dispositivo activadas'
+            : 'Alertas del navegador activadas',
+          mensaje: res.subscribedToPushManager
+            ? 'Este dispositivo recibirá avisos incluso con la app cerrada.'
+            : 'Recibirás avisos mientras la app esté abierta. Para recibir con la app cerrada faltan las claves VAPID en el servidor.',
         });
       } else if (res.permission === 'denied') {
         emitSittoToast({
@@ -246,20 +262,29 @@ export function WorkspaceNotificationsPopover({
                 )}
                 <span className="truncate">
                   {permission === 'granted'
-                    ? 'Alertas del navegador activas'
+                    ? devicePushActive
+                      ? 'Push activo en este dispositivo'
+                      : vapidConfigured
+                        ? 'Alertas activas (vincular dispositivo)'
+                        : 'Alertas activas en navegador'
                     : permission === 'denied'
                       ? 'Alertas bloqueadas en navegador'
-                      : 'Recibí alertas en tu escritorio'}
+                      : 'Recibí alertas en tu dispositivo'}
                 </span>
               </div>
-              {permission === 'default' && (
+              {(permission === 'default' ||
+                (permission === 'granted' && !devicePushActive && vapidConfigured)) && (
                 <button
                   type="button"
                   disabled={subscribing}
                   onClick={() => void handleEnableBrowserNotifications()}
                   className="shrink-0 min-h-[28px] px-2.5 rounded-lg bg-[#6E8B14] hover:bg-[#556D10] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
                 >
-                  {subscribing ? 'Activando...' : 'Activar'}
+                  {subscribing
+                    ? 'Activando...'
+                    : permission === 'granted'
+                      ? 'Vincular'
+                      : 'Activar'}
                 </button>
               )}
             </div>
