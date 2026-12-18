@@ -27,19 +27,26 @@ import {
 } from '@/lib/sitto-metadata';
 import { isConnectLocalAdminRuntimeAllowed } from '@/modules/connect/connect-admin-auth';
 import {
+  buildAllyApplicationDetailLines,
   buildAllyOnboardingMailtoUrl,
   buildAllyOnboardingWhatsAppUrl,
+  buildConnectListingShareUrl,
   buildConnectPaginationDto,
   buildOptimizedMailtoUrl,
   buildOptimizedWhatsAppUrl,
   formatConnectPrice,
   getNatureLabel,
+  isValidConnectReportReason,
   isValidNatureForKind,
   normalizeListingSpecs,
   normalizeParaguayWhatsAppDigits,
   RESERVED_CONNECT_SLUGS,
   slugifyConnectValue,
 } from '@/modules/connect/connect-domain';
+import {
+  normalizeAccountSegment,
+  sanitizeAccountProfiling,
+} from '@/iam/sitto-id-domain';
 import {
   uploadConnectListingMediaBinary,
   validateConnectImageBuffer,
@@ -949,5 +956,59 @@ describe('Sitto Connect — Dominio puro, metadata y SSR', () => {
         search: 'roberto2',
       }).map((i) => i.confirmationId)
     ).toEqual(['conf-a1']);
+  });
+
+  it('valida reporte, share URL, wizard de aliado sin imágenes y segmentación de cuenta', () => {
+    expect(isValidConnectReportReason('info_incorrecta')).toBe(true);
+    expect(isValidConnectReportReason('INVALIDO')).toBe(false);
+    expect(
+      buildConnectListingShareUrl('https://sitto-ecosystem.vercel.app/', 'estudio-morra')
+    ).toBe('https://sitto-ecosystem.vercel.app/connect/estudio-morra');
+
+    const lines = buildAllyApplicationDetailLines({
+      kind: 'SPACE',
+      offerTitle: 'Sala Villa Morra',
+      natureLabel: 'Sala de Reuniones',
+      coverageMode: 'IN_PERSON',
+      address: 'Av. España 123',
+      currency: 'PYG',
+      priceAmount: '120000',
+      priceUnit: 'por hora',
+      ivaIncluded: true,
+      capacityMax: '8',
+      schedule: 'Lun-Vie 08:00-18:00',
+      amenities: ['Wi-Fi', 'Café'],
+    });
+    expect(lines.some((l) => l.includes('Capacidad máxima: 8'))).toBe(true);
+    expect(lines.some((l) => l.includes('Equipamiento: Wi-Fi, Café'))).toBe(true);
+
+    const waUrl = buildAllyOnboardingWhatsAppUrl({
+      businessName: 'Cowork Guaraní',
+      kind: 'SPACE',
+      category: 'Sala de Reuniones',
+      city: 'Asunción',
+      sittoHandle: '@cowork.py',
+      detailLines: lines,
+    });
+    expect(decodeURIComponent(waUrl)).toContain('Sala Villa Morra');
+
+    expect(normalizeAccountSegment('company')).toBe('COMPANY');
+    expect(normalizeAccountSegment('individual')).toBe('INDIVIDUAL');
+    expect(normalizeAccountSegment('otro')).toBe('UNSPECIFIED');
+    expect(
+      sanitizeAccountProfiling({
+        companyName: '  Mi Empresa  ',
+        teamSize: '6-15',
+        extraMalicious: 123,
+      })
+    ).toEqual({
+      companyName: 'Mi Empresa',
+      industry: undefined,
+      teamSize: '6-15',
+      city: undefined,
+      roleInCompany: undefined,
+      occupation: undefined,
+      primaryGoal: undefined,
+    });
   });
 });

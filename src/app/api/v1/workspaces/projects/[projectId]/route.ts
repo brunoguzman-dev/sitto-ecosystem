@@ -6,6 +6,7 @@ import {
 } from '@/modules/workspaces/workspaces-http';
 import { listProjectBoards } from '@/modules/workspaces/workspaces-kanban-pg.service';
 import {
+  deleteProject,
   getProjectDetail,
   updateProject,
 } from '@/modules/workspaces/workspaces-projects-pg.service';
@@ -67,5 +68,26 @@ export async function PATCH(
     });
 
     return NextResponse.json({ ok: true, project, meta: { requestId } }, { status: 200 });
+  });
+}
+
+export async function DELETE(
+  req: NextRequest,
+  context: { params: { projectId: string } }
+) {
+  return withWorkspacesRoute(req, { routeName: 'workspaces.projects.delete' }, async ({ requestId }) => {
+    const actor = await resolveVerifiedWorkspaceActor(req);
+    const body = await parseJsonBody<Record<string, unknown>>(req).catch(() => ({} as Record<string, unknown>));
+
+    const result = await deleteProject({
+      projectId: context.params.projectId,
+      sittoAccountId: actor.sittoAccountId,
+      confirmName: String(body?.confirmName ?? ''),
+    });
+
+    return NextResponse.json(
+      { ok: true, ...result, meta: { requestId } },
+      { status: 200, headers: { 'Cache-Control': 'no-store' } }
+    );
   });
 }

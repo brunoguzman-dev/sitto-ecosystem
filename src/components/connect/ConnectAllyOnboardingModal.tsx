@@ -4,8 +4,8 @@ import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
-  Briefcase,
-  Building2,
+  ArrowLeft,
+  ArrowRight,
   Check,
   CheckCircle2,
   Copy,
@@ -14,15 +14,21 @@ import {
   Mail,
   MessageCircle,
   ShieldCheck,
-  UserCheck,
   X,
 } from 'lucide-react';
 import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import { resolveWhatsAppExternalUrl } from '@/components/connect/connect-ui-helpers';
 import {
+  buildAllyApplicationDetailLines,
   buildAllyOnboardingMailtoUrl,
   buildAllyOnboardingWhatsAppUrl,
+  CONNECT_COVERAGE_LABELS,
+  CONNECT_SERVICE_NATURES,
+  CONNECT_SPACE_NATURES,
+  getNatureLabel,
   SITTO_CONNECT_ONBOARDING_EMAIL,
+  type ConnectCoverageMode,
+  type ConnectCurrency,
   type ConnectListingKind,
 } from '@/modules/connect/connect-domain';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
@@ -33,9 +39,33 @@ export interface ConnectAllyOnboardingModalProps {
 }
 
 const MIN_NOTES_LENGTH = 20;
+const STEP_LABELS = ['Negocio', 'Oferta y tarifa', 'Detalles', 'Revisión'] as const;
+const PRICE_UNITS = ['por hora', 'por día', 'por mes', 'por proyecto', 'por sesión'] as const;
+const SPACE_AMENITIES = [
+  'Wi-Fi',
+  'Aire acondicionado',
+  'Café',
+  'Proyector / TV',
+  'Estacionamiento',
+  'Enchufes',
+  'Pizarra',
+  'Recepción',
+] as const;
 
 function isValidEmailFormat(val: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(val.trim());
+}
+
+const inputBase =
+  'w-full h-10 px-3 rounded-lg border bg-[var(--studio-canvas)] text-[13px] text-[var(--studio-ink)] focus:outline-none';
+const labelBase = 'block text-[11px] font-semibold text-[var(--studio-body)] mb-1';
+
+function fieldCls(hasError: boolean): string {
+  return `${inputBase} ${
+    hasError
+      ? 'border-red-500 focus:border-red-500'
+      : 'border-[var(--studio-border)] focus:border-[#6E8B14]'
+  }`;
 }
 
 export function ConnectAllyOnboardingModal({
@@ -44,16 +74,44 @@ export function ConnectAllyOnboardingModal({
 }: ConnectAllyOnboardingModalProps) {
   const sesionAuthActiva = useSittoOpsStore((s) => s.sesionAuthActiva);
 
+  const [step, setStep] = useState<0 | 1 | 2 | 3>(0);
+  const [attempted, setAttempted] = useState<Record<number, boolean>>({});
+
+  // Paso 1 — Negocio
   const [businessName, setBusinessName] = useState('');
-  const [kind, setKind] = useState<ConnectListingKind>('SERVICE');
-  const [category, setCategory] = useState('');
+  const [legalName, setLegalName] = useState('');
+  const [ruc, setRuc] = useState('');
   const [city, setCity] = useState('Asunción');
+  const [zone, setZone] = useState('');
   const [contactPhone, setContactPhone] = useState('');
   const [contactEmail, setContactEmail] = useState('');
-  const [notes, setNotes] = useState('');
 
-  const [touched, setTouched] = useState<Record<string, boolean>>({});
-  const [attemptedSubmit, setAttemptedSubmit] = useState(false);
+  // Paso 2 — Oferta y tarifa
+  const [kind, setKind] = useState<ConnectListingKind>('SERVICE');
+  const [nature, setNature] = useState('');
+  const [offerTitle, setOfferTitle] = useState('');
+  const [coverageMode, setCoverageMode] = useState<ConnectCoverageMode>('IN_PERSON');
+  const [address, setAddress] = useState('');
+  const [currency, setCurrency] = useState<ConnectCurrency>('PYG');
+  const [priceAmount, setPriceAmount] = useState('');
+  const [priceUnit, setPriceUnit] = useState<string>(PRICE_UNITS[0]);
+  const [ivaIncluded, setIvaIncluded] = useState(true);
+
+  // Paso 3 — Detalles
+  const [notes, setNotes] = useState('');
+  const [coverage, setCoverage] = useState('');
+  const [responseTime, setResponseTime] = useState('');
+  const [estimatedDuration, setEstimatedDuration] = useState('');
+  const [deliverables, setDeliverables] = useState('');
+  const [exclusions, setExclusions] = useState('');
+  const [spaceMode, setSpaceMode] = useState('');
+  const [capacityMax, setCapacityMax] = useState('');
+  const [wifiMbps, setWifiMbps] = useState('');
+  const [schedule, setSchedule] = useState('');
+  const [minimumConsumption, setMinimumConsumption] = useState('');
+  const [amenities, setAmenities] = useState<string[]>([]);
+  const [rules, setRules] = useState('');
+
   const [submittedChannel, setSubmittedChannel] = useState<'WHATSAPP' | 'EMAIL' | null>(
     null
   );
@@ -62,111 +120,188 @@ export function ConnectAllyOnboardingModal({
   const cleanHandle = (sesionAuthActiva?.username ?? '').trim().replace(/^@+/, '');
   const hasActiveSittoId = cleanHandle.length >= 2;
   const phoneDigits = contactPhone.replace(/\D+/g, '');
+  const natures = kind === 'SPACE' ? CONNECT_SPACE_NATURES : CONNECT_SERVICE_NATURES;
 
-  const fieldValidity = useMemo(
+  const valid = useMemo(
     () => ({
       sittoId: hasActiveSittoId,
       businessName: businessName.trim().length >= 2,
-      category: category.trim().length >= 2,
       city: city.trim().length >= 2,
       contactPhone: phoneDigits.length >= 8,
       contactEmail: isValidEmailFormat(contactEmail),
+      nature: nature.length > 0,
+      offerTitle: offerTitle.trim().length >= 4,
+      address: coverageMode === 'REMOTE' || address.trim().length >= 4,
       notes: notes.trim().length >= MIN_NOTES_LENGTH,
+      coverage: kind === 'SPACE' || coverage.trim().length >= 2,
+      deliverables: kind === 'SPACE' || deliverables.trim().length >= 3,
+      capacityMax: kind === 'SERVICE' || Number(capacityMax) > 0,
+      schedule: kind === 'SERVICE' || schedule.trim().length >= 3,
     }),
-    [hasActiveSittoId, businessName, category, city, phoneDigits, contactEmail, notes]
+    [
+      hasActiveSittoId,
+      businessName,
+      city,
+      phoneDigits,
+      contactEmail,
+      nature,
+      offerTitle,
+      coverageMode,
+      address,
+      notes,
+      kind,
+      coverage,
+      deliverables,
+      capacityMax,
+      schedule,
+    ]
   );
 
-  const completedCount = useMemo(
-    () => Object.values(fieldValidity).filter(Boolean).length,
-    [fieldValidity]
-  );
-  const totalRequired = 7;
-  const progressPct = Math.round((completedCount / totalRequired) * 100);
-  const isReady = completedCount === totalRequired;
+  const stepFields: Record<number, Array<keyof typeof valid>> = {
+    0: ['sittoId', 'businessName', 'city', 'contactPhone', 'contactEmail'],
+    1: ['nature', 'offerTitle', 'address'],
+    2: ['notes', 'coverage', 'deliverables', 'capacityMax', 'schedule'],
+    3: [],
+  };
 
-  const showError = (key: keyof typeof fieldValidity): boolean =>
-    Boolean(!fieldValidity[key] && (attemptedSubmit || touched[key]));
+  const stepOk = (s: number) => stepFields[s].every((k) => valid[k]);
+  const allOk = stepOk(0) && stepOk(1) && stepOk(2);
+  const showErr = (s: number, k: keyof typeof valid) => Boolean(attempted[s] && !valid[k]);
+
+  const natureLabel = nature ? getNatureLabel(nature) : '';
+
+  const detailLines = useMemo(
+    () =>
+      buildAllyApplicationDetailLines({
+        kind,
+        legalName,
+        ruc,
+        zone,
+        offerTitle,
+        natureLabel,
+        coverageMode,
+        address,
+        currency,
+        priceAmount,
+        priceUnit,
+        ivaIncluded,
+        coverage,
+        responseTime,
+        estimatedDuration,
+        deliverables,
+        exclusions,
+        spaceMode,
+        capacityMax,
+        wifiMbps,
+        schedule,
+        minimumConsumption,
+        amenities,
+        rules,
+      }),
+    [
+      kind,
+      legalName,
+      ruc,
+      zone,
+      offerTitle,
+      natureLabel,
+      coverageMode,
+      address,
+      currency,
+      priceAmount,
+      priceUnit,
+      ivaIncluded,
+      coverage,
+      responseTime,
+      estimatedDuration,
+      deliverables,
+      exclusions,
+      spaceMode,
+      capacityMax,
+      wifiMbps,
+      schedule,
+      minimumConsumption,
+      amenities,
+      rules,
+    ]
+  );
 
   const whatsappUrl = useMemo(() => {
-    if (!isReady) return '#';
-    const baseWa = buildAllyOnboardingWhatsAppUrl({
-      sittoWhatsapp: process.env.NEXT_PUBLIC_SITTO_WHATSAPP_NUMBER,
-      businessName,
-      kind,
-      category,
-      city,
-      sittoHandle: cleanHandle,
-      contactPhone,
-      contactEmail,
-      notes,
-    });
-    return resolveWhatsAppExternalUrl(baseWa);
-  }, [
-    isReady,
-    businessName,
-    kind,
-    category,
-    city,
-    cleanHandle,
-    contactPhone,
-    contactEmail,
-    notes,
-  ]);
+    if (!allOk) return '#';
+    return resolveWhatsAppExternalUrl(
+      buildAllyOnboardingWhatsAppUrl({
+        sittoWhatsapp: process.env.NEXT_PUBLIC_SITTO_WHATSAPP_NUMBER,
+        businessName,
+        kind,
+        category: natureLabel,
+        city,
+        sittoHandle: cleanHandle,
+        contactPhone,
+        contactEmail,
+        notes,
+        detailLines,
+      })
+    );
+  }, [allOk, businessName, kind, natureLabel, city, cleanHandle, contactPhone, contactEmail, notes, detailLines]);
 
   const mailtoUrl = useMemo(() => {
-    if (!isReady) return '#';
+    if (!allOk) return '#';
     return buildAllyOnboardingMailtoUrl({
       businessName,
       kind,
-      category,
+      category: natureLabel,
       city,
       sittoHandle: cleanHandle,
       contactEmail,
       notes: `${notes.trim()}\nWhatsApp comercial: ${contactPhone.trim()}`,
+      detailLines,
     });
-  }, [
-    isReady,
-    businessName,
-    kind,
-    category,
-    city,
-    cleanHandle,
-    contactEmail,
-    contactPhone,
-    notes,
-  ]);
+  }, [allOk, businessName, kind, natureLabel, city, cleanHandle, contactEmail, contactPhone, notes, detailLines]);
 
   const plainSummaryText = useMemo(() => {
-    const kindLabel =
-      kind === 'SPACE' ? 'Espacio Privado' : 'Servicio Profesional';
+    const kindLabel = kind === 'SPACE' ? 'Espacio Privado' : 'Servicio Profesional';
     return [
-      `Postulación Sitto Connect — ${businessName.trim()}`,
-      `Modalidad: ${kindLabel} (${category.trim()})`,
-      `Ciudad / Cobertura: ${city.trim()}`,
+      `Postulación Connect — ${businessName.trim()}`,
+      `Tipo: ${kindLabel} (${natureLabel})`,
+      `Ciudad: ${city.trim()}`,
       `Centro ID: @${cleanHandle}`,
       `WhatsApp comercial: ${contactPhone.trim()}`,
       `Correo comercial: ${contactEmail.trim()}`,
-      `Descripción y tarifas: ${notes.trim()}`,
+      `Descripción: ${notes.trim()}`,
+      ...detailLines,
     ].join('\n');
-  }, [businessName, kind, category, city, cleanHandle, contactPhone, contactEmail, notes]);
+  }, [businessName, kind, natureLabel, city, cleanHandle, contactPhone, contactEmail, notes, detailLines]);
 
   if (!open) return null;
 
-  const handleAttemptSend = (
-    e: React.MouseEvent<HTMLAnchorElement>,
-    channel: 'WHATSAPP' | 'EMAIL'
-  ) => {
-    if (!isReady) {
-      e.preventDefault();
-      setAttemptedSubmit(true);
+  const goNext = () => {
+    setAttempted((p) => ({ ...p, [step]: true }));
+    if (!stepOk(step)) {
       emitSittoToast({
         nivel: 'error',
         titulo: 'Faltan datos obligatorios',
-        mensaje: `Completá los ${totalRequired - completedCount} campo(s) pendiente(s) antes de enviar.`,
+        mensaje: 'Revisá los campos marcados antes de continuar.',
       });
       return;
     }
+    setStep((s) => Math.min(3, s + 1) as 0 | 1 | 2 | 3);
+  };
 
+  const goBack = () => setStep((s) => Math.max(0, s - 1) as 0 | 1 | 2 | 3);
+
+  const handleSend = (
+    e: React.MouseEvent<HTMLAnchorElement>,
+    channel: 'WHATSAPP' | 'EMAIL'
+  ) => {
+    if (!allOk) {
+      e.preventDefault();
+      emitSittoToast({
+        nivel: 'error',
+        titulo: 'Postulación incompleta',
+        mensaje: 'Volvé a los pasos anteriores y completá los campos obligatorios.',
+      });
+      return;
+    }
     setSubmittedChannel(channel);
     emitSittoToast({
       nivel: 'success',
@@ -174,7 +309,7 @@ export function ConnectAllyOnboardingModal({
       mensaje:
         channel === 'WHATSAPP'
           ? 'Se abrió WhatsApp con tu postulación completa.'
-          : 'Se abrió tu cliente de correo con la postulación lista.',
+          : 'Se abrió tu correo con la postulación lista.',
     });
   };
 
@@ -182,10 +317,7 @@ export function ConnectAllyOnboardingModal({
     try {
       await navigator.clipboard.writeText(plainSummaryText);
       setCopiedSummary(true);
-      emitSittoToast({
-        nivel: 'info',
-        titulo: 'Resumen de postulación copiado',
-      });
+      emitSittoToast({ nivel: 'info', titulo: 'Resumen de postulación copiado' });
       window.setTimeout(() => setCopiedSummary(false), 1800);
     } catch {
       // ignore clipboard errors
@@ -194,9 +326,17 @@ export function ConnectAllyOnboardingModal({
 
   const handleResetAndClose = () => {
     setSubmittedChannel(null);
-    setAttemptedSubmit(false);
+    setAttempted({});
+    setStep(0);
     onClose();
   };
+
+  const errText = (msg: string) => <p className="mt-1 text-[10.5px] text-red-500">{msg}</p>;
+
+  const toggleAmenity = (a: string) =>
+    setAmenities((prev) => (prev.includes(a) ? prev.filter((x) => x !== a) : [...prev, a]));
+
+  const kindLabel = kind === 'SPACE' ? 'Espacio Privado' : 'Servicio Profesional';
 
   return (
     <div
@@ -207,30 +347,25 @@ export function ConnectAllyOnboardingModal({
       onClick={handleResetAndClose}
     >
       <div
-        className="sitto-modal-in w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border border-[var(--studio-border)] bg-[var(--studio-surface)] shadow-xl p-5 space-y-4"
+        className="sitto-modal-in w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl border border-[var(--studio-border)] bg-[var(--studio-surface)] shadow-xl p-5 space-y-4"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-3 pb-3 border-b border-[var(--studio-border)]">
+        <div className="flex items-start justify-between gap-3">
           <div>
-            <h2
-              id="connect-onboarding-title"
-              className="sitto-h2 text-[var(--studio-ink)]"
-            >
-              {submittedChannel
-                ? 'Postulación lista para revisión'
-                : 'Postularme como aliado en Sitto Connect'}
+            <h2 id="connect-onboarding-title" className="sitto-h2 text-[var(--studio-ink)]">
+              {submittedChannel ? 'Postulación lista para revisión' : 'Sumarme como aliado'}
             </h2>
             <p className="text-xs text-[var(--studio-body)] mt-1">
               {submittedChannel
                 ? 'Nuestro equipo auditará tu oferta y se contactará por tus canales registrados.'
-                : 'Completá todos los campos requeridos para que el equipo de Sitto evalúe tu oferta.'}
+                : 'Completá los pasos para que el equipo de Sitto evalúe tu oferta.'}
             </p>
           </div>
           <button
             type="button"
             onClick={handleResetAndClose}
             aria-label="Cerrar postulación de aliado"
-            className="sitto-motion-btn w-8 h-8 rounded-lg border border-[var(--studio-border)] flex items-center justify-center text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer"
+            className="sitto-motion-btn w-8 h-8 shrink-0 rounded-lg border border-[var(--studio-border)] flex items-center justify-center text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -243,15 +378,16 @@ export function ConnectAllyOnboardingModal({
               <div className="space-y-1 text-xs">
                 <p className="font-bold text-[var(--studio-ink)]">
                   Solicitud generada vía{' '}
-                  {submittedChannel === 'WHATSAPP' ? 'WhatsApp' : 'Correo electrónico'}
+                  {submittedChannel === 'WHATSAPP' ? 'WhatsApp' : 'correo electrónico'}
                 </p>
                 <p className="text-[var(--studio-body)] leading-relaxed">
-                  Si la ventana externa no se abrió o necesitás reenviar tu solicitud, podés volver a abrir el enlace o copiar el texto completo abajo.
+                  Si la ventana externa no se abrió, podés volver a abrir el enlace o copiar el
+                  resumen. Las fotos y el logotipo se coordinan después de la aprobación.
                 </p>
               </div>
             </div>
 
-            <div className="rounded-xl border border-[var(--studio-border)] bg-[var(--studio-canvas)] p-3.5 space-y-2 text-xs">
+            <div className="rounded-xl border border-[var(--studio-border)] bg-[var(--studio-canvas)] p-3.5 space-y-1.5 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-semibold text-[var(--studio-ink)] truncate">
                   {businessName.trim()}
@@ -261,11 +397,7 @@ export function ConnectAllyOnboardingModal({
                 </span>
               </div>
               <p className="text-[var(--studio-muted)]">
-                {kind === 'SPACE' ? 'Espacio Privado' : 'Servicio Profesional'} ·{' '}
-                {category.trim()} · {city.trim()}
-              </p>
-              <p className="text-[var(--studio-body)] whitespace-pre-line border-t border-[var(--studio-border)] pt-2">
-                {notes.trim()}
+                {kindLabel} · {natureLabel} · {city.trim()}
               </p>
             </div>
 
@@ -300,7 +432,10 @@ export function ConnectAllyOnboardingModal({
             <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--studio-border)]">
               <button
                 type="button"
-                onClick={() => setSubmittedChannel(null)}
+                onClick={() => {
+                  setSubmittedChannel(null);
+                  setStep(3);
+                }}
                 className="text-xs font-semibold text-[var(--studio-body)] hover:text-[var(--studio-ink)] cursor-pointer"
               >
                 Editar datos
@@ -316,112 +451,55 @@ export function ConnectAllyOnboardingModal({
           </div>
         ) : (
           <>
-            {/* Barra de progreso de completitud */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2 text-[11px]">
-                <span className="font-semibold text-[var(--studio-body)] tabular-nums">
-                  Progreso de postulación: {completedCount} de {totalRequired} requeridos
-                </span>
-                <span className="font-semibold tabular-nums text-[#495F08] dark:text-[#B4D927]">
-                  {progressPct}%
-                </span>
-              </div>
-              <div className="h-1.5 w-full rounded-full bg-[var(--studio-elevated)] overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-[#6E8B14] dark:bg-[#B4D927] transition-all duration-200"
-                  style={{ width: `${progressPct}%` }}
-                />
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-[var(--studio-border)] bg-[var(--studio-canvas)] p-3 flex items-start gap-2.5 text-xs text-[var(--studio-body)]">
-              <ShieldCheck className="w-4 h-4 text-[#495F08] dark:text-[#B4D927] shrink-0 mt-0.5" />
-              <div className="space-y-1.5">
-                <p>
-                  <strong>Requisito obligatorio:</strong> necesitás tener una sesión activa en{' '}
-                  <strong>Centro ID</strong> para enviar tu postulación y confirmar atenciones desde Connect.
-                </p>
-                {!hasActiveSittoId && (
-                  <div className="flex flex-wrap items-center gap-3">
-                    <Link
-                      href="/acceso?next=%2Fconnect"
-                      className="inline-flex items-center gap-1 font-semibold text-[#495F08] dark:text-[#B4D927] hover:underline"
-                    >
-                      <UserCheck className="w-3.5 h-3.5" />
-                      <span>Iniciar sesión</span>
-                    </Link>
-                    <Link
-                      href="/acceso?tab=registro&next=%2Fconnect"
-                      className="inline-flex items-center gap-1 font-semibold text-[var(--studio-ink)] hover:underline"
-                    >
-                      <span>Crear cuenta</span>
-                    </Link>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setKind('SERVICE')}
-                  className={`sitto-motion-btn min-h-[40px] px-3 py-2 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
-                    kind === 'SERVICE'
-                      ? 'border-[#6E8B14] bg-[#6E8B14]/12 text-[#495F08] dark:text-[#B4D927]'
-                      : 'border-[var(--studio-border)] text-[var(--studio-body)]'
-                  }`}
-                >
-                  <Briefcase className="w-3.5 h-3.5" />
-                  <span>Servicio Profesional</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setKind('SPACE')}
-                  className={`sitto-motion-btn min-h-[40px] px-3 py-2 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
-                    kind === 'SPACE'
-                      ? 'border-[#6E8B14] bg-[#6E8B14]/12 text-[#495F08] dark:text-[#B4D927]'
-                      : 'border-[var(--studio-border)] text-[var(--studio-body)]'
-                  }`}
-                >
-                  <Building2 className="w-3.5 h-3.5" />
-                  <span>Espacio Privado</span>
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label
-                    htmlFor="onb-business"
-                    className="block text-[11px] font-semibold text-[var(--studio-body)] mb-1"
-                  >
-                    Nombre comercial / Estudio *
-                  </label>
-                  <input
-                    id="onb-business"
-                    type="text"
-                    required
-                    value={businessName}
-                    onChange={(e) => setBusinessName(e.target.value)}
-                    onBlur={() => setTouched((p) => ({ ...p, businessName: true }))}
-                    placeholder="Ej. Estudio Contable Guaraní"
-                    className={`w-full h-9 px-3 rounded-lg border bg-[var(--studio-canvas)] text-xs text-[var(--studio-ink)] focus:outline-none ${
-                      showError('businessName')
-                        ? 'border-red-500 focus:border-red-500'
-                        : 'border-[var(--studio-border)] focus:border-[#6E8B14]'
+            {/* Indicador de pasos */}
+            <ol className="flex items-center gap-1.5" aria-label="Progreso de la postulación">
+              {STEP_LABELS.map((label, i) => (
+                <li key={label} className="flex-1 min-w-0">
+                  <div
+                    className={`h-1 rounded-full transition-colors ${
+                      i <= step ? 'bg-[#6E8B14] dark:bg-[#B4D927]' : 'bg-[var(--studio-elevated)]'
                     }`}
                   />
-                  {showError('businessName') && (
-                    <p className="mt-1 text-[10.5px] text-red-500">
-                      Ingresá el nombre comercial (mín. 2 caracteres).
-                    </p>
-                  )}
-                </div>
-                <div>
-                  <label
-                    htmlFor="onb-handle"
-                    className="block text-[11px] font-semibold text-[var(--studio-body)] mb-1"
+                  <p
+                    className={`mt-1 truncate text-[10.5px] font-semibold tabular-nums ${
+                      i === step ? 'text-[var(--studio-ink)]' : 'text-[var(--studio-muted)]'
+                    }`}
                   >
+                    {i + 1}. {label}
+                  </p>
+                </li>
+              ))}
+            </ol>
+
+            {step === 0 && (
+              <div className="space-y-3 sitto-panel-in">
+                <div className="rounded-xl border border-[var(--studio-border)] bg-[var(--studio-canvas)] p-3 flex items-start gap-2.5 text-xs text-[var(--studio-body)]">
+                  <ShieldCheck className="w-4 h-4 text-[#495F08] dark:text-[#B4D927] shrink-0 mt-0.5" />
+                  <div className="space-y-1.5">
+                    <p>
+                      Necesitás una sesión activa en <strong>Centro ID</strong> para postularte.
+                    </p>
+                    {!hasActiveSittoId && (
+                      <div className="flex flex-wrap items-center gap-3">
+                        <Link
+                          href="/acceso?next=%2Fconnect"
+                          className="font-semibold text-[#495F08] dark:text-[#B4D927] hover:underline"
+                        >
+                          Iniciar sesión
+                        </Link>
+                        <Link
+                          href="/acceso?tab=registro&next=%2Fconnect"
+                          className="font-semibold text-[var(--studio-ink)] hover:underline"
+                        >
+                          Crear cuenta
+                        </Link>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="onb-handle" className={labelBase}>
                     Tu usuario en Centro ID *
                   </label>
                   <div className="relative">
@@ -431,12 +509,8 @@ export function ConnectAllyOnboardingModal({
                       readOnly
                       aria-readonly="true"
                       value={hasActiveSittoId ? `@${cleanHandle}` : ''}
-                      placeholder="Requiere iniciar sesión en Centro ID"
-                      className={`w-full h-9 pl-3 pr-8 rounded-lg border bg-[var(--studio-elevated)] text-xs font-mono text-[var(--studio-ink)] placeholder:font-sans placeholder:text-[var(--studio-muted)] cursor-not-allowed select-all focus:outline-none ${
-                        showError('sittoId')
-                          ? 'border-red-500'
-                          : 'border-[var(--studio-border)]'
-                      }`}
+                      placeholder="Requiere iniciar sesión"
+                      className={`${fieldCls(showErr(0, 'sittoId'))} pr-8 font-mono bg-[var(--studio-elevated)] cursor-not-allowed`}
                     />
                     <Lock
                       aria-hidden="true"
@@ -444,217 +518,581 @@ export function ConnectAllyOnboardingModal({
                     />
                   </div>
                 </div>
-              </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label
-                    htmlFor="onb-category"
-                    className="block text-[11px] font-semibold text-[var(--studio-body)] mb-1"
-                  >
-                    Rubro o modalidad *
-                  </label>
-                  <input
-                    id="onb-category"
-                    type="text"
-                    required
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    onBlur={() => setTouched((p) => ({ ...p, category: true }))}
-                    placeholder={
-                      kind === 'SPACE'
-                        ? 'Ej. Coworking, Sala de reuniones'
-                        : 'Ej. Contabilidad SET, Ingeniería'
-                    }
-                    className={`w-full h-9 px-3 rounded-lg border bg-[var(--studio-canvas)] text-xs text-[var(--studio-ink)] focus:outline-none ${
-                      showError('category')
-                        ? 'border-red-500 focus:border-red-500'
-                        : 'border-[var(--studio-border)] focus:border-[#6E8B14]'
-                    }`}
-                  />
-                  {showError('category') && (
-                    <p className="mt-1 text-[10.5px] text-red-500">
-                      Indicá el rubro o tipo de espacio.
-                    </p>
-                  )}
-                </div>
-                <div>
-                  <label
-                    htmlFor="onb-city"
-                    className="block text-[11px] font-semibold text-[var(--studio-body)] mb-1"
-                  >
-                    Ciudad / Cobertura *
-                  </label>
-                  <input
-                    id="onb-city"
-                    type="text"
-                    required
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    onBlur={() => setTouched((p) => ({ ...p, city: true }))}
-                    placeholder="Ej. Asunción, Remoto Nacional"
-                    className={`w-full h-9 px-3 rounded-lg border bg-[var(--studio-canvas)] text-xs text-[var(--studio-ink)] focus:outline-none ${
-                      showError('city')
-                        ? 'border-red-500 focus:border-red-500'
-                        : 'border-[var(--studio-border)] focus:border-[#6E8B14]'
-                    }`}
-                  />
-                  {showError('city') && (
-                    <p className="mt-1 text-[10.5px] text-red-500">
-                      Indicá la ciudad o cobertura.
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label
-                    htmlFor="onb-phone"
-                    className="block text-[11px] font-semibold text-[var(--studio-body)] mb-1"
-                  >
-                    WhatsApp comercial *
-                  </label>
-                  <input
-                    id="onb-phone"
-                    type="tel"
-                    required
-                    value={contactPhone}
-                    onChange={(e) => setContactPhone(e.target.value)}
-                    onBlur={() => setTouched((p) => ({ ...p, contactPhone: true }))}
-                    placeholder="0981 000 000"
-                    className={`w-full h-9 px-3 rounded-lg border bg-[var(--studio-canvas)] text-xs text-[var(--studio-ink)] tabular-nums focus:outline-none ${
-                      showError('contactPhone')
-                        ? 'border-red-500 focus:border-red-500'
-                        : 'border-[var(--studio-border)] focus:border-[#6E8B14]'
-                    }`}
-                  />
-                  {showError('contactPhone') && (
-                    <p className="mt-1 text-[10.5px] text-red-500">
-                      Ingresá un número válido (mín. 8 dígitos).
-                    </p>
-                  )}
-                </div>
-                <div>
-                  <label
-                    htmlFor="onb-email"
-                    className="block text-[11px] font-semibold text-[var(--studio-body)] mb-1"
-                  >
-                    Correo comercial *
-                  </label>
-                  <input
-                    id="onb-email"
-                    type="email"
-                    required
-                    value={contactEmail}
-                    onChange={(e) => setContactEmail(e.target.value)}
-                    onBlur={() => setTouched((p) => ({ ...p, contactEmail: true }))}
-                    placeholder="contacto@empresa.com.py"
-                    className={`w-full h-9 px-3 rounded-lg border bg-[var(--studio-canvas)] text-xs text-[var(--studio-ink)] focus:outline-none ${
-                      showError('contactEmail')
-                        ? 'border-red-500 focus:border-red-500'
-                        : 'border-[var(--studio-border)] focus:border-[#6E8B14]'
-                    }`}
-                  />
-                  {showError('contactEmail') && (
-                    <p className="mt-1 text-[10.5px] text-red-500">
-                      Ingresá un correo electrónico válido.
-                    </p>
-                  )}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="onb-business" className={labelBase}>
+                      Nombre comercial *
+                    </label>
+                    <input
+                      id="onb-business"
+                      type="text"
+                      value={businessName}
+                      maxLength={80}
+                      onChange={(e) => setBusinessName(e.target.value)}
+                      placeholder="Ej. Estudio Contable Guaraní"
+                      className={fieldCls(showErr(0, 'businessName'))}
+                    />
+                    {showErr(0, 'businessName') && errText('Ingresá el nombre comercial.')}
+                  </div>
+                  <div>
+                    <label htmlFor="onb-legal" className={labelBase}>
+                      Razón social
+                    </label>
+                    <input
+                      id="onb-legal"
+                      type="text"
+                      value={legalName}
+                      maxLength={120}
+                      onChange={(e) => setLegalName(e.target.value)}
+                      className={fieldCls(false)}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="onb-ruc" className={labelBase}>
+                      RUC
+                    </label>
+                    <input
+                      id="onb-ruc"
+                      type="text"
+                      value={ruc}
+                      maxLength={20}
+                      onChange={(e) => setRuc(e.target.value)}
+                      placeholder="80012345-6"
+                      className={`${fieldCls(false)} font-mono`}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="onb-city" className={labelBase}>
+                      Ciudad *
+                    </label>
+                    <input
+                      id="onb-city"
+                      type="text"
+                      value={city}
+                      maxLength={60}
+                      onChange={(e) => setCity(e.target.value)}
+                      className={fieldCls(showErr(0, 'city'))}
+                    />
+                    {showErr(0, 'city') && errText('Indicá la ciudad.')}
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label htmlFor="onb-zone" className={labelBase}>
+                      Barrio / Zona
+                    </label>
+                    <input
+                      id="onb-zone"
+                      type="text"
+                      value={zone}
+                      maxLength={60}
+                      onChange={(e) => setZone(e.target.value)}
+                      placeholder="Ej. Villa Morra"
+                      className={fieldCls(false)}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="onb-phone" className={labelBase}>
+                      WhatsApp comercial *
+                    </label>
+                    <input
+                      id="onb-phone"
+                      type="tel"
+                      value={contactPhone}
+                      maxLength={24}
+                      onChange={(e) => setContactPhone(e.target.value)}
+                      placeholder="0981 000 000"
+                      className={`${fieldCls(showErr(0, 'contactPhone'))} tabular-nums`}
+                    />
+                    {showErr(0, 'contactPhone') && errText('Ingresá un número válido (mín. 8 dígitos).')}
+                  </div>
+                  <div>
+                    <label htmlFor="onb-email" className={labelBase}>
+                      Correo comercial *
+                    </label>
+                    <input
+                      id="onb-email"
+                      type="email"
+                      value={contactEmail}
+                      maxLength={120}
+                      onChange={(e) => setContactEmail(e.target.value)}
+                      placeholder="contacto@empresa.com.py"
+                      className={fieldCls(showErr(0, 'contactEmail'))}
+                    />
+                    {showErr(0, 'contactEmail') && errText('Ingresá un correo válido.')}
+                  </div>
                 </div>
               </div>
+            )}
 
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <label
-                    htmlFor="onb-notes"
-                    className="block text-[11px] font-semibold text-[var(--studio-body)]"
-                  >
-                    Descripción detallada y tarifas de referencia *
-                  </label>
-                  <span
-                    className={`text-[10.5px] tabular-nums ${
-                      fieldValidity.notes
-                        ? 'text-[#495F08] dark:text-[#B4D927]'
-                        : 'text-[var(--studio-muted)]'
-                    }`}
-                  >
-                    {notes.trim().length}/{MIN_NOTES_LENGTH} mín.
-                  </span>
+            {step === 1 && (
+              <div className="space-y-3 sitto-panel-in">
+                <div className="grid grid-cols-2 gap-2">
+                  {(['SERVICE', 'SPACE'] as const).map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => {
+                        setKind(k);
+                        setNature('');
+                      }}
+                      className={`sitto-motion-btn min-h-[40px] px-3 py-2 rounded-lg border text-xs font-semibold cursor-pointer ${
+                        kind === k
+                          ? 'border-[#6E8B14] bg-[#6E8B14]/12 text-[#495F08] dark:text-[#B4D927]'
+                          : 'border-[var(--studio-border)] text-[var(--studio-body)]'
+                      }`}
+                    >
+                      {k === 'SERVICE' ? 'Servicio Profesional' : 'Espacio Privado'}
+                    </button>
+                  ))}
                 </div>
-                <textarea
-                  id="onb-notes"
-                  required
-                  rows={3}
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  onBlur={() => setTouched((p) => ({ ...p, notes: true }))}
-                  placeholder="Describí qué ofrecés, qué incluye, horarios o plazos y tu tarifa aproximada en Gs. o USD."
-                  className={`w-full p-2.5 rounded-lg border bg-[var(--studio-canvas)] text-xs text-[var(--studio-ink)] focus:outline-none ${
-                    showError('notes')
-                      ? 'border-red-500 focus:border-red-500'
-                      : 'border-[var(--studio-border)] focus:border-[#6E8B14]'
-                  }`}
-                />
-                {showError('notes') && (
-                  <p className="mt-1 text-[10.5px] text-red-500">
-                    Sumá al menos {MIN_NOTES_LENGTH} caracteres describiendo tu oferta y tarifa.
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="onb-nature" className={labelBase}>
+                      {kind === 'SPACE' ? 'Tipo de espacio *' : 'Rubro *'}
+                    </label>
+                    <select
+                      id="onb-nature"
+                      value={nature}
+                      onChange={(e) => setNature(e.target.value)}
+                      className={fieldCls(showErr(1, 'nature'))}
+                    >
+                      <option value="">Elegí una opción</option>
+                      {natures.map((n) => (
+                        <option key={n.id} value={n.id}>
+                          {n.label}
+                        </option>
+                      ))}
+                    </select>
+                    {showErr(1, 'nature') && errText('Elegí el rubro.')}
+                  </div>
+                  <div>
+                    <label htmlFor="onb-mode" className={labelBase}>
+                      Modalidad
+                    </label>
+                    <select
+                      id="onb-mode"
+                      value={coverageMode}
+                      onChange={(e) => setCoverageMode(e.target.value as ConnectCoverageMode)}
+                      className={fieldCls(false)}
+                    >
+                      {(Object.keys(CONNECT_COVERAGE_LABELS) as ConnectCoverageMode[]).map((m) => (
+                        <option key={m} value={m}>
+                          {CONNECT_COVERAGE_LABELS[m]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label htmlFor="onb-title" className={labelBase}>
+                      Título de la oferta *
+                    </label>
+                    <input
+                      id="onb-title"
+                      type="text"
+                      value={offerTitle}
+                      maxLength={120}
+                      onChange={(e) => setOfferTitle(e.target.value)}
+                      placeholder="Ej. Constitución de empresas en 10 días"
+                      className={fieldCls(showErr(1, 'offerTitle'))}
+                    />
+                    {showErr(1, 'offerTitle') && errText('Escribí un título de al menos 4 caracteres.')}
+                  </div>
+                  {coverageMode !== 'REMOTE' && (
+                    <div className="sm:col-span-2">
+                      <label htmlFor="onb-address" className={labelBase}>
+                        Dirección *
+                      </label>
+                      <input
+                        id="onb-address"
+                        type="text"
+                        value={address}
+                        maxLength={160}
+                        onChange={(e) => setAddress(e.target.value)}
+                        placeholder="Calle y número, referencia"
+                        className={fieldCls(showErr(1, 'address'))}
+                      />
+                      {showErr(1, 'address') && errText('Indicá la dirección del local.')}
+                    </div>
+                  )}
+                </div>
+
+                <div className="rounded-xl border border-[var(--studio-border)] p-3 space-y-3">
+                  <p className="text-[11px] font-semibold text-[var(--studio-ink)]">
+                    Tarifa referencial (opcional)
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <select
+                      aria-label="Moneda"
+                      value={currency}
+                      onChange={(e) => setCurrency(e.target.value as ConnectCurrency)}
+                      className={fieldCls(false)}
+                    >
+                      <option value="PYG">Gs.</option>
+                      <option value="USD">USD</option>
+                    </select>
+                    <input
+                      aria-label="Monto"
+                      inputMode="numeric"
+                      value={priceAmount}
+                      maxLength={12}
+                      onChange={(e) => setPriceAmount(e.target.value.replace(/[^\d.,]/g, ''))}
+                      placeholder="Monto"
+                      className={`${fieldCls(false)} tabular-nums sm:col-span-2`}
+                    />
+                    <select
+                      aria-label="Unidad de cobro"
+                      value={priceUnit}
+                      onChange={(e) => setPriceUnit(e.target.value)}
+                      className={fieldCls(false)}
+                    >
+                      {PRICE_UNITS.map((u) => (
+                        <option key={u} value={u}>
+                          {u}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <label className="flex items-center gap-2 text-xs text-[var(--studio-body)] min-h-[32px] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={ivaIncluded}
+                      onChange={(e) => setIvaIncluded(e.target.checked)}
+                      className="accent-[#6E8B14]"
+                    />
+                    <span>IVA incluido</span>
+                  </label>
+                </div>
+              </div>
+            )}
+
+            {step === 2 && (
+              <div className="space-y-3 sitto-panel-in">
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label htmlFor="onb-notes" className={labelBase}>
+                      Descripción de la oferta *
+                    </label>
+                    <span
+                      className={`text-[10.5px] tabular-nums ${
+                        valid.notes
+                          ? 'text-[#495F08] dark:text-[#B4D927]'
+                          : 'text-[var(--studio-muted)]'
+                      }`}
+                    >
+                      {notes.trim().length}/{MIN_NOTES_LENGTH} mín.
+                    </span>
+                  </div>
+                  <textarea
+                    id="onb-notes"
+                    rows={3}
+                    value={notes}
+                    maxLength={600}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Qué ofrecés, para quién y qué te diferencia."
+                    className={`w-full p-2.5 rounded-lg border bg-[var(--studio-canvas)] text-[13px] text-[var(--studio-ink)] focus:outline-none ${
+                      showErr(2, 'notes')
+                        ? 'border-red-500'
+                        : 'border-[var(--studio-border)] focus:border-[#6E8B14]'
+                    }`}
+                  />
+                  {showErr(2, 'notes') && errText(`Sumá al menos ${MIN_NOTES_LENGTH} caracteres.`)}
+                </div>
+
+                {kind === 'SERVICE' ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label htmlFor="onb-coverage" className={labelBase}>
+                        Cobertura *
+                      </label>
+                      <input
+                        id="onb-coverage"
+                        value={coverage}
+                        maxLength={100}
+                        onChange={(e) => setCoverage(e.target.value)}
+                        placeholder="Ej. Asunción y Gran Asunción"
+                        className={fieldCls(showErr(2, 'coverage'))}
+                      />
+                      {showErr(2, 'coverage') && errText('Indicá la cobertura.')}
+                    </div>
+                    <div>
+                      <label htmlFor="onb-response" className={labelBase}>
+                        Tiempo de respuesta
+                      </label>
+                      <input
+                        id="onb-response"
+                        value={responseTime}
+                        maxLength={60}
+                        onChange={(e) => setResponseTime(e.target.value)}
+                        placeholder="Ej. Menos de 24 h hábiles"
+                        className={fieldCls(false)}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="onb-duration" className={labelBase}>
+                        Duración estimada
+                      </label>
+                      <input
+                        id="onb-duration"
+                        value={estimatedDuration}
+                        maxLength={60}
+                        onChange={(e) => setEstimatedDuration(e.target.value)}
+                        placeholder="Ej. 10 a 15 días hábiles"
+                        className={fieldCls(false)}
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label htmlFor="onb-deliv" className={labelBase}>
+                        Entregables principales *
+                      </label>
+                      <textarea
+                        id="onb-deliv"
+                        rows={2}
+                        value={deliverables}
+                        maxLength={400}
+                        onChange={(e) => setDeliverables(e.target.value)}
+                        placeholder="Separados por coma o línea"
+                        className={`w-full p-2.5 rounded-lg border bg-[var(--studio-canvas)] text-[13px] text-[var(--studio-ink)] focus:outline-none ${
+                          showErr(2, 'deliverables')
+                            ? 'border-red-500'
+                            : 'border-[var(--studio-border)] focus:border-[#6E8B14]'
+                        }`}
+                      />
+                      {showErr(2, 'deliverables') && errText('Listá al menos un entregable.')}
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label htmlFor="onb-excl" className={labelBase}>
+                        Qué no incluye
+                      </label>
+                      <input
+                        id="onb-excl"
+                        value={exclusions}
+                        maxLength={200}
+                        onChange={(e) => setExclusions(e.target.value)}
+                        className={fieldCls(false)}
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label htmlFor="onb-spacemode" className={labelBase}>
+                        Formato del espacio
+                      </label>
+                      <input
+                        id="onb-spacemode"
+                        value={spaceMode}
+                        maxLength={80}
+                        onChange={(e) => setSpaceMode(e.target.value)}
+                        placeholder="Ej. Hot desk / Sala de reuniones"
+                        className={fieldCls(false)}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="onb-capacity" className={labelBase}>
+                        Capacidad máxima *
+                      </label>
+                      <input
+                        id="onb-capacity"
+                        inputMode="numeric"
+                        value={capacityMax}
+                        maxLength={4}
+                        onChange={(e) => setCapacityMax(e.target.value.replace(/\D/g, ''))}
+                        className={`${fieldCls(showErr(2, 'capacityMax'))} tabular-nums`}
+                      />
+                      {showErr(2, 'capacityMax') && errText('Indicá la capacidad.')}
+                    </div>
+                    <div>
+                      <label htmlFor="onb-schedule" className={labelBase}>
+                        Horario *
+                      </label>
+                      <input
+                        id="onb-schedule"
+                        value={schedule}
+                        maxLength={100}
+                        onChange={(e) => setSchedule(e.target.value)}
+                        placeholder="Lun-Vie 08:00-20:00"
+                        className={fieldCls(showErr(2, 'schedule'))}
+                      />
+                      {showErr(2, 'schedule') && errText('Indicá el horario.')}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label htmlFor="onb-wifi" className={labelBase}>
+                          Wi-Fi (Mbps)
+                        </label>
+                        <input
+                          id="onb-wifi"
+                          inputMode="numeric"
+                          value={wifiMbps}
+                          maxLength={5}
+                          onChange={(e) => setWifiMbps(e.target.value.replace(/\D/g, ''))}
+                          className={`${fieldCls(false)} tabular-nums`}
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="onb-minc" className={labelBase}>
+                          Consumo mín. (Gs.)
+                        </label>
+                        <input
+                          id="onb-minc"
+                          inputMode="numeric"
+                          value={minimumConsumption}
+                          maxLength={9}
+                          onChange={(e) => setMinimumConsumption(e.target.value.replace(/\D/g, ''))}
+                          className={`${fieldCls(false)} tabular-nums`}
+                        />
+                      </div>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <p className={labelBase}>Equipamiento confirmado</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {SPACE_AMENITIES.map((a) => {
+                          const active = amenities.includes(a);
+                          return (
+                            <button
+                              key={a}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => toggleAmenity(a)}
+                              className={`sitto-motion-btn min-h-[32px] px-2.5 rounded-full border text-[11.5px] font-semibold cursor-pointer ${
+                                active
+                                  ? 'border-[#6E8B14] bg-[#6E8B14]/12 text-[#495F08] dark:text-[#B4D927]'
+                                  : 'border-[var(--studio-border)] text-[var(--studio-body)]'
+                              }`}
+                            >
+                              {a}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label htmlFor="onb-rules" className={labelBase}>
+                        Reglas del espacio
+                      </label>
+                      <input
+                        id="onb-rules"
+                        value={rules}
+                        maxLength={200}
+                        onChange={(e) => setRules(e.target.value)}
+                        className={fieldCls(false)}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <p className="text-[11px] text-[var(--studio-muted)]">
+                  Las fotos y el logotipo se coordinan después de aprobar tu postulación.
+                </p>
+              </div>
+            )}
+
+            {step === 3 && (
+              <div className="space-y-3 sitto-panel-in">
+                <div className="rounded-xl border border-[var(--studio-border)] bg-[var(--studio-canvas)] divide-y divide-[var(--studio-border)] text-xs">
+                  <div className="p-3 space-y-0.5">
+                    <p className="font-semibold text-[var(--studio-ink)]">{businessName.trim()}</p>
+                    <p className="text-[var(--studio-muted)]">
+                      @{cleanHandle} · {city.trim()}
+                      {zone.trim() ? ` · ${zone.trim()}` : ''}
+                    </p>
+                    <p className="text-[var(--studio-muted)] tabular-nums">
+                      {contactPhone.trim()} · {contactEmail.trim()}
+                    </p>
+                  </div>
+                  <div className="p-3 space-y-0.5">
+                    <p className="font-semibold text-[var(--studio-ink)]">{offerTitle.trim()}</p>
+                    <p className="text-[var(--studio-muted)]">
+                      {kindLabel} · {natureLabel} · {CONNECT_COVERAGE_LABELS[coverageMode]}
+                    </p>
+                    <p className="text-[var(--studio-muted)] tabular-nums">
+                      {priceAmount.trim()
+                        ? `${currency === 'USD' ? 'USD' : 'Gs.'} ${priceAmount.trim()} ${priceUnit} · ${
+                            ivaIncluded ? 'IVA incluido' : '+ IVA'
+                          }`
+                        : 'Tarifa a consultar'}
+                    </p>
+                  </div>
+                  <div className="p-3">
+                    <p className="text-[var(--studio-body)] whitespace-pre-line">{notes.trim()}</p>
+                  </div>
+                </div>
+
+                {!allOk && (
+                  <p className="text-[11px] text-[var(--studio-muted)] flex items-center gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>Volvé a los pasos anteriores para completar los datos obligatorios.</span>
                   </p>
                 )}
-              </div>
-            </div>
 
-            <div className="pt-2 border-t border-[var(--studio-border)] space-y-2.5">
-              {!hasActiveSittoId ? (
-                <p className="text-[11px] text-[var(--studio-muted)] flex items-center gap-1.5">
-                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                  <span>
-                    Iniciá sesión con tu cuenta de Centro ID para habilitar el envío.
-                  </span>
-                </p>
-              ) : (
-                !isReady && (
-                  <p className="text-[11px] text-[var(--studio-muted)]">
-                    Completá todos los campos con asterisco (*) para habilitar el envío.
-                  </p>
-                )
-              )}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <a
-                  href={whatsappUrl}
-                  target={isReady ? '_blank' : undefined}
-                  rel={isReady ? 'noopener noreferrer' : undefined}
-                  aria-disabled={!isReady}
-                  onClick={(e) => handleAttemptSend(e, 'WHATSAPP')}
-                  className={`sitto-motion-btn min-h-[42px] px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-2 ${
-                    isReady
-                      ? 'bg-[#6E8B14] hover:bg-[#5E7810] dark:bg-[#B4D927] dark:hover:bg-[#a3c71f] text-white dark:text-zinc-950'
-                      : 'bg-[var(--studio-elevated)] text-[var(--studio-muted)] cursor-pointer opacity-80'
-                  }`}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <a
+                    href={whatsappUrl}
+                    target={allOk ? '_blank' : undefined}
+                    rel={allOk ? 'noopener noreferrer' : undefined}
+                    aria-disabled={!allOk}
+                    onClick={(e) => handleSend(e, 'WHATSAPP')}
+                    className={`sitto-motion-btn min-h-[42px] px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-2 ${
+                      allOk
+                        ? 'bg-[#6E8B14] hover:bg-[#5E7810] dark:bg-[#B4D927] dark:hover:bg-[#a3c71f] text-white dark:text-zinc-950'
+                        : 'bg-[var(--studio-elevated)] text-[var(--studio-muted)] cursor-pointer opacity-80'
+                    }`}
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>Enviar por WhatsApp</span>
+                  </a>
+                  <div className="flex flex-col items-stretch gap-1">
+                    <a
+                      href={mailtoUrl}
+                      aria-disabled={!allOk}
+                      onClick={(e) => handleSend(e, 'EMAIL')}
+                      className={`sitto-motion-btn min-h-[42px] px-3.5 py-2 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-2 ${
+                        allOk
+                          ? 'border-[var(--studio-border)] hover:border-[#6E8B14] text-[var(--studio-ink)] bg-[var(--studio-surface)]'
+                          : 'border-[var(--studio-border)] text-[var(--studio-muted)] bg-[var(--studio-elevated)] cursor-pointer opacity-80'
+                      }`}
+                    >
+                      <Mail className="w-4 h-4 text-[#495F08] dark:text-[#B4D927]" />
+                      <span>Enviar en email</span>
+                    </a>
+                    <span className="text-[10.5px] text-center text-[var(--studio-muted)] font-mono">
+                      {SITTO_CONNECT_ONBOARDING_EMAIL}
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleCopySummary()}
+                  disabled={!allOk}
+                  className="text-xs font-semibold text-[var(--studio-body)] hover:text-[var(--studio-ink)] inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
                 >
-                  <MessageCircle className="w-4 h-4" />
-                  <span>Enviar por WhatsApp</span>
-                </a>
-                <a
-                  href={mailtoUrl}
-                  aria-disabled={!isReady}
-                  onClick={(e) => handleAttemptSend(e, 'EMAIL')}
-                  className={`sitto-motion-btn min-h-[42px] px-3.5 py-2 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-2 ${
-                    isReady
-                      ? 'border-[var(--studio-border)] hover:border-[#6E8B14] text-[var(--studio-ink)] bg-[var(--studio-surface)]'
-                      : 'border-[var(--studio-border)] text-[var(--studio-muted)] bg-[var(--studio-elevated)] cursor-pointer opacity-80'
-                  }`}
-                >
-                  <Mail className="w-4 h-4 text-[#495F08] dark:text-[#B4D927]" />
-                  <span>Enviar en email</span>
-                </a>
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>{copiedSummary ? 'Resumen copiado' : 'Copiar resumen estructurado'}</span>
+                </button>
               </div>
-              <p className="text-[11px] text-[var(--studio-muted)] text-center sm:text-right">
-                Destinatario de correo:{' '}
-                <span className="font-mono text-[var(--studio-body)]">
-                  {SITTO_CONNECT_ONBOARDING_EMAIL}
-                </span>
-              </p>
+            )}
+
+            <div className="flex items-center justify-between gap-2 pt-3 border-t border-[var(--studio-border)]">
+              <button
+                type="button"
+                onClick={goBack}
+                disabled={step === 0}
+                className="sitto-motion-btn min-h-[40px] px-3.5 rounded-lg border border-[var(--studio-border)] text-xs font-semibold text-[var(--studio-body)] inline-flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Atrás</span>
+              </button>
+              {step < 3 && (
+                <button
+                  type="button"
+                  onClick={goNext}
+                  className="sitto-motion-btn min-h-[40px] px-4 rounded-lg bg-[#6E8B14] hover:bg-[#5E7810] dark:bg-[#B4D927] dark:hover:bg-[#a3c71f] text-white dark:text-zinc-950 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <span>Siguiente</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           </>
         )}

@@ -90,7 +90,20 @@ export async function ensureConnectPgSchema(): Promise<void> {
            ALTER TABLE sc_listings ADD COLUMN IF NOT EXISTS commission_model VARCHAR(24);
            ALTER TABLE sc_listings ADD COLUMN IF NOT EXISTS commission_pct NUMERIC(5,2);
            ALTER TABLE sc_listings ADD COLUMN IF NOT EXISTS commission_fixed_amount BIGINT;
-           ALTER TABLE sc_scoring_config ADD COLUMN IF NOT EXISTS usd_to_pyg_rate INT NOT NULL DEFAULT 7800;`
+           ALTER TABLE sc_scoring_config ADD COLUMN IF NOT EXISTS usd_to_pyg_rate INT NOT NULL DEFAULT 7800;
+           CREATE TABLE IF NOT EXISTS sc_listing_reports (
+             report_id           UUID PRIMARY KEY,
+             listing_id          UUID NOT NULL REFERENCES sc_listings(listing_id) ON DELETE CASCADE,
+             reporter_account_id UUID,
+             reporter_handle     VARCHAR(60),
+             reason_code         VARCHAR(40) NOT NULL,
+             details             TEXT NOT NULL DEFAULT '',
+             status              VARCHAR(20) NOT NULL DEFAULT 'OPEN',
+             client_ip           VARCHAR(64),
+             created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+           );
+           CREATE INDEX IF NOT EXISTS idx_sc_listing_reports_listing ON sc_listing_reports (listing_id, created_at DESC);
+           ALTER TABLE sc_listing_reports ENABLE ROW LEVEL SECURITY;`
         );
       }
     })().catch((err) => {

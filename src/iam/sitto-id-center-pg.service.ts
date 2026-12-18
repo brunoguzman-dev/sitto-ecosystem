@@ -56,13 +56,17 @@ import {
   DEFAULT_SITTO_CONSENTS,
   isPaidSubscriptionPlan,
   maskDocumentNumber,
+  normalizeAccountSegment,
   normalizeAccountStatus,
   normalizeNotificationPreferences,
   normalizeOrgVisibilitySettings,
   normalizeUiPreferences,
   resolveProductEntitlements,
+  sanitizeAccountProfiling,
   validateParaguayBillingInput,
   type BillingInputPayload,
+  type SittoAccountProfiling,
+  type SittoAccountSegment,
   type SittoAccountStatus,
   type SittoAccountTier,
   type SittoConsentKey,
@@ -838,6 +842,8 @@ export async function updateSittoIdProfileAndPreferences(params: {
   privacySettings?: Partial<SittoOrgVisibilitySettings>;
   uiPreferences?: Partial<SittoUiPreferences>;
   notificationPreferences?: Partial<SittoNotificationPreferences>;
+  accountSegment?: SittoAccountSegment;
+  accountProfiling?: SittoAccountProfiling;
   clientIp: string | null;
   userAgent: string;
 }): Promise<SittoIdFullProfileDto> {
@@ -981,8 +987,9 @@ export async function updateSittoIdProfileAndPreferences(params: {
        sitto_account_id, especialidad, area, equipo_nombre, zona_preferida,
        horario_habitual, avatar_url, display_title, avatar_accent, cover_style,
        bio, skills_json, phone_private, privacy_settings_json,
-       ui_preferences_json, notification_preferences_json, updated_at
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14::jsonb, $15::jsonb, $16::jsonb, NOW())
+       ui_preferences_json, notification_preferences_json,
+       account_segment, profiling_json, updated_at
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14::jsonb, $15::jsonb, $16::jsonb, COALESCE($17, 'UNSPECIFIED'), COALESCE($18::jsonb, '{}'::jsonb), NOW())
      ON CONFLICT (sitto_account_id) DO UPDATE
      SET especialidad = EXCLUDED.especialidad,
          area = EXCLUDED.area,
@@ -999,10 +1006,12 @@ export async function updateSittoIdProfileAndPreferences(params: {
          privacy_settings_json = EXCLUDED.privacy_settings_json,
          ui_preferences_json = EXCLUDED.ui_preferences_json,
          notification_preferences_json = EXCLUDED.notification_preferences_json,
+         account_segment = COALESCE($17, iam_account_profiles.account_segment),
+         profiling_json = CASE WHEN $18::jsonb IS NOT NULL THEN $18::jsonb ELSE iam_account_profiles.profiling_json END,
          updated_at = NOW()`,
     [
       params.sittoAccountId,
-      nextEspecialidad,
+      nextEspecialidad || 'Integrante operativo',
       nextArea,
       nextEquipo,
       nextZona,
@@ -1017,6 +1026,12 @@ export async function updateSittoIdProfileAndPreferences(params: {
       JSON.stringify(nextPrivacy),
       JSON.stringify(nextUi),
       JSON.stringify(nextNotif),
+      params.accountSegment !== undefined
+        ? normalizeAccountSegment(params.accountSegment)
+        : null,
+      params.accountProfiling !== undefined
+        ? JSON.stringify(sanitizeAccountProfiling(params.accountProfiling))
+        : null,
     ]
   );
 

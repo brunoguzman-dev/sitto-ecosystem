@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   createDbOrganization,
+  deleteDbOrganization,
   extractIamRequestMeta,
   iamPgErrorResponse,
   resolveDbSessionFromRequest,
@@ -84,6 +85,31 @@ export async function PATCH(req: NextRequest) {
     });
     return NextResponse.json(
       { ok: true, organization },
+      { status: 200, headers: { 'Cache-Control': 'no-store' } }
+    );
+  } catch (err) {
+    return iamPgErrorResponse(err);
+  }
+}
+
+
+export async function DELETE(req: NextRequest) {
+  try {
+    const session = await resolveDbSessionFromRequest(req);
+    const body = (await req.json().catch(() => ({}))) as {
+      orgId?: string;
+      confirmName?: string;
+    };
+    const { clientIp, userAgent } = extractIamRequestMeta(req);
+    const result = await deleteDbOrganization({
+      actorAccountId: session.account.sittoAccountId,
+      orgId: body.orgId ?? '',
+      confirmName: body.confirmName ?? '',
+      clientIp,
+      userAgent,
+    });
+    return NextResponse.json(
+      { ok: true, ...result },
       { status: 200, headers: { 'Cache-Control': 'no-store' } }
     );
   } catch (err) {

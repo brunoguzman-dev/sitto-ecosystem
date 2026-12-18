@@ -398,6 +398,8 @@ ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS avatar_accent VARCHAR(
 ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS cover_style VARCHAR(30) NOT NULL DEFAULT 'OBSIDIAN_GRID';
 ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS ui_preferences_json JSONB NOT NULL DEFAULT '{"theme":"DARK","density":"COMFORTABLE","textScale":"NORMAL"}'::jsonb;
 ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS notification_preferences_json JSONB NOT NULL DEFAULT '{"securityEmails":true,"productUpdates":false,"orgInvites":true,"taskDigest":true}'::jsonb;
+ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS account_segment VARCHAR(20) NOT NULL DEFAULT 'UNSPECIFIED';
+ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS profiling_json JSONB NOT NULL DEFAULT '{}'::jsonb;
 
 CREATE TABLE IF NOT EXISTS iam_account_billing (
     sitto_account_id        UUID PRIMARY KEY REFERENCES iam_accounts(sitto_account_id) ON DELETE CASCADE,

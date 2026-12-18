@@ -35,6 +35,13 @@ import type {
 import { SittoIcon } from '@/components/brand/SittoIcon';
 import { SittoLogo } from '@/components/brand/SittoLogo';
 import { compressAvatarToDataUrl } from '@/lib/client-media-compress';
+import {
+  SITTO_CITIES_PY,
+  SITTO_COMPANY_SECTORS,
+  SITTO_COMPANY_TEAM_SIZES,
+  type SittoAccountProfiling,
+  type SittoAccountSegment,
+} from '@/iam/sitto-id-domain';
 
 interface AuthOnboardingModalProps {
   abierto: boolean;
@@ -266,6 +273,12 @@ export function AuthOnboardingModal({
   );
   const [regCodigoInvitacion, setRegCodigoInvitacion] = useState(initialInviteCode);
   const [regEspecialidad, setRegEspecialidad] = useState('');
+  const [regSegment, setRegSegment] = useState<'COMPANY' | 'INDIVIDUAL'>('COMPANY');
+  const [regCompanyName, setRegCompanyName] = useState('');
+  const [regIndustry, setRegIndustry] = useState<string>(SITTO_COMPANY_SECTORS[0]);
+  const [regTeamSize, setRegTeamSize] = useState<string>(SITTO_COMPANY_TEAM_SIZES[0]);
+  const [regCity, setRegCity] = useState<string>(SITTO_CITIES_PY[0]);
+  const [regPrimaryGoal, setRegPrimaryGoal] = useState('Organizar equipo en Workspace');
   const [regZonaPreferida, setRegZonaPreferida] =
     useState<ModalidadUbicacion>('OFICINA_PROPIA');
 
@@ -795,6 +808,20 @@ export function AuthOnboardingModal({
             avatarUrl: regAvatarUrl || undefined,
             displayTitle: regDisplayTitle || regEspecialidad.trim() || undefined,
             marketingConsent: regMarketingConsent,
+            accountSegment: regSegment as SittoAccountSegment,
+            accountProfiling: (regSegment === 'COMPANY'
+              ? {
+                  companyName: regCompanyName.trim() || undefined,
+                  industry: regIndustry,
+                  teamSize: regTeamSize,
+                  city: regCity,
+                  primaryGoal: regPrimaryGoal,
+                }
+              : {
+                  occupation: regEspecialidad.trim() || regDisplayTitle || undefined,
+                  city: regCity,
+                  primaryGoal: regPrimaryGoal,
+                }) as SittoAccountProfiling,
           }),
         });
         const dataDb = (await resDb.json().catch(() => ({}))) as {
@@ -940,6 +967,20 @@ export function AuthOnboardingModal({
             avatarUrl: regAvatarUrl || undefined,
             displayTitle: regDisplayTitle || regEspecialidad.trim() || undefined,
             marketingConsent: regMarketingConsent,
+            accountSegment: regSegment as SittoAccountSegment,
+            accountProfiling: (regSegment === 'COMPANY'
+              ? {
+                  companyName: regCompanyName.trim() || organizacionNombre.trim() || undefined,
+                  industry: regIndustry,
+                  teamSize: regTeamSize,
+                  city: regCity,
+                  primaryGoal: regPrimaryGoal,
+                }
+              : {
+                  occupation: regEspecialidad.trim() || regDisplayTitle || undefined,
+                  city: regCity,
+                  primaryGoal: regPrimaryGoal,
+                }) as SittoAccountProfiling,
           }),
         });
         const dataDb = (await resDb.json().catch(() => ({}))) as {
@@ -1016,7 +1057,7 @@ export function AuthOnboardingModal({
         : pasoWizard === 1
           ? 'Creá tu perfil y credenciales Sitto ID'
           : pasoWizard === 2
-            ? '¿Cuál es tu rol principal?'
+            ? '¿Usás Sitto como empresa o usuario?'
             : pasoWizard === 3
               ? 'Elegí cómo comenzar en Sitto'
               : 'Sumá integrantes iniciales (opcional)';
@@ -1074,7 +1115,7 @@ export function AuthOnboardingModal({
                       ? pasoWizard === 1
                         ? 'Creá tu perfil.'
                         : pasoWizard === 2
-                          ? '¿Cuál es tu rol?'
+                          ? 'Tu perfil de cuenta.'
                           : pasoWizard === 3
                             ? 'Configurá tu acceso.'
                             : 'Invitá a tu equipo.'
@@ -1894,72 +1935,229 @@ export function AuthOnboardingModal({
               {/* PASO 2: ¿CUÁL ES TU ROL? (ESTILO PLANE) */}
               {pasoWizard === 2 && (
                 <div className="space-y-4">
-                  <div className="space-y-1">
-                    <p className="text-[12px] font-semibold text-[var(--studio-muted)]">
-                      Seleccioná una opción
-                    </p>
-                    <div className="space-y-2">
-                      {ONBOARDING_ROLE_OPTIONS.map((roleOpt) => {
-                        const RoleIcon = roleOpt.icon;
-                        const selected = regDisplayTitle === roleOpt.id;
-                        return (
-                          <button
-                            key={roleOpt.id}
-                            type="button"
-                            onClick={() => {
-                              setRegDisplayTitle(roleOpt.id);
-                              if (!regEspecialidad.trim()) {
-                                setRegEspecialidad(roleOpt.label);
-                              }
-                            }}
-                            className={`w-full px-3.5 py-2.5 rounded-[11px] border flex items-center gap-3 text-left cursor-pointer transition-colors ${
-                              selected
-                                ? 'border-[#6E8B14] bg-[var(--studio-elevated)]'
-                                : 'border-[var(--studio-border)] bg-[var(--studio-canvas)] hover:border-[var(--studio-muted)]'
-                            }`}
-                          >
-                            <span
-                              className={`w-4 h-4 rounded-[4px] border flex items-center justify-center shrink-0 ${
-                                selected
-                                  ? 'bg-[#6E8B14] border-[#6E8B14] text-white'
-                                  : 'border-[var(--studio-border)] bg-[var(--studio-surface)]'
-                              }`}
-                            >
-                              {selected && <Check className="w-3 h-3" aria-hidden="true" />}
-                            </span>
-                            <RoleIcon className="w-4 h-4 text-[var(--studio-muted)] shrink-0" aria-hidden="true" />
-                            <span className="text-[13px] font-medium text-[var(--studio-ink)]">
-                              {roleOpt.label}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRegSegment('COMPANY');
+                        setRegPrimaryGoal('Organizar equipo en Workspace');
+                      }}
+                      className={`min-h-[52px] rounded-[11px] border px-3 py-2 text-left cursor-pointer transition-colors ${
+                        regSegment === 'COMPANY'
+                          ? 'border-[#6E8B14] bg-[var(--studio-elevated)]'
+                          : 'border-[var(--studio-border)] bg-[var(--studio-canvas)]'
+                      }`}
+                    >
+                      <p className="text-[12.5px] font-bold text-[var(--studio-ink)]">Empresa</p>
+                      <p className="text-[11px] text-[var(--studio-muted)]">Equipo o negocio</p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRegSegment('INDIVIDUAL');
+                        setRegPrimaryGoal('Proyectos personales o freelance');
+                      }}
+                      className={`min-h-[52px] rounded-[11px] border px-3 py-2 text-left cursor-pointer transition-colors ${
+                        regSegment === 'INDIVIDUAL'
+                          ? 'border-[#6E8B14] bg-[var(--studio-elevated)]'
+                          : 'border-[var(--studio-border)] bg-[var(--studio-canvas)]'
+                      }`}
+                    >
+                      <p className="text-[12.5px] font-bold text-[var(--studio-ink)]">Usuario</p>
+                      <p className="text-[11px] text-[var(--studio-muted)]">Cuenta personal</p>
+                    </button>
                   </div>
 
-                  <div>
-                    <label
-                      htmlFor="sitto-reg-especialidad-p2"
-                      className="block text-[11.5px] font-semibold text-[var(--studio-body)] mb-1"
-                    >
-                      Especialidad o bio breve (opcional)
-                    </label>
-                    <input
-                      id="sitto-reg-especialidad-p2"
-                      type="text"
-                      value={regEspecialidad}
-                      onChange={(e) => setRegEspecialidad(e.target.value)}
-                      placeholder="Ej. Producto digital, Operaciones PY, Finanzas"
-                      className={INPUT_CLASS}
-                    />
+                  {regSegment === 'COMPANY' ? (
+                    <div className="space-y-3">
+                      <div>
+                        <label
+                          htmlFor="sitto-reg-company-p2"
+                          className="block text-[11.5px] font-semibold text-[var(--studio-body)] mb-1"
+                        >
+                          Nombre de la empresa
+                        </label>
+                        <input
+                          id="sitto-reg-company-p2"
+                          type="text"
+                          value={regCompanyName}
+                          maxLength={120}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setRegCompanyName(val);
+                            if (!organizacionNombre.trim()) setOrganizacionNombre(val);
+                          }}
+                          placeholder="Ej. Estudio Guaraní S.A."
+                          className={INPUT_CLASS}
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label
+                            htmlFor="sitto-reg-industry-p2"
+                            className="block text-[11.5px] font-semibold text-[var(--studio-body)] mb-1"
+                          >
+                            Rubro
+                          </label>
+                          <select
+                            id="sitto-reg-industry-p2"
+                            value={regIndustry}
+                            onChange={(e) => setRegIndustry(e.target.value)}
+                            className={INPUT_CLASS}
+                          >
+                            {SITTO_COMPANY_SECTORS.map((s) => (
+                              <option key={s} value={s}>
+                                {s}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="sitto-reg-size-p2"
+                            className="block text-[11.5px] font-semibold text-[var(--studio-body)] mb-1"
+                          >
+                            Equipo
+                          </label>
+                          <select
+                            id="sitto-reg-size-p2"
+                            value={regTeamSize}
+                            onChange={(e) => setRegTeamSize(e.target.value)}
+                            className={INPUT_CLASS}
+                          >
+                            {SITTO_COMPANY_TEAM_SIZES.map((s) => (
+                              <option key={s} value={s}>
+                                {s} personas
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      <div className="space-y-1">
+                        <p className="text-[12px] font-semibold text-[var(--studio-muted)]">
+                          Tu perfil o rol
+                        </p>
+                        <div className="space-y-2">
+                          {ONBOARDING_ROLE_OPTIONS.map((roleOpt) => {
+                            const RoleIcon = roleOpt.icon;
+                            const selected = regDisplayTitle === roleOpt.id;
+                            return (
+                              <button
+                                key={roleOpt.id}
+                                type="button"
+                                onClick={() => {
+                                  setRegDisplayTitle(roleOpt.id);
+                                  if (!regEspecialidad.trim()) {
+                                    setRegEspecialidad(roleOpt.label);
+                                  }
+                                }}
+                                className={`w-full px-3.5 py-2.5 rounded-[11px] border flex items-center gap-3 text-left cursor-pointer transition-colors ${
+                                  selected
+                                    ? 'border-[#6E8B14] bg-[var(--studio-elevated)]'
+                                    : 'border-[var(--studio-border)] bg-[var(--studio-canvas)] hover:border-[var(--studio-muted)]'
+                                }`}
+                              >
+                                <span
+                                  className={`w-4 h-4 rounded-[4px] border flex items-center justify-center shrink-0 ${
+                                    selected
+                                      ? 'bg-[#6E8B14] border-[#6E8B14] text-white'
+                                      : 'border-[var(--studio-border)] bg-[var(--studio-surface)]'
+                                  }`}
+                                >
+                                  {selected && <Check className="w-3 h-3" aria-hidden="true" />}
+                                </span>
+                                <RoleIcon className="w-4 h-4 text-[var(--studio-muted)] shrink-0" aria-hidden="true" />
+                                <span className="text-[13px] font-medium text-[var(--studio-ink)]">
+                                  {roleOpt.label}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="sitto-reg-especialidad-p2"
+                          className="block text-[11.5px] font-semibold text-[var(--studio-body)] mb-1"
+                        >
+                          Ocupación o especialidad (opcional)
+                        </label>
+                        <input
+                          id="sitto-reg-especialidad-p2"
+                          type="text"
+                          value={regEspecialidad}
+                          onChange={(e) => setRegEspecialidad(e.target.value)}
+                          placeholder="Ej. Producto digital, Operaciones, Finanzas"
+                          className={INPUT_CLASS}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label
+                        htmlFor="sitto-reg-city-p2"
+                        className="block text-[11.5px] font-semibold text-[var(--studio-body)] mb-1"
+                      >
+                        Ciudad
+                      </label>
+                      <select
+                        id="sitto-reg-city-p2"
+                        value={regCity}
+                        onChange={(e) => setRegCity(e.target.value)}
+                        className={INPUT_CLASS}
+                      >
+                        {SITTO_CITIES_PY.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="sitto-reg-goal-p2"
+                        className="block text-[11.5px] font-semibold text-[var(--studio-body)] mb-1"
+                      >
+                        Objetivo
+                      </label>
+                      <select
+                        id="sitto-reg-goal-p2"
+                        value={regPrimaryGoal}
+                        onChange={(e) => setRegPrimaryGoal(e.target.value)}
+                        className={INPUT_CLASS}
+                      >
+                        {(regSegment === 'COMPANY'
+                          ? [
+                              'Organizar equipo en Workspace',
+                              'Encontrar servicios o espacios en Connect',
+                              'Ambos (Workspace + Connect)',
+                              'Prepararme para Sitto ERP',
+                            ]
+                          : [
+                              'Proyectos personales o freelance',
+                              'Buscar servicios o espacios en Connect',
+                              'Sumarme como aliado en Connect',
+                              'Colaborar con un equipo',
+                            ]
+                        ).map((g) => (
+                          <option key={g} value={g}>
+                            {g}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
 
                   <div className="space-y-2 pt-1">
                     <button
                       type="button"
-                      disabled={!regDisplayTitle}
                       onClick={() => setPasoWizard(3)}
-                      className="w-full min-h-[42px] py-2.5 px-4 rounded-[11px] bg-[#6E8B14] hover:bg-[#556D10] disabled:opacity-45 text-white text-[13px] font-semibold cursor-pointer transition-colors"
+                      className="w-full min-h-[42px] py-2.5 px-4 rounded-[11px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[13px] font-semibold cursor-pointer transition-colors"
                     >
                       Continuar
                     </button>

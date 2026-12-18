@@ -114,7 +114,14 @@ export async function GET(req: NextRequest) {
     });
 
     const sep = nextPath.includes('?') ? '&' : '?';
-    const destUrl = new URL(`${nextPath}${sep}oauth=google`, origin);
+    const needsSegment =
+      authResult.isNewAccount ||
+      !authResult.account.accountSegment ||
+      authResult.account.accountSegment === 'UNSPECIFIED';
+    const destUrl = new URL(
+      `${nextPath}${sep}oauth=google${needsSegment ? '&onboarding=segment' : ''}`,
+      origin
+    );
 
     const res = NextResponse.redirect(destUrl.toString());
     applyPersistentSessionCookies(res, req, {

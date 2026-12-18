@@ -657,7 +657,7 @@ export function StudioAppShell({
             )
           )}
 
-          {(sesionAuthActiva || onOpenSearch) && (
+          {!disableCommandPalette && (sesionAuthActiva || onOpenSearch) && (
             <button
               type="button"
               onClick={() => {
@@ -1162,7 +1162,7 @@ export function StudioAppShell({
               </nav>
             </div>
 
-            {(sesionAuthActiva || onOpenSearch || !disableCommandPalette) && (
+            {!disableCommandPalette && (sesionAuthActiva || Boolean(onOpenSearch)) && (
               <button
                 type="button"
                 onClick={openGlobalSearch}

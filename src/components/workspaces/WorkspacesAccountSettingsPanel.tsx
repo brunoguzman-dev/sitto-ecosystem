@@ -26,6 +26,7 @@ import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import { PlaneToolbarHeader } from '@/components/studio/PlaneOperatePrimitives';
 import { WorkspacesSettingsProjectsList } from '@/components/workspaces/WorkspacesSettingsProjectsList';
 import { SittoHelpBubble } from '@/components/workspaces/WorkspacesOnboardingGuide';
+import { StrictDeleteConfirmModal } from '@/components/workspaces/StrictDeleteConfirmModal';
 import {
   WorkspaceFeedbackBanner,
   WorkspaceLoadingCard,
@@ -144,6 +145,9 @@ export function WorkspacesAccountSettingsPanel({
   const [lastToken, setLastToken] = useState<string | null>(null);
   const [confirmRemoveMemberId, setConfirmRemoveMemberId] = useState<string | null>(null);
   const [redeemCode, setRedeemCode] = useState('');
+  const [deleteWsOpen, setDeleteWsOpen] = useState(false);
+  const [deleteWsBusy, setDeleteWsBusy] = useState(false);
+  const [deleteWsError, setDeleteWsError] = useState<string | null>(null);
 
   useEffect(() => {
     setTab(initialTab);
@@ -871,6 +875,80 @@ export function WorkspacesAccountSettingsPanel({
                     )}
                   </div>
                 </form>
+              )}
+
+              {currentOrg && callerRole === 'ADMIN_CORP' && (
+                <div className="rounded-[14px] border border-rose-500/30 bg-rose-500/5 p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-0.5 min-w-0">
+                    <p className="text-[13px] font-bold text-rose-700 dark:text-rose-300">
+                      Zona de peligro
+                    </p>
+                    <p className="text-[12px] text-[var(--studio-body)]">
+                      Eliminá este Workspace junto con todos sus proyectos, equipos, tableros e invitaciones.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={deleteWsBusy}
+                    onClick={() => {
+                      setDeleteWsError(null);
+                      setDeleteWsOpen(true);
+                    }}
+                    className="min-h-[40px] px-3.5 rounded-[10px] border border-rose-500/40 bg-[var(--studio-surface)] hover:bg-rose-600 hover:text-white hover:border-rose-600 text-[12px] font-semibold text-rose-600 dark:text-rose-400 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Eliminar workspace</span>
+                  </button>
+                </div>
+              )}
+
+              {currentOrg && (
+                <StrictDeleteConfirmModal
+                  open={deleteWsOpen}
+                  entityLabel="workspace"
+                  entityName={currentOrg.legalName}
+                  busy={deleteWsBusy}
+                  error={deleteWsError}
+                  consequences={[
+                    'Se eliminarán todos los proyectos, tareas, tableros, equipos, iniciativas y dashboards del Workspace.',
+                    'Se removerán todas las membresías e invitaciones de los integrantes.',
+                    'La acción es definitiva y no se puede revertir.',
+                  ]}
+                  onCancel={() => {
+                    if (!deleteWsBusy) setDeleteWsOpen(false);
+                  }}
+                  onConfirm={async (confirmName) => {
+                    setDeleteWsBusy(true);
+                    setDeleteWsError(null);
+                    try {
+                      await workspacesFetch('/api/v1/iam/organizations', {
+                        method: 'DELETE',
+                        body: JSON.stringify({
+                          orgId: currentOrg.orgId,
+                          confirmName,
+                        }),
+                      });
+                      const remaining = (context?.workspaces ?? []).filter(
+                        (w) => w.orgId !== currentOrg.orgId
+                      );
+                      setActiveWorkspaceScope(remaining[0]?.orgId ?? 'PERSONAL');
+                      setDeleteWsOpen(false);
+                      emitSittoToast({
+                        nivel: 'success',
+                        titulo: 'Workspace eliminado',
+                        mensaje: `${currentOrg.legalName} fue eliminado definitivamente.`,
+                      });
+                      await loadAll();
+                      onWorkspaceChanged?.();
+                    } catch (err) {
+                      setDeleteWsError(
+                        err instanceof Error ? err.message : 'No se pudo eliminar el Workspace.'
+                      );
+                    } finally {
+                      setDeleteWsBusy(false);
+                    }
+                  }}
+                />
               )}
             </section>
           )}

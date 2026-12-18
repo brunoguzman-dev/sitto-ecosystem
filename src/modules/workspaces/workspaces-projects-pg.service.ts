@@ -5,6 +5,7 @@ import { optimizeRasterMediaBufferServer } from '@/lib/server-media-optimizer';
 import { TEXT_LIMITS } from '@/lib/text-limits';
 import { getIamPgPool } from '@/iam/iam-postgres.service';
 import { recordTaskActivityTx } from '@/modules/workspaces/workspaces-activity-pg.service';
+import { createWorkspaceNotifications } from '@/modules/workspaces/workspaces-notifications-pg.service';
 import {
   runWorkspacesQuery,
   withWorkspacesTx,
@@ -1971,6 +1972,20 @@ export async function addProjectMemberByIdentifier(params: {
       'No se pudo cargar el miembro agregado.'
     );
   }
+  const actorProfile = (await hydrateIamProfilesMap([params.actorAccountId])).get(
+    params.actorAccountId
+  );
+  void createWorkspaceNotifications({
+    recipientAccountIds: [target.sittoAccountId],
+    actorAccountId: params.actorAccountId,
+    actorName: actorProfile?.fullName ?? '',
+    actorHandle: actorProfile?.handle ?? '',
+    eventType: 'PROJECT_ADDED',
+    title: `Te agregaron al proyecto ${project.name}`,
+    body: `Rol asignado: ${role}`,
+    projectId: project.project_id,
+    orgId: project.org_id,
+  }).catch(() => {});
   return created;
 }
 
@@ -3040,7 +3055,27 @@ export async function createProjectTask(params: {
     );
   });
 
-  return getTaskDetail({ taskId, sittoAccountId: params.sittoAccountId });
+  const createdTask = await getTaskDetail({
+    taskId,
+    sittoAccountId: params.sittoAccountId,
+  });
+  if (createdTask.assignees.length > 0) {
+    const actorProfile = (await hydrateIamProfilesMap([params.sittoAccountId])).get(
+      params.sittoAccountId
+    );
+    void createWorkspaceNotifications({
+      recipientAccountIds: createdTask.assignees.map((a) => a.sittoAccountId),
+      actorAccountId: params.sittoAccountId,
+      actorName: actorProfile?.fullName ?? '',
+      actorHandle: actorProfile?.handle ?? '',
+      eventType: 'TASK_ASSIGNED',
+      title: `Te asignaron la tarea ${createdTask.code}`,
+      body: createdTask.title,
+      projectId: createdTask.projectId,
+      taskId: createdTask.taskId,
+    }).catch(() => {});
+  }
+  return createdTask;
 }
 
 export async function resolveTaskProjectMembership(
@@ -3238,6 +3273,9 @@ export async function updateProjectTask(params: {
   expectedVersion?: number;
 }): Promise<TaskDetailDto> {
   await ensureWorkspacesPgSchema();
+  let newlyAddedAssigneeIds: string[] = [];
+  let notifyProjectId: string | null = null;
+  let notifyOrgId: string | null = null;
   await withWorkspacesTx(
     { sittoAccountId: params.sittoAccountId },
     'projects.update_task',
@@ -3247,6 +3285,8 @@ export async function updateProjectTask(params: {
         params.sittoAccountId,
         client
       );
+      notifyProjectId = project.project_id;
+      notifyOrgId = project.org_id;
     assertNotViewer(membership);
 
     if (
@@ -3431,11 +3471,17 @@ export async function updateProjectTask(params: {
         : sanitizeChecklist(task.checklist_json);
 
     if (params.assigneeIds !== undefined) {
+      const prevAssRes = await client.query<{ sitto_account_id: string }>(
+        `SELECT sitto_account_id FROM ws_task_assignees WHERE task_id = $1`,
+        [task.task_id]
+      );
+      const prevSet = new Set(prevAssRes.rows.map((r) => String(r.sitto_account_id)));
       const validatedAssignees = await validateAndDedupeProjectAssignees(
         client,
         project.project_id,
         params.assigneeIds
       );
+      newlyAddedAssigneeIds = validatedAssignees.filter((id) => !prevSet.has(id));
       await client.query(`DELETE FROM ws_task_assignees WHERE task_id = $1`, [
         task.task_id,
       ]);
@@ -3645,10 +3691,28 @@ export async function updateProjectTask(params: {
     );
   });
 
-  return getTaskDetail({
+  const updatedTask = await getTaskDetail({
     taskId: params.taskId,
     sittoAccountId: params.sittoAccountId,
   });
+  if (newlyAddedAssigneeIds.length > 0 && notifyProjectId) {
+    const actorProfile = (await hydrateIamProfilesMap([params.sittoAccountId])).get(
+      params.sittoAccountId
+    );
+    void createWorkspaceNotifications({
+      recipientAccountIds: newlyAddedAssigneeIds,
+      actorAccountId: params.sittoAccountId,
+      actorName: actorProfile?.fullName ?? '',
+      actorHandle: actorProfile?.handle ?? '',
+      eventType: 'TASK_ASSIGNED',
+      title: `Te asignaron la tarea ${updatedTask.code}`,
+      body: updatedTask.title,
+      projectId: notifyProjectId,
+      taskId: updatedTask.taskId,
+      orgId: notifyOrgId,
+    }).catch(() => {});
+  }
+  return updatedTask;
 }
 
 export async function deleteProjectTask(params: {
@@ -4129,6 +4193,38 @@ export async function addTaskComment(params: {
   const profiles = await hydrateIamProfilesMap([params.sittoAccountId]);
   const p = profiles.get(params.sittoAccountId);
   const row = res.rows[0];
+
+  void (async () => {
+    const [subsRes, assRes] = await Promise.all([
+      wsPool
+        .query<{ sitto_account_id: string }>(
+          `SELECT sitto_account_id FROM ws_task_subscribers WHERE task_id = $1`,
+          [task.task_id]
+        )
+        .catch(() => ({ rows: [] as Array<{ sitto_account_id: string }> })),
+      wsPool.query<{ sitto_account_id: string }>(
+        `SELECT sitto_account_id FROM ws_task_assignees WHERE task_id = $1`,
+        [task.task_id]
+      ),
+    ]);
+    await createWorkspaceNotifications({
+      recipientAccountIds: [
+        ...subsRes.rows.map((r) => r.sitto_account_id),
+        ...assRes.rows.map((r) => r.sitto_account_id),
+        task.created_by,
+      ],
+      actorAccountId: params.sittoAccountId,
+      actorName: p?.fullName ?? '',
+      actorHandle: p?.handle ?? '',
+      eventType: 'TASK_COMMENT',
+      title: `Nuevo comentario en ${task.code}: ${task.title}`,
+      body: `${p?.fullName || `@${p?.handle || 'integrante'}`}: ${cleanBody.slice(0, 180)}`,
+      projectId: project.project_id,
+      taskId: task.task_id,
+      orgId: project.org_id,
+    });
+  })().catch(() => {});
+
   return {
     commentId: row.comment_id,
     taskId: row.task_id,
@@ -4986,5 +5082,67 @@ export async function getMyWorkSnapshot(params: {
       dueTodayCount: dueTodayRes.rows.length,
       subscribedCount: subscribedRes.rows.length,
     },
+  };
+}
+
+/**
+ * Elimina definitivamente un proyecto. Requiere rol Líder/Admin del proyecto
+ * y que se escriba exactamente el nombre del proyecto como confirmación.
+ * Las tablas dependientes (tareas, tableros, miembros, invitaciones, etiquetas,
+ * vistas, flujos, etc.) se purgan por `ON DELETE CASCADE`; las reservas quedan
+ * desvinculadas (`ON DELETE SET NULL`).
+ */
+export async function deleteProject(params: {
+  projectId: string;
+  sittoAccountId: string;
+  confirmName: string;
+}): Promise<{
+  deleted: true;
+  projectId: string;
+  projectName: string;
+  orgId: string | null;
+}> {
+  const { project } = await assertProjectLead(
+    params.projectId,
+    params.sittoAccountId
+  );
+
+  const typed = String(params.confirmName ?? '').trim().toLowerCase();
+  if (!typed || typed !== String(project.name ?? '').trim().toLowerCase()) {
+    throw new WorkspacesPgError(
+      422,
+      'WS_CONFIRM_NAME_MISMATCH',
+      'El nombre escrito no coincide con el del proyecto.'
+    );
+  }
+
+  const wsPool = getWorkspacesPgPool();
+  const client = await wsPool.connect();
+  try {
+    await client.query('BEGIN');
+    const del = await client.query(
+      `DELETE FROM ws_projects WHERE project_id = $1`,
+      [params.projectId]
+    );
+    if ((del.rowCount ?? 0) !== 1) {
+      throw new WorkspacesPgError(
+        404,
+        'PROJECT_NOT_FOUND',
+        'El proyecto ya no existe.'
+      );
+    }
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+
+  return {
+    deleted: true,
+    projectId: params.projectId,
+    projectName: project.name,
+    orgId: project.org_id ?? null,
   };
 }

@@ -17,6 +17,7 @@ import {
   Coffee,
   FileCheck,
   FileText,
+  Flag,
   Globe,
   Headphones,
   MapPin,
@@ -25,6 +26,7 @@ import {
   Printer,
   Receipt,
   Scale,
+  Share2,
   ShieldAlert,
   ShieldCheck,
   Snowflake,
@@ -45,6 +47,7 @@ import {
   ConnectContactCard,
   ConnectMobileContactBar,
 } from '@/components/connect/ConnectContactCard';
+import { ConnectReportListingModal } from '@/components/connect/ConnectReportListingModal';
 import { ConnectSpaceGallery } from '@/components/connect/ConnectSpaceGallery';
 import {
   buildExternalMapsUrl,
@@ -59,6 +62,7 @@ import {
   type StudioNavGroup,
 } from '@/components/studio/StudioAppShell';
 import {
+  buildConnectListingShareUrl,
   CONNECT_COVERAGE_LABELS,
   formatConnectPrice,
   type ConnectContactChannel,
@@ -164,6 +168,39 @@ export function ConnectListingDetailClient({ slug }: ConnectListingDetailClientP
     null
   );
   const [contactError, setContactError] = useState<string | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
+
+  const handleShare = async () => {
+    if (!listing || typeof window === 'undefined') return;
+    const url = buildConnectListingShareUrl(window.location.origin, listing.slug);
+    const nav = window.navigator;
+    if (typeof nav.share === 'function') {
+      try {
+        await nav.share({
+          title: listing.title,
+          text: `${listing.title} en Sitto Connect`,
+          url,
+        });
+        return;
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError') return;
+      }
+    }
+    try {
+      await nav.clipboard.writeText(url);
+      emitSittoToast({
+        nivel: 'success',
+        titulo: 'Enlace copiado',
+        mensaje: 'Listo para compartir esta ficha.',
+      });
+    } catch {
+      emitSittoToast({
+        nivel: 'info',
+        titulo: 'Copiá el enlace',
+        mensaje: url,
+      });
+    }
+  };
 
   useEffect(() => {
     void asegurarRehidratacionSitto().then(() => sincronizarSesionServidorSiAplica(false));
@@ -456,6 +493,38 @@ export function ConnectListingDetailClient({ slug }: ConnectListingDetailClientP
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Volver al catálogo de Sitto Connect</span>
           </Link>
+          {listing && (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void handleShare()}
+                className="sitto-motion-btn inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[var(--studio-border)] px-2.5 text-xs font-semibold text-[var(--studio-ink)] hover:border-[#6E8B14] cursor-pointer"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span>
+                  {listing.listingKind === 'SPACE' ? 'Compartir espacio' : 'Compartir servicio'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setReportOpen(true)}
+                className="sitto-motion-btn inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer"
+              >
+                <Flag className="w-3.5 h-3.5" />
+                <span>
+                  {listing.listingKind === 'SPACE' ? 'Reportar espacio' : 'Reportar servicio'}
+                </span>
+              </button>
+            </div>
+          )}
+          {listing && (
+            <ConnectReportListingModal
+              open={reportOpen}
+              slug={listing.slug}
+              kindLabel={listing.listingKind === 'SPACE' ? 'espacio' : 'servicio'}
+              onClose={() => setReportOpen(false)}
+            />
+          )}
         </div>
 
         {loading && (
@@ -878,21 +947,19 @@ export function ConnectListingDetailClient({ slug }: ConnectListingDetailClientP
                 {/* ===================================================== */}
                 <section
                   id="resenas"
-                  className="scroll-mt-20 border-t border-[var(--studio-border)] pt-7 mt-7 space-y-4"
+                  className="scroll-mt-20 border-t border-[var(--studio-border)] pt-7 mt-7"
                 >
-                  <div className="rounded-2xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
-                    <div className="space-y-1">
-                      <h2 className="sitto-h2 text-[var(--studio-ink)]">
-                        Reseñas verificadas
-                      </h2>
-                      <p className="text-xs text-[var(--studio-muted)]">
-                        Solo clientes con atención confirmada en Mi Actividad pueden calificar.
-                      </p>
-                    </div>
+                  <div className="overflow-hidden rounded-2xl border border-[var(--studio-border)] bg-[var(--studio-surface)]">
+                    <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--studio-border)] px-4 py-4 sm:px-5">
+                      <div className="space-y-1 min-w-0">
+                        <h2 className="sitto-h2 text-[var(--studio-ink)]">Reseñas</h2>
+                        <p className="text-xs text-[var(--studio-muted)]">
+                          Solo clientes con atención confirmada en Mi Actividad pueden calificar.
+                        </p>
+                      </div>
 
-                    <div className="flex items-center gap-3 shrink-0">
                       {listing.verifiedReviewsCount > 0 ? (
-                        <div className="text-right space-y-1">
+                        <div className="text-right space-y-1 shrink-0">
                           <div className="inline-flex items-center justify-end gap-2">
                             <div className="flex items-center gap-0.5" aria-hidden="true">
                               {[1, 2, 3, 4, 5].map((n) => (
@@ -912,82 +979,69 @@ export function ConnectListingDetailClient({ slug }: ConnectListingDetailClientP
                           </div>
                           <p className="text-[11px] text-[var(--studio-muted)] tabular-nums">
                             {listing.verifiedReviewsCount}{' '}
-                            {listing.verifiedReviewsCount === 1
-                              ? 'valoración'
-                              : 'valoraciones'}
+                            {listing.verifiedReviewsCount === 1 ? 'valoración' : 'valoraciones'}
                           </p>
                         </div>
                       ) : (
-                        <span className="text-xs font-medium text-[var(--studio-muted)] tabular-nums">
-                          0 valoraciones
+                        <span className="text-xs font-medium text-[var(--studio-muted)]">
+                          Sin valoraciones aún
                         </span>
                       )}
                     </div>
-                  </div>
 
-                  {reviews.length === 0 ? (
-                    <div className="flex items-start gap-2.5 text-xs sm:text-sm text-[var(--studio-muted)] px-1">
-                      <MessageSquare className="w-4 h-4 shrink-0 mt-0.5" />
-                      <p>
-                        Aún no hay reseñas verificadas para esta oferta. Al concretar una atención, confirmala en Mi Actividad para dejar la primera valoración.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="space-y-3">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    {reviews.length === 0 ? (
+                      <div className="flex items-start gap-2.5 px-4 py-5 sm:px-5 text-xs sm:text-sm text-[var(--studio-muted)]">
+                        <MessageSquare className="w-4 h-4 shrink-0 mt-0.5" />
+                        <p>
+                          Aún no hay reseñas verificadas para esta oferta. Al concretar una atención, confirmala en Mi Actividad para dejar la primera valoración.
+                        </p>
+                      </div>
+                    ) : (
+                      <ul className="divide-y divide-[var(--studio-border)]">
                         {reviews.map((rev) => (
-                          <article
-                            key={rev.reviewId}
-                            className="rounded-2xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 flex flex-col justify-between gap-3"
-                          >
-                            <div className="space-y-3">
-                              <div className="flex items-start justify-between gap-3">
-                                <div className="flex items-center gap-2.5 min-w-0">
-                                  <span className="w-8 h-8 rounded-full border border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[11px] font-bold text-[var(--studio-ink)] flex items-center justify-center shrink-0">
-                                    {getReviewerInitials(rev.authorName || rev.authorHandle)}
-                                  </span>
-                                  <div className="min-w-0">
-                                    <p className="text-xs font-semibold text-[var(--studio-ink)] truncate">
-                                      {rev.authorName}
-                                    </p>
-                                    <p className="text-[11px] text-[var(--studio-muted)] truncate tabular-nums">
-                                      @{rev.authorHandle}
-                                      {rev.createdAt
-                                        ? ` · ${new Date(rev.createdAt).toLocaleDateString('es-PY', {
-                                            day: 'numeric',
-                                            month: 'short',
-                                            year: 'numeric',
-                                          })}`
-                                        : ''}
-                                    </p>
-                                  </div>
-                                </div>
-
-                                <div className="inline-flex items-center gap-1 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-canvas)] px-2 py-1 shrink-0">
-                                  <Star className="w-3 h-3 fill-[#6E8B14] text-[#6E8B14] dark:fill-[#B4D927] dark:text-[#B4D927]" />
-                                  <span className="text-[11.5px] font-bold text-[var(--studio-ink)] tabular-nums">
-                                    {rev.rating.toFixed(1)}
-                                  </span>
+                          <li key={rev.reviewId} className="px-4 py-4 sm:px-5 space-y-2">
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <span className="w-8 h-8 rounded-full bg-[var(--studio-elevated)] text-[11px] font-bold text-[var(--studio-ink)] flex items-center justify-center shrink-0">
+                                  {getReviewerInitials(rev.authorName || rev.authorHandle)}
+                                </span>
+                                <div className="min-w-0">
+                                  <p className="text-xs font-semibold text-[var(--studio-ink)] truncate">
+                                    {rev.authorName}
+                                  </p>
+                                  <p className="text-[11px] text-[var(--studio-muted)] truncate tabular-nums">
+                                    @{rev.authorHandle}
+                                    {rev.createdAt
+                                      ? ` · ${new Date(rev.createdAt).toLocaleDateString('es-PY', {
+                                          day: 'numeric',
+                                          month: 'short',
+                                          year: 'numeric',
+                                        })}`
+                                      : ''}
+                                  </p>
                                 </div>
                               </div>
-
-                              {rev.comment && (
-                                <p className="text-[13px] text-[var(--studio-body)] leading-relaxed">
-                                  {rev.comment}
-                                </p>
-                              )}
-                            </div>
-
-                            <div className="pt-2.5 border-t border-[var(--studio-border)] flex items-center justify-between gap-2 text-[11px]">
-                              <span className="inline-flex items-center gap-1 font-medium text-[#495F08] dark:text-[#B4D927]">
-                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                                <span>Atención confirmada</span>
+                              <span className="inline-flex items-center gap-1 shrink-0 text-[12px] font-bold text-[var(--studio-ink)] tabular-nums">
+                                <Star className="w-3.5 h-3.5 fill-[#6E8B14] text-[#6E8B14] dark:fill-[#B4D927] dark:text-[#B4D927]" />
+                                {rev.rating.toFixed(1)}
                               </span>
                             </div>
-                          </article>
+                            {rev.comment && (
+                              <p className="text-[13px] text-[var(--studio-body)] leading-relaxed">
+                                {rev.comment}
+                              </p>
+                            )}
+                            <p className="inline-flex items-center gap-1 text-[11px] font-medium text-[#495F08] dark:text-[#B4D927]">
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                              <span>Atención confirmada</span>
+                            </p>
+                          </li>
                         ))}
-                      </div>
-                      {reviews.length < listing.verifiedReviewsCount && (
+                      </ul>
+                    )}
+
+                    {reviews.length > 0 && reviews.length < listing.verifiedReviewsCount && (
+                      <div className="border-t border-[var(--studio-border)] bg-[var(--studio-canvas)] px-4 py-3 sm:px-5">
                         <button
                           type="button"
                           disabled={reviewsLoadingMore}
@@ -1000,9 +1054,9 @@ export function ConnectListingDetailClient({ slug }: ConnectListingDetailClientP
                                 listing.verifiedReviewsCount - reviews.length
                               } restantes)`}
                         </button>
-                      )}
-                    </div>
-                  )}
+                      </div>
+                    )}
+                  </div>
                 </section>
 
                 {/* ===================================================== */}

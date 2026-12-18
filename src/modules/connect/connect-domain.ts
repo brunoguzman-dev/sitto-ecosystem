@@ -219,6 +219,8 @@ export function buildAllyOnboardingWhatsAppUrl(params: {
   contactPhone?: string;
   contactEmail?: string;
   notes?: string;
+  /** Líneas estructuradas adicionales del wizard de postulación (opcional). */
+  detailLines?: string[];
 }): string {
   const digits =
     normalizeParaguayWhatsAppDigits(params.sittoWhatsapp || '595981555100') ||
@@ -241,6 +243,7 @@ export function buildAllyOnboardingWhatsAppUrl(params: {
     params.notes?.trim()
       ? `• Descripción y tarifas: ${params.notes.trim()}`
       : null,
+    ...(params.detailLines ?? []).map((l) => `• ${l}`),
   ].filter(Boolean);
 
   return `https://wa.me/${digits}?text=${encodeURIComponent(lines.join('\n'))}`;
@@ -254,6 +257,7 @@ export function buildAllyOnboardingMailtoUrl(params: {
   sittoHandle: string;
   contactEmail?: string;
   notes?: string;
+  detailLines?: string[];
 }): string {
   const cleanHandle = params.sittoHandle.trim().replace(/^@+/, '');
   const kindLabel =
@@ -272,6 +276,7 @@ export function buildAllyOnboardingMailtoUrl(params: {
       ? `- Correo comercial de contacto: ${params.contactEmail.trim()}`
       : null,
     params.notes?.trim() ? `- Detalles adicionales: ${params.notes.trim()}` : null,
+    ...(params.detailLines ?? []).map((l) => `- ${l}`),
     '',
     'Entendemos que la carga y modificación del catálogo es administrada exclusivamente por Sitto tras verificación.',
   ]
@@ -281,6 +286,100 @@ export function buildAllyOnboardingMailtoUrl(params: {
   return `mailto:${SITTO_CONNECT_ONBOARDING_EMAIL}?subject=${encodeURIComponent(
     subject
   )}&body=${encodeURIComponent(body)}`;
+}
+
+export const CONNECT_REPORT_REASONS: Array<{ code: string; label: string }> = [
+  { code: 'INFO_INCORRECTA', label: 'Información incorrecta o engañosa' },
+  { code: 'PRECIO_DESACTUALIZADO', label: 'Precio o disponibilidad desactualizados' },
+  { code: 'NO_RESPONDE', label: 'El aliado no responde' },
+  { code: 'CONTENIDO_INAPROPIADO', label: 'Contenido inapropiado' },
+  { code: 'OTRO', label: 'Otro motivo' },
+];
+
+export const CONNECT_REPORT_DETAILS_MAX = 600;
+
+export function isValidConnectReportReason(code: string): boolean {
+  const upper = String(code ?? '').trim().toUpperCase();
+  return CONNECT_REPORT_REASONS.some((r) => r.code === upper);
+}
+
+export function buildConnectListingShareUrl(origin: string, slug: string): string {
+  const base = String(origin ?? '').replace(/\/+$/, '');
+  return `${base}/connect/${encodeURIComponent(slug)}`;
+}
+
+export interface ConnectAllyApplicationFields {
+  kind: ConnectListingKind;
+  legalName?: string;
+  ruc?: string;
+  zone?: string;
+  offerTitle?: string;
+  natureLabel?: string;
+  coverageMode?: ConnectCoverageMode;
+  address?: string;
+  currency?: ConnectCurrency;
+  priceAmount?: string;
+  priceUnit?: string;
+  ivaIncluded?: boolean;
+  coverage?: string;
+  responseTime?: string;
+  estimatedDuration?: string;
+  deliverables?: string;
+  exclusions?: string;
+  spaceMode?: string;
+  capacityMax?: string;
+  wifiMbps?: string;
+  schedule?: string;
+  minimumConsumption?: string;
+  amenities?: string[];
+  rules?: string;
+}
+
+/** Serializa los campos del wizard de postulación en líneas legibles para admin. */
+export function buildAllyApplicationDetailLines(
+  f: ConnectAllyApplicationFields
+): string[] {
+  const out: string[] = [];
+  const add = (label: string, value?: string | null) => {
+    const v = String(value ?? '').trim();
+    if (v) out.push(`${label}: ${v}`);
+  };
+  add('Razón social', f.legalName);
+  add('RUC', f.ruc);
+  add('Barrio / Zona', f.zone);
+  add('Título de la oferta', f.offerTitle);
+  add('Rubro', f.natureLabel);
+  if (f.coverageMode) add('Modalidad', CONNECT_COVERAGE_LABELS[f.coverageMode]);
+  add('Dirección', f.address);
+  const amount = String(f.priceAmount ?? '').trim();
+  if (amount) {
+    const unit = f.priceUnit ? ` ${f.priceUnit}` : '';
+    out.push(
+      `Tarifa: ${f.currency === 'USD' ? 'USD' : 'Gs.'} ${amount}${unit} (${
+        f.ivaIncluded ? 'IVA incluido' : '+ IVA'
+      })`
+    );
+  } else {
+    out.push('Tarifa: A consultar');
+  }
+  if (f.kind === 'SERVICE') {
+    add('Cobertura', f.coverage);
+    add('Tiempo de respuesta', f.responseTime);
+    add('Duración estimada', f.estimatedDuration);
+    add('Entregables', f.deliverables);
+    add('No incluye', f.exclusions);
+  } else {
+    add('Tipo de espacio', f.spaceMode);
+    add('Capacidad máxima', f.capacityMax);
+    add('Wi-Fi (Mbps)', f.wifiMbps);
+    add('Horario', f.schedule);
+    add('Consumo mínimo (Gs.)', f.minimumConsumption);
+    if (f.amenities && f.amenities.length > 0) {
+      add('Equipamiento', f.amenities.join(', '));
+    }
+    add('Reglas', f.rules);
+  }
+  return out;
 }
 
 export interface ConnectAllyPublicDto {

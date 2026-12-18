@@ -22,6 +22,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { AccountSegmentOnboardingModal } from '@/components/auth/AccountSegmentOnboardingModal';
 import { ConnectAllyOnboardingModal } from '@/components/connect/ConnectAllyOnboardingModal';
 import {
   StudioAppShell,
@@ -852,6 +853,7 @@ export function ConnectCatalogClient({
         open={onboardingOpen}
         onClose={() => setOnboardingOpen(false)}
       />
+      <AccountSegmentOnboardingModal />
     </StudioAppShell>
   );
 }

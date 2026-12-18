@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { AccountSegmentOnboardingModal } from '@/components/auth/AccountSegmentOnboardingModal';
 import { AuthOnboardingModal } from '@/components/auth/AuthOnboardingModal';
 import { isSittoErpEnabled } from '@/lib/sitto-public-flags';
 import {
@@ -136,6 +137,7 @@ export default function AccesoSittoPage() {
           }
         }}
       />
+      <AccountSegmentOnboardingModal />
     </div>
   );
 }

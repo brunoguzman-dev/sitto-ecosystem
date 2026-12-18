@@ -7,6 +7,7 @@ import {
   extractIamRequestMeta,
   iamPgErrorResponse,
 } from '@/iam/iam-postgres.service';
+import type { SittoAccountProfiling, SittoAccountSegment } from '@/iam/sitto-id-domain';
 import {
   updateMyPlatformConsents,
   updateSittoIdProfileAndPreferences,
@@ -38,6 +39,8 @@ export async function POST(req: NextRequest) {
       avatarUrl?: string | null;
       displayTitle?: string;
       marketingConsent?: boolean;
+      accountSegment?: SittoAccountSegment;
+      accountProfiling?: SittoAccountProfiling;
     };
 
     const { clientIp, userAgent } = extractIamRequestMeta(req);
@@ -59,6 +62,8 @@ export async function POST(req: NextRequest) {
       teamName: body.teamName,
       brandColor: body.brandColor,
       inviteToken: body.inviteToken,
+      accountSegment: body.accountSegment,
+      accountProfiling: body.accountProfiling,
       clientIp,
       userAgent,
     });

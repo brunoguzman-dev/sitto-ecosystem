@@ -40,6 +40,62 @@ export type SittoPlatformRole =
 
 export type SittoAccountTier = 'PERSONAL' | 'PROFESSIONAL' | 'ENTERPRISE';
 
+export type SittoAccountSegment = 'COMPANY' | 'INDIVIDUAL' | 'UNSPECIFIED';
+
+export interface SittoAccountProfiling {
+  companyName?: string;
+  industry?: string;
+  teamSize?: string;
+  city?: string;
+  roleInCompany?: string;
+  occupation?: string;
+  primaryGoal?: string;
+}
+
+export const SITTO_COMPANY_SECTORS = [
+  'Servicios profesionales',
+  'Comercio / Retail',
+  'Tecnología / Software',
+  'Gastronomía / Espacios',
+  'Industria / Construcción',
+  'Salud / Educación',
+  'Otro',
+] as const;
+
+export const SITTO_COMPANY_TEAM_SIZES = ['1-5', '6-15', '16-50', '51+'] as const;
+
+export const SITTO_CITIES_PY = [
+  'Asunción',
+  'Gran Asunción',
+  'Ciudad del Este',
+  'Encarnación',
+  'Otra',
+] as const;
+
+export function normalizeAccountSegment(raw: unknown): SittoAccountSegment {
+  const upper = String(raw ?? '').trim().toUpperCase();
+  if (upper === 'COMPANY' || upper === 'INDIVIDUAL') return upper;
+  return 'UNSPECIFIED';
+}
+
+export function sanitizeAccountProfiling(raw: unknown): SittoAccountProfiling {
+  if (!raw || typeof raw !== 'object') return {};
+  const obj = raw as Record<string, unknown>;
+  const clean = (k: string, max = 100): string | undefined => {
+    const v = typeof obj[k] === 'string' ? obj[k].trim().slice(0, max) : '';
+    return v || undefined;
+  };
+  return {
+    companyName: clean('companyName', 120),
+    industry: clean('industry', 80),
+    teamSize: clean('teamSize', 24),
+    city: clean('city', 60),
+    roleInCompany: clean('roleInCompany', 80),
+    occupation: clean('occupation', 80),
+    primaryGoal: clean('primaryGoal', 100),
+  };
+}
+
 export type SittoSubscriptionPlanCode = 'FREE' | 'CORE' | 'PRO' | 'ENTERPRISE';
 
 export type SittoSubscriptionStatus =

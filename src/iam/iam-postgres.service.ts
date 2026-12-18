@@ -30,8 +30,16 @@ import {
   normalizeAccountStatus,
 } from '@/iam/sitto-id-domain';
 import type { IamPasswordDigest } from '@/iam/types';
+import {
+  normalizeAccountSegment,
+  sanitizeAccountProfiling,
+  type SittoAccountProfiling,
+  type SittoAccountSegment,
+} from '@/iam/sitto-id-domain';
 import { buildPgPoolConfig } from '@/lib/pg-ssl';
 import { optimizeAvatarDataUrlServer } from '@/lib/server-media-optimizer';
+import { getWorkspacesPgPool } from '@/modules/workspaces/workspaces-pg';
+import { createWorkspaceNotifications } from '@/modules/workspaces/workspaces-notifications-pg.service';
 
 export type CompanyRoleDto = 'ADMIN_CORP' | 'LIDER_EQUIPO' | 'COLABORADOR' | 'GUEST';
 export type ZonaDto = 'OFICINA_PROPIA' | 'COWORKING' | 'HOME';
@@ -50,6 +58,8 @@ export interface IamAccountDto {
   horarioHabitual: string;
   mfaEnabled?: boolean;
   lastLoginAt?: string | null;
+  accountSegment?: SittoAccountSegment;
+  accountProfiling?: SittoAccountProfiling;
 }
 
 export interface IamCompanySummaryDto {
@@ -547,6 +557,8 @@ export async function ensureIamOrgSchema(): Promise<void> {
         ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS cover_style VARCHAR(30) NOT NULL DEFAULT 'OBSIDIAN_GRID';
         ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS ui_preferences_json JSONB NOT NULL DEFAULT '{"theme":"DARK","density":"COMFORTABLE","textScale":"NORMAL"}'::jsonb;
         ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS notification_preferences_json JSONB NOT NULL DEFAULT '{"securityEmails":true,"productUpdates":false,"orgInvites":true,"taskDigest":true}'::jsonb;
+        ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS account_segment VARCHAR(20) NOT NULL DEFAULT 'UNSPECIFIED';
+        ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS profiling_json JSONB NOT NULL DEFAULT '{}'::jsonb;
 
         CREATE TABLE IF NOT EXISTS iam_account_billing (
           sitto_account_id UUID PRIMARY KEY REFERENCES iam_accounts(sitto_account_id) ON DELETE CASCADE,
@@ -982,6 +994,8 @@ export async function loadAccountProfile(sittoAccountId: string, fallbackRol?: s
   equipoNombre: string;
   zonaPreferida: ZonaDto;
   horarioHabitual: string;
+  accountSegment: SittoAccountSegment;
+  accountProfiling: SittoAccountProfiling;
 }> {
   const iamPool = getIamPgPool();
   const profRes = await iamPool.query<{
@@ -992,9 +1006,12 @@ export async function loadAccountProfile(sittoAccountId: string, fallbackRol?: s
     equipo_nombre: string | null;
     zona_preferida: string | null;
     horario_habitual: string | null;
+    account_segment: string | null;
+    profiling_json: unknown;
   }>(
     `SELECT COALESCE(p.avatar_url, a.avatar_url) AS avatar_url,
-            p.rol_operativo, p.especialidad, p.area, p.equipo_nombre, p.zona_preferida, p.horario_habitual
+            p.rol_operativo, p.especialidad, p.area, p.equipo_nombre, p.zona_preferida, p.horario_habitual,
+            p.account_segment, p.profiling_json
      FROM iam_accounts a
      LEFT JOIN iam_account_profiles p ON p.sitto_account_id = a.sitto_account_id
      WHERE a.sitto_account_id = $1
@@ -1011,6 +1028,8 @@ export async function loadAccountProfile(sittoAccountId: string, fallbackRol?: s
     equipoNombre: row?.equipo_nombre ?? 'Equipo Principal',
     zonaPreferida: normalizeZona(row?.zona_preferida),
     horarioHabitual: row?.horario_habitual ?? '08:00 a 17:00',
+    accountSegment: normalizeAccountSegment(row?.account_segment),
+    accountProfiling: sanitizeAccountProfiling(row?.profiling_json),
   };
 }
 
@@ -1677,6 +1696,8 @@ export async function dbRegisterAccount(params: {
   teamName?: string;
   brandColor?: string | null;
   inviteToken?: string;
+  accountSegment?: SittoAccountSegment;
+  accountProfiling?: SittoAccountProfiling;
   clientIp: string | null;
   userAgent: string;
 }): Promise<{
@@ -1781,12 +1802,25 @@ export async function dbRegisterAccount(params: {
       [sittoAccountId, handleCheck.normalized, fullName, email, digestJson]
     );
 
+    const accountSegment = normalizeAccountSegment(params.accountSegment);
+    const accountProfiling = sanitizeAccountProfiling(params.accountProfiling);
     await iamClient.query(
       `INSERT INTO iam_account_profiles (
          sitto_account_id, rol_operativo, especialidad, area,
-         equipo_nombre, zona_preferida, horario_habitual, updated_at
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())`,
-      [sittoAccountId, requestedRole, especialidad, area, teamName, zona, horario]
+         equipo_nombre, zona_preferida, horario_habitual,
+         account_segment, profiling_json, updated_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, NOW())`,
+      [
+        sittoAccountId,
+        requestedRole,
+        especialidad,
+        area,
+        teamName,
+        zona,
+        horario,
+        accountSegment,
+        JSON.stringify(accountProfiling),
+      ]
     );
 
     if (mode === 'INVITACION' && params.inviteToken) {
@@ -2730,6 +2764,26 @@ export async function addOrganizationMemberByIdentifier(params: {
     companyRole: targetRole,
     isActive: true,
   });
+
+  void iamPool
+    .query<{ full_name: string; handle: string }>(
+      `SELECT full_name, handle FROM iam_accounts WHERE sitto_account_id = $1 LIMIT 1`,
+      [params.actorAccountId]
+    )
+    .then((actorRes) => {
+      const actor = actorRes.rows[0];
+      return createWorkspaceNotifications({
+        recipientAccountIds: [targetId],
+        actorAccountId: params.actorAccountId,
+        actorName: actor?.full_name ?? '',
+        actorHandle: actor?.handle ?? '',
+        eventType: 'WORKSPACE_ADDED',
+        title: `Te agregaron al workspace ${org.legalName}`,
+        body: `Rol asignado: ${targetRole} · Equipo: ${teamName}`,
+        orgId: org.orgId,
+      });
+    })
+    .catch(() => {});
 
   return {
     sittoAccountId: targetId,
@@ -4188,4 +4242,141 @@ export function iamPgErrorResponse(err: unknown): NextResponse {
       },
     }
   );
+}
+
+/**
+ * Elimina definitivamente un Workspace (organización). Solo `ADMIN_CORP` y con
+ * confirmación escribiendo el nombre exacto. Purga primero los datos de
+ * Workspaces (proyectos, equipos, iniciativas, tableros, suscripciones/asientos)
+ * y luego la organización con sus membresías e invitaciones (CASCADE).
+ */
+export async function deleteDbOrganization(params: {
+  actorAccountId: string;
+  orgId: string;
+  confirmName: string;
+  clientIp: string | null;
+  userAgent?: string;
+}): Promise<{ deleted: true; orgId: string; legalName: string; companyCode: string }> {
+  await ensureIamOrgSchema();
+  if (!VALID_UUID_RE.test(params.orgId ?? '')) {
+    throw new IamPgServiceError(400, 'IAM_INVALID_ORG_ID', 'ID de organización inválido.');
+  }
+
+  const iamPool = getIamPgPool();
+  const memRes = await iamPool.query<{
+    company_role: string;
+    org_slug: string;
+    legal_name: string;
+    erp_company_id: number | null;
+  }>(
+    `SELECT m.company_role, o.org_slug, o.legal_name, o.erp_company_id
+       FROM iam_organization_members m
+       JOIN iam_organizations o ON o.org_id = m.org_id
+      WHERE m.org_id = $1 AND m.sitto_account_id = $2 AND m.status = 'ACTIVE'
+      LIMIT 1`,
+    [params.orgId, params.actorAccountId]
+  );
+  if (memRes.rows.length === 0) {
+    throw new IamPgServiceError(404, 'IAM_ORG_NOT_FOUND', 'Workspace no encontrado.');
+  }
+  const current = memRes.rows[0];
+  if (normalizeCompanyRole(current.company_role) !== 'ADMIN_CORP') {
+    throw new IamPgServiceError(
+      403,
+      'IAM_FORBIDDEN_ORG_DELETE',
+      'Solo un administrador del Workspace puede eliminarlo.'
+    );
+  }
+  const typed = String(params.confirmName ?? '').trim().toLowerCase();
+  if (!typed || typed !== current.legal_name.trim().toLowerCase()) {
+    throw new IamPgServiceError(
+      422,
+      'IAM_CONFIRM_NAME_MISMATCH',
+      'El nombre escrito no coincide con el del Workspace.'
+    );
+  }
+  if (current.erp_company_id != null) {
+    throw new IamPgServiceError(
+      409,
+      'IAM_ORG_HAS_ERP',
+      'Este Workspace está vinculado a una empresa de Sitto ERP y no puede eliminarse desde aquí.'
+    );
+  }
+
+  // 1) Purga de datos de Workspaces (misma DB o DB separada).
+  const wsPool = getWorkspacesPgPool();
+  const wsClient = await wsPool.connect();
+  try {
+    await wsClient.query('BEGIN');
+    // Orden: proyectos (cascada a tareas/tableros/miembros), equipos, iniciativas, tableros, suscripciones.
+    const orgTables = [
+      'ws_projects',
+      'ws_teams',
+      'ws_initiatives',
+      'ws_dashboards',
+      'ws_seat_plans',
+      'ws_subscription_events',
+      'ws_org_subscriptions',
+    ];
+    for (const table of orgTables) {
+      const exists = await wsClient.query<{ ok: string | null }>(
+        `SELECT to_regclass($1) AS ok`,
+        [`public.${table}`]
+      );
+      if (!exists.rows[0]?.ok) continue;
+      await wsClient.query(`DELETE FROM ${table} WHERE org_id = $1`, [params.orgId]);
+    }
+    // Las reservas históricas se conservan desvinculadas del Workspace.
+    const resv = await wsClient.query<{ ok: string | null }>(
+      `SELECT to_regclass('public.ws_reservations') AS ok`
+    );
+    if (resv.rows[0]?.ok) {
+      await wsClient.query(
+        `UPDATE ws_reservations SET org_id = NULL WHERE org_id = $1`,
+        [params.orgId]
+      );
+    }
+    await wsClient.query('COMMIT');
+  } catch (err) {
+    await wsClient.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    wsClient.release();
+  }
+
+  // 2) Purga en IAM (membresías, invitaciones y auditoría de la org por CASCADE).
+  const iamClient = await iamPool.connect();
+  try {
+    await iamClient.query('BEGIN');
+    await iamClient.query(
+      `UPDATE iam_account_profiles SET active_org_id = NULL WHERE active_org_id = $1`,
+      [params.orgId]
+    );
+    await iamClient.query(`DELETE FROM iam_organizations WHERE org_id = $1`, [params.orgId]);
+    await iamClient.query('COMMIT');
+  } catch (err) {
+    await iamClient.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    iamClient.release();
+  }
+
+  await writeSecurityAuditLog({
+    sittoAccountId: params.actorAccountId,
+    eventType: 'ORG_DELETED',
+    clientIp: params.clientIp,
+    userAgent: params.userAgent ?? '',
+    metadata: {
+      orgId: params.orgId,
+      companyCode: current.org_slug,
+      legalName: current.legal_name,
+    },
+  });
+
+  return {
+    deleted: true,
+    orgId: params.orgId,
+    legalName: current.legal_name,
+    companyCode: current.org_slug,
+  };
 }

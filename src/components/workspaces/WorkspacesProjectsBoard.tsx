@@ -294,6 +294,7 @@ export function WorkspacesProjectsBoard({
               activeBoardId={c.activeBoard?.boardId ?? null}
               onSelectBoard={c.setActiveBoardId}
               onRefresh={c.refreshActiveProject}
+              onProjectDeleted={c.handleProjectDeleted}
             />
           )}
 

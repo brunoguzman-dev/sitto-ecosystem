@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sitto-ops-cache-v5';
+const CACHE_NAME = 'sitto-ops-cache-v6';
 const OFFLINE_URLS = [
   '/',
   '/manifest.json',
@@ -113,26 +113,69 @@ self.addEventListener('message', (event) => {
   }
 });
 
+// Recepción de Web Push en segundo plano (con la app cerrada o en otra pestaña)
+self.addEventListener('push', (event) => {
+  let payload = {
+    title: 'Sitto Workspace',
+    body: 'Tenés una nueva actualización en tu equipo.',
+    url: '/workspaces',
+    tag: 'sitto-ws',
+  };
+  try {
+    if (event.data) {
+      const parsed = event.data.json();
+      if (parsed && typeof parsed === 'object') {
+        payload = {
+          title: parsed.title || payload.title,
+          body: parsed.body || payload.body,
+          url: parsed.url || payload.url,
+          tag: parsed.tag || payload.tag,
+        };
+      }
+    }
+  } catch {
+    try {
+      const text = event.data ? event.data.text() : '';
+      if (text) payload.body = text;
+    } catch {
+      // ignore
+    }
+  }
+
+  event.waitUntil(
+    self.registration.showNotification(payload.title, {
+      body: payload.body,
+      icon: '/icons/icon-192x192.png',
+      badge: '/icons/icon-192x192.png',
+      tag: payload.tag,
+      data: { url: payload.url },
+    })
+  );
+});
+
 // Manejo de interacción al tocar la notificación en el panel del dispositivo
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
 
-  const urlDestino = event.notification.data?.url || '/';
+  const rawUrl = event.notification.data?.url || '/workspaces';
+  const targetUrl = new URL(rawUrl, self.location.origin).href;
 
   event.waitUntil(
     self.clients
       .matchAll({ type: 'window', includeUncontrolled: true })
       .then((clientList) => {
         for (const client of clientList) {
-          if ('focus' in client) {
-            if ('navigate' in client && client.url !== urlDestino) {
-              client.navigate(urlDestino);
+          if ('focus' in client && client.url.startsWith(self.location.origin)) {
+            if ('navigate' in client && client.url !== targetUrl) {
+              return client.navigate(targetUrl).then((navigated) =>
+                navigated ? navigated.focus() : client.focus()
+              );
             }
             return client.focus();
           }
         }
         if (self.clients.openWindow) {
-          return self.clients.openWindow(urlDestino);
+          return self.clients.openWindow(targetUrl);
         }
       })
   );

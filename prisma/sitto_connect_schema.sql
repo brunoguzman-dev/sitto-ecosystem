@@ -232,6 +232,23 @@ CREATE TABLE IF NOT EXISTS sc_admin_audit_log (
 CREATE INDEX IF NOT EXISTS idx_sc_admin_audit_created
     ON sc_admin_audit_log (created_at DESC);
 
+-- 8b. Reportes de ofertas (moderacion desde la ficha)
+CREATE TABLE IF NOT EXISTS sc_listing_reports (
+    report_id           UUID PRIMARY KEY,
+    listing_id          UUID NOT NULL REFERENCES sc_listings(listing_id) ON DELETE CASCADE,
+    reporter_account_id UUID,
+    reporter_handle     VARCHAR(60),
+    reason_code         VARCHAR(40) NOT NULL,
+    details             TEXT NOT NULL DEFAULT '',
+    status              VARCHAR(20) NOT NULL DEFAULT 'OPEN',
+    client_ip           VARCHAR(64),
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_sc_listing_reports_listing
+    ON sc_listing_reports (listing_id, created_at DESC);
+ALTER TABLE sc_listing_reports ENABLE ROW LEVEL SECURITY;
+
 -- 9. Row Level Security estricto para Supabase (protege contactos privados y datos de usuario)
 ALTER TABLE sc_allies ENABLE ROW LEVEL SECURITY;
 ALTER TABLE sc_listings ENABLE ROW LEVEL SECURITY;

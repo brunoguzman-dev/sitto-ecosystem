@@ -340,6 +340,39 @@ export async function ensureWorkspacesPlaneExtendedSchema(pool: Pool): Promise<v
     CREATE INDEX IF NOT EXISTS idx_ws_tasks_col_active_sort
       ON ws_tasks (column_id, sort_order, created_at, task_id)
       WHERE archived_at IS NULL;
+
+    CREATE TABLE IF NOT EXISTS ws_notifications (
+      notification_id       UUID PRIMARY KEY,
+      recipient_account_id  UUID NOT NULL,
+      actor_account_id      UUID,
+      actor_name            VARCHAR(120) NOT NULL DEFAULT '',
+      actor_handle          VARCHAR(60) NOT NULL DEFAULT '',
+      event_type            VARCHAR(32) NOT NULL
+                            CHECK (event_type IN ('TASK_ASSIGNED', 'TASK_COMMENT', 'PROJECT_ADDED', 'WORKSPACE_ADDED')),
+      title                 VARCHAR(160) NOT NULL,
+      body                  VARCHAR(320) NOT NULL DEFAULT '',
+      target_url            VARCHAR(280) NOT NULL DEFAULT '/workspaces',
+      project_id            UUID,
+      task_id               UUID,
+      org_id                UUID,
+      read_at               TIMESTAMPTZ,
+      created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_ws_notifications_recipient
+      ON ws_notifications (recipient_account_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS ws_push_subscriptions (
+      subscription_id       UUID PRIMARY KEY,
+      sitto_account_id      UUID NOT NULL,
+      endpoint              TEXT NOT NULL UNIQUE,
+      p256dh                TEXT NOT NULL,
+      auth_secret           TEXT NOT NULL,
+      user_agent            VARCHAR(200) NOT NULL DEFAULT '',
+      created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_ws_push_subscriptions_account
+      ON ws_push_subscriptions (sitto_account_id);
   `);
 }
 

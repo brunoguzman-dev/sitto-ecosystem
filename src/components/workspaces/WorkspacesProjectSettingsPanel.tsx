@@ -53,6 +53,7 @@ import type {
 } from '@/modules/workspaces/workspaces-teams-pg.service';
 import type { ProjectLabelDto } from '@/modules/workspaces/workspaces-views-pg.service';
 import type { ProjectInviteDto } from '@/modules/workspaces/workspaces-project-invites-pg.service';
+import { StrictDeleteConfirmModal } from './StrictDeleteConfirmModal';
 import {
   WorkspaceFeedbackBanner,
   useWorkspaceFeedback,
@@ -67,6 +68,7 @@ export interface WorkspacesProjectSettingsPanelProps {
   activeBoardId: string | null;
   onSelectBoard: (boardId: string) => void;
   onRefresh: () => Promise<void> | void;
+  onProjectDeleted?: (projectId: string) => Promise<void> | void;
 }
 
 type SettingsTab = 'GENERAL' | 'FLUJO_Y_TIPOS' | 'ETIQUETAS' | 'MIEMBROS';
@@ -113,6 +115,7 @@ export function WorkspacesProjectSettingsPanel({
   activeBoardId,
   onSelectBoard,
   onRefresh,
+  onProjectDeleted,
 }: WorkspacesProjectSettingsPanelProps) {
   const { mensaje, setMensaje } = useWorkspaceFeedback();
   const [tab, setTab] = useState<SettingsTab>('GENERAL');
@@ -141,6 +144,8 @@ export function WorkspacesProjectSettingsPanel({
   const [newMilestoneTitle, setNewMilestoneTitle] = useState('');
   const [newMilestoneDue, setNewMilestoneDue] = useState('');
   const [flowSubTab, setFlowSubTab] = useState<'ESTADOS' | 'TIPOS'>('ESTADOS');
+  const [deleteProjectOpen, setDeleteProjectOpen] = useState(false);
+  const [deleteProjectError, setDeleteProjectError] = useState<string | null>(null);
 
   // Tab Estados
   const [newColName, setNewColName] = useState('');
@@ -1040,8 +1045,75 @@ export function WorkspacesProjectSettingsPanel({
               </button>
             </div>
           )}
+
+          {canManageProject && (
+            <div className="rounded-[14px] border border-rose-500/30 bg-rose-500/5 p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-0.5 min-w-0">
+                <p className="text-[13px] font-bold text-rose-700 dark:text-rose-300">
+                  Zona de peligro
+                </p>
+                <p className="text-[12px] text-[var(--studio-body)]">
+                  Eliminá este proyecto junto con todas sus tareas, tableros, comentarios y vistas guardadas.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setDeleteProjectError(null);
+                  setDeleteProjectOpen(true);
+                }}
+                className="min-h-[40px] px-3.5 rounded-[10px] border border-rose-500/40 bg-[var(--studio-surface)] hover:bg-rose-600 hover:text-white hover:border-rose-600 text-[12px] font-semibold text-rose-600 dark:text-rose-400 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Eliminar proyecto</span>
+              </button>
+            </div>
+          )}
         </form>
       )}
+
+      <StrictDeleteConfirmModal
+        open={deleteProjectOpen}
+        entityLabel="proyecto"
+        entityName={project.name}
+        busy={busy}
+        error={deleteProjectError}
+        consequences={[
+          'Se eliminarán todas las tareas, subtareas, comentarios, adjuntos y relaciones.',
+          'Se eliminarán los tableros, columnas, etiquetas, flujos y vistas del proyecto.',
+          'Se revocarán las invitaciones pendientes y membresías asociadas.',
+        ]}
+        onCancel={() => {
+          if (!busy) setDeleteProjectOpen(false);
+        }}
+        onConfirm={async (confirmName) => {
+          setBusy(true);
+          setDeleteProjectError(null);
+          try {
+            await workspacesFetch(
+              `/api/v1/workspaces/projects/${project.projectId}`,
+              {
+                method: 'DELETE',
+                body: JSON.stringify({ confirmName }),
+              }
+            );
+            setDeleteProjectOpen(false);
+            emitSittoToast({
+              nivel: 'success',
+              titulo: 'Proyecto eliminado',
+              mensaje: `${project.name} fue eliminado definitivamente.`,
+            });
+            await onProjectDeleted?.(project.projectId);
+          } catch (err) {
+            setDeleteProjectError(
+              err instanceof Error ? err.message : 'No se pudo eliminar el proyecto.'
+            );
+          } finally {
+            setBusy(false);
+          }
+        }}
+      />
 
       {/* TAB FLUJO Y TIPOS (Estados Kanban + Tipos y Reglas) */}
       {tab === 'FLUJO_Y_TIPOS' && (

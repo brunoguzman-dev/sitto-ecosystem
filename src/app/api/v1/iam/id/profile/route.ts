@@ -7,6 +7,8 @@ import {
 } from '@/iam/iam-postgres.service';
 import { updateSittoIdProfileAndPreferences } from '@/iam/sitto-id-center-pg.service';
 import type {
+  SittoAccountProfiling,
+  SittoAccountSegment,
   SittoNotificationPreferences,
   SittoOrgVisibilitySettings,
   SittoUiPreferences,
@@ -38,6 +40,8 @@ export async function PATCH(req: NextRequest) {
       privacySettings?: Partial<SittoOrgVisibilitySettings>;
       uiPreferences?: Partial<SittoUiPreferences>;
       notificationPreferences?: Partial<SittoNotificationPreferences>;
+      accountSegment?: SittoAccountSegment;
+      accountProfiling?: SittoAccountProfiling;
     };
 
     const profile = await updateSittoIdProfileAndPreferences({
@@ -61,6 +65,8 @@ export async function PATCH(req: NextRequest) {
       privacySettings: body.privacySettings,
       uiPreferences: body.uiPreferences,
       notificationPreferences: body.notificationPreferences,
+      accountSegment: body.accountSegment,
+      accountProfiling: body.accountProfiling,
       clientIp,
       userAgent,
     });

@@ -1,0 +1,82 @@
+import { NextRequest, NextResponse } from 'next/server';
+import {
+  parseJsonBody,
+  resolveVerifiedWorkspaceActor,
+  withWorkspacesRoute,
+} from '@/modules/workspaces/workspaces-http';
+import {
+  countMyPushSubscriptions,
+  removePushSubscription,
+  upsertPushSubscription,
+} from '@/modules/workspaces/workspaces-notifications-pg.service';
+
+export const dynamic = 'force-dynamic';
+
+export async function GET(req: NextRequest) {
+  return withWorkspacesRoute(req, { routeName: 'workspaces.push.status' }, async () => {
+    const actor = await resolveVerifiedWorkspaceActor(req);
+    const subscribedCount = await countMyPushSubscriptions(actor.sittoAccountId);
+    return NextResponse.json(
+      {
+        ok: true,
+        vapidPublicKey: process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() || null,
+        subscribedCount,
+      },
+      { status: 200, headers: { 'Cache-Control': 'no-store' } }
+    );
+  });
+}
+
+export async function POST(req: NextRequest) {
+  return withWorkspacesRoute(req, { routeName: 'workspaces.push.subscribe' }, async () => {
+    const actor = await resolveVerifiedWorkspaceActor(req);
+    const body = await parseJsonBody<{
+      endpoint?: string;
+      keys?: { p256dh?: string; auth?: string };
+    }>(req);
+
+    const endpoint = String(body?.endpoint ?? '').trim();
+    const p256dh = String(body?.keys?.p256dh ?? '').trim();
+    const auth = String(body?.keys?.auth ?? '').trim();
+    if (!endpoint || !p256dh || !auth) {
+      return NextResponse.json(
+        { ok: false, error: 'Suscripción Push inválida.' },
+        { status: 422 }
+      );
+    }
+
+    const res = await upsertPushSubscription({
+      sittoAccountId: actor.sittoAccountId,
+      endpoint,
+      p256dh,
+      auth,
+      userAgent: req.headers.get('user-agent') ?? '',
+    });
+
+    return NextResponse.json(
+      { ok: true, subscriptionId: res.subscriptionId },
+      { status: 201, headers: { 'Cache-Control': 'no-store' } }
+    );
+  });
+}
+
+export async function DELETE(req: NextRequest) {
+  return withWorkspacesRoute(req, { routeName: 'workspaces.push.unsubscribe' }, async () => {
+    const actor = await resolveVerifiedWorkspaceActor(req);
+    const body = await parseJsonBody<{ endpoint?: string }>(req).catch(
+      () => ({ endpoint: '' })
+    );
+    const endpoint = String(body?.endpoint ?? '').trim();
+    if (!endpoint) {
+      return NextResponse.json({ ok: true, deleted: 0 }, { status: 200 });
+    }
+    const deleted = await removePushSubscription({
+      sittoAccountId: actor.sittoAccountId,
+      endpoint,
+    });
+    return NextResponse.json(
+      { ok: true, deleted },
+      { status: 200, headers: { 'Cache-Control': 'no-store' } }
+    );
+  });
+}

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect } from 'react';
+import { AccountSegmentOnboardingModal } from '@/components/auth/AccountSegmentOnboardingModal';
 import { ToastNotificacion } from '@/components/common/ToastNotificacion';
 import { DualWorkspaceConnectSummary } from '@/components/overview/DualWorkspaceConnectSummary';
 import { OverviewEcosystemBento } from '@/components/overview/OverviewEcosystemBento';
@@ -65,6 +66,7 @@ export function SittoOverviewClient({
         <OverviewSupportStrip handle={user.handle} />
       </main>
 
+      <AccountSegmentOnboardingModal />
       <ToastNotificacion />
     </div>
   );

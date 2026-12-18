@@ -118,6 +118,8 @@ export function useProjectBoardController(params: {
 
   const pendingMovesRef = useRef<Map<string, PendingKanbanMove>>(new Map());
   const moveDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastSyncAtRef = useRef<string | null>(null);
+  const syncInFlightRef = useRef<boolean>(false);
   const flushInFlightRef = useRef(false);
 
   useEffect(() => {
@@ -221,6 +223,7 @@ export function useProjectBoardController(params: {
         setTasks(tasksRes.data.tasks ?? []);
         setNextCursor(tasksRes.data.meta?.nextCursor ?? null);
         setSavedViews(viewsRes.data.views ?? []);
+        lastSyncAtRef.current = new Date().toISOString();
       } catch (err) {
         setMensaje({
           tipo: 'error',
@@ -251,6 +254,97 @@ export function useProjectBoardController(params: {
       await loadProjectBundle(selectedProjectId);
     }
   }, [loadProjects, loadProjectBundle, selectedProjectId]);
+
+  const syncProjectSilently = useCallback(async (projectId: string) => {
+    if (
+      !projectId ||
+      syncInFlightRef.current ||
+      pendingMovesRef.current.size > 0 ||
+      (typeof document !== 'undefined' && document.visibilityState === 'hidden')
+    ) {
+      return;
+    }
+    syncInFlightRef.current = true;
+    try {
+      const sinceQuery = lastSyncAtRef.current
+        ? `?since=${encodeURIComponent(lastSyncAtRef.current)}`
+        : '';
+      const res = await workspacesFetch<{
+        changed?: boolean;
+        serverTime?: string;
+        tasks?: TaskSummaryDto[];
+        nextCursor?: string | null;
+        boards?: KanbanBoardDto[];
+        members?: ProjectMemberDto[];
+      }>(`/api/v1/workspaces/projects/${projectId}/sync${sinceQuery}`);
+
+      if (res.data.serverTime) {
+        lastSyncAtRef.current = res.data.serverTime;
+      }
+      if (!res.data.changed) return;
+      // Si el usuario empezó a arrastrar mientras viajaba el request, no pisar su estado optimista.
+      if (pendingMovesRef.current.size > 0) return;
+
+      if (Array.isArray(res.data.tasks)) {
+        setTasks(res.data.tasks);
+      }
+      if (res.data.nextCursor !== undefined) {
+        setNextCursor(res.data.nextCursor);
+      }
+      if (Array.isArray(res.data.boards) && res.data.boards.length > 0) {
+        setBoards(res.data.boards);
+      }
+      if (Array.isArray(res.data.members)) {
+        setMembers(res.data.members);
+      }
+    } catch {
+      // Sincronización silenciosa en segundo plano: no mostrar pantallas ni toasts de error transitorio.
+    } finally {
+      syncInFlightRef.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (mode !== 'PG' || !selectedProjectId || activeView === 'AJUSTES') return;
+    if (typeof window === 'undefined') return;
+
+    const trigger = () => {
+      if (document.visibilityState === 'visible') {
+        void syncProjectSilently(selectedProjectId);
+      }
+    };
+    const intervalId = window.setInterval(trigger, 4000);
+    window.addEventListener('focus', trigger);
+    document.addEventListener('visibilitychange', trigger);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', trigger);
+      document.removeEventListener('visibilitychange', trigger);
+    };
+  }, [mode, selectedProjectId, activeView, syncProjectSilently]);
+
+  const handleProjectDeleted = useCallback(
+    async (deletedProjectId: string) => {
+      setActiveProject(null);
+      setTasks([]);
+      setBoards([]);
+      setMembers([]);
+      setProjectTeams([]);
+      setSavedViews([]);
+      setActiveView('KANBAN');
+      onViewChange?.('KANBAN');
+      let nextProjectId: string | null = null;
+      setProjects((prev) => {
+        const next = prev.filter((p) => p.projectId !== deletedProjectId);
+        nextProjectId = next[0]?.projectId ?? null;
+        onProjectsSyncedRef.current?.(next);
+        return next;
+      });
+      onSelectProjectIdRef.current(nextProjectId);
+      await loadProjects();
+    },
+    [loadProjects, onViewChange]
+  );
 
   const activeBoard = useMemo(
     () => boards.find((b) => b.boardId === activeBoardId) ?? boards[0] ?? null,
@@ -788,6 +882,7 @@ export function useProjectBoardController(params: {
     setDrawerTaskId,
     permissions,
     refreshActiveProject,
+    handleProjectDeleted,
     handleCreateProject,
     handleCreateTask,
     handleMoveTask,

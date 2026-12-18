@@ -1,5 +1,7 @@
 'use client';
 
+import { AccountSegmentOnboardingModal } from '@/components/auth/AccountSegmentOnboardingModal';
+import { WorkspaceNotificationsPopover } from '@/components/workspaces/WorkspaceNotificationsPopover';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
@@ -621,7 +623,7 @@ export default function SittoWorkspacesPage() {
             setModalAuthAbierto(true);
           }
         }
-        const tareaParam = sp.get('tareaId');
+        const tareaParam = sp.get('taskId') || sp.get('tareaId');
         if (tareaParam && useSittoOpsStore.getState().sesionAuthActiva) {
           void abrirTareaDesdePanel(tareaParam, projParam ?? undefined);
         }
@@ -1030,15 +1032,32 @@ export default function SittoWorkspacesPage() {
             </Link>
           </div>
         ) : (
-          <button
-            type="button"
-            onClick={() => setForceOpenGuideNonce((n) => n + 1)}
-            aria-label="Abrir guía interactiva de Sitto Workspaces"
-            className="min-h-[34px] px-2.5 py-1 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[11.5px] font-semibold text-[var(--studio-body)] hover:text-[var(--studio-ink)] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-          >
-            <HelpCircle className="w-3.5 h-3.5 text-[#6E8B14]" />
-            <span className="hidden sm:inline">Tutorial</span>
-          </button>
+          <div className="flex items-center gap-1.5">
+            <WorkspaceNotificationsPopover
+              onNavigateTarget={({ projectId, taskId, url }) => {
+                if (taskId) {
+                  void abrirTareaDesdePanel(taskId, projectId ?? undefined);
+                  return;
+                }
+                if (projectId) {
+                  openProjectAtView(projectId, 'KANBAN');
+                  return;
+                }
+                if (url && typeof window !== 'undefined') {
+                  window.location.assign(url);
+                }
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => setForceOpenGuideNonce((n) => n + 1)}
+              aria-label="Abrir guía interactiva de Sitto Workspaces"
+              className="min-h-[34px] px-2.5 py-1 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[11.5px] font-semibold text-[var(--studio-body)] hover:text-[var(--studio-ink)] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <HelpCircle className="w-3.5 h-3.5 text-[#6E8B14]" />
+              <span className="hidden sm:inline">Tutorial</span>
+            </button>
+          </div>
         )
       }
       sidebarFooterCard={
@@ -1323,6 +1342,7 @@ export default function SittoWorkspacesPage() {
           onCerrar={() => setModalAuthAbierto(false)}
         />
       )}
+      <AccountSegmentOnboardingModal />
     </StudioAppShell>
   );
 }
