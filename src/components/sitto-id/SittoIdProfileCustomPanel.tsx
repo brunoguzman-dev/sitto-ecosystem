@@ -15,7 +15,11 @@ import { SittoColorPicker } from '@/components/common/SittoColorPicker';
 import { SittoProfileGlassBanner } from '@/components/common/SittoProfileGlassBanner';
 import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import { validateIamHandle } from '@/iam/handle';
-import { type SittoIdOverviewDto } from '@/iam/sitto-id-domain';
+import {
+  evaluateHandleChangeCooldown,
+  SITTO_HANDLE_CHANGE_COOLDOWN_DAYS,
+  type SittoIdOverviewDto,
+} from '@/iam/sitto-id-domain';
 import { compressAvatarToDataUrl } from '@/lib/client-media-compress';
 import { calcularInicialesNombre } from '@/lib/ops-logic';
 import { sittoIdFetch } from '@/lib/sitto-id-client';
@@ -57,7 +61,10 @@ export function SittoIdProfileCustomPanel({
   );
 
   const [saving, setSaving] = useState(false);
+  const [confirmHandleOpen, setConfirmHandleOpen] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+
+  const handleCooldown = evaluateHandleChangeCooldown(overview.account.handleChangedAt);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [feedback, setFeedback] = useState<{ tipo: 'ok' | 'err'; texto: string } | null>(
     null
@@ -233,8 +240,7 @@ export function SittoIdProfileCustomPanel({
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const executeProfileSave = async (confirmHandleChange: boolean) => {
     setSaving(true);
     setFeedback(null);
     try {
@@ -254,6 +260,7 @@ export function SittoIdProfileCustomPanel({
         method: 'PATCH',
         body: JSON.stringify({
           handle: cleanHandle,
+          confirmHandleChange,
           fullName: cleanName,
           displayTitle: displayTitle.trim().slice(0, TEXT_LIMITS.DISPLAY_TITLE_MAX),
           avatarUrl: avatarUrl.trim() || null,
@@ -275,6 +282,7 @@ export function SittoIdProfileCustomPanel({
         avatarUrl: avatarUrl.trim() || null,
       });
 
+      setConfirmHandleOpen(false);
       await onReload();
       emitSittoToast({
         nivel: 'success',
@@ -289,6 +297,24 @@ export function SittoIdProfileCustomPanel({
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanHandle = handle.trim().toLowerCase().replace(/^@+/, '');
+    const isChangingHandle = cleanHandle !== overview.account.handle.toLowerCase();
+    if (isChangingHandle) {
+      if (!handleCooldown.canChange) {
+        setFeedback({
+          tipo: 'err',
+          texto: `Podés volver a cambiar tu @usuario en ${handleCooldown.daysRemaining} día(s) (1 cambio cada ${SITTO_HANDLE_CHANGE_COOLDOWN_DAYS} días).`,
+        });
+        return;
+      }
+      setConfirmHandleOpen(true);
+      return;
+    }
+    await executeProfileSave(false);
   };
 
   return (
@@ -412,6 +438,7 @@ export function SittoIdProfileCustomPanel({
                 id="id-prof-handle"
                 type="text"
                 required
+                disabled={!handleCooldown.canChange}
                 minLength={TEXT_LIMITS.HANDLE_MIN}
                 maxLength={TEXT_LIMITS.HANDLE_MAX}
                 value={handle}
@@ -419,9 +446,22 @@ export function SittoIdProfileCustomPanel({
                   setHandle(e.target.value.toLowerCase().replace(/[^a-z0-9._]/g, ''))
                 }
                 placeholder="tu.usuario"
-                className={`${FIELD_INPUT_CLS} pl-7 font-mono`}
+                className={`${FIELD_INPUT_CLS} pl-7 font-mono disabled:opacity-60 disabled:cursor-not-allowed`}
               />
             </div>
+            {!handleCooldown.canChange ? (
+              <p className="mt-1 text-[11px] text-[var(--studio-muted)] tabular-nums">
+                Podrás volver a cambiar tu @usuario en {handleCooldown.daysRemaining} día(s)
+                {handleCooldown.nextAllowedAt
+                  ? ` (${new Date(handleCooldown.nextAllowedAt).toLocaleDateString('es-PY')})`
+                  : ''}
+                .
+              </p>
+            ) : (
+              <p className="mt-1 text-[11px] text-[var(--studio-muted)]">
+                Límite Beta: podés cambiar tu @usuario una vez cada {SITTO_HANDLE_CHANGE_COOLDOWN_DAYS} días.
+              </p>
+            )}
             {handleStatus.state === 'CHECKING' && (
               <p className="mt-1 text-[11px] text-[var(--studio-muted)]">
                 Verificando disponibilidad...
@@ -662,6 +702,58 @@ export function SittoIdProfileCustomPanel({
           </div>
         )}
       </section>
+
+      {confirmHandleOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-handle-title"
+          className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/60 backdrop-blur-[2px]"
+          onClick={() => !saving && setConfirmHandleOpen(false)}
+        >
+          <div
+            className="sitto-modal-in w-full max-w-md rounded-2xl border border-[var(--studio-border)] bg-[var(--studio-surface)] shadow-xl p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 id="confirm-handle-title" className="sitto-h2 text-[var(--studio-ink)]">
+              Confirmar cambio de @usuario
+            </h2>
+            <p className="text-[13px] text-[var(--studio-body)] leading-relaxed">
+              Vas a cambiar tu identificador de{' '}
+              <span className="font-mono font-semibold text-[var(--studio-ink)]">
+                @{overview.account.handle}
+              </span>{' '}
+              a{' '}
+              <span className="font-mono font-semibold text-[#495F08] dark:text-[#B4D927]">
+                @{handle.trim().toLowerCase().replace(/^@+/, '')}
+              </span>
+              . Por seguridad en la etapa Beta, no podrás volver a cambiarlo durante{' '}
+              <span className="font-semibold tabular-nums">
+                {SITTO_HANDLE_CHANGE_COOLDOWN_DAYS} días
+              </span>
+              .
+            </p>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setConfirmHandleOpen(false)}
+                className="min-h-[40px] px-3.5 rounded-[10px] border border-[var(--studio-border)] text-[12.5px] font-semibold text-[var(--studio-body)] cursor-pointer disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void executeProfileSave(true)}
+                className="min-h-[40px] px-4 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12.5px] font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {saving ? 'Guardando...' : 'Confirmar cambio'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </form>
   );
 }

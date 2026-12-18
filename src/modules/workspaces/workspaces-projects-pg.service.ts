@@ -547,8 +547,8 @@ export async function hydrateIamProfilesMap(
 
   for (const row of res.rows) {
     const privacy = row.privacy_settings_json ?? {};
-    const showEmail = privacy.showEmailInProjects !== false;
-    const showSchedule = privacy.showScheduleInProjects !== false;
+    const showEmail = privacy.showEmailInProjects === true;
+    const showSchedule = privacy.showScheduleInProjects === true;
     const showBio = privacy.showBioInDirectory !== false;
     const rawSkills = Array.isArray(row.skills_json)
       ? row.skills_json.filter((s): s is string => typeof s === 'string').slice(0, 12)

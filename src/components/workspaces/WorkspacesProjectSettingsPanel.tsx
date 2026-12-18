@@ -9,6 +9,7 @@ import {
   Check,
   Columns3,
   Copy,
+  Flag,
   Link2,
   Plus,
   Settings2,
@@ -54,6 +55,7 @@ import type {
 import type { ProjectLabelDto } from '@/modules/workspaces/workspaces-views-pg.service';
 import type { ProjectInviteDto } from '@/modules/workspaces/workspaces-project-invites-pg.service';
 import { StrictDeleteConfirmModal } from './StrictDeleteConfirmModal';
+import { SittoBetaFeedbackModal } from '@/components/common/SittoBetaFeedbackModal';
 import {
   WorkspaceFeedbackBanner,
   useWorkspaceFeedback,
@@ -146,6 +148,7 @@ export function WorkspacesProjectSettingsPanel({
   const [flowSubTab, setFlowSubTab] = useState<'ESTADOS' | 'TIPOS'>('ESTADOS');
   const [deleteProjectOpen, setDeleteProjectOpen] = useState(false);
   const [deleteProjectError, setDeleteProjectError] = useState<string | null>(null);
+  const [reportTargetHandle, setReportTargetHandle] = useState<string | null>(null);
 
   // Tab Estados
   const [newColName, setNewColName] = useState('');
@@ -1073,6 +1076,13 @@ export function WorkspacesProjectSettingsPanel({
         </form>
       )}
 
+      <SittoBetaFeedbackModal
+        open={Boolean(reportTargetHandle)}
+        initialType="USER_REPORT"
+        initialTargetHandle={reportTargetHandle ?? ''}
+        onClose={() => setReportTargetHandle(null)}
+      />
+
       <StrictDeleteConfirmModal
         open={deleteProjectOpen}
         entityLabel="proyecto"
@@ -1610,6 +1620,16 @@ export function WorkspacesProjectSettingsPanel({
                           {roleMeta.label}
                         </span>
                       )}
+
+                      <button
+                        type="button"
+                        onClick={() => setReportTargetHandle(m.handle)}
+                        aria-label={`Reportar a @${m.handle}`}
+                        title="Reportar usuario"
+                        className="w-8 h-8 rounded-[8px] border border-[var(--studio-border)] text-[var(--studio-muted)] hover:text-[var(--studio-ink)] inline-flex items-center justify-center cursor-pointer"
+                      >
+                        <Flag className="w-3.5 h-3.5" />
+                      </button>
 
                       {canManageProject && (
                         confirming ? (

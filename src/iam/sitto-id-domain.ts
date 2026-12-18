@@ -40,6 +40,43 @@ export type SittoPlatformRole =
 
 export type SittoAccountTier = 'PERSONAL' | 'PROFESSIONAL' | 'ENTERPRISE';
 
+export const SITTO_BETA_MAX_WORKSPACES_PER_USER = 2;
+export const SITTO_HANDLE_CHANGE_COOLDOWN_DAYS = 14;
+
+export interface HandleChangeCooldownStatus {
+  canChange: boolean;
+  daysRemaining: number;
+  nextAllowedAt: string | null;
+}
+
+export function evaluateHandleChangeCooldown(
+  handleChangedAt: string | Date | null | undefined,
+  nowMs: number = Date.now(),
+  cooldownDays: number = SITTO_HANDLE_CHANGE_COOLDOWN_DAYS
+): HandleChangeCooldownStatus {
+  if (!handleChangedAt) {
+    return { canChange: true, daysRemaining: 0, nextAllowedAt: null };
+  }
+  const changedMs =
+    handleChangedAt instanceof Date
+      ? handleChangedAt.getTime()
+      : Date.parse(String(handleChangedAt));
+  if (!Number.isFinite(changedMs)) {
+    return { canChange: true, daysRemaining: 0, nextAllowedAt: null };
+  }
+  const cooldownMs = cooldownDays * 86_400_000;
+  const unlockMs = changedMs + cooldownMs;
+  if (nowMs >= unlockMs) {
+    return { canChange: true, daysRemaining: 0, nextAllowedAt: null };
+  }
+  const daysRemaining = Math.max(1, Math.ceil((unlockMs - nowMs) / 86_400_000));
+  return {
+    canChange: false,
+    daysRemaining,
+    nextAllowedAt: new Date(unlockMs).toISOString(),
+  };
+}
+
 export type SittoAccountSegment = 'COMPANY' | 'INDIVIDUAL' | 'UNSPECIFIED';
 
 export interface SittoAccountProfiling {
@@ -298,10 +335,10 @@ export interface SittoOrgVisibilitySettings {
 }
 
 export const DEFAULT_ORG_VISIBILITY_SETTINGS: SittoOrgVisibilitySettings = {
-  showEmailInProjects: true,
+  showEmailInProjects: false,
   showPhoneInOrganization: false,
-  showZoneInProjects: true,
-  showScheduleInProjects: true,
+  showZoneInProjects: false,
+  showScheduleInProjects: false,
   showBioInDirectory: true,
   showBillingToOrgAdmins: false,
   showKycBadgeInDirectory: true,
@@ -733,6 +770,7 @@ export interface SittoIdExtendedAccountDto extends IamAccountDto {
   locale: string;
   timezoneIana: string;
   createdAt: string;
+  handleChangedAt?: string | null;
 }
 
 export interface SittoIdFullProfileDto {

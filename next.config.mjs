@@ -4,7 +4,6 @@ const nextConfig = {
   poweredByHeader: false,
   async redirects() {
     return [
-      { source: '/admin', destination: '/erp', permanent: false },
       { source: '/lider', destination: '/workspaces', permanent: false },
       { source: '/colaborador', destination: '/workspaces', permanent: false },
       { source: '/miembro', destination: '/workspaces', permanent: false },

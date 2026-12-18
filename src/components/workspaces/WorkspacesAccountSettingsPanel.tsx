@@ -8,6 +8,7 @@ import {
   Building2,
   Check,
   Copy,
+  Flag,
   FolderKanban,
   KeyRound,
   Plus,
@@ -27,6 +28,7 @@ import { PlaneToolbarHeader } from '@/components/studio/PlaneOperatePrimitives';
 import { WorkspacesSettingsProjectsList } from '@/components/workspaces/WorkspacesSettingsProjectsList';
 import { SittoHelpBubble } from '@/components/workspaces/WorkspacesOnboardingGuide';
 import { StrictDeleteConfirmModal } from '@/components/workspaces/StrictDeleteConfirmModal';
+import { SittoBetaFeedbackModal } from '@/components/common/SittoBetaFeedbackModal';
 import {
   WorkspaceFeedbackBanner,
   WorkspaceLoadingCard,
@@ -148,6 +150,7 @@ export function WorkspacesAccountSettingsPanel({
   const [deleteWsOpen, setDeleteWsOpen] = useState(false);
   const [deleteWsBusy, setDeleteWsBusy] = useState(false);
   const [deleteWsError, setDeleteWsError] = useState<string | null>(null);
+  const [reportTargetHandle, setReportTargetHandle] = useState<string | null>(null);
 
   useEffect(() => {
     setTab(initialTab);
@@ -1258,6 +1261,17 @@ export function WorkspacesAccountSettingsPanel({
                           </span>
                         )}
 
+                        {!isSelf && (
+                          <button
+                            type="button"
+                            onClick={() => setReportTargetHandle(m.handle)}
+                            aria-label={`Reportar a @${m.handle}`}
+                            title="Reportar usuario"
+                            className="w-9 h-9 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-muted)] hover:text-[var(--studio-ink)] flex items-center justify-center cursor-pointer transition-colors"
+                          >
+                            <Flag className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                         {canEditTarget && !isSelf && (
                           confirming ? (
                             <div className="inline-flex items-center gap-1">
@@ -1295,6 +1309,13 @@ export function WorkspacesAccountSettingsPanel({
                   );
                 })}
               </div>
+
+              <SittoBetaFeedbackModal
+                open={Boolean(reportTargetHandle)}
+                initialType="USER_REPORT"
+                initialTargetHandle={reportTargetHandle ?? ''}
+                onClose={() => setReportTargetHandle(null)}
+              />
 
               {invites.length > 0 && (
                 <div className="pt-2 border-t border-[var(--studio-border)] space-y-1.5">

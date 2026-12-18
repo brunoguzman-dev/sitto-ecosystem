@@ -2,8 +2,10 @@
 
 import React, { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
+import { SittoBetaFeedbackModal, type BetaFeedbackType } from '@/components/common/SittoBetaFeedbackModal';
 import { ConnectAllyOnboardingModal } from '@/components/connect/ConnectAllyOnboardingModal';
 import {
+  SITTO_OFFICIAL_CHANNELS,
   SITTO_OVERVIEW_FAQ_ITEMS,
   buildOfficialAllyContactLinks,
 } from '@/config/sitto-ecosystem';
@@ -13,6 +15,10 @@ export function OverviewSupportStrip({ handle }: { handle: string }) {
     SITTO_OVERVIEW_FAQ_ITEMS[0].id
   );
   const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [feedbackModal, setFeedbackModal] = useState<{ open: boolean; type: BetaFeedbackType }>({
+    open: false,
+    type: 'BUG',
+  });
 
   const allyLinks = buildOfficialAllyContactLinks(handle);
 
@@ -49,19 +55,44 @@ export function OverviewSupportStrip({ handle }: { handle: string }) {
               Postularme ahora
             </button>
             <a
-              href={allyLinks.whatsappHref}
+              href={allyLinks.mailtoHref}
+              className="inline-flex min-h-[38px] items-center justify-center rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] px-3.5 py-1.5 text-xs font-semibold text-[var(--studio-ink)] transition-colors"
+            >
+              Gmail
+            </a>
+            <a
+              href={SITTO_OFFICIAL_CHANNELS.instagramUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex min-h-[38px] items-center justify-center rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] px-3.5 py-1.5 text-xs font-semibold text-[var(--studio-ink)] transition-colors"
             >
-              WhatsApp
+              @{SITTO_OFFICIAL_CHANNELS.instagramHandle}
             </a>
             <a
-              href={allyLinks.mailtoHref}
+              href={SITTO_OFFICIAL_CHANNELS.linkedinUrl}
+              target="_blank"
+              rel="noopener noreferrer"
               className="inline-flex min-h-[38px] items-center justify-center rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] px-3.5 py-1.5 text-xs font-semibold text-[var(--studio-ink)] transition-colors"
             >
-              Email
+              LinkedIn
             </a>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4 pt-1 text-xs text-[var(--studio-muted)]">
+            <button
+              type="button"
+              onClick={() => setFeedbackModal({ open: true, type: 'BUG' })}
+              className="hover:text-[var(--studio-ink)] font-medium cursor-pointer"
+            >
+              Reportar bug
+            </button>
+            <button
+              type="button"
+              onClick={() => setFeedbackModal({ open: true, type: 'SUGGESTION' })}
+              className="hover:text-[var(--studio-ink)] font-medium cursor-pointer"
+            >
+              Enviar sugerencias
+            </button>
           </div>
         </div>
 
@@ -104,6 +135,11 @@ export function OverviewSupportStrip({ handle }: { handle: string }) {
       <ConnectAllyOnboardingModal
         open={onboardingOpen}
         onClose={() => setOnboardingOpen(false)}
+      />
+      <SittoBetaFeedbackModal
+        open={feedbackModal.open}
+        initialType={feedbackModal.type}
+        onClose={() => setFeedbackModal((p) => ({ ...p, open: false }))}
       />
     </>
   );

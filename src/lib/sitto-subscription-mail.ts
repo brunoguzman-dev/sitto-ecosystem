@@ -65,7 +65,7 @@ export function buildSubscriptionRequestEmail(
     `Nombre completo: ${cleanAccountName ?? '(completar)'}`,
     `Usuario Sitto ID: ${cleanHandle ? `@${cleanHandle}` : '(completar)'}`,
     `Correo de cuenta: ${cleanAccountEmail ?? '(completar)'}`,
-    `Teléfono / WhatsApp de contacto: ${cleanPhone ?? '(ingresá tu número para coordinar)'}`,
+    `Teléfono de contacto: ${cleanPhone ?? '(opcional)'}`,
     '',
     '--- IDENTIFICADORES PARA BASE DE DATOS ---',
     `sitto_account_id: ${cleanAccountId ?? '(sin especificar)'}`,

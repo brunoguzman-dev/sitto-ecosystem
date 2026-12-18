@@ -27,6 +27,10 @@ export function buildOrganizationAndWebsiteJsonLd(
           height: 512,
         },
         email: SITTO_CONNECT_ONBOARDING_EMAIL,
+        sameAs: [
+          'https://www.instagram.com/sitto.py',
+          'https://www.linkedin.com/in/sittoparaguay',
+        ],
         areaServed: {
           '@type': 'Country',
           name: 'Paraguay',

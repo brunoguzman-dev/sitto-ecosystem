@@ -1,8 +1,16 @@
 import {
   SITTO_CONNECT_ONBOARDING_EMAIL,
   buildAllyOnboardingMailtoUrl,
-  buildAllyOnboardingWhatsAppUrl,
 } from '@/modules/connect/connect-domain';
+
+export const SITTO_OFFICIAL_CHANNELS = {
+  email: SITTO_CONNECT_ONBOARDING_EMAIL,
+  mailto: `mailto:${SITTO_CONNECT_ONBOARDING_EMAIL}`,
+  instagramHandle: 'sitto.py',
+  instagramUrl: 'https://www.instagram.com/sitto.py',
+  linkedinLabel: 'Sitto Paraguay',
+  linkedinUrl: 'https://www.linkedin.com/in/sittoparaguay',
+} as const;
 
 export type SittoModuleId = 'workspaces' | 'connect' | 'id' | 'erp';
 
@@ -327,7 +335,7 @@ export const SITTO_PUBLIC_FAQ_CATEGORIES: readonly SittoFaqCategory[] = [
         id: 'faq-con-ally',
         question: '¿Cómo me postulo como aliado para ofrecer servicios o espacios?',
         answer:
-          'Necesitás una cuenta activa en Centro ID. Desde la opción Sumarme como aliado enviás los datos de tu empresa por WhatsApp o correo oficial al equipo de Sitto para auditoría y publicación en el catálogo.',
+          'Necesitás una cuenta activa en Centro ID. Desde la opción Sumarme como aliado enviás los datos de tu empresa por correo oficial (sittoadministracion@gmail.com), Instagram (@sitto.py) o LinkedIn al equipo de Sitto para auditoría y publicación en el catálogo.',
       },
     ],
   },
@@ -430,20 +438,14 @@ export function filterEcosystemModules(
 
 export function buildOfficialAllyContactLinks(handle?: string): {
   emailAddress: string;
-  whatsappHref: string;
   mailtoHref: string;
+  instagramHandle: string;
+  instagramUrl: string;
+  linkedinUrl: string;
 } {
   const cleanHandle = (handle ?? '').trim().replace(/^@+/, '') || 'mi_usuario';
   return {
-    emailAddress: SITTO_CONNECT_ONBOARDING_EMAIL,
-    whatsappHref: buildAllyOnboardingWhatsAppUrl({
-      sittoWhatsapp: process.env.NEXT_PUBLIC_SITTO_WHATSAPP_NUMBER,
-      businessName: 'Postulación desde Sitto Ecosystems',
-      kind: 'SERVICE',
-      category: '',
-      city: 'Asunción / Central',
-      sittoHandle: cleanHandle,
-    }),
+    emailAddress: SITTO_OFFICIAL_CHANNELS.email,
     mailtoHref: buildAllyOnboardingMailtoUrl({
       businessName: 'Postulación desde Sitto Ecosystems',
       kind: 'SERVICE',
@@ -452,5 +454,8 @@ export function buildOfficialAllyContactLinks(handle?: string): {
       sittoHandle: cleanHandle,
       notes: 'Solicito auditoría para publicar servicios o espacios en Connect.',
     }),
+    instagramHandle: SITTO_OFFICIAL_CHANNELS.instagramHandle,
+    instagramUrl: SITTO_OFFICIAL_CHANNELS.instagramUrl,
+    linkedinUrl: SITTO_OFFICIAL_CHANNELS.linkedinUrl,
   };
 }

@@ -33,6 +33,7 @@ import type { IamPasswordDigest } from '@/iam/types';
 import {
   normalizeAccountSegment,
   sanitizeAccountProfiling,
+  SITTO_BETA_MAX_WORKSPACES_PER_USER,
   type SittoAccountProfiling,
   type SittoAccountSegment,
 } from '@/iam/sitto-id-domain';
@@ -551,6 +552,24 @@ export async function ensureIamOrgSchema(): Promise<void> {
         ALTER TABLE iam_accounts ADD COLUMN IF NOT EXISTS kyc_status VARCHAR(25) NOT NULL DEFAULT 'UNVERIFIED';
         ALTER TABLE iam_accounts ADD COLUMN IF NOT EXISTS kyc_level VARCHAR(25) NOT NULL DEFAULT 'BASIC';
         ALTER TABLE iam_accounts ADD COLUMN IF NOT EXISTS account_tier VARCHAR(25) NOT NULL DEFAULT 'PERSONAL';
+        ALTER TABLE iam_accounts ADD COLUMN IF NOT EXISTS handle_changed_at TIMESTAMPTZ;
+
+        CREATE TABLE IF NOT EXISTS iam_beta_reports (
+          report_id           UUID PRIMARY KEY,
+          report_type         VARCHAR(24) NOT NULL
+                              CHECK (report_type IN ('BUG', 'SUGGESTION', 'USER_REPORT')),
+          reporter_account_id UUID,
+          reporter_handle     VARCHAR(60),
+          target_handle       VARCHAR(60),
+          page_url            VARCHAR(280) NOT NULL DEFAULT '',
+          subject             VARCHAR(160) NOT NULL,
+          details             TEXT NOT NULL,
+          status              VARCHAR(20) NOT NULL DEFAULT 'OPEN',
+          client_ip           VARCHAR(64),
+          created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE INDEX IF NOT EXISTS idx_iam_beta_reports_type_created
+          ON iam_beta_reports (report_type, created_at DESC);
 
         ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS display_title VARCHAR(120) NOT NULL DEFAULT '';
         ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS avatar_accent VARCHAR(20) NOT NULL DEFAULT '#6E8B14';
@@ -2377,6 +2396,23 @@ export async function createDbOrganization(params: {
   }
 
   const iamPool = getIamPgPool();
+  const maxWorkspaces = Math.max(
+    1,
+    Number(process.env.SITTO_BETA_MAX_WORKSPACES_PER_USER ?? SITTO_BETA_MAX_WORKSPACES_PER_USER)
+  );
+  const ownedRes = await iamPool.query<{ cnt: number }>(
+    `SELECT COUNT(*)::int AS cnt
+       FROM iam_organizations
+      WHERE created_by = $1 AND status = 'ACTIVE'`,
+    [params.actorAccountId]
+  );
+  if (Number(ownedRes.rows[0]?.cnt ?? 0) >= maxWorkspaces) {
+    throw new IamPgServiceError(
+      403,
+      'IAM_BETA_WORKSPACE_LIMIT',
+      `Durante la etapa Beta podés crear hasta ${maxWorkspaces} workspaces por cuenta.`
+    );
+  }
   const actorRes = await iamPool.query<{ handle: string; full_name: string; primary_email: string }>(
     `SELECT handle, full_name, primary_email FROM iam_accounts WHERE sitto_account_id = $1`,
     [params.actorAccountId]
@@ -2619,7 +2655,7 @@ export async function listOrganizationMembers(params: {
     members: memRes.rows.map((r) => {
       const privacy = r.privacy_settings_json ?? {};
       const isSelf = String(r.sitto_account_id) === params.actorAccountId;
-      const showEmail = isSelf || privacy.showEmailInProjects !== false;
+      const showEmail = isSelf || privacy.showEmailInProjects === true;
       const showBio = isSelf || privacy.showBioInDirectory !== false;
       return {
         sittoAccountId: String(r.sitto_account_id),
@@ -3247,9 +3283,9 @@ export interface IamPublicProfileDto {
 }
 
 const DEFAULT_PRIVACY_SETTINGS: IamProfilePrivacySettings = {
-  showEmailInProjects: true,
-  showZoneInProjects: true,
-  showScheduleInProjects: true,
+  showEmailInProjects: false,
+  showZoneInProjects: false,
+  showScheduleInProjects: false,
   showBioInDirectory: true,
 };
 

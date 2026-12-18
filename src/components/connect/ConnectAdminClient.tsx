@@ -1040,8 +1040,14 @@ export function ConnectAdminClient() {
       ],
     },
     {
-      title: 'Catálogo Público',
+      title: 'Catálogo Público y Global',
       items: [
+        {
+          id: 'adm-global-console',
+          label: 'Panel Global (/admin)',
+          href: '/admin',
+          icon: <ExternalLink className="w-4 h-4" />,
+        },
         {
           id: 'adm-public-catalog',
           label: 'Ver /connect público',

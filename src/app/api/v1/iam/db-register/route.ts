@@ -7,6 +7,13 @@ import {
   extractIamRequestMeta,
   iamPgErrorResponse,
 } from '@/iam/iam-postgres.service';
+import {
+  buildBotRejectionResponse,
+  extractBotContext,
+  recordBotOutcome,
+  verifyBotDefenseSubmission,
+  type BotClientSignals,
+} from '@/lib/sitto-bot-defense';
 import type { SittoAccountProfiling, SittoAccountSegment } from '@/iam/sitto-id-domain';
 import {
   updateMyPlatformConsents,
@@ -41,9 +48,23 @@ export async function POST(req: NextRequest) {
       marketingConsent?: boolean;
       accountSegment?: SittoAccountSegment;
       accountProfiling?: SittoAccountProfiling;
+      botToken?: string;
+      botHoneypot?: string;
+      botAnswer?: string;
+      botSignals?: BotClientSignals;
     };
 
     const { clientIp, userAgent } = extractIamRequestMeta(req);
+    const botCtx = extractBotContext(req);
+    const botCheck = await verifyBotDefenseSubmission({
+      scope: 'REGISTER',
+      ctx: botCtx,
+      token: body.botToken,
+      honeypot: body.botHoneypot,
+      answer: body.botAnswer,
+      signals: body.botSignals,
+    });
+    if (!botCheck.ok) return buildBotRejectionResponse(botCheck);
     const result = await dbRegisterAccount({
       fullName: body.fullName ?? '',
       handle: body.handle ?? '',
@@ -66,7 +87,11 @@ export async function POST(req: NextRequest) {
       accountProfiling: body.accountProfiling,
       clientIp,
       userAgent,
+    }).catch(async (err) => {
+      await recordBotOutcome({ scope: 'REGISTER', ctx: botCtx, outcome: 'FAILURE' });
+      throw err;
     });
+    await recordBotOutcome({ scope: 'REGISTER', ctx: botCtx, outcome: 'SUCCESS' });
 
     if (
       body.avatarAccent ||

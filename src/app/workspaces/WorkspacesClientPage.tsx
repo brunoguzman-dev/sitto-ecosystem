@@ -1,6 +1,7 @@
 'use client';
 
 import { AccountSegmentOnboardingModal } from '@/components/auth/AccountSegmentOnboardingModal';
+import { SittoBetaFeedbackModal } from '@/components/common/SittoBetaFeedbackModal';
 import { WorkspaceNotificationsPopover } from '@/components/workspaces/WorkspaceNotificationsPopover';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
@@ -262,6 +263,7 @@ export default function SittoWorkspacesPage() {
   const redeemedInviteRef = useRef<string | null>(null);
 
   const [modalAuthAbierto, setModalAuthAbierto] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [authTabInicial, setAuthTabInicial] = useState<'LOGIN' | 'REGISTRO'>(
     'LOGIN'
   );
@@ -1050,6 +1052,15 @@ export default function SittoWorkspacesPage() {
             />
             <button
               type="button"
+              onClick={() => setFeedbackOpen(true)}
+              aria-label="Reportar bug o enviar sugerencia"
+              className="min-h-[34px] px-2.5 py-1 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[11.5px] font-semibold text-[var(--studio-body)] hover:text-[var(--studio-ink)] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <span className="hidden sm:inline">Feedback</span>
+              <span className="sm:hidden">Bug</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setForceOpenGuideNonce((n) => n + 1)}
               aria-label="Abrir guía interactiva de Sitto Workspaces"
               className="min-h-[34px] px-2.5 py-1 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[11.5px] font-semibold text-[var(--studio-body)] hover:text-[var(--studio-ink)] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
@@ -1343,6 +1354,11 @@ export default function SittoWorkspacesPage() {
         />
       )}
       <AccountSegmentOnboardingModal />
+      <SittoBetaFeedbackModal
+        open={feedbackOpen}
+        initialType="BUG"
+        onClose={() => setFeedbackOpen(false)}
+      />
     </StudioAppShell>
   );
 }

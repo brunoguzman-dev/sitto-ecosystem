@@ -42,6 +42,7 @@ export async function PATCH(req: NextRequest) {
       notificationPreferences?: Partial<SittoNotificationPreferences>;
       accountSegment?: SittoAccountSegment;
       accountProfiling?: SittoAccountProfiling;
+      confirmHandleChange?: boolean;
     };
 
     const profile = await updateSittoIdProfileAndPreferences({
@@ -67,6 +68,7 @@ export async function PATCH(req: NextRequest) {
       notificationPreferences: body.notificationPreferences,
       accountSegment: body.accountSegment,
       accountProfiling: body.accountProfiling,
+      confirmHandleChange: body.confirmHandleChange,
       clientIp,
       userAgent,
     });

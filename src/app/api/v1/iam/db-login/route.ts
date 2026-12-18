@@ -5,6 +5,13 @@ import {
   extractIamRequestMeta,
   iamPgErrorResponse,
 } from '@/iam/iam-postgres.service';
+import {
+  buildBotRejectionResponse,
+  extractBotContext,
+  recordBotOutcome,
+  verifyBotDefenseSubmission,
+  type BotClientSignals,
+} from '@/lib/sitto-bot-defense';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,14 +20,32 @@ export async function POST(req: NextRequest) {
     const body = (await req.json().catch(() => ({}))) as {
       identifier?: string;
       password?: string;
+      botToken?: string;
+      botHoneypot?: string;
+      botAnswer?: string;
+      botSignals?: BotClientSignals;
     };
     const { clientIp, userAgent } = extractIamRequestMeta(req);
+    const botCtx = extractBotContext(req);
+    const botCheck = await verifyBotDefenseSubmission({
+      scope: 'LOGIN',
+      ctx: botCtx,
+      token: body.botToken,
+      honeypot: body.botHoneypot,
+      answer: body.botAnswer,
+      signals: body.botSignals,
+    });
+    if (!botCheck.ok) return buildBotRejectionResponse(botCheck);
     const result = await dbLoginWithCredentials({
       identifier: body.identifier ?? '',
       password: body.password ?? '',
       clientIp,
       userAgent,
+    }).catch(async (err) => {
+      await recordBotOutcome({ scope: 'LOGIN', ctx: botCtx, outcome: 'FAILURE' });
+      throw err;
     });
+    await recordBotOutcome({ scope: 'LOGIN', ctx: botCtx, outcome: 'SUCCESS' });
 
     if (result.mfaRequired) {
       return NextResponse.json(

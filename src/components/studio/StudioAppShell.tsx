@@ -958,13 +958,17 @@ export function StudioAppShell({
             active: product === 'HOME',
             icon: <Home className="w-4 h-4" />,
           },
-          {
-            id: 'mob-erp',
-            label: 'ERP',
-            href: '/erp',
-            active: product === 'ERP',
-            icon: <Building2 className="w-4 h-4" />,
-          },
+          ...(erpEnabled
+            ? [
+                {
+                  id: 'mob-erp',
+                  label: 'ERP',
+                  href: '/erp',
+                  active: product === 'ERP',
+                  icon: <Building2 className="w-4 h-4" />,
+                },
+              ]
+            : []),
           {
             id: 'mob-ws',
             label: 'Workspaces',

@@ -63,9 +63,9 @@ export function SittoIdProfilePanel() {
   const [skillsText, setSkillsText] = useState('');
   const [phonePrivate, setPhonePrivate] = useState('');
   const [privacy, setPrivacy] = useState<IamProfilePrivacySettings>({
-    showEmailInProjects: true,
-    showZoneInProjects: true,
-    showScheduleInProjects: true,
+    showEmailInProjects: false,
+    showZoneInProjects: false,
+    showScheduleInProjects: false,
     showBioInDirectory: true,
   });
 

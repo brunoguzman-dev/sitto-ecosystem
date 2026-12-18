@@ -14,6 +14,7 @@ import {
   Rocket,
   X,
 } from 'lucide-react';
+import { SittoBotDefenseField, useSittoBotDefense } from '@/components/common/SittoBotDefenseField';
 import { ConfirmLogoutModal } from '@/components/common/ConfirmLogoutModal';
 import { SittoProfileGlassBanner } from '@/components/common/SittoProfileGlassBanner';
 import { SittoUserAvatar } from '@/components/common/SittoUserAvatar';
@@ -207,6 +208,8 @@ export function AuthOnboardingModal({
   const tabPorDefecto =
     initialTab ?? (sesionAuthActiva ? 'CUENTA' : 'LOGIN');
   const [tab, setTab] = useState<'LOGIN' | 'REGISTRO' | 'CUENTA'>(tabPorDefecto);
+  const loginBot = useSittoBotDefense('LOGIN', abierto && tab === 'LOGIN');
+  const regBot = useSittoBotDefense('REGISTER', abierto && tab === 'REGISTRO');
 
   // Estado Login
   const [loginIdentificador, setLoginIdentificador] = useState('');
@@ -516,18 +519,21 @@ export function AuthOnboardingModal({
     setLoginError(null);
     setLoginSubmitting(true);
     try {
+      await loginBot.ensureToken();
       const response = await fetch('/api/v1/iam/db-login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           identifier: loginIdentificador,
           password: loginPassword,
+          ...loginBot.buildPayload(),
         }),
       });
       const data = (await response.json().catch(() => ({}))) as {
         ok?: boolean;
         error?: string;
         code?: string;
+        challenge?: { token: string; requireInteractive: boolean; prompt?: string };
         mfaRequired?: boolean;
         challengeToken?: string;
         accountHint?: { handle?: string; fullName?: string };
@@ -557,10 +563,17 @@ export function AuthOnboardingModal({
         return;
       }
 
+      if (data.code === 'BOT_CHALLENGE_REQUIRED' && data.challenge) {
+        loginBot.applyServerChallenge(data.challenge);
+        setLoginError(data.error ?? 'Completá la verificación de seguridad.');
+        return;
+      }
+
       // Nunca omitir bloqueos de seguridad, estado de cuenta o rate limiting con fallback local
       if (
         response.status === 423 ||
         response.status === 429 ||
+        data.code === 'BOT_UNAVAILABLE' ||
         (response.status === 403 &&
           data.code &&
           data.code.startsWith('IAM_ACCOUNT_'))
@@ -592,6 +605,7 @@ export function AuthOnboardingModal({
       );
     } finally {
       setLoginSubmitting(false);
+      loginBot.afterSubmit();
     }
   };
 
@@ -787,6 +801,7 @@ export function AuthOnboardingModal({
     const usarSoloLocalInvite = Boolean(conInvitacion && invitacionDetectada);
     if (!usarSoloLocalInvite) {
       try {
+        await regBot.ensureToken();
         const resDb = await fetch('/api/v1/iam/db-register', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -803,6 +818,7 @@ export function AuthOnboardingModal({
             zonaPreferida: regZonaPreferida,
             horarioHabitual: '09:00 a 17:00',
             mode: conInvitacion ? 'INVITACION' : 'CUENTA_SOLA',
+            ...regBot.buildPayload(),
             inviteToken: conInvitacion ? regCodigoInvitacion.trim() : undefined,
             avatarAccent: regAvatarAccent,
             avatarUrl: regAvatarUrl || undefined,
@@ -842,6 +858,17 @@ export function AuthOnboardingModal({
           onCerrar?.();
           return;
         }
+
+        const botResPersonal = dataDb as {
+          code?: string;
+          challenge?: { token: string; requireInteractive: boolean; prompt?: string };
+        };
+        if (botResPersonal.code === 'BOT_CHALLENGE_REQUIRED' && botResPersonal.challenge) {
+          regBot.applyServerChallenge(botResPersonal.challenge);
+          setRegError(dataDb.error ?? 'Completá la verificación de seguridad.');
+          return;
+        }
+        regBot.afterSubmit();
 
         if (resDb.status >= 400 && resDb.status < 500 && dataDb.error) {
           setRegError(dataDb.error);
@@ -942,6 +969,7 @@ export function AuthOnboardingModal({
   const handleFinalizarRegistroEquipo = async () => {
     if (!validarEspacioPaso2()) return;
     try {
+      await regBot.ensureToken();
       const resDb = await fetch('/api/v1/iam/db-register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -960,6 +988,7 @@ export function AuthOnboardingModal({
           zonaPreferida: regZonaPreferida,
           horarioHabitual: horarioPersonalizado,
           mode: 'CREAR_ESPACIO',
+          ...regBot.buildPayload(),
             organizationName: organizacionNombre,
             teamName: nombreEquipo,
             brandColor: regWsBrandColor,
@@ -1000,6 +1029,16 @@ export function AuthOnboardingModal({
           onCerrar?.();
           return;
         }
+      const botResTeam = dataDb as {
+        code?: string;
+        challenge?: { token: string; requireInteractive: boolean; prompt?: string };
+      };
+      if (botResTeam.code === 'BOT_CHALLENGE_REQUIRED' && botResTeam.challenge) {
+        regBot.applyServerChallenge(botResTeam.challenge);
+        setRegError(dataDb.error ?? 'Completá la verificación de seguridad.');
+        return;
+      }
+      regBot.afterSubmit();
       if (resDb.status >= 400 && resDb.status < 500 && dataDb.error) {
         setRegError(dataDb.error);
         return;
@@ -1449,6 +1488,14 @@ export function AuthOnboardingModal({
 
           {tab === 'LOGIN' && !mfaChallenge && !recoveryOpen && (
             <form onSubmit={handleLoginSubmit} className="space-y-4">
+              <SittoBotDefenseField
+                honeypot={loginBot.botHoneypot}
+                onHoneypotChange={loginBot.setBotHoneypot}
+                requireInteractive={loginBot.requireInteractive}
+                prompt={loginBot.prompt}
+                answer={loginBot.botAnswer}
+                onAnswerChange={loginBot.setBotAnswer}
+              />
               {recoveryNotice && (
                 <div className="p-3 rounded-[12px] border border-[#6E8B14]/40 bg-[#B4D927]/12 text-[#3B4F08] dark:text-[#CBE766] text-[12px]">
                   {recoveryNotice}
@@ -1640,6 +1687,14 @@ export function AuthOnboardingModal({
               {/* PASO 1: CREÁ TU PERFIL Y CREDENCIALES */}
               {pasoWizard === 1 && (
                 <form onSubmit={handlePaso1Continuar} className="space-y-4">
+                  <SittoBotDefenseField
+                    honeypot={regBot.botHoneypot}
+                    onHoneypotChange={regBot.setBotHoneypot}
+                    requireInteractive={regBot.requireInteractive}
+                    prompt={regBot.prompt}
+                    answer={regBot.botAnswer}
+                    onAnswerChange={regBot.setBotAnswer}
+                  />
                   <a
                     href={googleStartHref}
                     className="w-full min-h-[42px] px-4 py-2.5 rounded-[11px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14] text-[13px] font-semibold text-[var(--studio-ink)] inline-flex items-center justify-center gap-2.5 transition-colors"
@@ -2178,6 +2233,19 @@ export function AuthOnboardingModal({
                       </button>
                     </div>
                   </div>
+                </div>
+              )}
+
+              {(pasoWizard === 3 || pasoWizard === 4) && tab === 'REGISTRO' && (
+                <div className="mb-3">
+                  <SittoBotDefenseField
+                    honeypot={regBot.botHoneypot}
+                    onHoneypotChange={regBot.setBotHoneypot}
+                    requireInteractive={regBot.requireInteractive}
+                    prompt={regBot.prompt}
+                    answer={regBot.botAnswer}
+                    onAnswerChange={regBot.setBotAnswer}
+                  />
                 </div>
               )}
 

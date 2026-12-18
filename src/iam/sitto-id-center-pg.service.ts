@@ -54,6 +54,7 @@ import {
   ACCOUNT_STATUS_META,
   canTransitionAccountStatus,
   DEFAULT_SITTO_CONSENTS,
+  evaluateHandleChangeCooldown,
   isPaidSubscriptionPlan,
   maskDocumentNumber,
   normalizeAccountSegment,
@@ -63,6 +64,7 @@ import {
   normalizeUiPreferences,
   resolveProductEntitlements,
   sanitizeAccountProfiling,
+  SITTO_HANDLE_CHANGE_COOLDOWN_DAYS,
   validateParaguayBillingInput,
   type BillingInputPayload,
   type SittoAccountProfiling,
@@ -386,11 +388,13 @@ export async function getSittoIdOverview(params: {
     account_tier: string;
     last_login_at: Date | null;
     created_at: Date;
+    handle_changed_at: Date | null;
   }>(
     `SELECT sitto_account_id, handle, full_name, primary_email,
             is_email_verified, email_verified_at, avatar_url, locale, timezone_iana,
             mfa_enabled, status, status_reason, status_changed_at, platform_role,
-            kyc_status, kyc_level, account_tier, last_login_at, created_at
+            kyc_status, kyc_level, account_tier, last_login_at, created_at,
+            handle_changed_at
      FROM iam_accounts
      WHERE sitto_account_id = $1
      LIMIT 1`,
@@ -608,6 +612,7 @@ export async function getSittoIdOverview(params: {
     locale: String(acc.locale ?? 'es-PY'),
     timezoneIana: String(acc.timezone_iana ?? 'America/Asuncion'),
     createdAt: toIsoSafe(acc.created_at) ?? new Date().toISOString(),
+    handleChangedAt: toIsoSafe(acc.handle_changed_at),
   };
 
   const { companies } = await syncAndLoadAccountOrgs(
@@ -844,6 +849,7 @@ export async function updateSittoIdProfileAndPreferences(params: {
   notificationPreferences?: Partial<SittoNotificationPreferences>;
   accountSegment?: SittoAccountSegment;
   accountProfiling?: SittoAccountProfiling;
+  confirmHandleChange?: boolean;
   clientIp: string | null;
   userAgent: string;
 }): Promise<SittoIdFullProfileDto> {
@@ -852,6 +858,7 @@ export async function updateSittoIdProfileAndPreferences(params: {
   const current = await getSittoIdOverview({ sittoAccountId: params.sittoAccountId });
 
   let nextHandle = current.account.handle;
+  let handleChanged = false;
   if (typeof params.handle === 'string') {
     const check = validateIamHandle(params.handle);
     if (!check.ok || check.normalized.length > TEXT_LIMITS.HANDLE_MAX) {
@@ -863,6 +870,21 @@ export async function updateSittoIdProfileAndPreferences(params: {
       );
     }
     if (check.normalized !== current.account.handle.toLowerCase()) {
+      const cooldown = evaluateHandleChangeCooldown(current.account.handleChangedAt);
+      if (!cooldown.canChange) {
+        throw new IamPgServiceError(
+          429,
+          'IAM_HANDLE_COOLDOWN',
+          `Podés volver a cambiar tu @usuario en ${cooldown.daysRemaining} día(s) (máximo 1 cambio cada ${SITTO_HANDLE_CHANGE_COOLDOWN_DAYS} días).`
+        );
+      }
+      if (params.confirmHandleChange !== true) {
+        throw new IamPgServiceError(
+          422,
+          'IAM_HANDLE_CONFIRM_REQUIRED',
+          `Confirmá el cambio de @usuario antes de guardar. No podrás volver a modificarlo durante ${SITTO_HANDLE_CHANGE_COOLDOWN_DAYS} días.`
+        );
+      }
       const dup = await iamPool.query<{ exists: number }>(
         `SELECT 1 AS exists
            FROM iam_accounts
@@ -879,6 +901,7 @@ export async function updateSittoIdProfileAndPreferences(params: {
         );
       }
       nextHandle = check.normalized;
+      handleChanged = true;
     }
   }
 
@@ -976,10 +999,11 @@ export async function updateSittoIdProfileAndPreferences(params: {
          avatar_url = $4,
          locale = $5,
          timezone_iana = $6,
+         handle_changed_at = CASE WHEN $7::boolean THEN NOW() ELSE handle_changed_at END,
          version = version + 1,
          updated_at = NOW()
      WHERE sitto_account_id = $1`,
-    [params.sittoAccountId, nextHandle, nextFullName, nextAvatar, nextLocale, nextTimezone]
+    [params.sittoAccountId, nextHandle, nextFullName, nextAvatar, nextLocale, nextTimezone, handleChanged]
   );
 
   await iamPool.query(

@@ -215,6 +215,11 @@ export function SittoIdSharingPrivacyPanel({
 
       <SittoIdFeedbackBanner feedback={feedback} onDismiss={() => setFeedback(null)} />
 
+      <div className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] px-4 py-3 text-[12px] text-[var(--studio-body)]">
+        <span className="font-semibold text-[var(--studio-ink)]">Por defecto:</span> solo son visibles tu nombre,{' '}
+        <span className="font-mono">@usuario</span>, foto de perfil, biografía y rol. Tu correo (Gmail) y datos privados permanecen ocultos salvo que los habilites abajo.
+      </div>
+
       {/* 1. Visibilidad en tus equipos */}
       <section className="rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">

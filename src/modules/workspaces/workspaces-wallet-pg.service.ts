@@ -221,9 +221,8 @@ export function getParaguayTopupInstructions(): ParaguayBankInstructionsDto {
   const holderName =
     process.env.SITTO_PY_BANK_HOLDER?.trim() || 'Sitto Paraguay S.A.';
   const ruc = process.env.SITTO_PY_BANK_RUC?.trim() || '80123456-7';
-  const rawPhone =
-    process.env.SITTO_WHATSAPP_NUMBER?.trim() || '595981555100';
-  const digits = rawPhone.replace(/\D/g, '') || '595981555100';
+  const rawPhone = process.env.SITTO_WHATSAPP_NUMBER?.trim() || '';
+  const digits = rawPhone.replace(/\D/g, '');
   const formatted = digits.startsWith('595')
     ? `+595 ${digits.slice(3, 6)} ${digits.slice(6)}`
     : `+${digits}`;

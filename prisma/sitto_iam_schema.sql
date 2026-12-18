@@ -204,7 +204,7 @@ CREATE TABLE IF NOT EXISTS iam_account_profiles (
     bio                     TEXT NOT NULL DEFAULT '',
     skills_json             JSONB NOT NULL DEFAULT '[]',
     phone_private           VARCHAR(40),
-    privacy_settings_json   JSONB NOT NULL DEFAULT '{"showEmailInProjects":true,"showZoneInProjects":true,"showScheduleInProjects":true,"showBioInDirectory":true}',
+    privacy_settings_json   JSONB NOT NULL DEFAULT '{"showEmailInProjects":false,"showZoneInProjects":false,"showScheduleInProjects":false,"showBioInDirectory":true}',
     active_org_id           UUID,
     account_preferences_json JSONB NOT NULL DEFAULT '{}'::jsonb,
     updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -400,6 +400,25 @@ ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS ui_preferences_json JS
 ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS notification_preferences_json JSONB NOT NULL DEFAULT '{"securityEmails":true,"productUpdates":false,"orgInvites":true,"taskDigest":true}'::jsonb;
 ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS account_segment VARCHAR(20) NOT NULL DEFAULT 'UNSPECIFIED';
 ALTER TABLE iam_account_profiles ADD COLUMN IF NOT EXISTS profiling_json JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE iam_accounts ADD COLUMN IF NOT EXISTS handle_changed_at TIMESTAMPTZ;
+
+CREATE TABLE IF NOT EXISTS iam_beta_reports (
+    report_id           UUID PRIMARY KEY,
+    report_type         VARCHAR(24) NOT NULL
+                        CHECK (report_type IN ('BUG', 'SUGGESTION', 'USER_REPORT')),
+    reporter_account_id UUID,
+    reporter_handle     VARCHAR(60),
+    target_handle       VARCHAR(60),
+    page_url            VARCHAR(280) NOT NULL DEFAULT '',
+    subject             VARCHAR(160) NOT NULL,
+    details             TEXT NOT NULL,
+    status              VARCHAR(20) NOT NULL DEFAULT 'OPEN',
+    client_ip           VARCHAR(64),
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_iam_beta_reports_type_created
+    ON iam_beta_reports (report_type, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS iam_account_billing (
     sitto_account_id        UUID PRIMARY KEY REFERENCES iam_accounts(sitto_account_id) ON DELETE CASCADE,

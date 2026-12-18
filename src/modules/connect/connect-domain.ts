@@ -222,9 +222,7 @@ export function buildAllyOnboardingWhatsAppUrl(params: {
   /** Líneas estructuradas adicionales del wizard de postulación (opcional). */
   detailLines?: string[];
 }): string {
-  const digits =
-    normalizeParaguayWhatsAppDigits(params.sittoWhatsapp || '595981555100') ||
-    '595981555100';
+  const digits = normalizeParaguayWhatsAppDigits(params.sittoWhatsapp || '');
   const cleanHandle = params.sittoHandle.trim().replace(/^@+/, '');
   const kindLabel =
     params.kind === 'SPACE' ? 'Espacio Privado' : 'Servicio Profesional';

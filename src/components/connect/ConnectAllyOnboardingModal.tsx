@@ -12,16 +12,15 @@ import {
   ExternalLink,
   Lock,
   Mail,
-  MessageCircle,
   ShieldCheck,
   X,
 } from 'lucide-react';
+import { SittoBotDefenseField, useSittoBotDefense } from '@/components/common/SittoBotDefenseField';
 import { emitSittoToast } from '@/components/common/ToastNotificacion';
-import { resolveWhatsAppExternalUrl } from '@/components/connect/connect-ui-helpers';
+import { SITTO_OFFICIAL_CHANNELS } from '@/config/sitto-ecosystem';
 import {
   buildAllyApplicationDetailLines,
   buildAllyOnboardingMailtoUrl,
-  buildAllyOnboardingWhatsAppUrl,
   CONNECT_COVERAGE_LABELS,
   CONNECT_SERVICE_NATURES,
   CONNECT_SPACE_NATURES,
@@ -73,6 +72,60 @@ export function ConnectAllyOnboardingModal({
   onClose,
 }: ConnectAllyOnboardingModalProps) {
   const sesionAuthActiva = useSittoOpsStore((s) => s.sesionAuthActiva);
+  const allyBot = useSittoBotDefense('ALLY_ONBOARDING', open);
+  const [botVerified, setBotVerified] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+
+  const verifyAllyBot = async (): Promise<boolean> => {
+    if (verifying) return false;
+    setVerifying(true);
+    try {
+      await allyBot.ensureToken();
+      const p = allyBot.buildPayload();
+      const res = await fetch('/api/v1/security/bot-challenge', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          scope: 'ALLY_ONBOARDING',
+          token: p.botToken,
+          honeypot: p.botHoneypot,
+          answer: p.botAnswer,
+          signals: p.botSignals,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        code?: string;
+        error?: string;
+        challenge?: { token: string; requireInteractive: boolean; prompt?: string };
+      };
+      if (res.ok && data.ok) {
+        setBotVerified(true);
+        return true;
+      }
+      if (data.code === 'BOT_CHALLENGE_REQUIRED' && data.challenge) {
+        allyBot.applyServerChallenge(data.challenge);
+      } else {
+        allyBot.afterSubmit();
+      }
+      emitSittoToast({
+        nivel: 'error',
+        titulo: 'Verificación de seguridad',
+        mensaje: data.error ?? 'No pudimos verificar tu postulación. Intentá de nuevo.',
+      });
+      return false;
+    } catch {
+      emitSittoToast({
+        nivel: 'error',
+        titulo: 'Verificación de seguridad',
+        mensaje: 'Error de red. Revisá tu conexión e intentá de nuevo.',
+      });
+      return false;
+    } finally {
+      setVerifying(false);
+    }
+  };
 
   const [step, setStep] = useState<0 | 1 | 2 | 3>(0);
   const [attempted, setAttempted] = useState<Record<number, boolean>>({});
@@ -112,9 +165,7 @@ export function ConnectAllyOnboardingModal({
   const [amenities, setAmenities] = useState<string[]>([]);
   const [rules, setRules] = useState('');
 
-  const [submittedChannel, setSubmittedChannel] = useState<'WHATSAPP' | 'EMAIL' | null>(
-    null
-  );
+  const [submittedChannel, setSubmittedChannel] = useState<'EMAIL' | null>(null);
   const [copiedSummary, setCopiedSummary] = useState(false);
 
   const cleanHandle = (sesionAuthActiva?.username ?? '').trim().replace(/^@+/, '');
@@ -226,24 +277,6 @@ export function ConnectAllyOnboardingModal({
     ]
   );
 
-  const whatsappUrl = useMemo(() => {
-    if (!allOk) return '#';
-    return resolveWhatsAppExternalUrl(
-      buildAllyOnboardingWhatsAppUrl({
-        sittoWhatsapp: process.env.NEXT_PUBLIC_SITTO_WHATSAPP_NUMBER,
-        businessName,
-        kind,
-        category: natureLabel,
-        city,
-        sittoHandle: cleanHandle,
-        contactPhone,
-        contactEmail,
-        notes,
-        detailLines,
-      })
-    );
-  }, [allOk, businessName, kind, natureLabel, city, cleanHandle, contactPhone, contactEmail, notes, detailLines]);
-
   const mailtoUrl = useMemo(() => {
     if (!allOk) return '#';
     return buildAllyOnboardingMailtoUrl({
@@ -253,7 +286,7 @@ export function ConnectAllyOnboardingModal({
       city,
       sittoHandle: cleanHandle,
       contactEmail,
-      notes: `${notes.trim()}\nWhatsApp comercial: ${contactPhone.trim()}`,
+      notes: `${notes.trim()}\nTeléfono comercial: ${contactPhone.trim()}`,
       detailLines,
     });
   }, [allOk, businessName, kind, natureLabel, city, cleanHandle, contactEmail, contactPhone, notes, detailLines]);
@@ -265,7 +298,7 @@ export function ConnectAllyOnboardingModal({
       `Tipo: ${kindLabel} (${natureLabel})`,
       `Ciudad: ${city.trim()}`,
       `Centro ID: @${cleanHandle}`,
-      `WhatsApp comercial: ${contactPhone.trim()}`,
+      `Teléfono comercial: ${contactPhone.trim()}`,
       `Correo comercial: ${contactEmail.trim()}`,
       `Descripción: ${notes.trim()}`,
       ...detailLines,
@@ -274,7 +307,7 @@ export function ConnectAllyOnboardingModal({
 
   if (!open) return null;
 
-  const goNext = () => {
+  const goNext = async () => {
     setAttempted((p) => ({ ...p, [step]: true }));
     if (!stepOk(step)) {
       emitSittoToast({
@@ -284,15 +317,16 @@ export function ConnectAllyOnboardingModal({
       });
       return;
     }
+    if (step === 2 && !botVerified) {
+      const ok = await verifyAllyBot();
+      if (!ok) return;
+    }
     setStep((s) => Math.min(3, s + 1) as 0 | 1 | 2 | 3);
   };
 
   const goBack = () => setStep((s) => Math.max(0, s - 1) as 0 | 1 | 2 | 3);
 
-  const handleSend = (
-    e: React.MouseEvent<HTMLAnchorElement>,
-    channel: 'WHATSAPP' | 'EMAIL'
-  ) => {
+  const handleSend = (e: React.MouseEvent<HTMLAnchorElement>) => {
     if (!allOk) {
       e.preventDefault();
       emitSittoToast({
@@ -302,14 +336,20 @@ export function ConnectAllyOnboardingModal({
       });
       return;
     }
-    setSubmittedChannel(channel);
+    if (!botVerified) {
+      e.preventDefault();
+      emitSittoToast({
+        nivel: 'error',
+        titulo: 'Verificación de seguridad pendiente',
+        mensaje: 'Volvé al paso anterior y presioná Siguiente para verificar tu postulación.',
+      });
+      return;
+    }
+    setSubmittedChannel('EMAIL');
     emitSittoToast({
       nivel: 'success',
       titulo: 'Solicitud preparada',
-      mensaje:
-        channel === 'WHATSAPP'
-          ? 'Se abrió WhatsApp con tu postulación completa.'
-          : 'Se abrió tu correo con la postulación lista.',
+      mensaje: 'Se abrió tu correo con la postulación lista.',
     });
   };
 
@@ -327,6 +367,7 @@ export function ConnectAllyOnboardingModal({
   const handleResetAndClose = () => {
     setSubmittedChannel(null);
     setAttempted({});
+    setBotVerified(false);
     setStep(0);
     onClose();
   };
@@ -377,8 +418,7 @@ export function ConnectAllyOnboardingModal({
               <CheckCircle2 className="w-5 h-5 text-[#495F08] dark:text-[#B4D927] shrink-0 mt-0.5" />
               <div className="space-y-1 text-xs">
                 <p className="font-bold text-[var(--studio-ink)]">
-                  Solicitud generada vía{' '}
-                  {submittedChannel === 'WHATSAPP' ? 'WhatsApp' : 'correo electrónico'}
+                  Solicitud generada vía correo electrónico
                 </p>
                 <p className="text-[var(--studio-body)] leading-relaxed">
                   Si la ventana externa no se abrió, podés volver a abrir el enlace o copiar el
@@ -403,17 +443,11 @@ export function ConnectAllyOnboardingModal({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <a
-                href={submittedChannel === 'WHATSAPP' ? whatsappUrl : mailtoUrl}
-                target={submittedChannel === 'WHATSAPP' ? '_blank' : undefined}
-                rel={submittedChannel === 'WHATSAPP' ? 'noopener noreferrer' : undefined}
+                href={mailtoUrl}
                 className="sitto-motion-btn min-h-[40px] px-3.5 py-2 rounded-lg bg-[#6E8B14] hover:bg-[#5E7810] dark:bg-[#B4D927] dark:hover:bg-[#a3c71f] text-white dark:text-zinc-950 text-xs font-semibold inline-flex items-center justify-center gap-1.5"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
-                <span>
-                  {submittedChannel === 'WHATSAPP'
-                    ? 'Volver a abrir WhatsApp'
-                    : 'Volver a abrir correo'}
-                </span>
+                <span>Volver a abrir correo</span>
               </a>
               <button
                 type="button"
@@ -592,7 +626,7 @@ export function ConnectAllyOnboardingModal({
                   </div>
                   <div>
                     <label htmlFor="onb-phone" className={labelBase}>
-                      WhatsApp comercial *
+                      Teléfono de contacto *
                     </label>
                     <input
                       id="onb-phone"
@@ -1026,39 +1060,42 @@ export function ConnectAllyOnboardingModal({
                   </p>
                 )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <a
-                    href={whatsappUrl}
-                    target={allOk ? '_blank' : undefined}
-                    rel={allOk ? 'noopener noreferrer' : undefined}
-                    aria-disabled={!allOk}
-                    onClick={(e) => handleSend(e, 'WHATSAPP')}
-                    className={`sitto-motion-btn min-h-[42px] px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-2 ${
-                      allOk
-                        ? 'bg-[#6E8B14] hover:bg-[#5E7810] dark:bg-[#B4D927] dark:hover:bg-[#a3c71f] text-white dark:text-zinc-950'
-                        : 'bg-[var(--studio-elevated)] text-[var(--studio-muted)] cursor-pointer opacity-80'
-                    }`}
-                  >
-                    <MessageCircle className="w-4 h-4" />
-                    <span>Enviar por WhatsApp</span>
-                  </a>
+                <div className="space-y-2">
                   <div className="flex flex-col items-stretch gap-1">
                     <a
                       href={mailtoUrl}
                       aria-disabled={!allOk}
-                      onClick={(e) => handleSend(e, 'EMAIL')}
-                      className={`sitto-motion-btn min-h-[42px] px-3.5 py-2 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-2 ${
+                      onClick={handleSend}
+                      className={`sitto-motion-btn min-h-[42px] px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-2 ${
                         allOk
-                          ? 'border-[var(--studio-border)] hover:border-[#6E8B14] text-[var(--studio-ink)] bg-[var(--studio-surface)]'
-                          : 'border-[var(--studio-border)] text-[var(--studio-muted)] bg-[var(--studio-elevated)] cursor-pointer opacity-80'
+                          ? 'bg-[#6E8B14] hover:bg-[#5E7810] dark:bg-[#B4D927] dark:hover:bg-[#a3c71f] text-white dark:text-zinc-950'
+                          : 'bg-[var(--studio-elevated)] text-[var(--studio-muted)] cursor-pointer opacity-80'
                       }`}
                     >
-                      <Mail className="w-4 h-4 text-[#495F08] dark:text-[#B4D927]" />
+                      <Mail className="w-4 h-4" />
                       <span>Enviar en email</span>
                     </a>
                     <span className="text-[10.5px] text-center text-[var(--studio-muted)] font-mono">
                       {SITTO_CONNECT_ONBOARDING_EMAIL}
                     </span>
+                  </div>
+                  <div className="flex items-center justify-center gap-4 text-[11px] text-[var(--studio-body)]">
+                    <a
+                      href={SITTO_OFFICIAL_CHANNELS.instagramUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="hover:text-[var(--studio-ink)] font-medium"
+                    >
+                      Instagram (@{SITTO_OFFICIAL_CHANNELS.instagramHandle})
+                    </a>
+                    <a
+                      href={SITTO_OFFICIAL_CHANNELS.linkedinUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="hover:text-[var(--studio-ink)] font-medium"
+                    >
+                      LinkedIn
+                    </a>
                   </div>
                 </div>
                 <button
@@ -1071,6 +1108,17 @@ export function ConnectAllyOnboardingModal({
                   <span>{copiedSummary ? 'Resumen copiado' : 'Copiar resumen estructurado'}</span>
                 </button>
               </div>
+            )}
+
+            {step === 2 && (
+              <SittoBotDefenseField
+                honeypot={allyBot.botHoneypot}
+                onHoneypotChange={allyBot.setBotHoneypot}
+                requireInteractive={allyBot.requireInteractive}
+                prompt={allyBot.prompt}
+                answer={allyBot.botAnswer}
+                onAnswerChange={allyBot.setBotAnswer}
+              />
             )}
 
             <div className="flex items-center justify-between gap-2 pt-3 border-t border-[var(--studio-border)]">

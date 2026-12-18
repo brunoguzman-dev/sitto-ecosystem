@@ -3,14 +3,15 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { ChevronDown } from 'lucide-react';
+import { SittoBetaFeedbackModal, type BetaFeedbackType } from '@/components/common/SittoBetaFeedbackModal';
 import { SittoLogo } from '@/components/brand/SittoLogo';
 import { ConnectAllyOnboardingModal } from '@/components/connect/ConnectAllyOnboardingModal';
 import {
+  SITTO_OFFICIAL_CHANNELS,
   SITTO_PUBLIC_FAQ_CATEGORIES,
   type SittoFaqCategoryId,
   buildOfficialAllyContactLinks,
 } from '@/config/sitto-ecosystem';
-import { resolveWhatsAppExternalUrl } from '@/components/connect/connect-ui-helpers';
 
 export function HomeFaqAndFooter({
   isAuthenticated,
@@ -24,6 +25,10 @@ export function HomeFaqAndFooter({
     SITTO_PUBLIC_FAQ_CATEGORIES[0].items[0].id,
   ]);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [feedbackModal, setFeedbackModal] = useState<{ open: boolean; type: BetaFeedbackType }>({
+    open: false,
+    type: 'BUG',
+  });
 
   const activeCategory =
     SITTO_PUBLIC_FAQ_CATEGORIES.find((cat) => cat.id === activeCategoryId) ??
@@ -188,21 +193,31 @@ export function HomeFaqAndFooter({
                 >
                   Postularme como aliado
                 </button>
-                <div className="flex items-center justify-between gap-2 pt-1 text-[11px]">
-                  <a
-                    href={resolveWhatsAppExternalUrl(allyLinks.whatsappHref)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-[var(--studio-body)] hover:text-[var(--studio-ink)] font-medium"
-                  >
-                    WhatsApp
-                  </a>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
                   <a
                     href={allyLinks.mailtoHref}
                     className="text-[var(--studio-body)] hover:text-[var(--studio-ink)] font-medium truncate"
                   >
                     {allyLinks.emailAddress}
                   </a>
+                  <div className="flex items-center gap-3">
+                    <a
+                      href={SITTO_OFFICIAL_CHANNELS.instagramUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[var(--studio-body)] hover:text-[var(--studio-ink)] font-medium"
+                    >
+                      @{SITTO_OFFICIAL_CHANNELS.instagramHandle}
+                    </a>
+                    <a
+                      href={SITTO_OFFICIAL_CHANNELS.linkedinUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[var(--studio-body)] hover:text-[var(--studio-ink)] font-medium"
+                    >
+                      LinkedIn
+                    </a>
+                  </div>
                 </div>
               </div>
             </div>
@@ -309,7 +324,27 @@ export function HomeFaqAndFooter({
                   href={`mailto:${allyLinks.emailAddress}`}
                   className="hover:text-[var(--studio-ink)]"
                 >
-                  {allyLinks.emailAddress}
+                  Gmail ({allyLinks.emailAddress})
+                </a>
+              </li>
+              <li>
+                <a
+                  href={SITTO_OFFICIAL_CHANNELS.instagramUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-[var(--studio-ink)]"
+                >
+                  Instagram (@{SITTO_OFFICIAL_CHANNELS.instagramHandle})
+                </a>
+              </li>
+              <li>
+                <a
+                  href={SITTO_OFFICIAL_CHANNELS.linkedinUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-[var(--studio-ink)]"
+                >
+                  LinkedIn ({SITTO_OFFICIAL_CHANNELS.linkedinLabel})
                 </a>
               </li>
             </ul>
@@ -349,6 +384,24 @@ export function HomeFaqAndFooter({
                   Preguntas frecuentes
                 </a>
               </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => setFeedbackModal({ open: true, type: 'BUG' })}
+                  className="hover:text-[var(--studio-ink)] cursor-pointer text-left"
+                >
+                  Reportar bug
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => setFeedbackModal({ open: true, type: 'SUGGESTION' })}
+                  className="hover:text-[var(--studio-ink)] cursor-pointer text-left"
+                >
+                  Enviar sugerencias
+                </button>
+              </li>
             </ul>
           </div>
         </div>
@@ -357,6 +410,11 @@ export function HomeFaqAndFooter({
       <ConnectAllyOnboardingModal
         open={onboardingOpen}
         onClose={() => setOnboardingOpen(false)}
+      />
+      <SittoBetaFeedbackModal
+        open={feedbackModal.open}
+        initialType={feedbackModal.type}
+        onClose={() => setFeedbackModal((p) => ({ ...p, open: false }))}
       />
     </>
   );
