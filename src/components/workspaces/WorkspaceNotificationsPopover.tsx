@@ -159,14 +159,24 @@ export function WorkspaceNotificationsPopover({
       setDevicePushActive(res.subscribedToPushManager);
       setVapidConfigured(res.vapidConfigured);
       if (res.permission === 'granted') {
+        const fallbackMsg =
+          res.reason === 'NO_VAPID'
+            ? 'Falta NEXT_PUBLIC_VAPID_PUBLIC_KEY en Vercel (con Redeploy en Production).'
+            : res.reason === 'NO_SW_OR_PUSH_MANAGER'
+              ? 'En iPhone/iPad instalá la app en Pantalla de inicio desde Safari para activar Push.'
+              : res.reason === 'PUSH_MANAGER_ERROR'
+                ? `Tu navegador bloqueó el servicio Push (${res.detail || 'revisá configuración de Brave/incógnito'}).`
+                : res.reason === 'API_SAVE_ERROR'
+                  ? `No se pudo guardar el dispositivo en el servidor (${res.detail || 'error DB'}).`
+                  : 'Recibirás avisos mientras la app esté abierta.';
         emitSittoToast({
-          nivel: 'success',
+          nivel: res.subscribedToPushManager ? 'success' : 'info',
           titulo: res.subscribedToPushManager
             ? 'Notificaciones Push del dispositivo activadas'
             : 'Alertas del navegador activadas',
           mensaje: res.subscribedToPushManager
             ? 'Este dispositivo recibirá avisos incluso con la app cerrada.'
-            : 'Recibirás avisos mientras la app esté abierta. Para recibir con la app cerrada faltan las claves VAPID en el servidor.',
+            : fallbackMsg,
         });
       } else if (res.permission === 'denied') {
         emitSittoToast({

@@ -33,38 +33,77 @@ export async function ensureServiceWorkerRegistration(): Promise<ServiceWorkerRe
   }
 }
 
+export type DevicePushFailureReason =
+  | 'UNSUPPORTED'
+  | 'PERMISSION_DENIED'
+  | 'NO_SW_OR_PUSH_MANAGER'
+  | 'NO_VAPID'
+  | 'PUSH_MANAGER_ERROR'
+  | 'API_SAVE_ERROR';
+
 export async function syncDevicePushSubscriptionIfGranted(): Promise<{
   permission: BrowserPushPermission;
   subscribedToPushManager: boolean;
   vapidConfigured: boolean;
+  reason?: DevicePushFailureReason;
+  detail?: string;
 }> {
   if (typeof window === 'undefined' || !('Notification' in window)) {
-    return { permission: 'unsupported', subscribedToPushManager: false, vapidConfigured: false };
+    return {
+      permission: 'unsupported',
+      subscribedToPushManager: false,
+      vapidConfigured: false,
+      reason: 'UNSUPPORTED',
+    };
   }
   const perm = Notification.permission;
   if (perm !== 'granted') {
-    return { permission: perm, subscribedToPushManager: false, vapidConfigured: true };
+    return {
+      permission: perm,
+      subscribedToPushManager: false,
+      vapidConfigured: true,
+      reason: perm === 'denied' ? 'PERMISSION_DENIED' : undefined,
+    };
   }
 
   const reg = await ensureServiceWorkerRegistration();
   if (!reg || !('pushManager' in reg)) {
-    return { permission: 'granted', subscribedToPushManager: false, vapidConfigured: true };
+    return {
+      permission: 'granted',
+      subscribedToPushManager: false,
+      vapidConfigured: true,
+      reason: 'NO_SW_OR_PUSH_MANAGER',
+    };
   }
 
+  let vapidKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() || '';
   try {
     const statusRes = await fetch('/api/v1/workspaces/push-subscriptions', {
       credentials: 'include',
       cache: 'no-store',
     });
-    const statusJson = (await statusRes.json().catch(() => ({}))) as {
-      vapidPublicKey?: string | null;
-    };
-    const vapidKey =
-      statusJson.vapidPublicKey || process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim();
-    if (!vapidKey) {
-      return { permission: 'granted', subscribedToPushManager: false, vapidConfigured: false };
+    if (statusRes.ok) {
+      const statusJson = (await statusRes.json().catch(() => ({}))) as {
+        vapidPublicKey?: string | null;
+      };
+      if (statusJson.vapidPublicKey) {
+        vapidKey = statusJson.vapidPublicKey.trim();
+      }
     }
+  } catch {
+    // Continuar con NEXT_PUBLIC_VAPID_PUBLIC_KEY si estaba en build
+  }
 
+  if (!vapidKey) {
+    return {
+      permission: 'granted',
+      subscribedToPushManager: false,
+      vapidConfigured: false,
+      reason: 'NO_VAPID',
+    };
+  }
+
+  try {
     let sub = await reg.pushManager.getSubscription();
     if (!sub) {
       const applicationServerKey = urlBase64ToUint8Array(vapidKey);
@@ -75,32 +114,56 @@ export async function syncDevicePushSubscriptionIfGranted(): Promise<{
     }
 
     const raw = sub.toJSON();
-    if (raw.endpoint && raw.keys?.p256dh && raw.keys?.auth) {
-      const saveRes = await fetch('/api/v1/workspaces/push-subscriptions', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          endpoint: raw.endpoint,
-          keys: { p256dh: raw.keys.p256dh, auth: raw.keys.auth },
-        }),
-      });
+    if (!raw.endpoint || !raw.keys?.p256dh || !raw.keys?.auth) {
       return {
         permission: 'granted',
-        subscribedToPushManager: saveRes.ok,
+        subscribedToPushManager: false,
         vapidConfigured: true,
+        reason: 'PUSH_MANAGER_ERROR',
+        detail: 'Suscripción incompleta del navegador.',
       };
     }
-  } catch {
-    // Silencioso: el permiso local sigue activo
+
+    const saveRes = await fetch('/api/v1/workspaces/push-subscriptions', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        endpoint: raw.endpoint,
+        keys: { p256dh: raw.keys.p256dh, auth: raw.keys.auth },
+      }),
+    });
+    if (!saveRes.ok) {
+      return {
+        permission: 'granted',
+        subscribedToPushManager: false,
+        vapidConfigured: true,
+        reason: 'API_SAVE_ERROR',
+        detail: `HTTP ${saveRes.status}`,
+      };
+    }
+    return {
+      permission: 'granted',
+      subscribedToPushManager: true,
+      vapidConfigured: true,
+    };
+  } catch (err) {
+    return {
+      permission: 'granted',
+      subscribedToPushManager: false,
+      vapidConfigured: true,
+      reason: 'PUSH_MANAGER_ERROR',
+      detail: err instanceof Error ? err.message : String(err),
+    };
   }
-  return { permission: 'granted', subscribedToPushManager: false, vapidConfigured: true };
 }
 
 export async function requestAndSubscribeWorkspacePush(): Promise<{
   permission: BrowserPushPermission;
   subscribedToPushManager: boolean;
   vapidConfigured: boolean;
+  reason?: DevicePushFailureReason;
+  detail?: string;
 }> {
   if (typeof window === 'undefined' || !('Notification' in window)) {
     return { permission: 'unsupported', subscribedToPushManager: false, vapidConfigured: false };

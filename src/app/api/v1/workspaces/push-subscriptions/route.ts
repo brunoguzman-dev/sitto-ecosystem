@@ -15,11 +15,15 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: NextRequest) {
   return withWorkspacesRoute(req, { routeName: 'workspaces.push.status' }, async () => {
     const actor = await resolveVerifiedWorkspaceActor(req);
-    const subscribedCount = await countMyPushSubscriptions(actor.sittoAccountId);
+    const subscribedCount = await countMyPushSubscriptions(actor.sittoAccountId).catch(() => 0);
+    const vapidPublicKey =
+      process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() ||
+      process.env.VAPID_PUBLIC_KEY?.trim() ||
+      null;
     return NextResponse.json(
       {
         ok: true,
-        vapidPublicKey: process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() || null,
+        vapidPublicKey,
         subscribedCount,
       },
       { status: 200, headers: { 'Cache-Control': 'no-store' } }
