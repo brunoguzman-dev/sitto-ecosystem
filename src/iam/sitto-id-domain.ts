@@ -167,6 +167,10 @@ export interface SittoProductEntitlementsDto {
   workspacesAccess: boolean;
   /** True si puede crear sociedades ERP propias (plan pago o solicitud aprobada). */
   canCreateErpCompany: boolean;
+  /** Máximo de empresas ERP que la cuenta puede crear según su plan o tope personalizado. */
+  maxErpCompanies: number;
+  /** Tope personalizado acordado comercialmente (null = usa límite base del plan). */
+  maxErpCompaniesOverride: number | null;
   /** True si puede ingresar al ERP (puede crear empresa O es miembro invitado activo incluso con plan FREE). */
   canAccessErp: boolean;
   /** Cantidad de membresías ERP activas proyectadas desde adm_iam_sync_outbox. */
@@ -176,6 +180,32 @@ export interface SittoProductEntitlementsDto {
   erpBlockedReason: string | null;
   paidOrgIds: string[];
   linkedErpOrgIds: string[];
+}
+
+export function resolveMaxErpCompaniesForPlan(params: {
+  canCreateErpCompany: boolean;
+  effectivePlanCode: SittoSubscriptionPlanCode | string;
+  approvedRequestedPlan?: SittoSubscriptionPlanCode | string | null;
+  overrideLimit?: number | null;
+}): number {
+  if (!params.canCreateErpCompany) return 0;
+
+  if (
+    typeof params.overrideLimit === 'number' &&
+    Number.isInteger(params.overrideLimit) &&
+    params.overrideLimit >= 1
+  ) {
+    return params.overrideLimit;
+  }
+
+  const plan = String(params.effectivePlanCode ?? 'FREE').toUpperCase();
+  if (plan === 'PRO') return 1;
+  if (plan === 'CORE' || plan === 'ENTERPRISE') return 2;
+
+  const requested = String(params.approvedRequestedPlan ?? '').toUpperCase();
+  if (requested === 'PRO') return 1;
+  if (requested === 'CORE' || requested === 'ENTERPRISE') return 2;
+  return 1;
 }
 
 export type SittoTaxpayerType =
@@ -724,6 +754,7 @@ export interface SittoIdAccountSubscriptionDto {
   status: 'ACTIVE' | 'TRIAL' | 'PAST_DUE' | 'SUSPENDED' | 'CANCELLED';
   erpAccessEnabled: boolean;
   workspacesAccessEnabled: boolean;
+  maxErpCompaniesOverride?: number | null;
   validFrom: string;
   validUntil: string | null;
   activationChannel: string;
@@ -845,13 +876,14 @@ export function resolveProductEntitlements(params: {
   accountStatus?: SittoAccountStatus;
   personal: Pick<
     SittoIdAccountSubscriptionDto,
-    'planCode' | 'status' | 'erpAccessEnabled' | 'workspacesAccessEnabled'
+    'planCode' | 'status' | 'erpAccessEnabled' | 'workspacesAccessEnabled' | 'maxErpCompaniesOverride'
   >;
   organizations: Array<
     Pick<SittoIdOrgSubscriptionSnapshotDto, 'orgId' | 'planCode' | 'status'>
   >;
   linkedErpOrgIds: string[];
   approvedErpAccessRequest?: boolean;
+  approvedRequestedPlan?: SittoSubscriptionPlanCode | string | null;
   activeErpCompanyIds?: number[];
 }): SittoProductEntitlementsDto {
   const accountActive = (params.accountStatus ?? 'ACTIVE') === 'ACTIVE';
@@ -899,12 +931,26 @@ export function resolveProductEntitlements(params: {
 
   const canAccessErp = accountActive && (canCreateErpCompany || erpMembershipsCount > 0);
   const erpAccess = canAccessErp;
+  const maxErpCompaniesOverride =
+    typeof params.personal.maxErpCompaniesOverride === 'number' &&
+    Number.isInteger(params.personal.maxErpCompaniesOverride) &&
+    params.personal.maxErpCompaniesOverride >= 1
+      ? params.personal.maxErpCompaniesOverride
+      : null;
+  const maxErpCompanies = resolveMaxErpCompaniesForPlan({
+    canCreateErpCompany,
+    effectivePlanCode,
+    approvedRequestedPlan: params.approvedRequestedPlan,
+    overrideLimit: maxErpCompaniesOverride,
+  });
 
   return {
     effectivePlanCode,
     effectivePlanStatus,
     workspacesAccess,
     canCreateErpCompany,
+    maxErpCompanies,
+    maxErpCompaniesOverride,
     canAccessErp,
     erpMembershipsCount,
     erpAccess,

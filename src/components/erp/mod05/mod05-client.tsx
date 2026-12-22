@@ -4,22 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
-  BarChart3,
   CheckCircle2,
-  ClipboardList,
-  Coins,
-  CreditCard,
-  FileCheck,
-  FileSpreadsheet,
-  FileText,
-  Layers,
-  LayoutDashboard,
-  Package,
-  RefreshCw,
-  RotateCcw,
-  ShoppingCart,
-  Truck,
-  Wand2,
 } from 'lucide-react';
 import { sittoErpFetch } from '@/lib/sitto-http-client';
 
@@ -69,26 +54,25 @@ export function Mod05Notice({
 const MOD05_TABS: Array<{
   href: string;
   label: string;
-  icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { href: '/erp/sales', label: 'Centro Ventas', icon: LayoutDashboard },
-  { href: '/erp/sales/quotations', label: 'Ofertas (23)', icon: FileText },
-  { href: '/erp/sales/orders', label: 'Pedidos (17)', icon: ShoppingCart },
-  { href: '/erp/sales/deliveries', label: 'Entregas (15)', icon: Truck },
-  { href: '/erp/sales/return-requests', label: 'Sol. Devolución', icon: ClipboardList },
-  { href: '/erp/sales/returns', label: 'Devoluciones (16)', icon: RotateCcw },
-  { href: '/erp/sales/down-payment-requests', label: 'Sol. Anticipo', icon: Coins },
-  { href: '/erp/sales/down-payment-invoices', label: 'Fact. Anticipo', icon: FileSpreadsheet },
-  { href: '/erp/sales/invoices', label: 'Facturas (13)', icon: FileCheck },
-  { href: '/erp/sales/invoices-with-payment', label: 'Factura + Pago', icon: CreditCard },
-  { href: '/erp/sales/reserve-invoices', label: 'Fact. Reserva', icon: Package },
-  { href: '/erp/sales/credit-memos', label: 'Notas Crédito (14)', icon: Layers },
-  { href: '/erp/sales/debit-memos', label: 'Notas Débito (NDE)', icon: Layers },
-  { href: '/erp/sales/receipts', label: 'Cobranzas / Recibos', icon: CreditCard },
-  { href: '/erp/sales/doc-generation-wizard', label: 'Asistente Docs', icon: Wand2 },
-  { href: '/erp/sales/recurring', label: 'Periódicas', icon: RefreshCw },
-  { href: '/erp/sales/drafts', label: 'Preliminares', icon: ClipboardList },
-  { href: '/erp/sales/reports', label: 'Informes', icon: BarChart3 },
+  { href: '/erp/sales', label: 'Resumen' },
+  { href: '/erp/sales/quotations', label: 'Ofertas' },
+  { href: '/erp/sales/orders', label: 'Pedidos' },
+  { href: '/erp/sales/deliveries', label: 'Entregas' },
+  { href: '/erp/sales/return-requests', label: 'Sol. devolución' },
+  { href: '/erp/sales/returns', label: 'Devoluciones' },
+  { href: '/erp/sales/down-payment-requests', label: 'Sol. anticipo' },
+  { href: '/erp/sales/down-payment-invoices', label: 'Fact. anticipo' },
+  { href: '/erp/sales/invoices', label: 'Facturas' },
+  { href: '/erp/sales/invoices-with-payment', label: 'Factura + pago' },
+  { href: '/erp/sales/reserve-invoices', label: 'Fact. reserva' },
+  { href: '/erp/sales/credit-memos', label: 'Notas crédito' },
+  { href: '/erp/sales/debit-memos', label: 'Notas débito' },
+  { href: '/erp/sales/receipts', label: 'Cobranzas' },
+  { href: '/erp/sales/doc-generation-wizard', label: 'Asistente' },
+  { href: '/erp/sales/recurring', label: 'Periódicas' },
+  { href: '/erp/sales/drafts', label: 'Preliminares' },
+  { href: '/erp/sales/reports', label: 'Informes' },
 ];
 
 export function Mod05SubNav({ pathname }: { pathname: string }) {
@@ -96,23 +80,22 @@ export function Mod05SubNav({ pathname }: { pathname: string }) {
   return (
     <nav
       aria-label="Submódulos de Ventas - Clientes"
-      className="flex items-center gap-1.5 overflow-x-auto pb-1 border-b border-[var(--studio-border)]"
+      className="flex items-center gap-1 overflow-x-auto no-scrollbar -mb-px"
     >
       {MOD05_TABS.map((t) => {
-        const Icon = t.icon;
         const active = clean === t.href;
         return (
           <Link
             key={t.href}
             href={t.href}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[8px] text-[11.5px] font-semibold whitespace-nowrap transition-colors border ${
+            aria-current={active ? 'page' : undefined}
+            className={`min-h-[38px] px-3 inline-flex items-center border-b-2 text-[12.5px] font-medium whitespace-nowrap transition-colors ${
               active
-                ? 'studio-pill-active border font-bold'
-                : 'bg-[var(--studio-surface)] text-[var(--studio-body)] hover:text-[var(--studio-ink)] border-[var(--studio-border)] hover:border-[#6E8B14]'
+                ? 'border-[#6E8B14] text-[var(--studio-ink)] font-semibold'
+                : 'border-transparent text-[var(--studio-muted)] hover:text-[var(--studio-ink)] hover:border-[var(--studio-border)]'
             }`}
           >
-            <Icon className="w-3.5 h-3.5 shrink-0" />
-            <span>{t.label}</span>
+            {t.label}
           </Link>
         );
       })}

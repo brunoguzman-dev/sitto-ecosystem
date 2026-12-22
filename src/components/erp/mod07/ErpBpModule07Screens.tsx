@@ -13,6 +13,7 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
+import { ErpModuleHeader } from '@/components/erp/core/ErpModuleHeader';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
 import {
   PY_CREDIT_ENFORCEMENT_LABELS,
@@ -1331,24 +1332,12 @@ export function ErpBpModule07Screens({
 
   return (
     <div className="space-y-4">
-      <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)]">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3">
-          <div>
-            <h1 className="text-[20px] font-bold text-[var(--studio-ink)]">
-              {resolved.submodule?.label ?? resolved.module.label}
-            </h1>
-            <p className="text-[12.5px] text-[var(--studio-muted)]">
-              Maestro Unificado de Socios de Negocios, Acuerdos Globales, Reconciliación Multi-SN y Reclamaciones
-            </p>
-          </div>
-          {resolved.submodule?.objType && (
-            <span className="px-2.5 py-1 rounded-[7px] studio-elevated text-[11px] font-semibold text-[var(--studio-ink)] shrink-0">
-              ObjType {resolved.submodule.objType}
-            </span>
-          )}
-        </div>
+      <ErpModuleHeader
+        title={resolved.submodule?.label ?? resolved.module.label}
+        subtitle="Maestro de clientes, proveedores, acuerdos globales y reconciliaciones."
+      >
         <Mod07SubNav pathname={clean} />
-      </div>
+      </ErpModuleHeader>
       {renderBody()}
     </div>
   );

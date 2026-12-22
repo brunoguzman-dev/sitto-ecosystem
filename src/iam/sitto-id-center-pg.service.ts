@@ -553,23 +553,49 @@ export async function getSittoIdOverview(params: {
        LIMIT 10`,
       [params.sittoAccountId]
     ),
-    iamPool.query<{
-      plan_code: 'FREE' | 'CORE' | 'PRO' | 'ENTERPRISE';
-      status: 'ACTIVE' | 'TRIAL' | 'PAST_DUE' | 'SUSPENDED' | 'CANCELLED';
-      erp_access_enabled: boolean;
-      workspaces_access_enabled: boolean;
-      valid_from: Date;
-      valid_until: Date | null;
-      activation_channel: string;
-      notes: string;
-    }>(
-      `SELECT plan_code, status, erp_access_enabled, workspaces_access_enabled,
-              valid_from, valid_until, activation_channel, notes
-       FROM iam_account_subscriptions
-       WHERE sitto_account_id = $1
-       LIMIT 1`,
-      [params.sittoAccountId]
-    ),
+    iamPool
+      .query<{
+        plan_code: 'FREE' | 'CORE' | 'PRO' | 'ENTERPRISE';
+        status: 'ACTIVE' | 'TRIAL' | 'PAST_DUE' | 'SUSPENDED' | 'CANCELLED';
+        erp_access_enabled: boolean;
+        workspaces_access_enabled: boolean;
+        max_erp_companies_override: number | null;
+        valid_from: Date;
+        valid_until: Date | null;
+        activation_channel: string;
+        notes: string;
+      }>(
+        `SELECT plan_code, status, erp_access_enabled, workspaces_access_enabled,
+                max_erp_companies_override, valid_from, valid_until, activation_channel, notes
+         FROM iam_account_subscriptions
+         WHERE sitto_account_id = $1
+         LIMIT 1`,
+        [params.sittoAccountId]
+      )
+      .catch(async (err) => {
+        const code = err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code ?? '') : '';
+        if (code !== '42703') throw err;
+        const fallback = await iamPool.query<{
+          plan_code: 'FREE' | 'CORE' | 'PRO' | 'ENTERPRISE';
+          status: 'ACTIVE' | 'TRIAL' | 'PAST_DUE' | 'SUSPENDED' | 'CANCELLED';
+          erp_access_enabled: boolean;
+          workspaces_access_enabled: boolean;
+          valid_from: Date;
+          valid_until: Date | null;
+          activation_channel: string;
+          notes: string;
+        }>(
+          `SELECT plan_code, status, erp_access_enabled, workspaces_access_enabled,
+                  valid_from, valid_until, activation_channel, notes
+           FROM iam_account_subscriptions
+           WHERE sitto_account_id = $1
+           LIMIT 1`,
+          [params.sittoAccountId]
+        );
+        return {
+          rows: fallback.rows.map((r) => ({ ...r, max_erp_companies_override: null })),
+        };
+      }),
     listMyPendingOrgInvites({ sittoAccountId: params.sittoAccountId }),
     listMyActiveSessions({
       sittoAccountId: params.sittoAccountId,
@@ -759,6 +785,13 @@ export async function getSittoIdOverview(params: {
         status: pSubRow.status,
         erpAccessEnabled: Boolean(pSubRow.erp_access_enabled),
         workspacesAccessEnabled: Boolean(pSubRow.workspaces_access_enabled),
+        maxErpCompaniesOverride:
+          pSubRow.max_erp_companies_override !== null &&
+          pSubRow.max_erp_companies_override !== undefined &&
+          Number.isInteger(Number(pSubRow.max_erp_companies_override)) &&
+          Number(pSubRow.max_erp_companies_override) >= 1
+            ? Number(pSubRow.max_erp_companies_override)
+            : null,
         validFrom: toIsoSafe(pSubRow.valid_from) ?? extendedAccount.createdAt,
         validUntil: toIsoSafe(pSubRow.valid_until),
         activationChannel: String(pSubRow.activation_channel ?? 'SELF_FREE'),
@@ -777,15 +810,17 @@ export async function getSittoIdOverview(params: {
 
   const [approvedReqRes, erpMembershipsRes] = await Promise.all([
     iamPool
-      .query<{ cnt: number }>(
-        `SELECT COUNT(*)::int AS cnt
+      .query<{ requested_plan: string | null }>(
+        `SELECT requested_plan
            FROM iam_erp_access_requests
-          WHERE sitto_account_id = $1 AND status = 'APPROVED'`,
+          WHERE sitto_account_id = $1 AND status = 'APPROVED'
+          ORDER BY COALESCE(reviewed_at, updated_at, created_at) DESC
+          LIMIT 1`,
         [params.sittoAccountId]
       )
       .catch((err) => {
         const code = err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code ?? '') : '';
-        if (code === '42P01') return { rows: [{ cnt: 0 }] };
+        if (code === '42P01') return { rows: [] };
         throw err;
       }),
     iamPool
@@ -804,7 +839,8 @@ export async function getSittoIdOverview(params: {
       }),
   ]);
 
-  const approvedErpAccessRequest = Number(approvedReqRes.rows[0]?.cnt ?? 0) > 0;
+  const approvedErpAccessRequest = approvedReqRes.rows.length > 0;
+  const approvedRequestedPlan = approvedReqRes.rows[0]?.requested_plan ?? null;
   const activeErpCompanyIds = erpMembershipsRes.rows
     .map((r) => Number(r.erp_company_id))
     .filter((n) => Number.isInteger(n) && n > 0);
@@ -817,6 +853,7 @@ export async function getSittoIdOverview(params: {
       .filter((c) => Boolean(c.companyId))
       .map((c) => c.orgId),
     approvedErpAccessRequest,
+    approvedRequestedPlan,
     activeErpCompanyIds,
   });
 
@@ -2556,6 +2593,7 @@ export async function adminUpdateAccountSubscriptionPlan(params: {
   targetAccountId: string;
   planCode: SittoSubscriptionPlanCode;
   status?: SittoSubscriptionStatus;
+  maxErpCompaniesOverride?: number | null;
   notes?: string;
   clientIp: string | null;
   userAgent: string;
@@ -2564,6 +2602,7 @@ export async function adminUpdateAccountSubscriptionPlan(params: {
   planCode: SittoSubscriptionPlanCode;
   status: SittoSubscriptionStatus;
   erpAccessEnabled: boolean;
+  maxErpCompaniesOverride: number | null;
 }> {
   await assertPlatformAdminActor(params.actorAccountId);
   if (!VALID_UUID_RE.test(params.targetAccountId ?? '')) {
@@ -2586,6 +2625,12 @@ export async function adminUpdateAccountSubscriptionPlan(params: {
 
   const erpAccessEnabled = isPaidSubscriptionPlan(planCode, status);
   const workspacesAccessEnabled = status !== 'SUSPENDED' && status !== 'CANCELLED';
+  const maxErpCompaniesOverride =
+    typeof params.maxErpCompaniesOverride === 'number' &&
+    Number.isInteger(params.maxErpCompaniesOverride) &&
+    params.maxErpCompaniesOverride >= 1
+      ? params.maxErpCompaniesOverride
+      : null;
   const cleanNotes = (
     params.notes ??
     (erpAccessEnabled
@@ -2599,14 +2644,15 @@ export async function adminUpdateAccountSubscriptionPlan(params: {
   await getIamPgPool().query(
     `INSERT INTO iam_account_subscriptions (
        account_sub_id, sitto_account_id, plan_code, status,
-       erp_access_enabled, workspaces_access_enabled,
+       erp_access_enabled, workspaces_access_enabled, max_erp_companies_override,
        activation_channel, notes, updated_at
-     ) VALUES ($1, $2, $3, $4, $5, $6, 'ADMIN_OVERRIDE', $7, NOW())
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'ADMIN_OVERRIDE', $8, NOW())
      ON CONFLICT (sitto_account_id) DO UPDATE
      SET plan_code = EXCLUDED.plan_code,
          status = EXCLUDED.status,
          erp_access_enabled = EXCLUDED.erp_access_enabled,
          workspaces_access_enabled = EXCLUDED.workspaces_access_enabled,
+         max_erp_companies_override = EXCLUDED.max_erp_companies_override,
          activation_channel = 'ADMIN_OVERRIDE',
          notes = EXCLUDED.notes,
          updated_at = NOW()`,
@@ -2617,6 +2663,7 @@ export async function adminUpdateAccountSubscriptionPlan(params: {
       status,
       erpAccessEnabled,
       workspacesAccessEnabled,
+      maxErpCompaniesOverride,
       cleanNotes,
     ]
   );
@@ -2632,8 +2679,9 @@ export async function adminUpdateAccountSubscriptionPlan(params: {
       planCode,
       status,
       erpAccessEnabled,
+      maxErpCompaniesOverride,
     },
   });
 
-  return { ok: true, planCode, status, erpAccessEnabled };
+  return { ok: true, planCode, status, erpAccessEnabled, maxErpCompaniesOverride };
 }

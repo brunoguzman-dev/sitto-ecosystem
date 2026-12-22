@@ -2,6 +2,7 @@
 
 import React from 'react';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
+import { ErpModuleHeader } from '@/components/erp/core/ErpModuleHeader';
 import { Mod13SubNav } from './mod13-client';
 import {
   Mod13CallsView,
@@ -47,24 +48,12 @@ export function ErpServiceModule13Screens({
 
   return (
     <div className="space-y-4">
-      <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)]">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3">
-          <div>
-            <h1 className="text-[20px] font-bold text-[var(--studio-ink)]">
-              {resolved.submodule?.label ?? resolved.module.label}
-            </h1>
-            <p className="text-[12.5px] text-[var(--studio-muted)]">
-              {resolved.module.label} — Postventa, Contratos SLA, Visitas de Campo y Conocimiento
-            </p>
-          </div>
-          {resolved.submodule?.objType && (
-            <span className="px-2.5 py-1 rounded-[7px] studio-elevated text-[11px] font-semibold text-[var(--studio-ink)] shrink-0">
-              ObjType {resolved.submodule.objType}
-            </span>
-          )}
-        </div>
+      <ErpModuleHeader
+        title={resolved.submodule?.label ?? resolved.module.label}
+        subtitle="Postventa, llamadas de servicio, contratos SLA y base de conocimiento."
+      >
         <Mod13SubNav pathname={clean} />
-      </div>
+      </ErpModuleHeader>
 
       {renderScreen()}
     </div>

@@ -20,9 +20,20 @@ export async function POST(req: NextRequest) {
     const body = (await req.json().catch(() => ({}))) as {
       companyId?: number;
       companyCode?: string;
+      userCode?: string;
+      erpPassword?: string;
       branchId?: number | null;
       posRegister?: string | null;
     };
+
+    const erpPassword = String(body.erpPassword ?? '').trim();
+    if (!erpPassword) {
+      throw new Mod01ApiError(
+        422,
+        'ERP_PASSWORD_REQUIRED',
+        'Ingresá la clave de acceso ERP asignada por el administrador de tu empresa.'
+      );
+    }
 
     const target = identity.authorizedCompanies.find((c) => {
       if (body.companyId && Number(body.companyId) > 0) {
@@ -36,9 +47,9 @@ export async function POST(req: NextRequest) {
 
     if (!target) {
       throw new Mod01ApiError(
-        403,
-        'TENANT_ACCESS_DENIED',
-        'No tenés membresía activa en la empresa solicitada.'
+        401,
+        'ERP_INVALID_CREDENTIALS',
+        'No se encontró acceso activo con el código de empresa y Sitto ID indicados.'
       );
     }
 
@@ -49,6 +60,9 @@ export async function POST(req: NextRequest) {
       branchId: body.branchId ?? target.defaultBranchId,
       posRegister: body.posRegister ?? null,
       mfaVerified: Boolean(identity.session.account.mfaEnabled),
+      verifyCompanyCredentials: true,
+      erpUserCode: body.userCode ?? null,
+      erpPassword,
       ipAddress: req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null,
       userAgent: req.headers.get('user-agent') ?? null,
     });

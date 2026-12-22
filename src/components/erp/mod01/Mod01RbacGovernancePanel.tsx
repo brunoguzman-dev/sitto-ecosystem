@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Check, KeyRound, ShieldAlert, Trash2, Users } from 'lucide-react';
+import { Check, Copy, KeyRound, RefreshCw, ShieldAlert, Trash2, UserPlus, Users } from 'lucide-react';
 import {
   ALL_ERP_PERMISSIONS,
   ERP_ROLE_LIST,
@@ -25,6 +25,7 @@ interface GovernanceMember {
   membershipStatus: 'ACTIVE' | 'SUSPENDED' | 'REVOKED';
   isActive: boolean;
   sessionEpoch: number;
+  hasErpCredentials?: boolean;
   overrides: Array<{ permissionCode: string; effect: ErpPermissionEffect }>;
 }
 
@@ -67,6 +68,27 @@ export function Mod01RbacGovernancePanel() {
   const [ovUserId, setOvUserId] = useState<number>(0);
   const [ovPerm, setOvPerm] = useState<string>(ALL_ERP_PERMISSIONS[0]);
   const [ovEffect, setOvEffect] = useState<ErpPermissionEffect>('DENY');
+
+  // Form provisión directa con credenciales ERP 1 a 1
+  const [provHandle, setProvHandle] = useState('');
+  const [provUserCode, setProvUserCode] = useState('');
+  const [provPassword, setProvPassword] = useState('');
+  const [provRole, setProvRole] = useState<ErpRoleCode>('SALES_REP');
+  const [provScope, setProvScope] = useState<ErpDataScope>('OWN');
+  const [provPos, setProvPos] = useState('');
+  const [issuedCredentials, setIssuedCredentials] = useState<{
+    userCode: string;
+    password: string;
+  } | null>(null);
+  const [rotatingUserId, setRotatingUserId] = useState<number | null>(null);
+  const [rotatePassword, setRotatePassword] = useState('');
+
+  const generateErpPassword = () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$';
+    const arr = new Uint8Array(12);
+    crypto.getRandomValues(arr);
+    return Array.from(arr, (n) => chars[n % chars.length]).join('');
+  };
 
   const load = useCallback(async () => {
     try {
@@ -183,6 +205,75 @@ export function Mod01RbacGovernancePanel() {
     }
   };
 
+  const handleProvisionMember = async () => {
+    setError(null);
+    setOk(null);
+    setIssuedCredentials(null);
+    const pwd = provPassword.trim();
+    if (!provHandle.trim()) {
+      setError('Indicá el @handle de Sitto ID.');
+      return;
+    }
+    if (pwd.length < 8) {
+      setError('La clave de acceso ERP debe tener al menos 8 caracteres.');
+      return;
+    }
+    try {
+      const res = await mod01FetchJson<{ member: GovernanceMember }>(
+        '/api/v1/admin/members',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            sittoHandle: provHandle.trim(),
+            userCode: provUserCode.trim() || undefined,
+            erpPassword: pwd,
+            roleCode: provRole,
+            dataScope: provScope,
+            allowedPosRegisters: provPos
+              .split(',')
+              .map((s) => s.trim().toUpperCase())
+              .filter(Boolean),
+          }),
+        }
+      );
+      setIssuedCredentials({ userCode: res.member.userCode, password: pwd });
+      setProvHandle('');
+      setProvUserCode('');
+      setProvPassword('');
+      setProvPos('');
+      setOk(
+        `Usuario ${res.member.userCode} registrado y vinculado a @${res.member.sittoHandleCached ?? ''}. Entregá estas credenciales por canal seguro.`
+      );
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo registrar al usuario.');
+    }
+  };
+
+  const handleRotatePassword = async (m: GovernanceMember) => {
+    setError(null);
+    setOk(null);
+    setIssuedCredentials(null);
+    const pwd = rotatePassword.trim();
+    if (pwd.length < 8) {
+      setError('La nueva clave debe tener al menos 8 caracteres.');
+      return;
+    }
+    try {
+      await mod01FetchJson('/api/v1/admin/members', {
+        method: 'PATCH',
+        body: JSON.stringify({ targetUserId: m.userId, newErpPassword: pwd }),
+      });
+      setIssuedCredentials({ userCode: m.userCode, password: pwd });
+      setRotatingUserId(null);
+      setRotatePassword('');
+      setOk(`Clave ERP de ${m.userCode} rotada. Sesiones previas invalidadas.`);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo rotar la clave.');
+    }
+  };
+
   return (
     <div className="space-y-4">
       {error && (
@@ -202,8 +293,117 @@ export function Mod01RbacGovernancePanel() {
               {issuedToken}
             </div>
           )}
+          {issuedCredentials && (
+            <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[12px] bg-[var(--studio-surface)] border border-[var(--studio-border)] rounded-[8px] px-3 py-2 text-[var(--studio-ink)]">
+              <span>
+                Usuario: <strong>{issuedCredentials.userCode}</strong> · Clave: <strong>{issuedCredentials.password}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(
+                    `Usuario ERP: ${issuedCredentials.userCode}\nClave ERP: ${issuedCredentials.password}`
+                  );
+                }}
+                className={BTN_SECONDARY}
+              >
+                <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Copiar</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
+
+      <div className="rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-4">
+        <div className="flex items-center gap-2 text-[14px] font-bold text-[var(--studio-ink)]">
+          <UserPlus className="w-4 h-4 text-[#6E8B14]" aria-hidden="true" />
+          <span>Asignar acceso y credenciales ERP (1 a 1)</span>
+        </div>
+        <form
+          onSubmit={(e) => {
+            preventSubmitDefault(e);
+            void handleProvisionMember();
+          }}
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end"
+        >
+          <label className="space-y-1 text-[12px] font-semibold text-[var(--studio-body)]">
+            <span>@handle Sitto ID</span>
+            <input
+              value={provHandle}
+              onChange={(e) => setProvHandle(e.target.value)}
+              placeholder="@vendedor.py"
+              className={INPUT_CLS}
+            />
+          </label>
+          <label className="space-y-1 text-[12px] font-semibold text-[var(--studio-body)]">
+            <span>Usuario ERP</span>
+            <input
+              value={provUserCode}
+              onChange={(e) => setProvUserCode(e.target.value)}
+              placeholder="Opcional"
+              className={`${INPUT_CLS} font-mono`}
+            />
+          </label>
+          <label className="space-y-1 text-[12px] font-semibold text-[var(--studio-body)]">
+            <span>Clave ERP</span>
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={provPassword}
+                onChange={(e) => setProvPassword(e.target.value)}
+                placeholder="Mín. 8 chars"
+                className={`${INPUT_CLS} font-mono`}
+              />
+              <button
+                type="button"
+                aria-label="Generar clave ERP segura"
+                onClick={() => setProvPassword(generateErpPassword())}
+                className={BTN_SECONDARY}
+              >
+                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          </label>
+          <label className="space-y-1 text-[12px] font-semibold text-[var(--studio-body)]">
+            <span>Rol</span>
+            <select
+              value={provRole}
+              onChange={(e) => setProvRole(e.target.value as ErpRoleCode)}
+              className={INPUT_CLS}
+            >
+              {ERP_ROLE_LIST.map((r) => (
+                <option key={r.code} value={r.code}>
+                  {r.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="space-y-1 text-[12px] font-semibold text-[var(--studio-body)]">
+            <span>Alcance / Cajas</span>
+            <div className="flex gap-1.5">
+              <select
+                value={provScope}
+                onChange={(e) => setProvScope(e.target.value as ErpDataScope)}
+                className={INPUT_CLS}
+              >
+                <option value="OWN">OWN</option>
+                <option value="BRANCH">BRANCH</option>
+                <option value="COMPANY">COMPANY</option>
+              </select>
+              <input
+                value={provPos}
+                onChange={(e) => setProvPos(e.target.value)}
+                placeholder="CAJA-01"
+                className={INPUT_CLS}
+              />
+            </div>
+          </label>
+          <button type="submit" className={BTN_PRIMARY}>
+            <span>Registrar</span>
+          </button>
+        </form>
+      </div>
 
       <div className="rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-4">
         <div className="flex items-center gap-2 text-[14px] font-bold text-[var(--studio-ink)]">
@@ -326,6 +526,7 @@ export function Mod01RbacGovernancePanel() {
                 <th className="py-2 pr-3">Usuario</th>
                 <th className="py-2 pr-3">Rol RBAC</th>
                 <th className="py-2 pr-3">Alcance / Cajas</th>
+                <th className="py-2 pr-3">Credencial ERP</th>
                 <th className="py-2 pr-3">Overrides</th>
                 <th className="py-2 pr-3">Epoch</th>
                 <th className="py-2 text-right">Control</th>
@@ -357,6 +558,48 @@ export function Mod01RbacGovernancePanel() {
                   <td className="py-2.5 pr-3 font-mono text-[11.5px]">
                     {m.dataScope}
                     {m.allowedPosRegisters.length > 0 ? ` · ${m.allowedPosRegisters.join(',')}` : ''}
+                  </td>
+                  <td className="py-2.5 pr-3 text-[11.5px]">
+                    {rotatingUserId === m.userId ? (
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={rotatePassword}
+                          onChange={(e) => setRotatePassword(e.target.value)}
+                          placeholder="Nueva clave"
+                          className="min-h-[32px] w-28 px-2 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] font-mono text-[11.5px] text-[var(--studio-ink)]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void handleRotatePassword(m)}
+                          className={BTN_SECONDARY}
+                        >
+                          Guardar
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={
+                            m.hasErpCredentials
+                              ? 'text-[#495F08] dark:text-[#CBE766] font-semibold'
+                              : 'text-amber-700 dark:text-amber-300 font-semibold'
+                          }
+                        >
+                          {m.hasErpCredentials ? 'Asignada' : 'Pendiente'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRotatingUserId(m.userId);
+                            setRotatePassword(generateErpPassword());
+                          }}
+                          className="text-[11px] underline text-[var(--studio-muted)] hover:text-[var(--studio-ink)]"
+                        >
+                          Rotar clave
+                        </button>
+                      </div>
+                    )}
                   </td>
                   <td className="py-2.5 pr-3 font-mono text-[11px]">
                     {m.overrides.length > 0

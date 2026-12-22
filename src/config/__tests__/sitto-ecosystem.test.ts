@@ -13,17 +13,19 @@ import {
 } from '@/config/sitto-ecosystem';
 
 describe('Configuración compartida del ecosistema, /home y /overview', () => {
-  it('usa nombres únicos (Workspace, Connect, Centro ID, Sitto ERP), marca ERP Próximamente y excluye Beneficios', () => {
+  it('usa nombres únicos (Workspace, Connect, CRM, Sitto ERP, Centro ID) y excluye Beneficios', () => {
     expect(SITTO_ECOSYSTEM_MODULES.map((m) => m.name)).toEqual([
       'Workspace',
       'Connect',
-      'Centro ID',
+      'CRM',
       'Sitto ERP',
+      'Centro ID',
     ]);
 
     expect(SITTO_SOLUTIONS.map((m) => m.name)).toEqual([
       'Workspace',
       'Connect',
+      'CRM',
       'Sitto ERP',
     ]);
     expect(SITTO_CORE_MODULE.id).toBe('id');
@@ -31,9 +33,12 @@ describe('Configuración compartida del ecosistema, /home y /overview', () => {
     expect(SITTO_CORE_MODULE.roleLabel).toBe('Identidad');
 
     const erp = getEcosystemModuleById('erp');
-    expect(erp.status).toBe('coming_soon');
-    expect(erp.statusLabel).toBe('Próximamente');
-    expect(erp.href).toBeNull();
+    expect(erp.status).toBe('active');
+    expect(erp.href).toBe('/erp');
+
+    const crm = getEcosystemModuleById('crm');
+    expect(crm.status).toBe('active');
+    expect(crm.href).toBe('/crm');
 
     const serialized = JSON.stringify(SITTO_ECOSYSTEM_MODULES).toLowerCase();
     expect(serialized).not.toContain('beneficios');
@@ -65,15 +70,15 @@ describe('Configuración compartida del ecosistema, /home y /overview', () => {
   });
 
   it('filtra correctamente el directorio por cada categoría', () => {
-    expect(filterEcosystemModules('todos')).toHaveLength(4);
+    expect(filterEcosystemModules('todos')).toHaveLength(5);
     expect(filterEcosystemModules('gestion').map((m) => m.id)).toEqual([
       'workspaces',
+      'crm',
+      'erp',
     ]);
     expect(filterEcosystemModules('red').map((m) => m.id)).toEqual(['connect']);
     expect(filterEcosystemModules('identidad').map((m) => m.id)).toEqual(['id']);
-    expect(filterEcosystemModules('proximamente').map((m) => m.id)).toEqual([
-      'erp',
-    ]);
+    expect(filterEcosystemModules('proximamente')).toHaveLength(0);
   });
 
   it('renderiza /home sin QuickAccessStrip, sin línea inferior en nav, con 5 categorías FAQ y con isotipo en Directorio', () => {
@@ -85,10 +90,13 @@ describe('Configuración compartida del ecosistema, /home y /overview', () => {
     expect(anonHtml).toContain('/images/ecosystem/hero-studio.webp');
     expect(anonVisibleText).toContain('Workspace');
     expect(anonVisibleText).toContain('Connect');
+    expect(anonVisibleText).toContain('CRM');
     expect(anonVisibleText).toContain('Centro ID');
     expect(anonVisibleText).toContain('Sitto ERP');
     expect(anonVisibleText).toContain('Sitto en Paraguay');
     expect(anonVisibleText).toContain('Explorar Connect');
+    expect(anonVisibleText).toContain('Abrir CRM');
+    expect(anonVisibleText).toContain('Abrir Sitto ERP');
     expect(anonVisibleText).toContain('Iniciar sesión');
     expect(anonVisibleText).toContain('Crear cuenta');
 
@@ -111,6 +119,7 @@ describe('Configuración compartida del ecosistema, /home y /overview', () => {
     // Isotipos presentes exclusivamente en el Directorio (1 por cada solución)
     expect(anonHtml.match(/aria-label="Workspace"/g)).toHaveLength(1);
     expect(anonHtml.match(/aria-label="Connect"/g)).toHaveLength(1);
+    expect(anonHtml.match(/aria-label="CRM"/g)).toHaveLength(1);
     expect(anonHtml.match(/aria-label="Centro ID"/g)).toHaveLength(1);
     expect(anonHtml.match(/aria-label="Sitto ERP"/g)).toHaveLength(1);
 
@@ -170,17 +179,20 @@ describe('Configuración compartida del ecosistema, /home y /overview', () => {
     expect(headerMatch).toBeTruthy();
     expect(headerMatch?.[0]).not.toContain('border-b');
 
-    // 4 KPIs estratégicos de OverviewPulseMetrics
+    // 5 KPIs estratégicos de OverviewPulseMetrics (incluye CRM y Sitto ERP)
     expect(visibleText).toContain('Proyectos activos');
     expect(visibleText).toContain('Tareas asignadas');
     expect(visibleText).toContain('Contactos en Connect');
-    expect(visibleText).toContain('Pendientes de confirmar');
+    expect(visibleText).toContain('Oportunidades CRM');
+    expect(visibleText).toContain('Sitto ERP');
 
     expect(visibleText).toContain('Hola, Ana');
     expect(visibleText).toContain('Abrir Workspace');
+    expect(visibleText).toContain('Abrir CRM');
     expect(visibleText).toContain('Explorar Connect');
     expect(visibleText).toContain('Crear tu primer proyecto en Workspace');
-    expect(visibleText).toContain('Próximamente · Sitto ERP');
+    expect(visibleText).toContain('Acceso ERP');
+    expect(visibleText).toContain('Gestionar Centro ID');
 
     // El nav superior no contiene ningún SVG/icono
     const navMatch = emptyHtml.match(/<nav[^>]*>[\s\S]*?<\/nav>/);

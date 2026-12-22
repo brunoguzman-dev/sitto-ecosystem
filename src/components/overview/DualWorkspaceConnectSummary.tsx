@@ -3,6 +3,8 @@ import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 import type {
   OverviewConnectSummary,
+  OverviewCrmSummary,
+  OverviewErpSummary,
   OverviewWorkSummary,
 } from '@/components/overview/overview-types';
 
@@ -16,16 +18,20 @@ const CONTACT_STATUS_LABELS: Record<string, string> = {
 export function DualWorkspaceConnectSummary({
   workSummary,
   connectSummary,
+  crmSummary,
+  erpSummary,
 }: {
   workSummary: OverviewWorkSummary;
   connectSummary: OverviewConnectSummary;
+  crmSummary: OverviewCrmSummary;
+  erpSummary: OverviewErpSummary;
 }) {
   return (
     <section
       aria-label="Resumen operativo"
-      className="grid grid-cols-1 lg:grid-cols-2 gap-6"
+      className="grid grid-cols-1 lg:grid-cols-2 gap-5"
     >
-      {/* Columna Izquierda: Workspace */}
+      {/* Workspace */}
       <div className="rounded-3xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-6 flex flex-col justify-between gap-5">
         <div className="space-y-4">
           <div className="flex items-center justify-between gap-3">
@@ -90,7 +96,7 @@ export function DualWorkspaceConnectSummary({
         </div>
       </div>
 
-      {/* Columna Derecha: Connect */}
+      {/* Connect */}
       <div className="rounded-3xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-6 flex flex-col justify-between gap-5">
         <div className="space-y-4">
           <div className="flex items-center justify-between gap-3">
@@ -150,6 +156,155 @@ export function DualWorkspaceConnectSummary({
               >
                 Explorar servicios y espacios
               </Link>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* CRM */}
+      <div className="rounded-3xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-6 flex flex-col justify-between gap-5">
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="sitto-h2 text-[var(--studio-ink)] truncate">
+              CRM
+            </h2>
+            <div className="flex items-center gap-3 shrink-0">
+              <Link
+                href="/crm/leads"
+                className="text-xs font-medium text-[var(--studio-body)] hover:text-[var(--studio-ink)]"
+              >
+                Prospectos
+              </Link>
+              <Link
+                href="/crm"
+                className="text-xs font-semibold text-[#495F08] dark:text-[#B4D927] hover:underline"
+              >
+                Ver pipeline
+              </Link>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2.5">
+            <div className="rounded-xl border border-[var(--studio-border)] bg-[var(--studio-canvas)] px-3 py-2.5">
+              <span className="block text-[11px] text-[var(--studio-muted)]">Prospectos</span>
+              <span className="block text-lg font-bold text-[var(--studio-ink)] tabular-nums">
+                {crmSummary.leadsCount}
+              </span>
+            </div>
+            <div className="rounded-xl border border-[var(--studio-border)] bg-[var(--studio-canvas)] px-3 py-2.5">
+              <span className="block text-[11px] text-[var(--studio-muted)]">Abiertas</span>
+              <span className="block text-lg font-bold text-[var(--studio-ink)] tabular-nums">
+                {crmSummary.openOpportunitiesCount}
+              </span>
+            </div>
+            <div className="rounded-xl border border-[var(--studio-border)] bg-[var(--studio-canvas)] px-3 py-2.5">
+              <span className="block text-[11px] text-[var(--studio-muted)]">Agenda</span>
+              <span className="block text-lg font-bold text-[var(--studio-ink)] tabular-nums">
+                {crmSummary.urgentActivitiesCount}
+              </span>
+            </div>
+          </div>
+
+          {crmSummary.recentOpportunities.length > 0 ? (
+            <div className="divide-y divide-[var(--studio-border)] border-t border-[var(--studio-border)]">
+              {crmSummary.recentOpportunities.map((opp) => (
+                <Link
+                  key={opp.oppId}
+                  href="/crm"
+                  className="py-2.5 flex items-center justify-between gap-3 text-xs hover:bg-[var(--studio-elevated)]/60 px-2 -mx-2 rounded-xl transition-colors"
+                >
+                  <span className="font-semibold text-[var(--studio-ink)] truncate">
+                    {opp.name}
+                  </span>
+                  <span className="font-mono text-[11px] text-[var(--studio-muted)] tabular-nums shrink-0">
+                    {opp.currencyCode} {Number(opp.potentialAmtDoc).toLocaleString('es-PY')}
+                  </span>
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-2xl border border-dashed border-[var(--studio-border)] bg-[var(--studio-canvas)] p-5 text-center space-y-3">
+              <p className="text-xs text-[var(--studio-body)]">
+                Capturá tu primer prospecto sin RUC y seguí cada oportunidad desde CRM.
+              </p>
+              <Link
+                href="/crm/leads"
+                className="inline-flex min-h-[38px] items-center justify-center rounded-xl border border-[var(--studio-border-strong)] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] px-4 py-1.5 text-xs font-semibold text-[var(--studio-ink)] transition-colors"
+              >
+                Abrir Prospectos
+              </Link>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Sitto ERP */}
+      <div className="rounded-3xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-6 flex flex-col justify-between gap-5">
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="sitto-h2 text-[var(--studio-ink)] truncate">
+              Sitto ERP
+            </h2>
+            <Link
+              href={erpSummary.activeCompanyName ? erpSummary.landingRoute || '/erp' : '/erp/gate'}
+              className="text-xs font-semibold text-[#495F08] dark:text-[#B4D927] hover:underline shrink-0"
+            >
+              {erpSummary.activeCompanyName ? 'Ingresar' : 'Acceso ERP'}
+            </Link>
+          </div>
+
+          {erpSummary.activeCompanyName ? (
+            <div className="space-y-3.5">
+              <div className="rounded-2xl border border-[var(--studio-border)] bg-[var(--studio-canvas)] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="min-w-0 space-y-0.5">
+                  <p className="text-sm font-bold text-[var(--studio-ink)] truncate">
+                    {erpSummary.activeCompanyName}
+                  </p>
+                  <p className="text-[11.5px] font-mono text-[var(--studio-muted)] truncate">
+                    {erpSummary.activeCompanyCode} · {erpSummary.isTaxReady ? 'RUC verificado' : 'RUC en borrador'}
+                  </p>
+                </div>
+                <span className="self-start sm:self-center rounded-lg border border-[#6E8B14]/40 bg-[#6E8B14]/10 dark:bg-[#B4D927]/12 px-2.5 py-1 text-[11px] font-semibold text-[#495F08] dark:text-[#CBE766] shrink-0">
+                  {erpSummary.activeRoleLabel ?? 'Miembro'}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <Link
+                  href="/erp"
+                  className="min-h-[36px] px-3.5 rounded-xl bg-[#6E8B14] hover:bg-[#556D10] dark:bg-[#B4D927] dark:hover:bg-[#a3c71f] text-xs font-semibold text-white dark:text-zinc-950 inline-flex items-center"
+                >
+                  Centro ERP
+                </Link>
+                <Link
+                  href="/erp/pos"
+                  className="min-h-[36px] px-3.5 rounded-xl border border-[var(--studio-border)] bg-[var(--studio-elevated)] text-xs font-semibold text-[var(--studio-ink)] inline-flex items-center"
+                >
+                  Caja PDV
+                </Link>
+                <Link
+                  href="/erp/accounting/tax-close"
+                  className="min-h-[36px] px-3.5 rounded-xl border border-[var(--studio-border)] bg-[var(--studio-elevated)] text-xs font-semibold text-[var(--studio-ink)] inline-flex items-center"
+                >
+                  Portal Contador
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-2xl border border-dashed border-[var(--studio-border)] bg-[var(--studio-canvas)] p-5 text-center space-y-3">
+              <p className="text-xs text-[var(--studio-body)]">
+                {erpSummary.canCreateErpCompany
+                  ? 'Tu cuenta está habilitada para crear tu sociedad ERP con RUC opcional en borrador.'
+                  : 'Ingresá con un token de invitación de tu empresa o solicitá acceso para administrar tu negocio.'}
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <Link
+                  href="/erp/gate"
+                  className="inline-flex min-h-[38px] items-center justify-center rounded-xl bg-[#6E8B14] hover:bg-[#556D10] dark:bg-[#B4D927] dark:hover:bg-[#a3c71f] px-4 py-1.5 text-xs font-semibold text-white dark:text-zinc-950 transition-colors"
+                >
+                  {erpSummary.canCreateErpCompany ? 'Crear empresa ERP' : 'Canjear invitación'}
+                </Link>
+              </div>
             </div>
           )}
         </div>

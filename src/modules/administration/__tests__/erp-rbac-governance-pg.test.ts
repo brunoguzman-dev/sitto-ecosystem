@@ -45,10 +45,14 @@ describe('ERP RBAC, Privacidad, Creación Atómica y Revocación Inmediata (QA-0
   let redeemCompanyInvite: typeof import('../erp-governance-pg.service').redeemCompanyInvite;
   let updateMemberGovernance: typeof import('../erp-governance-pg.service').updateMemberGovernance;
   let validateErpSessionByToken: typeof import('../erp-governance-pg.service').validateErpSessionByToken;
+  let provisionCompanyMemberWithCredentials: typeof import('../erp-governance-pg.service').provisionCompanyMemberWithCredentials;
+  let revokeAllActiveErpSessionsForAccount: typeof import('../erp-governance-pg.service').revokeAllActiveErpSessionsForAccount;
+  let getActiveErpSessionForAccount: typeof import('../erp-governance-pg.service').getActiveErpSessionForAccount;
   let Mod01AdministrationPgService: typeof import('../mod01-postgres.service').Mod01AdministrationPgService;
   let Mod03CrmPgService: typeof import('@/modules/crm/mod03-postgres.service').Mod03CrmPgService;
   let Mod05SalesPgService: typeof import('@/modules/sales/mod05-postgres.service').Mod05SalesPgService;
   let resolveProductEntitlements: typeof import('@/iam/sitto-id-domain').resolveProductEntitlements;
+  let resolveMaxErpCompaniesForPlan: typeof import('@/iam/sitto-id-domain').resolveMaxErpCompaniesForPlan;
   let resolveEffectivePermissions: typeof import('../erp-rbac-domain').resolveEffectivePermissions;
   let resolveErpLandingRoute: typeof import('../erp-rbac-domain').resolveErpLandingRoute;
   let resolveReportingRightsFromRequest: typeof import('@/modules/reporting/reporting-http').resolveReportingRightsFromRequest;
@@ -69,6 +73,9 @@ describe('ERP RBAC, Privacidad, Creación Atómica y Revocación Inmediata (QA-0
     redeemCompanyInvite = gov.redeemCompanyInvite;
     updateMemberGovernance = gov.updateMemberGovernance;
     validateErpSessionByToken = gov.validateErpSessionByToken;
+    provisionCompanyMemberWithCredentials = gov.provisionCompanyMemberWithCredentials;
+    revokeAllActiveErpSessionsForAccount = gov.revokeAllActiveErpSessionsForAccount;
+    getActiveErpSessionForAccount = gov.getActiveErpSessionForAccount;
 
     const mod01Mod = await import('../mod01-postgres.service');
     Mod01AdministrationPgService = mod01Mod.Mod01AdministrationPgService;
@@ -84,6 +91,7 @@ describe('ERP RBAC, Privacidad, Creación Atómica y Revocación Inmediata (QA-0
 
     const idDomain = await import('@/iam/sitto-id-domain');
     resolveProductEntitlements = idDomain.resolveProductEntitlements;
+    resolveMaxErpCompaniesForPlan = idDomain.resolveMaxErpCompaniesForPlan;
 
     const rbac = await import('../erp-rbac-domain');
     resolveEffectivePermissions = rbac.resolveEffectivePermissions;
@@ -441,5 +449,184 @@ describe('ERP RBAC, Privacidad, Creación Atómica y Revocación Inmediata (QA-0
         sittoAccountId: freeAccountId,
       })
     ).rejects.toMatchObject({ statusCode: 401, code: 'ERP_SESSION_REVOKED' });
+  });
+
+  it('QA-07: aplica límites de creación de empresas por plan (PRO=1, CORE=2, ENTERPRISE=2, override flexible)', () => {
+    expect(
+      resolveMaxErpCompaniesForPlan({
+        canCreateErpCompany: false,
+        effectivePlanCode: 'ENTERPRISE',
+      })
+    ).toBe(0);
+    expect(
+      resolveMaxErpCompaniesForPlan({
+        canCreateErpCompany: true,
+        effectivePlanCode: 'PRO',
+      })
+    ).toBe(1);
+    expect(
+      resolveMaxErpCompaniesForPlan({
+        canCreateErpCompany: true,
+        effectivePlanCode: 'CORE',
+      })
+    ).toBe(2);
+    expect(
+      resolveMaxErpCompaniesForPlan({
+        canCreateErpCompany: true,
+        effectivePlanCode: 'ENTERPRISE',
+      })
+    ).toBe(2);
+    expect(
+      resolveMaxErpCompaniesForPlan({
+        canCreateErpCompany: true,
+        effectivePlanCode: 'ENTERPRISE',
+        overrideLimit: 5,
+      })
+    ).toBe(5);
+    expect(
+      resolveProductEntitlements({
+        accountStatus: 'ACTIVE',
+        personal: {
+          planCode: 'PRO',
+          status: 'ACTIVE',
+          erpAccessEnabled: true,
+          workspacesAccessEnabled: true,
+          maxErpCompaniesOverride: null,
+        },
+        organizations: [],
+        linkedErpOrgIds: [],
+      }).maxErpCompanies
+    ).toBe(1);
+    expect(
+      resolveProductEntitlements({
+        accountStatus: 'ACTIVE',
+        personal: {
+          planCode: 'CORE',
+          status: 'ACTIVE',
+          erpAccessEnabled: true,
+          workspacesAccessEnabled: true,
+          maxErpCompaniesOverride: null,
+        },
+        organizations: [],
+        linkedErpOrgIds: [],
+      }).maxErpCompanies
+    ).toBe(2);
+  });
+
+  it('QA-08: exige credenciales asignadas por empresa y aísla sesiones 1 a 1', async () => {
+    // Limpiar sesión activa previa del propietario antes del flujo 1 a 1
+    await revokeAllActiveErpSessionsForAccount(ownerAccountId, 'TEST_RESET');
+
+    // Crear cuenta dedicada para probar acceso multi-empresa con aislamiento 1 a 1
+    const multiId = crypto.randomUUID();
+    const multiHandle = `multi_${runId}`;
+    await iamPool.query(
+      `INSERT INTO iam_accounts (
+         sitto_account_id, handle, full_name, primary_email, password_hash,
+         status, platform_role, is_email_verified
+       ) VALUES ($1, $2, $3, $4, 'scrypt$test', 'ACTIVE', 'USER', TRUE)`,
+      [multiId, multiHandle, `Usuario Multi ${runId}`, `${multiHandle}@sitto.test`]
+    );
+
+    const ownerA = await getMemberActorContext(companyAId, ownerAUserId);
+    const createdA = await provisionCompanyMemberWithCredentials(
+      { companyId: companyAId, userId: ownerAUserId },
+      ownerA,
+      {
+        sittoHandle: multiHandle,
+        userCode: `usrA_${runId}`,
+        erpPassword: 'ClaveEmpresaA!2026',
+        roleCode: 'SALES_REP',
+        dataScope: 'OWN',
+      }
+    );
+    expect(createdA.hasErpCredentials).toBe(true);
+
+    // Provisión en Empresa B
+    const ownerBRes = await mod01Pool.query<{ user_id: number }>(
+      `SELECT user_id FROM adm_users WHERE company_id = $1 ORDER BY user_id ASC LIMIT 1`,
+      [companyBId]
+    );
+    const ownerB = await getMemberActorContext(companyBId, Number(ownerBRes.rows[0].user_id));
+    const createdB = await provisionCompanyMemberWithCredentials(
+      { companyId: companyBId, userId: Number(ownerBRes.rows[0].user_id) },
+      ownerB,
+      {
+        sittoHandle: multiHandle,
+        userCode: `usrB_${runId}`,
+        erpPassword: 'ClaveEmpresaB!2026',
+        roleCode: 'SALES_REP',
+        dataScope: 'OWN',
+      }
+    );
+    expect(createdB.hasErpCredentials).toBe(true);
+
+    // Clave errónea -> 401 ERP_INVALID_CREDENTIALS
+    await expect(
+      createErpSession({
+        companyId: companyAId,
+        userId: createdA.userId,
+        sittoAccountId: multiId,
+        verifyCompanyCredentials: true,
+        erpUserCode: createdA.userCode,
+        erpPassword: 'WrongPassword123',
+      })
+    ).rejects.toMatchObject({ statusCode: 401, code: 'ERP_INVALID_CREDENTIALS' });
+
+    // Login correcto en Empresa A -> 200
+    const sessA = await createErpSession({
+      companyId: companyAId,
+      userId: createdA.userId,
+      sittoAccountId: multiId,
+      verifyCompanyCredentials: true,
+      erpUserCode: createdA.userCode,
+      erpPassword: 'ClaveEmpresaA!2026',
+    });
+    expect(sessA.companyId).toBe(companyAId);
+
+    // Intento de entrar a Empresa B con Empresa A abierta -> 409 ERP_ACTIVE_SESSION_CONFLICT
+    await expect(
+      createErpSession({
+        companyId: companyBId,
+        userId: createdB.userId,
+        sittoAccountId: multiId,
+        verifyCompanyCredentials: true,
+        erpUserCode: createdB.userCode,
+        erpPassword: 'ClaveEmpresaB!2026',
+      })
+    ).rejects.toMatchObject({ statusCode: 409, code: 'ERP_ACTIVE_SESSION_CONFLICT' });
+
+    const active = await getActiveErpSessionForAccount(multiId);
+    expect(active?.companyId).toBe(companyAId);
+
+    // Cerrar sesión explícitamente -> ahora sí permite entrar a Empresa B con su clave
+    await revokeAllActiveErpSessionsForAccount(multiId, 'USER_LOGOUT');
+    const sessB = await createErpSession({
+      companyId: companyBId,
+      userId: createdB.userId,
+      sittoAccountId: multiId,
+      verifyCompanyCredentials: true,
+      erpUserCode: createdB.userCode,
+      erpPassword: 'ClaveEmpresaB!2026',
+    });
+    expect(sessB.companyId).toBe(companyBId);
+
+    // Rotar clave invalida sesión en tiempo real
+    await updateMemberGovernance(
+      { companyId: companyBId, userId: Number(ownerBRes.rows[0].user_id) },
+      ownerB,
+      { targetUserId: createdB.userId, newErpPassword: 'NuevaClaveB!2026' }
+    );
+    await expect(
+      validateErpSessionByToken({
+        plainToken: sessB.plainToken,
+        sittoAccountId: multiId,
+      })
+    ).rejects.toMatchObject({ statusCode: 401, code: 'ERP_SESSION_REVOKED' });
+
+    // Limpiar cuenta temporal
+    await mod01Pool.query(`DELETE FROM adm_erp_sessions WHERE sitto_account_id = $1`, [multiId]);
+    await mod01Pool.query(`DELETE FROM adm_users WHERE sitto_account_id = $1`, [multiId]);
+    await iamPool.query(`DELETE FROM iam_accounts WHERE sitto_account_id = $1`, [multiId]);
   });
 });

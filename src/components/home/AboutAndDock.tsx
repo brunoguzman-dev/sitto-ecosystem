@@ -8,19 +8,19 @@ import {
 
 const PILLARS = [
   {
-    title: 'Menos caos, más control operativo',
+    title: 'Proyectos, ventas y aliados conectados',
     description:
-      'Coordiná entregas y vencimientos con tu equipo mientras contratás proveedores o espacios confiables en Paraguay sin dispersarte en chats sueltos.',
+      'Coordiná entregas en Workspace, convertí consultas en ventas desde CRM y contratá servicios o espacios confiables en Connect sin dispersarte en chats sueltos.',
   },
   {
     title: 'Una cuenta para toda tu empresa',
     description:
-      'Con Centro ID administrás tu perfil, empresas vinculadas y permisos de equipo desde un único punto tanto para clientes MiPyme como para aliados.',
+      'Con Centro ID administrás tu perfil, empresas vinculadas y permisos por rol tanto para equipos operativos, vendedores, cajeros como contadores.',
   },
   {
-    title: 'Crecé a tu ritmo, sin barreras',
+    title: 'Gestión financiera y fiscal lista para crecer',
     description:
-      'Empezá gratis hoy con Workspace y Connect; sumá Sitto ERP cuando tu negocio necesite administración comercial y contable integrada.',
+      'Empezá gratis en Workspace, Connect y CRM; activá Sitto ERP cuando tu negocio necesite caja PDV, inventario, contabilidad bimoneda y cierre tributario.',
   },
 ] as const;
 
@@ -57,7 +57,7 @@ export function AboutAndDock() {
         {/* Barra arquitectónica unificada de soluciones y núcleo */}
         <div
           aria-label="Soluciones de Sitto Ecosystems"
-          className="rounded-2xl border border-[var(--studio-border)] bg-[var(--studio-surface)] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[var(--studio-border)] overflow-hidden"
+          className="rounded-2xl border border-[var(--studio-border)] bg-[var(--studio-surface)] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-[var(--studio-border)] overflow-hidden"
         >
           {orderedModules.map((mod) => {
             const isCore = mod.role === 'core';

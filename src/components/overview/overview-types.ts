@@ -36,3 +36,29 @@ export interface OverviewConnectSummary {
     status: string;
   }>;
 }
+
+export interface OverviewCrmSummary {
+  accessible: boolean;
+  leadsCount: number;
+  openOpportunitiesCount: number;
+  urgentActivitiesCount: number;
+  recentOpportunities: Array<{
+    oppId: number;
+    name: string;
+    status: string;
+    currencyCode: string;
+    potentialAmtDoc: string;
+  }>;
+}
+
+export interface OverviewErpSummary {
+  canAccessErp: boolean;
+  canCreateErpCompany: boolean;
+  membershipsCount: number;
+  activeCompanyName: string | null;
+  activeCompanyCode: string | null;
+  activeRoleCode: string | null;
+  activeRoleLabel: string | null;
+  landingRoute: string;
+  isTaxReady: boolean;
+}

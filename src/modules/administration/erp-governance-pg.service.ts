@@ -12,6 +12,10 @@ import { getMod02Pool } from '@/modules/finance/mod02-db';
 import { getMod01Pool, type Mod01Context } from './mod01-postgres.service';
 import { Mod01ApiError } from './mod01-shared';
 import {
+  hashErpCompanyPassword,
+  verifyErpCompanyPassword,
+} from './erp-credentials';
+import {
   assertCanAssignRole,
   type ErpActorRbacContext,
   type ErpDataScope,
@@ -76,6 +80,23 @@ export interface ErpMemberCompanySummary {
   sessionEpoch: number;
   membershipStatus: ErpMembershipStatus;
   landingRoute: string;
+  hasErpCredentials: boolean;
+}
+
+export interface ErpActiveCompanySessionSummary {
+  erpSessionId: string;
+  companyId: number;
+  companyCode: string;
+  legalName: string;
+  userId: number;
+  userCode: string;
+  roleCode: ErpRoleCode;
+  dataScope: ErpDataScope;
+  branchId: number | null;
+  posRegister: string | null;
+  sessionEpoch: number;
+  landingRoute: string;
+  expiresAt: string;
 }
 
 export interface ErpActiveSessionValidation {
@@ -113,6 +134,8 @@ export interface ErpCompanyMemberDto {
   isActive: boolean;
   sessionEpoch: number;
   privacyConsentAcceptedAt: string | null;
+  hasErpCredentials: boolean;
+  erpCredentialUpdatedAt: string | null;
   overrides: ErpPermissionOverride[];
   landingRoute: string;
 }
@@ -222,7 +245,8 @@ export async function listMyErpCompanies(
     `SELECT c.company_id, c.company_code, c.legal_name, c.tax_id, c.is_tax_ready,
             u.user_id, u.user_code, u.role_code, u.is_primary_owner, u.data_scope,
             u.default_branch_id, u.allowed_branch_ids, u.allowed_pos_registers,
-            u.session_epoch, u.membership_status
+            u.session_epoch, u.membership_status,
+            (u.erp_credential_hash IS NOT NULL AND u.erp_credential_salt IS NOT NULL) AS has_erp_credentials
        FROM adm_users u
        JOIN adm_companies c ON c.company_id = u.company_id
       WHERE u.sitto_account_id = $1
@@ -256,8 +280,109 @@ export async function listMyErpCompanies(
       sessionEpoch: Number(r.session_epoch ?? 1),
       membershipStatus: normalizeErpMembershipStatus(String(r.membership_status ?? 'ACTIVE')),
       landingRoute: resolveErpLandingRoute(roleCode),
+      hasErpCredentials: Boolean(r.has_erp_credentials),
     };
   });
+}
+
+export async function countOwnedErpCompaniesByAccount(
+  sittoAccountId: string
+): Promise<number> {
+  const pool = getMod01Pool();
+  const res = await pool.query<{ cnt: number }>(
+    `SELECT COUNT(DISTINCT c.company_id)::int AS cnt
+       FROM adm_companies c
+       LEFT JOIN adm_users u
+         ON u.company_id = c.company_id
+        AND u.sitto_account_id = $1
+        AND u.is_primary_owner = TRUE
+        AND u.membership_status = 'ACTIVE'
+      WHERE c.status = 'ACTIVE'
+        AND (c.created_by_sitto_account_id = $1 OR u.user_id IS NOT NULL)`,
+    [sittoAccountId]
+  );
+  return Number(res.rows[0]?.cnt ?? 0);
+}
+
+export async function getActiveErpSessionForAccount(
+  sittoAccountId: string
+): Promise<ErpActiveCompanySessionSummary | null> {
+  const pool = getMod01Pool();
+  await pool.query(
+    `UPDATE adm_erp_sessions
+        SET is_revoked = TRUE, revoked_reason = 'EXPIRED'
+      WHERE sitto_account_id = $1
+        AND is_revoked = FALSE
+        AND expires_at <= NOW()`,
+    [sittoAccountId]
+  );
+
+  const res = await pool.query<Record<string, unknown>>(
+    `SELECT s.erp_session_id, s.company_id, s.user_id, s.session_epoch,
+            s.active_branch_id, s.active_pos_register, s.expires_at,
+            c.company_code, c.legal_name,
+            u.user_code, u.role_code, u.data_scope, u.session_epoch AS user_epoch,
+            u.is_active, u.membership_status
+       FROM adm_erp_sessions s
+       JOIN adm_companies c ON c.company_id = s.company_id
+       JOIN adm_users u ON u.company_id = s.company_id AND u.user_id = s.user_id
+      WHERE s.sitto_account_id = $1
+        AND s.is_revoked = FALSE
+        AND s.expires_at > NOW()
+      ORDER BY s.created_at DESC
+      LIMIT 1`,
+    [sittoAccountId]
+  );
+  const row = res.rows[0];
+  if (!row) return null;
+
+  if (
+    !row.is_active ||
+    String(row.membership_status) !== 'ACTIVE' ||
+    Number(row.session_epoch) !== Number(row.user_epoch)
+  ) {
+    await pool.query(
+      `UPDATE adm_erp_sessions
+          SET is_revoked = TRUE, revoked_reason = 'STALE_EPOCH'
+        WHERE erp_session_id = $1 AND is_revoked = FALSE`,
+      [String(row.erp_session_id)]
+    );
+    return null;
+  }
+
+  const roleCode = normalizeErpRoleCode(String(row.role_code ?? 'SALES_REP'));
+  return {
+    erpSessionId: String(row.erp_session_id),
+    companyId: Number(row.company_id),
+    companyCode: String(row.company_code),
+    legalName: String(row.legal_name),
+    userId: Number(row.user_id),
+    userCode: String(row.user_code),
+    roleCode,
+    dataScope: normalizeErpDataScope(String(row.data_scope ?? ''), roleCode),
+    branchId:
+      row.active_branch_id !== null && row.active_branch_id !== undefined
+        ? Number(row.active_branch_id)
+        : null,
+    posRegister: row.active_pos_register ? String(row.active_pos_register) : null,
+    sessionEpoch: Number(row.session_epoch ?? 1),
+    landingRoute: resolveErpLandingRoute(roleCode),
+    expiresAt: new Date(String(row.expires_at)).toISOString(),
+  };
+}
+
+export async function revokeAllActiveErpSessionsForAccount(
+  sittoAccountId: string,
+  reason = 'USER_LOGOUT'
+): Promise<number> {
+  const pool = getMod01Pool();
+  const res = await pool.query(
+    `UPDATE adm_erp_sessions
+        SET is_revoked = TRUE, revoked_reason = $2
+      WHERE sitto_account_id = $1 AND is_revoked = FALSE`,
+    [sittoAccountId, reason.slice(0, 120)]
+  );
+  return res.rowCount ?? 0;
 }
 
 export async function createErpSession(params: {
@@ -267,6 +392,9 @@ export async function createErpSession(params: {
   branchId?: number | null;
   posRegister?: string | null;
   mfaVerified?: boolean;
+  erpUserCode?: string | null;
+  erpPassword?: string | null;
+  verifyCompanyCredentials?: boolean;
   ipAddress?: string | null;
   userAgent?: string | null;
 }): Promise<{
@@ -281,11 +409,31 @@ export async function createErpSession(params: {
   expiresAt: string;
 }> {
   const pool = getMod01Pool();
+
+  // Aislamiento estricto 1 a 1: máximo una sesión ERP activa por Sitto ID.
+  const activeOther = await getActiveErpSessionForAccount(params.sittoAccountId);
+  if (activeOther && activeOther.companyId !== params.companyId) {
+    throw new Mod01ApiError(
+      409,
+      'ERP_ACTIVE_SESSION_CONFLICT',
+      `Ya tenés una sesión activa en "${activeOther.legalName}" (${activeOther.companyCode}). Cerrá esa sesión antes de ingresar a otra empresa.`
+    );
+  }
+  if (activeOther && activeOther.companyId === params.companyId) {
+    await pool.query(
+      `UPDATE adm_erp_sessions
+          SET is_revoked = TRUE, revoked_reason = 'ROTATED'
+        WHERE sitto_account_id = $1 AND company_id = $2 AND is_revoked = FALSE`,
+      [params.sittoAccountId, params.companyId]
+    );
+  }
+
   return withTenantRlsTx(pool, params.companyId, params.userId, async (client) => {
     const userRes = await client.query<Record<string, unknown>>(
-      `SELECT user_id, sitto_account_id, role_code, data_scope,
+      `SELECT user_id, user_code, sitto_account_id, role_code, data_scope,
               default_branch_id, allowed_branch_ids, allowed_pos_registers,
-              session_epoch, membership_status, is_active, is_locked
+              session_epoch, membership_status, is_active, is_locked,
+              erp_credential_hash, erp_credential_salt
          FROM adm_users
         WHERE company_id = $1 AND user_id = $2
         LIMIT 1`,
@@ -304,6 +452,38 @@ export async function createErpSession(params: {
         'ERP_MEMBERSHIP_INACTIVE',
         'Tu membresía en esta sociedad no está activa.'
       );
+    }
+
+    if (params.verifyCompanyCredentials) {
+      const providedCode = params.erpUserCode?.trim().toLowerCase();
+      if (providedCode && String(u.user_code ?? '').trim().toLowerCase() !== providedCode) {
+        throw new Mod01ApiError(
+          401,
+          'ERP_INVALID_CREDENTIALS',
+          'El usuario ERP o la clave no coinciden con las credenciales asignadas en esta empresa.'
+        );
+      }
+      const credHash = u.erp_credential_hash ? String(u.erp_credential_hash) : null;
+      const credSalt = u.erp_credential_salt ? String(u.erp_credential_salt) : null;
+      if (!credHash || !credSalt) {
+        throw new Mod01ApiError(
+          403,
+          'ERP_CREDENTIALS_NOT_ASSIGNED',
+          'Tu administrador aún no asignó credenciales de acceso ERP para tu usuario en esta empresa.'
+        );
+      }
+      const validPassword = await verifyErpCompanyPassword(
+        params.erpPassword ?? '',
+        credHash,
+        credSalt
+      );
+      if (!validPassword) {
+        throw new Mod01ApiError(
+          401,
+          'ERP_INVALID_CREDENTIALS',
+          'El usuario ERP o la clave no coinciden con las credenciales asignadas en esta empresa.'
+        );
+      }
     }
 
     const polRes = await client.query<Record<string, unknown>>(
@@ -748,6 +928,7 @@ export async function redeemCompanyInvite(params: {
   sittoFullName: string;
   sittoEmail: string;
   acceptPrivacyConsent: boolean;
+  erpPassword?: string | null;
 }): Promise<{
   companyId: number;
   companyCode: string;
@@ -833,6 +1014,10 @@ export async function redeemCompanyInvite(params: {
       [companyId, params.sittoAccountId, params.sittoEmail]
     );
 
+    const credDigest = params.erpPassword?.trim()
+      ? await hashErpCompanyPassword(params.erpPassword)
+      : null;
+
     let userId: number;
     let sessionEpoch = 1;
     if (existingUser.rows.length > 0) {
@@ -852,6 +1037,9 @@ export async function redeemCompanyInvite(params: {
                 session_epoch = $10,
                 privacy_consent_accepted_at = NOW(),
                 linked_at = NOW(),
+                erp_credential_hash = COALESCE($11::TEXT, erp_credential_hash),
+                erp_credential_salt = COALESCE($12::TEXT, erp_credential_salt),
+                erp_credential_updated_at = CASE WHEN $11::TEXT IS NOT NULL THEN NOW() ELSE erp_credential_updated_at END,
                 updated_at = NOW()
           WHERE company_id = $1 AND user_id = $2`,
         [
@@ -865,6 +1053,8 @@ export async function redeemCompanyInvite(params: {
           branchIds,
           posRegisters,
           sessionEpoch,
+          credDigest?.hashHex ?? null,
+          credDigest?.saltHex ?? null,
         ]
       );
     } else {
@@ -875,6 +1065,7 @@ export async function redeemCompanyInvite(params: {
            role_code, is_primary_owner, data_scope,
            default_branch_id, allowed_branch_ids, allowed_pos_registers,
            session_epoch, membership_status, privacy_consent_accepted_at, linked_at,
+           erp_credential_hash, erp_credential_salt, erp_credential_updated_at,
            created_by, updated_by
          ) VALUES (
            $1, $2, $3, $4, $5, TRUE,
@@ -882,6 +1073,7 @@ export async function redeemCompanyInvite(params: {
            $7, FALSE, $8,
            $9, $10, $11,
            1, 'ACTIVE', NOW(), NOW(),
+           $12::TEXT, $13::TEXT, CASE WHEN $12::TEXT IS NOT NULL THEN NOW() ELSE NULL END,
            0, 0
          ) RETURNING user_id`,
         [
@@ -896,6 +1088,8 @@ export async function redeemCompanyInvite(params: {
           branchIds[0] ?? null,
           branchIds,
           posRegisters,
+          credDigest?.hashHex ?? null,
+          credDigest?.saltHex ?? null,
         ]
       );
       userId = Number(ins.rows[0].user_id);
@@ -986,7 +1180,9 @@ export async function listCompanyMembers(ctx: Mod01Context): Promise<ErpCompanyM
       `SELECT user_id, company_id, user_code, full_name, email,
               sitto_account_id, sitto_handle_cached, role_code, is_primary_owner,
               data_scope, default_branch_id, allowed_branch_ids, allowed_pos_registers,
-              membership_status, is_active, session_epoch, privacy_consent_accepted_at
+              membership_status, is_active, session_epoch, privacy_consent_accepted_at,
+              (erp_credential_hash IS NOT NULL AND erp_credential_salt IS NOT NULL) AS has_erp_credentials,
+              erp_credential_updated_at
          FROM adm_users
         WHERE company_id = $1
         ORDER BY is_primary_owner DESC, user_id ASC
@@ -1021,12 +1217,221 @@ export async function listCompanyMembers(ctx: Mod01Context): Promise<ErpCompanyM
         privacyConsentAcceptedAt: r.privacy_consent_accepted_at
           ? new Date(String(r.privacy_consent_accepted_at)).toISOString()
           : null,
+        hasErpCredentials: Boolean(r.has_erp_credentials),
+        erpCredentialUpdatedAt: r.erp_credential_updated_at
+          ? new Date(String(r.erp_credential_updated_at)).toISOString()
+          : null,
         overrides,
         landingRoute: resolveErpLandingRoute(roleCode),
       });
     }
     return members;
   });
+}
+
+export async function provisionCompanyMemberWithCredentials(
+  ctx: Mod01Context,
+  actor: ErpActorRbacContext,
+  input: {
+    sittoHandle: string;
+    userCode?: string;
+    erpPassword: string;
+    roleCode?: ErpRoleCode;
+    dataScope?: ErpDataScope;
+    allowedBranchIds?: number[];
+    allowedPosRegisters?: string[];
+  }
+): Promise<ErpCompanyMemberDto> {
+  if (!hasErpPermission(actor.effectivePermissions, 'ADM.USERS.MANAGE')) {
+    throw new Mod01ApiError(
+      403,
+      'PERMISSION_DENIED',
+      'No tenés permiso para registrar usuarios en esta empresa.'
+    );
+  }
+
+  const cleanHandle = String(input.sittoHandle ?? '')
+    .trim()
+    .replace(/^@+/, '')
+    .toLowerCase();
+  if (!cleanHandle) {
+    throw new Mod01ApiError(
+      422,
+      'INVALID_SITTO_HANDLE',
+      'Indicá el @handle de Sitto ID del usuario que querés vincular.'
+    );
+  }
+
+  const roleCode = normalizeErpRoleCode(input.roleCode ?? 'SALES_REP');
+  assertCanAssignRole({
+    actorRole: actor.roleCode,
+    actorPermissions: actor.effectivePermissions,
+    targetRole: roleCode,
+  });
+  const dataScope = normalizeErpDataScope(input.dataScope, roleCode);
+  const credDigest = await hashErpCompanyPassword(input.erpPassword);
+
+  const rawUserCode = (input.userCode?.trim() || cleanHandle).slice(0, 40);
+  if (!/^[A-Za-z0-9._-]{3,40}$/.test(rawUserCode)) {
+    throw new Mod01ApiError(
+      422,
+      'INVALID_USER_CODE',
+      'El usuario ERP debe tener entre 3 y 40 caracteres (letras, números, punto, guion o guion bajo).'
+    );
+  }
+
+  // Consulta read-only a Centro ID (sin FK cross-DB)
+  const iamRes = await getIamPgPool().query<{
+    sitto_account_id: string;
+    handle: string;
+    full_name: string;
+    primary_email: string;
+  }>(
+    `SELECT sitto_account_id::text, handle, full_name, primary_email
+       FROM iam_accounts
+      WHERE LOWER(handle) = LOWER($1)
+        AND status = 'ACTIVE'
+      LIMIT 1`,
+    [cleanHandle]
+  );
+  const iamAcc = iamRes.rows[0];
+  if (!iamAcc) {
+    throw new Mod01ApiError(
+      404,
+      'SITTO_ACCOUNT_NOT_FOUND',
+      `No se encontró una cuenta Sitto ID activa con el handle @${cleanHandle}.`
+    );
+  }
+
+  const allowedBranchIds = normalizeBranchIds(input.allowedBranchIds ?? []);
+  const allowedPosRegisters = normalizePosRegisters(input.allowedPosRegisters ?? []);
+
+  const pool = getMod01Pool();
+  const created = await withTenantRlsTx(pool, ctx.companyId, ctx.userId, async (client) => {
+    const companyRes = await client.query<{ company_code: string; legal_name: string }>(
+      `SELECT company_code, legal_name FROM adm_companies WHERE company_id = $1 LIMIT 1`,
+      [ctx.companyId]
+    );
+    const comp = companyRes.rows[0];
+    if (!comp) {
+      throw new Mod01ApiError(404, 'COMPANY_NOT_FOUND', 'Empresa no encontrada.');
+    }
+
+    const dup = await client.query<{ user_id: number }>(
+      `SELECT user_id FROM adm_users
+        WHERE company_id = $1
+          AND (sitto_account_id = $2 OR LOWER(user_code) = LOWER($3))
+        LIMIT 1`,
+      [ctx.companyId, iamAcc.sitto_account_id, rawUserCode]
+    );
+    if (dup.rows.length > 0) {
+      throw new Mod01ApiError(
+        409,
+        'MEMBER_ALREADY_EXISTS',
+        'Esa cuenta Sitto ID o usuario ERP ya está registrado en esta empresa. Usá "Rotar clave ERP" para actualizar sus credenciales.'
+      );
+    }
+
+    const ins = await client.query<Record<string, unknown>>(
+      `INSERT INTO adm_users (
+         company_id, user_code, full_name, email, is_superuser, is_active,
+         license_type, sitto_account_id, sitto_handle_cached,
+         role_code, is_primary_owner, data_scope,
+         default_branch_id, allowed_branch_ids, allowed_pos_registers,
+         session_epoch, membership_status, linked_at,
+         erp_credential_hash, erp_credential_salt, erp_credential_updated_at,
+         created_by, updated_by
+       ) VALUES (
+         $1, $2, $3, $4, $5, TRUE,
+         'PROFESSIONAL', $6, $7,
+         $8, FALSE, $9,
+         $10, $11, $12,
+         1, 'ACTIVE', NOW(),
+         $13, $14, NOW(),
+         $15, $15
+       ) RETURNING *`,
+      [
+        ctx.companyId,
+        rawUserCode,
+        iamAcc.full_name.slice(0, 150),
+        iamAcc.primary_email.trim().toLowerCase(),
+        roleCode === 'OWNER_ADMIN',
+        iamAcc.sitto_account_id,
+        iamAcc.handle.slice(0, 64),
+        roleCode,
+        dataScope,
+        allowedBranchIds[0] ?? null,
+        allowedBranchIds,
+        allowedPosRegisters,
+        credDigest.hashHex,
+        credDigest.saltHex,
+        ctx.userId,
+      ]
+    );
+    const r = ins.rows[0];
+    const userId = Number(r.user_id);
+
+    await client.query(
+      `INSERT INTO adm_iam_sync_outbox (company_id, sitto_account_id, event_type, payload)
+       VALUES ($1, $2, 'MEMBERSHIP_UPSERT', $3::JSONB)`,
+      [
+        ctx.companyId,
+        iamAcc.sitto_account_id,
+        JSON.stringify({
+          companyCode: String(comp.company_code),
+          companyName: String(comp.legal_name),
+          roleCode,
+          membershipStatus: 'ACTIVE',
+          isPrimaryOwner: false,
+          sessionEpoch: 1,
+          landingRoute: resolveErpLandingRoute(roleCode),
+        }),
+      ]
+    );
+
+    return {
+      companyCode: String(comp.company_code),
+      dto: {
+        userId,
+        companyId: ctx.companyId,
+        userCode: rawUserCode,
+        fullName: iamAcc.full_name.slice(0, 150),
+        email: iamAcc.primary_email.trim().toLowerCase(),
+        sittoAccountId: iamAcc.sitto_account_id,
+        sittoHandleCached: iamAcc.handle.slice(0, 64),
+        roleCode,
+        isPrimaryOwner: false,
+        dataScope,
+        defaultBranchId: allowedBranchIds[0] ?? null,
+        allowedBranchIds,
+        allowedPosRegisters,
+        membershipStatus: 'ACTIVE',
+        isActive: true,
+        sessionEpoch: 1,
+        privacyConsentAcceptedAt: null,
+        hasErpCredentials: true,
+        erpCredentialUpdatedAt: new Date().toISOString(),
+        overrides: [],
+        landingRoute: resolveErpLandingRoute(roleCode),
+      } satisfies ErpCompanyMemberDto,
+    };
+  });
+
+  await syncMemberToMod02BestEffort({
+    companyCode: created.companyCode,
+    userCode: created.dto.userCode,
+    fullName: created.dto.fullName,
+    sittoAccountId: created.dto.sittoAccountId,
+    roleCode: created.dto.roleCode,
+    dataScope: created.dto.dataScope,
+    branchIds: created.dto.allowedBranchIds,
+    posRegisters: created.dto.allowedPosRegisters,
+    isActive: true,
+    membershipStatus: 'ACTIVE',
+    sessionEpoch: 1,
+  });
+
+  return created.dto;
 }
 
 export async function updateMemberGovernance(
@@ -1041,6 +1446,8 @@ export async function updateMemberGovernance(
     membershipStatus?: ErpMembershipStatus;
     isActive?: boolean;
     overrides?: ErpPermissionOverride[];
+    userCode?: string;
+    newErpPassword?: string;
   }
 ): Promise<ErpCompanyMemberDto> {
   if (!hasErpPermission(actor.effectivePermissions, 'ADM.USERS.MANAGE')) {
@@ -1093,10 +1500,24 @@ export async function updateMemberGovernance(
         ? Boolean(cur.is_active)
         : false;
     const nextEpoch = Number(cur.session_epoch ?? 1) + 1;
+    const rotatedCred = input.newErpPassword?.trim()
+      ? await hashErpCompanyPassword(input.newErpPassword)
+      : null;
+    const nextUserCode = input.userCode?.trim()
+      ? input.userCode.trim().slice(0, 40)
+      : String(cur.user_code);
+    if (input.userCode?.trim() && !/^[A-Za-z0-9._-]{3,40}$/.test(nextUserCode)) {
+      throw new Mod01ApiError(
+        422,
+        'INVALID_USER_CODE',
+        'El usuario ERP debe tener entre 3 y 40 caracteres (letras, números, punto, guion o guion bajo).'
+      );
+    }
 
     await client.query(
       `UPDATE adm_users
-          SET role_code = $3::VARCHAR,
+          SET user_code = $11,
+              role_code = $3::VARCHAR,
               is_superuser = ($3::VARCHAR = 'OWNER_ADMIN'),
               data_scope = $4,
               allowed_branch_ids = $5,
@@ -1104,6 +1525,9 @@ export async function updateMemberGovernance(
               membership_status = $7,
               is_active = $8,
               session_epoch = $9,
+              erp_credential_hash = COALESCE($12::TEXT, erp_credential_hash),
+              erp_credential_salt = COALESCE($13::TEXT, erp_credential_salt),
+              erp_credential_updated_at = CASE WHEN $12::TEXT IS NOT NULL THEN NOW() ELSE erp_credential_updated_at END,
               updated_at = NOW(),
               updated_by = $10,
               version = version + 1
@@ -1119,6 +1543,9 @@ export async function updateMemberGovernance(
         nextActive,
         nextEpoch,
         ctx.userId,
+        nextUserCode,
+        rotatedCred?.hashHex ?? null,
+        rotatedCred?.saltHex ?? null,
       ]
     );
 
@@ -1189,7 +1616,7 @@ export async function updateMemberGovernance(
       dto: {
         userId: input.targetUserId,
         companyId: ctx.companyId,
-        userCode: String(cur.user_code),
+        userCode: nextUserCode,
         fullName: String(cur.full_name),
         email: String(cur.email),
         sittoAccountId,
@@ -1209,6 +1636,12 @@ export async function updateMemberGovernance(
         privacyConsentAcceptedAt: cur.privacy_consent_accepted_at
           ? new Date(String(cur.privacy_consent_accepted_at)).toISOString()
           : null,
+        hasErpCredentials: Boolean(rotatedCred || (cur.erp_credential_hash && cur.erp_credential_salt)),
+        erpCredentialUpdatedAt: rotatedCred
+          ? new Date().toISOString()
+          : cur.erp_credential_updated_at
+            ? new Date(String(cur.erp_credential_updated_at)).toISOString()
+            : null,
         overrides,
         landingRoute: resolveErpLandingRoute(nextRole),
       } satisfies ErpCompanyMemberDto,

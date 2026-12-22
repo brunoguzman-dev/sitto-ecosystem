@@ -44,7 +44,11 @@ ALTER TABLE IF EXISTS adm_users
   ADD COLUMN IF NOT EXISTS session_epoch INTEGER NOT NULL DEFAULT 1,
   ADD COLUMN IF NOT EXISTS membership_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
   ADD COLUMN IF NOT EXISTS privacy_consent_accepted_at TIMESTAMPTZ,
-  ADD COLUMN IF NOT EXISTS linked_at TIMESTAMPTZ;
+  ADD COLUMN IF NOT EXISTS linked_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS erp_credential_hash TEXT,
+  ADD COLUMN IF NOT EXISTS erp_credential_salt VARCHAR(64),
+  ADD COLUMN IF NOT EXISTS erp_credential_updated_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS must_rotate_erp_credential BOOLEAN NOT NULL DEFAULT FALSE;
 
 DO $$
 BEGIN
@@ -240,6 +244,11 @@ CREATE INDEX IF NOT EXISTS idx_adm_erp_sessions_company_user
 
 CREATE INDEX IF NOT EXISTS idx_adm_erp_sessions_account
   ON adm_erp_sessions (sitto_account_id, is_revoked, expires_at DESC);
+
+-- Aislamiento físico 1 a 1: máximo una sesión ERP activa (no revocada) por cuenta Sitto ID.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_adm_erp_sessions_single_active_account
+  ON adm_erp_sessions (sitto_account_id)
+  WHERE is_revoked = FALSE;
 
 -- 8. Outbox transaccional hacia Centro ID (FOR UPDATE SKIP LOCKED)
 CREATE TABLE IF NOT EXISTS adm_iam_sync_outbox (

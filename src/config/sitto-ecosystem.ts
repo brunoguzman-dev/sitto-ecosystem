@@ -94,6 +94,32 @@ export const SITTO_ECOSYSTEM_MEDIA = {
   pymeGrowth: '/images/ecosystem/pyme-growth.webp',
 } as const;
 
+export const SITTO_CRM_MODULE: SittoEcosystemModule = {
+  id: 'crm',
+  name: 'CRM',
+  shortName: 'CRM',
+  role: 'solution',
+  roleLabel: 'Pipeline y ventas',
+  dockLabel: 'Ventas y clientes',
+  tagline: 'Pipeline comercial, prospectos sin RUC y seguimiento diario.',
+  description:
+    'Gestioná prospectos desde la primera consulta hasta el cierre con tablero Kanban mobile-first, agenda de seguimiento con semáforo y directorio compartido con ERP.',
+  status: 'active',
+  statusLabel: 'Activo',
+  category: 'gestion',
+  categoryLabel: 'Gestión',
+  href: '/crm',
+  secondaryHref: '/crm/leads',
+  secondaryLabel: 'Prospectos',
+  icon: 'target',
+  image: SITTO_ECOSYSTEM_MEDIA.pymeGrowth,
+  highlights: [
+    'Captura rápida de prospectos sin exigir RUC inicial',
+    'Tablero Kanban y lista paginada con ficha lateral Side-Peek',
+    'Agenda con semáforo de vencimiento y paso a presupuesto ERP',
+  ],
+};
+
 export const SITTO_ECOSYSTEM_MODULES: readonly SittoEcosystemModule[] = [
   {
     id: 'workspaces',
@@ -143,6 +169,32 @@ export const SITTO_ECOSYSTEM_MODULES: readonly SittoEcosystemModule[] = [
       'Confirmación y reseñas trazables en Mi Actividad',
     ],
   },
+  SITTO_CRM_MODULE,
+  {
+    id: 'erp',
+    name: 'Sitto ERP',
+    shortName: 'Sitto ERP',
+    role: 'solution',
+    roleLabel: 'Gestión empresarial',
+    dockLabel: 'Finanzas y fiscal',
+    tagline: 'Finanzas PYG/USD, caja PDV, inventario y control fiscal.',
+    description:
+      'Administración empresarial integrada para MiPymes en Paraguay con ventas, compras, stock, caja PDV, contabilidad bimoneda y cierre tributario.',
+    status: 'active',
+    statusLabel: 'Activo',
+    category: 'gestion',
+    categoryLabel: 'Gestión',
+    href: '/erp',
+    secondaryHref: '/erp/gate',
+    secondaryLabel: 'Acceso ERP',
+    icon: 'building-2',
+    image: SITTO_ECOSYSTEM_MEDIA.spaceOffice,
+    highlights: [
+      'Ventas, compras, inventario y caja PDV con roles por sucursal',
+      'Contabilidad bimoneda PYG/USD y portal para contador',
+      'Creación de empresa ágil con RUC opcional en borrador',
+    ],
+  },
   {
     id: 'id',
     name: 'Centro ID',
@@ -166,29 +218,6 @@ export const SITTO_ECOSYSTEM_MODULES: readonly SittoEcosystemModule[] = [
       'Identidad habilitante para contactar y confirmar atenciones',
     ],
   },
-  {
-    id: 'erp',
-    name: 'Sitto ERP',
-    shortName: 'Sitto ERP',
-    role: 'solution',
-    roleLabel: 'Próximamente',
-    dockLabel: 'Próximamente',
-    tagline: 'Gestión empresarial ágil para MiPymes en planificación.',
-    description:
-      'Solución futura de administración financiera, comprobantes y operación comercial integrada de forma nativa con Workspace y Centro ID.',
-    status: 'coming_soon',
-    statusLabel: 'Próximamente',
-    category: 'proximamente',
-    categoryLabel: 'Próximamente',
-    href: null,
-    icon: 'building-2',
-    image: SITTO_ECOSYSTEM_MEDIA.pymeGrowth,
-    highlights: [
-      'Integración directa con organizaciones de Centro ID',
-      'Sincronización proyectada con proyectos de Workspace',
-      'Actualmente en fase de planificación estratégica',
-    ],
-  },
 ] as const;
 
 export const SITTO_SOLUTIONS: readonly SittoEcosystemModule[] =
@@ -196,7 +225,7 @@ export const SITTO_SOLUTIONS: readonly SittoEcosystemModule[] =
 
 export const SITTO_CORE_MODULE: SittoEcosystemModule =
   SITTO_ECOSYSTEM_MODULES.find((mod) => mod.role === 'core') ??
-  SITTO_ECOSYSTEM_MODULES[2];
+  SITTO_ECOSYSTEM_MODULES[4];
 
 export const SITTO_ECOSYSTEM_FILTER_TABS: readonly {
   id: SittoModuleFilterCategory;
@@ -420,35 +449,8 @@ export const SITTO_OVERVIEW_FAQ_ITEMS: readonly SittoFaqItem[] = [
   },
 ] as const;
 
-export const SITTO_CRM_MODULE: SittoEcosystemModule = {
-  id: 'crm',
-  name: 'CRM',
-  shortName: 'CRM',
-  role: 'solution',
-  roleLabel: 'Pipeline y ventas',
-  dockLabel: 'Ventas y clientes',
-  tagline: 'Pipeline comercial, prospectos sin RUC y seguimiento diario.',
-  description:
-    'Gestioná prospectos desde la primera consulta hasta el cierre con tablero Kanban mobile-first, agenda de seguimiento con semáforo y directorio compartido con ERP.',
-  status: 'active',
-  statusLabel: 'Activo',
-  category: 'gestion',
-  categoryLabel: 'Gestión',
-  href: '/crm',
-  secondaryHref: '/crm/leads',
-  secondaryLabel: 'Prospectos',
-  icon: 'target',
-  image: SITTO_ECOSYSTEM_MEDIA.pymeGrowth,
-  highlights: [
-    'Captura rápida de prospectos sin exigir RUC inicial',
-    'Tablero Kanban y lista paginada con ficha lateral Side-Peek',
-    'Agenda con semáforo de vencimiento y paso a presupuesto ERP',
-  ],
-};
-
 export const SITTO_ALL_ECOSYSTEM_MODULES: readonly SittoEcosystemModule[] = [
   ...SITTO_ECOSYSTEM_MODULES,
-  SITTO_CRM_MODULE,
 ] as const;
 
 export function getEcosystemModuleById(id: SittoModuleId): SittoEcosystemModule {

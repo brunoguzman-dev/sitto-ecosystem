@@ -2,6 +2,7 @@
 
 import React from 'react';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
+import { ErpModuleHeader } from '@/components/erp/core/ErpModuleHeader';
 import { Mod12SubNav } from './mod12-client';
 import {
   Mod12ForecastsView,
@@ -41,24 +42,12 @@ export function ErpMrpModule12Screens({
 
   return (
     <div className="space-y-4">
-      <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)]">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3">
-          <div>
-            <h1 className="text-[20px] font-bold text-[var(--studio-ink)]">
-              {resolved.submodule?.label ?? resolved.module.label}
-            </h1>
-            <p className="text-[12.5px] text-[var(--studio-muted)]">
-              {resolved.module.label} — Planificación de Materiales, Pegging Multinivel y Recomendaciones
-            </p>
-          </div>
-          {resolved.submodule?.objType && (
-            <span className="px-2.5 py-1 rounded-[7px] studio-elevated text-[11px] font-semibold text-[var(--studio-ink)] shrink-0">
-              ObjType {resolved.submodule.objType}
-            </span>
-          )}
-        </div>
+      <ErpModuleHeader
+        title={resolved.submodule?.label ?? resolved.module.label}
+        subtitle="Planificación de materiales, previsiones y recomendaciones."
+      >
         <Mod12SubNav pathname={clean} />
-      </div>
+      </ErpModuleHeader>
 
       {renderScreen()}
     </div>

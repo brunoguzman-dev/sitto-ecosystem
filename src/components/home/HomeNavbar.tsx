@@ -9,8 +9,9 @@ import { useSittoOpsStore } from '@/store/useSittoOpsStore';
 const NAV_LINKS = [
   { href: '#soluciones', label: 'Workspace' },
   { href: '#connect', label: 'Connect' },
+  { href: '#crm', label: 'CRM' },
+  { href: '#erp', label: 'Sitto ERP' },
   { href: '#sitto-id', label: 'Centro ID' },
-  { href: '#hoja-de-ruta', label: 'Sitto ERP' },
   { href: '#faq', label: 'FAQ' },
 ] as const;
 

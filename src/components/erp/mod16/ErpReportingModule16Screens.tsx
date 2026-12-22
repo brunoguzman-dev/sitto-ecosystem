@@ -2,6 +2,7 @@
 
 import React from 'react';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
+import { ErpModuleHeader } from '@/components/erp/core/ErpModuleHeader';
 import { Mod16SubNav } from './mod16-client';
 import {
   Mod16OverviewHub,
@@ -59,16 +60,12 @@ export function ErpReportingModule16Screens({
 
   return (
     <div className="space-y-4">
-      <header className="space-y-1">
-        <h1 className="text-[20px] font-bold text-[var(--studio-ink)]">
-          {resolved.submodule.label}
-        </h1>
-        <p className="text-[13px] text-[var(--studio-muted)]">
-          Motor analítico determinístico sobre PostgreSQL con aislamiento RLS, sandbox SQL de 7 barreras y exportación en memoria controlada.
-        </p>
-      </header>
-
-      <Mod16SubNav pathname={pathname} />
+      <ErpModuleHeader
+        title={resolved.submodule.label}
+        subtitle="Informes estándar, consultas, tableros, tablas dinámicas y programación."
+      >
+        <Mod16SubNav pathname={pathname} />
+      </ErpModuleHeader>
 
       {screenContent}
     </div>

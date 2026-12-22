@@ -13,11 +13,11 @@ export function HomeHero({
       <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 pt-16 pb-16 sm:pt-24 sm:pb-24">
         <div className="sitto-fade-up max-w-3xl mx-auto text-center space-y-6">
           <h1 className="text-4xl sm:text-5xl lg:text-[3.75rem] font-bold tracking-[-0.04em] leading-[1.03] text-[var(--studio-ink)]">
-            Ordená tu MiPyme, cumplí a tiempo y conectá con aliados reales
+            Operá, vendé y administrá tu MiPyme desde un solo ecosistema
           </h1>
 
           <p className="sitto-lead text-[var(--studio-body)] max-w-2xl mx-auto">
-            Centralizá el trabajo diario de tu empresa en Workspace y encontrá contadores, estudios legales, consultores y espacios privados verificados en Connect desde una sola cuenta en Centro ID.
+            Reuní proyectos en Workspace, aliados verificados en Connect, seguimiento comercial en CRM y control financiero y fiscal en Sitto ERP con una sola cuenta en Centro ID.
           </p>
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
@@ -66,7 +66,7 @@ export function HomeHero({
                 Sitto en Paraguay
               </p>
               <p className="text-[11px] text-[var(--studio-body)] leading-tight mt-0.5">
-                Gestión interna y red de aliados verificados
+                Workspace · Connect · CRM · Sitto ERP
               </p>
             </div>
           </div>

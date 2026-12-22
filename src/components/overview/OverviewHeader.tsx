@@ -4,16 +4,22 @@ import { ArrowUpRight } from 'lucide-react';
 import { SittoUserAvatar } from '@/components/common/SittoUserAvatar';
 import type {
   OverviewConnectSummary,
+  OverviewErpSummary,
   OverviewUserProfile,
 } from '@/components/overview/overview-types';
 
 export function OverviewHeader({
   user,
+  erpSummary,
 }: {
   user: OverviewUserProfile;
   connectSummary?: OverviewConnectSummary;
+  erpSummary?: OverviewErpSummary;
 }) {
   const firstName = user.fullName.trim().split(/\s+/)[0] || user.handle;
+  const erpHref = erpSummary?.activeCompanyName
+    ? erpSummary.landingRoute || '/erp'
+    : '/erp/gate';
 
   return (
     <section className="sitto-fade-up pb-7 sm:pb-8 border-b border-[var(--studio-border)]">
@@ -30,7 +36,7 @@ export function OverviewHeader({
               Hola, {firstName}
             </h1>
             <p className="text-xs sm:text-sm text-[var(--studio-muted)] truncate">
-              Tu centro de control en Sitto Ecosystems
+              Workspace, Connect, CRM y Sitto ERP en tu centro de control
             </p>
           </div>
         </div>
@@ -45,8 +51,22 @@ export function OverviewHeader({
           </Link>
 
           <Link
-            href="/connect"
+            href="/crm"
             className="sitto-motion-btn inline-flex min-h-[40px] items-center justify-center rounded-xl border border-[var(--studio-border-strong)] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] px-4 py-2 text-xs sm:text-sm font-semibold text-[var(--studio-ink)]"
+          >
+            Abrir CRM
+          </Link>
+
+          <Link
+            href={erpHref}
+            className="sitto-motion-btn inline-flex min-h-[40px] items-center justify-center rounded-xl border border-[var(--studio-border-strong)] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] px-4 py-2 text-xs sm:text-sm font-semibold text-[var(--studio-ink)]"
+          >
+            {erpSummary?.activeCompanyName ? 'Ir a Sitto ERP' : 'Acceso ERP'}
+          </Link>
+
+          <Link
+            href="/connect"
+            className="sitto-motion-btn inline-flex min-h-[40px] items-center justify-center rounded-xl border border-[var(--studio-border)] bg-transparent hover:bg-[var(--studio-elevated)] px-3.5 py-2 text-xs sm:text-sm font-medium text-[var(--studio-body)] hover:text-[var(--studio-ink)]"
           >
             Explorar Connect
           </Link>

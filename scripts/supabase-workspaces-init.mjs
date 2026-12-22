@@ -18,8 +18,29 @@ loadLocalEnvFiles();
 
 const SQL_FILES = [
   'prisma/sitto_iam_schema.sql',
+  'prisma/sitto_iam_erp_access.sql',
   'prisma/sitto_workspaces_schema.sql',
   'prisma/sitto_connect_schema.sql',
+  'prisma/sitto_erp_auth_gate.sql',
+  'prisma/erp_mod01_administration.sql',
+  'prisma/erp_single_db_compat.sql',
+  'prisma/erp_mod02_finance.sql',
+  'prisma/erp_mod03_crm.sql',
+  'prisma/erp_mod05_sales.sql',
+  'prisma/erp_mod06_purchasing.sql',
+  'prisma/erp_mod07_bp.sql',
+  'prisma/erp_mod08_banking.sql',
+  'prisma/erp_mod09_inventory.sql',
+  'prisma/erp_mod10_resources.sql',
+  'prisma/erp_mod11_production.sql',
+  'prisma/erp_mod12_mrp.sql',
+  'prisma/erp_mod13_service.sql',
+  'prisma/erp_mod14_hr.sql',
+  'prisma/erp_mod15_projects.sql',
+  'prisma/erp_mod16_reporting_bi_ai.sql',
+  'prisma/erp_mod17_sifen.sql',
+  'prisma/erp_mod18_sprint6_py_hr_bi.sql',
+  'prisma/erp_mod01_rbac_governance.sql',
 ];
 
 async function main() {
@@ -53,7 +74,18 @@ async function main() {
       SELECT tablename
       FROM pg_tables
       WHERE schemaname = 'public'
-        AND (tablename LIKE 'iam_%' OR tablename LIKE 'ws_%' OR tablename LIKE 'wal_%' OR tablename LIKE 'sc_%')
+        AND (
+          tablename LIKE 'iam_%'
+          OR tablename LIKE 'ws_%'
+          OR tablename LIKE 'wal_%'
+          OR tablename LIKE 'sc_%'
+          OR tablename LIKE 'adm_%'
+          OR tablename LIKE 'fin_%'
+          OR tablename LIKE 'bp_%'
+          OR tablename LIKE 'crm_%'
+          OR tablename LIKE 'sls_%'
+          OR tablename LIKE 'inv_%'
+        )
       ORDER BY tablename
     `);
     console.log(`\nTablas activas en Supabase (${check.rowCount}):`);

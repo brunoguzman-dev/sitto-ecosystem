@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { isUnauthenticatedAccessAllowed } from '@/lib/demo-mode';
 import {
   createErpSession,
+  getActiveErpSessionForAccount,
   processIamSyncOutboxBatch,
 } from '@/modules/administration/erp-governance-pg.service';
 import {
@@ -57,6 +58,12 @@ export async function POST(req: NextRequest) {
         'ERP_COMPANY_CREATION_REQUIRED',
         'Tu cuenta puede operar como miembro invitado, pero necesitás un plan pago o aprobación de administración para crear una sociedad propia.'
       );
+    } else if (cookieIdentity.ownedErpCompaniesCount >= cookieIdentity.maxErpCompanies) {
+      throw new Mod01ApiError(
+        403,
+        'ERP_COMPANY_LIMIT_REACHED',
+        `Alcanzaste el límite de ${cookieIdentity.maxErpCompanies} ${cookieIdentity.maxErpCompanies === 1 ? 'empresa' : 'empresas'} para tu plan ${cookieIdentity.effectivePlanCode} (Pro: hasta 1; Core y Enterprise: hasta 2, ampliable según demanda y precio a convenir).`
+      );
     }
 
     const body = (await req.json()) as Parameters<
@@ -82,6 +89,21 @@ export async function POST(req: NextRequest) {
 
     if (cookieIdentity && created?.company?.companyId && created?.adminUser?.userId) {
       await processIamSyncOutboxBatch(20).catch(() => undefined);
+      const activeOther = await getActiveErpSessionForAccount(
+        cookieIdentity.sittoAccountId
+      ).catch(() => null);
+      if (activeOther && activeOther.companyId !== created.company.companyId) {
+        return NextResponse.json(
+          {
+            ...created,
+            activeSessionConflict: true,
+            landingRoute: '/erp/gate',
+            message: `Empresa creada. Ya tenés una sesión abierta en ${activeOther.legalName} (${activeOther.companyCode}); cerrala desde el Portal ERP para ingresar a la nueva sociedad.`,
+          },
+          { status: 201, headers: { 'Cache-Control': 'no-store' } }
+        );
+      }
+
       const erpSession = await createErpSession({
         companyId: created.company.companyId,
         userId: created.adminUser.userId,
@@ -95,6 +117,7 @@ export async function POST(req: NextRequest) {
       const res = NextResponse.json(
         {
           ...created,
+          activeSessionConflict: false,
           landingRoute: erpSession.landingRoute,
           roleCode: erpSession.roleCode,
           sessionEpoch: erpSession.sessionEpoch,

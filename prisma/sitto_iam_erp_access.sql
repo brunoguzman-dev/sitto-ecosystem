@@ -46,3 +46,8 @@ CREATE TABLE IF NOT EXISTS iam_erp_memberships_projection (
 
 CREATE INDEX IF NOT EXISTS idx_iam_erp_memberships_account_status
   ON iam_erp_memberships_projection (sitto_account_id, membership_status, synced_at DESC);
+
+-- Tope flexible de creación de empresas ERP por suscripción (NULL = usa límite del plan).
+ALTER TABLE IF EXISTS iam_account_subscriptions
+  ADD COLUMN IF NOT EXISTS max_erp_companies_override INTEGER
+  CHECK (max_erp_companies_override IS NULL OR max_erp_companies_override >= 1);

@@ -171,6 +171,8 @@ ALTER TABLE ws_tasks ADD COLUMN IF NOT EXISTS column_id UUID REFERENCES ws_kanba
 ALTER TABLE ws_tasks ADD COLUMN IF NOT EXISTS labels_json JSONB NOT NULL DEFAULT '[]';
 ALTER TABLE ws_tasks ADD COLUMN IF NOT EXISTS start_at TIMESTAMPTZ;
 ALTER TABLE ws_tasks ADD COLUMN IF NOT EXISTS version INT NOT NULL DEFAULT 1;
+ALTER TABLE ws_tasks ADD COLUMN IF NOT EXISTS sort_order DOUBLE PRECISION NOT NULL DEFAULT 65535;
+ALTER TABLE ws_tasks ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ;
 
 CREATE INDEX IF NOT EXISTS idx_ws_tasks_project_status ON ws_tasks (project_id, status, position);
 CREATE INDEX IF NOT EXISTS idx_ws_tasks_parent ON ws_tasks (parent_task_id) WHERE parent_task_id IS NOT NULL;

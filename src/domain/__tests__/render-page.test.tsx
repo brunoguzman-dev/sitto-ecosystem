@@ -764,8 +764,8 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
     });
 
     const htmlGateAuth = renderToString(<SittoErpGatePage />).replace(/<!-- -->/g, '');
-    expect(htmlGateAuth).toContain('Seleccioná tu empresa en Sitto ERP');
-    expect(htmlGateAuth).toContain('Mis empresas');
+    expect(htmlGateAuth).toContain('Portal de Acceso Sitto ERP');
+    expect(htmlGateAuth).toContain('Ingresar a empresa');
     expect(htmlGateAuth).toContain('Canjear invitación');
     expect(htmlGateAuth).toContain('Crear empresa');
     expect(htmlGateAuth).not.toContain('Workspaces');

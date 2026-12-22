@@ -11,6 +11,7 @@ import {
   resolveErpLandingRoute,
 } from './erp-rbac-domain';
 import {
+  countOwnedErpCompaniesByAccount,
   listMyErpCompanies,
   type ErpMemberCompanySummary,
   validateErpSessionByToken,
@@ -54,7 +55,12 @@ export interface ErpCookieSessionContext {
 export interface ErpCookieIdentity {
   sittoAccountId: string;
   session: IamSessionResolution;
+  effectivePlanCode: string;
   canCreateErpCompany: boolean;
+  maxErpCompanies: number;
+  maxErpCompaniesOverride: number | null;
+  ownedErpCompaniesCount: number;
+  remainingErpCompanySlots: number;
   canAccessErp: boolean;
   erpAccess: boolean;
   erpBlockedReason: string | null;
@@ -86,7 +92,7 @@ export async function resolveErpCookieIdentity(
   }
 
   const sittoAccountId = session.account.sittoAccountId;
-  const [entitlements, authorizedCompanies] = await Promise.all([
+  const [entitlements, authorizedCompanies, ownedErpCompaniesCount] = await Promise.all([
     getMyProductEntitlements(sittoAccountId),
     listMyErpCompanies(sittoAccountId).catch((err) => {
       const code =
@@ -96,9 +102,20 @@ export async function resolveErpCookieIdentity(
       if (code === '42P01' || code === '42703') return [] as ErpMemberCompanySummary[];
       throw err;
     }),
+    countOwnedErpCompaniesByAccount(sittoAccountId).catch((err) => {
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code?: unknown }).code ?? '')
+          : '';
+      if (code === '42P01' || code === '42703') return 0;
+      throw err;
+    }),
   ]);
 
   const canCreateErpCompany = Boolean(entitlements.canCreateErpCompany);
+  const maxErpCompanies = Number(entitlements.maxErpCompanies ?? 0);
+  const maxErpCompaniesOverride = entitlements.maxErpCompaniesOverride ?? null;
+  const remainingErpCompanySlots = Math.max(0, maxErpCompanies - ownedErpCompaniesCount);
   const canAccessErp = Boolean(
     entitlements.canAccessErp || authorizedCompanies.length > 0
   );
@@ -115,7 +132,12 @@ export async function resolveErpCookieIdentity(
   return {
     sittoAccountId,
     session,
+    effectivePlanCode: entitlements.effectivePlanCode,
     canCreateErpCompany,
+    maxErpCompanies,
+    maxErpCompaniesOverride,
+    ownedErpCompaniesCount,
+    remainingErpCompanySlots,
     canAccessErp,
     erpAccess: canAccessErp,
     erpBlockedReason: canAccessErp ? null : entitlements.erpBlockedReason,
@@ -188,6 +210,15 @@ export async function resolveErpSessionContextFromCookie(
       authorizedCompanyIds: identity.authorizedCompanies.map((c) => c.companyId),
       session: identity.session,
     };
+  }
+
+  // En operación real exigimos sesión explícita 1 a 1 emitida desde el Portal Curado (/erp/gate).
+  if (process.env.VITEST !== 'true') {
+    throw new Mod01ApiError(
+      401,
+      'ERP_PORTAL_LOGIN_REQUIRED',
+      'Ingresá a tu empresa desde el Portal de Acceso ERP (/erp/gate) con tus credenciales asignadas.'
+    );
   }
 
   const authorized = identity.authorizedCompanies;

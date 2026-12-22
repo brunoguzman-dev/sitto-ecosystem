@@ -57,6 +57,12 @@ export function setActiveErpCompanyId(companyId: number): void {
   window.localStorage.removeItem(SITTO_ERP_ACTIVE_COMPANY_KEY);
 }
 
+export function clearActiveErpCompanyId(): void {
+  if (typeof window === 'undefined') return;
+  window.sessionStorage.removeItem(SITTO_ERP_ACTIVE_COMPANY_KEY);
+  window.localStorage.removeItem(SITTO_ERP_ACTIVE_COMPANY_KEY);
+}
+
 export function getErpAccessToken(): string | null {
   if (typeof window === 'undefined') return null;
   const token = window.sessionStorage.getItem(SITTO_ERP_ACCESS_TOKEN_KEY);

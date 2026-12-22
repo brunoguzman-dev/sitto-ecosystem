@@ -77,7 +77,7 @@ export function HomeFaqAndFooter({
               Preguntas frecuentes
             </h2>
             <p className="text-sm text-[var(--studio-body)]">
-              Elegí un tema para resolver dudas sobre Workspace, Connect, Centro ID y la evolución de Sitto.
+              Elegí un tema para resolver dudas sobre Workspace, Connect, CRM, Sitto ERP y Centro ID.
             </p>
           </div>
 

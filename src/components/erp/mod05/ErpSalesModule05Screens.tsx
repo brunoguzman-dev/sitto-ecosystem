@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Play, PlusCircle, RefreshCw, Wand2 } from 'lucide-react';
+import { ErpModuleHeader } from '@/components/erp/core/ErpModuleHeader';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
 import {
   Mod05DebitMemosView,
@@ -64,19 +65,19 @@ function SalesOverviewHub() {
       <Mod05Notice error={err} ok={null} />
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="studio-card rounded-[12px] p-4 border border-[var(--studio-border)]">
-          <div className="text-[12px] font-semibold text-[var(--studio-muted)]">Ofertas (23)</div>
+          <div className="text-[12px] font-semibold text-[var(--studio-muted)]">Ofertas</div>
           <div className="text-[24px] font-bold tabular-nums text-[var(--studio-ink)]">{counts?.quotations ?? 0}</div>
         </div>
         <div className="studio-card rounded-[12px] p-4 border border-[var(--studio-border)]">
-          <div className="text-[12px] font-semibold text-[var(--studio-muted)]">Pedidos (17)</div>
+          <div className="text-[12px] font-semibold text-[var(--studio-muted)]">Pedidos</div>
           <div className="text-[24px] font-bold tabular-nums text-[var(--studio-ink)]">{counts?.orders ?? 0}</div>
         </div>
         <div className="studio-card rounded-[12px] p-4 border border-[var(--studio-border)]">
-          <div className="text-[12px] font-semibold text-[var(--studio-muted)]">Entregas (15)</div>
+          <div className="text-[12px] font-semibold text-[var(--studio-muted)]">Entregas</div>
           <div className="text-[24px] font-bold tabular-nums text-[var(--studio-ink)]">{counts?.deliveries ?? 0}</div>
         </div>
         <div className="studio-card rounded-[12px] p-4 border border-[var(--studio-border)]">
-          <div className="text-[12px] font-semibold text-[var(--studio-muted)]">Facturas (13)</div>
+          <div className="text-[12px] font-semibold text-[var(--studio-muted)]">Facturas</div>
           <div className="text-[24px] font-bold tabular-nums text-[var(--studio-ink)]">{counts?.invoices ?? 0}</div>
         </div>
       </div>
@@ -792,24 +793,12 @@ export function ErpSalesModule05Screens({
 
   return (
     <div className="space-y-4">
-      <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)]">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3">
-          <div>
-            <h1 className="text-[20px] font-bold text-[var(--studio-ink)]">
-              {resolved.submodule?.label ?? resolved.module.label}
-            </h1>
-            <p className="text-[12.5px] text-[var(--studio-muted)]">
-              Ciclo Comercial Order-to-Cash: Ofertas, Pedidos ATP, Entregas GSNI, Anticipos, Facturas y Libro IVA Ventas
-            </p>
-          </div>
-          {resolved.submodule?.objType && (
-            <span className="px-2.5 py-1 rounded-[7px] studio-elevated text-[11px] font-semibold text-[var(--studio-ink)] shrink-0">
-              ObjType {resolved.submodule.objType}
-            </span>
-          )}
-        </div>
+      <ErpModuleHeader
+        title={resolved.submodule?.label ?? resolved.module.label}
+        subtitle="Ofertas, pedidos, entregas, anticipos, facturas y notas de venta."
+      >
         <Mod05SubNav pathname={clean} />
-      </div>
+      </ErpModuleHeader>
       {renderBody()}
     </div>
   );

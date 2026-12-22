@@ -67,27 +67,27 @@ const SLIDES: readonly SpotlightSlide[] = [
     imageAlt: 'Asesora profesional conversando con cliente MiPyme',
   },
   {
-    id: 'future-erp',
-    tag: 'Hacia Sitto ERP',
-    title: 'Preparado para crecer hacia la gestión administrativa',
+    id: 'crm-erp',
+    tag: 'CRM + Sitto ERP',
+    title: 'Del primer contacto al comprobante fiscal sin recargar datos',
     summary:
-      'La estructura de empresas, equipos e identidad que armás hoy queda lista para integrarse cuando Sitto ERP esté disponible.',
+      'Tu equipo comercial avanza oportunidades en CRM y Sitto ERP hereda el mismo directorio de clientes, monedas y permisos por sucursal.',
     steps: [
       {
-        phase: '1 · Misma cuenta',
-        text: 'Conservás tu usuario, roles y organizaciones creadas en Centro ID.',
+        phase: '1 · En CRM',
+        text: 'Registrás el prospecto sin exigir RUC inicial y programás su seguimiento.',
       },
       {
-        phase: '2 · Proyectos ordenados',
-        text: 'Tus procesos activos en Workspace siguen funcionando sin interrupciones.',
+        phase: '2 · Cierre comercial',
+        text: 'Movés la oportunidad en el tablero Kanban y completás el RUC cuando cierra.',
       },
       {
-        phase: '3 · Evolución gradual',
-        text: 'Sumás gestión financiera y comprobantes sin migrar de plataforma.',
+        phase: '3 · En Sitto ERP',
+        text: 'Emitís venta, controlás stock, cobrás en caja PDV y conciliás contabilidad.',
       },
     ],
     image: SITTO_ECOSYSTEM_MEDIA.pymeGrowth,
-    imageAlt: 'Emprendedores celebrando resultados en oficina luminosa',
+    imageAlt: 'Equipo comercial y administrativo conectado entre CRM y Sitto ERP',
   },
 ] as const;
 
@@ -110,7 +110,7 @@ export function SpotlightCarousel() {
           Flujos conectados entre soluciones
         </h2>
         <p className="sitto-body text-[var(--studio-body)]">
-          Mirá cómo se conectan Workspace, Connect y Centro ID en situaciones reales de trabajo.
+          Mirá cómo se conectan Workspace, Connect, CRM, Sitto ERP y Centro ID en situaciones reales de trabajo.
         </p>
       </div>
 

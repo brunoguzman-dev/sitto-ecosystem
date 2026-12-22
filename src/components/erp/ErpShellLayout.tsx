@@ -124,10 +124,8 @@ export function ErpShellLayout({
     empresaMiembros,
     equipoLideres,
     equipoMiembros,
-    empresaActivaId,
     equipoActivoId,
     politicaModalidad,
-    verificarIntegridadLedger,
   } = useSittoOpsStore();
 
   const [modalAuthAbierto, setModalAuthAbierto] = useState(false);
@@ -139,12 +137,19 @@ export function ErpShellLayout({
     account: { sittoAccountId: string; handle: string; fullName: string; email: string } | null;
     entitlements: SittoProductEntitlementsDto | null;
     latestRequest: ErpAccessRequestDto | null;
+    activeSession: {
+      companyId: number;
+      companyCode: string;
+      legalName: string;
+      fromCurrentBrowser: boolean;
+    } | null;
     errorText: string | null;
   }>({
     status: 'IDLE',
     account: null,
     entitlements: null,
     latestRequest: null,
+    activeSession: null,
     errorText: null,
   });
 
@@ -153,44 +158,73 @@ export function ErpShellLayout({
   const loadErpAccess = React.useCallback(async () => {
     setAccessState((prev) => ({ ...prev, status: 'LOADING', errorText: null }));
     try {
-      const res = await fetch('/api/v1/iam/id/erp-access-request', {
-        method: 'GET',
-        credentials: 'same-origin',
-        cache: 'no-store',
-      });
-      if (res.status === 401) {
+      const [reqRes, gateRes] = await Promise.all([
+        fetch('/api/v1/iam/id/erp-access-request', {
+          method: 'GET',
+          credentials: 'same-origin',
+          cache: 'no-store',
+        }),
+        fetch('/api/v1/erp/gate/my-companies', {
+          method: 'GET',
+          credentials: 'same-origin',
+          cache: 'no-store',
+        }).catch(() => null),
+      ]);
+      if (reqRes.status === 401) {
         setAccessState({
           status: 'ERROR',
           account: null,
           entitlements: null,
           latestRequest: null,
+          activeSession: null,
           errorText: 'Tu sesión de Sitto ID expiró. Iniciá sesión nuevamente.',
         });
         return;
       }
-      const data = (await res.json().catch(() => ({}))) as {
+      const data = (await reqRes.json().catch(() => ({}))) as {
         ok?: boolean;
         account?: { sittoAccountId: string; handle: string; fullName: string; email: string };
         entitlements?: SittoProductEntitlementsDto;
         latestRequest?: ErpAccessRequestDto | null;
         error?: string;
       };
-      if (!res.ok || !data.entitlements || !data.account) {
+      if (!reqRes.ok || !data.entitlements || !data.account) {
         setAccessState({
           status: 'ERROR',
           account: null,
           entitlements: null,
           latestRequest: null,
+          activeSession: null,
           errorText:
             data.error ?? 'No se pudo verificar el estado de acceso a Sitto ERP.',
         });
         return;
       }
+      const gateData =
+        gateRes && gateRes.ok
+          ? ((await gateRes.json().catch(() => null)) as {
+              activeSession?: {
+                companyId: number;
+                companyCode: string;
+                legalName: string;
+                fromCurrentBrowser?: boolean;
+              } | null;
+            } | null)
+          : null;
+      const activeSession = gateData?.activeSession
+        ? {
+            companyId: gateData.activeSession.companyId,
+            companyCode: gateData.activeSession.companyCode,
+            legalName: gateData.activeSession.legalName,
+            fromCurrentBrowser: Boolean(gateData.activeSession.fromCurrentBrowser),
+          }
+        : null;
       setAccessState({
         status: 'READY',
         account: data.account,
         entitlements: data.entitlements,
         latestRequest: data.latestRequest ?? null,
+        activeSession,
         errorText: null,
       });
     } catch {
@@ -199,6 +233,7 @@ export function ErpShellLayout({
         account: null,
         entitlements: null,
         latestRequest: null,
+        activeSession: null,
         errorText: 'Sin conexión con el servidor para validar acceso a Sitto ERP.',
       });
     }
@@ -244,8 +279,6 @@ export function ErpShellLayout({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
-
-  const integridadLedger = verificarIntegridadLedger();
 
   const navGroups: StudioNavGroup[] = useMemo(() => {
     const isHome = cleanPathname === '/erp';
@@ -393,8 +426,8 @@ export function ErpShellLayout({
     );
   }
 
-  if (!empresaActivaId) {
-    return <SittoErpGateView />;
+  if (!accessState.activeSession || !accessState.activeSession.fromCurrentBrowser) {
+    return <SittoErpGateView onEnteredErp={() => void loadErpAccess()} />;
   }
 
   const mobilePrimaryItems: StudioMobileNavItem[] = [
@@ -492,41 +525,31 @@ export function ErpShellLayout({
             <span className="hidden sm:inline">Guía</span>
           </button>
 
+          {accessState.activeSession?.companyCode && (
+            <span className="hidden lg:inline-flex items-center min-h-[34px] px-2.5 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] font-mono text-[11px] font-semibold text-[var(--studio-ink)]">
+              {accessState.activeSession.companyCode}
+            </span>
+          )}
+
           <Link
             href="/erp/gate"
             className="inline-flex items-center min-h-[34px] px-2.5 py-1 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[11.5px] font-semibold text-[var(--studio-body)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
           >
-            <span className="hidden sm:inline">Cambiar empresa</span>
-            <span className="sm:hidden">Empresa</span>
+            Portal ERP
           </Link>
         </div>
       }
       sidebarFooterCard={
-        <div className="space-y-2">
-          <Link
-            href="/crm"
-            className="flex items-center justify-between gap-2 w-full min-h-[38px] px-3 py-2 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-ink)] transition-colors"
-          >
-            <span className="inline-flex items-center gap-2 min-w-0">
-              <Target className="w-3.5 h-3.5 shrink-0 text-[#495F08] dark:text-[#CBE766]" aria-hidden="true" />
-              <span className="truncate">Ir a CRM Comercial</span>
-            </span>
-            <ArrowRight className="w-3.5 h-3.5 shrink-0 text-[var(--studio-muted)]" aria-hidden="true" />
-          </Link>
-          <div className="rounded-[12px] studio-elevated sitto-dot-grid p-3 space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold text-[var(--studio-ink)]">
-                Operación Contable Activa
-              </span>
-              <span className="text-[10.5px] font-bold font-mono text-[#495F08] dark:text-[#CBE766] tabular-nums">
-                {integridadLedger.eventosVerificados} mov.
-              </span>
-            </div>
-            <p className="text-[11px] text-[var(--studio-muted)] leading-snug">
-              Libro Mayor multimoneda y facturación PY_SIFEN activos.
-            </p>
-          </div>
-        </div>
+        <Link
+          href="/crm"
+          className="flex items-center justify-between gap-2 w-full min-h-[38px] px-3 py-2 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-ink)] transition-colors"
+        >
+          <span className="inline-flex items-center gap-2 min-w-0">
+            <Target className="w-3.5 h-3.5 shrink-0 text-[#495F08] dark:text-[#CBE766]" aria-hidden="true" />
+            <span className="truncate">Ir a CRM Comercial</span>
+          </span>
+          <ArrowRight className="w-3.5 h-3.5 shrink-0 text-[var(--studio-muted)]" aria-hidden="true" />
+        </Link>
       }
     >
       <div className="space-y-4">

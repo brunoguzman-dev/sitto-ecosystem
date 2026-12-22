@@ -215,6 +215,72 @@ export function ModuleBentoShowcase() {
           </div>
         </div>
       </section>
+
+      {/* Bloque C — CRM */}
+      <section
+        id="crm"
+        className="border-t border-[var(--studio-border)] mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-20 sm:py-24 space-y-10"
+      >
+        <div className="text-center max-w-2xl mx-auto space-y-3">
+          <h2 className="sitto-h1 text-[var(--studio-ink)]">
+            CRM: seguimiento comercial sin fricción
+          </h2>
+          <p className="sitto-body text-[var(--studio-body)]">
+            Capturá prospectos sin exigir RUC inicial, mové oportunidades en tablero Kanban y convertí cada cierre directamente en presupuesto dentro de Sitto ERP.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
+          <div className="md:col-span-5 rounded-3xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-6 flex flex-col justify-between gap-5">
+            <div className="space-y-2.5">
+              <p className="text-xs font-semibold text-[#495F08] dark:text-[#B4D927]">
+                Pipeline comercial
+              </p>
+              <h3 className="sitto-h2 text-[var(--studio-ink)]">
+                Tablero Kanban y ficha lateral de cada oportunidad
+              </h3>
+              <p className="text-sm text-[var(--studio-body)] leading-relaxed">
+                Visualizá montos en guaraníes y dólares, etapas de negociación y responsables con vistas adaptadas a escritorio y celular.
+              </p>
+            </div>
+            <p className="text-xs text-[var(--studio-muted)]">
+              Alcance por vendedor, sucursal o empresa completa
+            </p>
+          </div>
+
+          <div className="md:col-span-7 rounded-3xl border border-[var(--studio-border)] bg-[var(--studio-surface)] overflow-hidden grid grid-cols-1 sm:grid-cols-12">
+            <div className="sm:col-span-6 p-6 flex flex-col justify-between gap-4">
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-[#495F08] dark:text-[#B4D927]">
+                  Agenda y prospectos
+                </p>
+                <h3 className="sitto-h2 text-[var(--studio-ink)]">
+                  Nunca pierdas un seguimiento importante
+                </h3>
+                <p className="text-sm text-[var(--studio-body)] leading-relaxed">
+                  Registrá llamadas, reuniones y tareas con semáforo de vencimiento y calificá contactos cuando ya están listos para facturar.
+                </p>
+              </div>
+              <Link
+                href="/crm"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#495F08] dark:text-[#B4D927] hover:underline"
+              >
+                <span>Abrir CRM</span>
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+            <div className="sm:col-span-6 min-h-[200px] bg-[var(--studio-elevated)] overflow-hidden">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={SITTO_ECOSYSTEM_MEDIA.pymeGrowth}
+                alt="Equipo comercial analizando oportunidades en CRM"
+                loading="lazy"
+                className="w-full h-full object-cover"
+              />
+            </div>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

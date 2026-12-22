@@ -87,47 +87,33 @@ export function ErpFinanceModule02Screens({
   };
 
   return (
-    <div className="space-y-5">
-      <section className="studio-card rounded-[16px] p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-          <div className="space-y-1">
-            <h1 className="text-[20px] sm:text-[22px] font-bold text-[var(--studio-ink)] leading-tight">
+    <div className="space-y-4">
+      <header className="space-y-3 border-b border-[var(--studio-border)] pb-3">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+          <div className="min-w-0 space-y-0.5">
+            <h1 className="text-[20px] sm:text-[22px] font-semibold tracking-[-0.025em] text-[var(--studio-ink)] leading-tight">
               {pageTitle}
             </h1>
-            <div className="flex flex-wrap items-center gap-2 text-[12px] text-[var(--studio-muted)]">
-              <Link href={mod.path} className="font-semibold hover:text-[var(--studio-ink)]">
+            <p className="text-[12.5px] text-[var(--studio-muted)]">
+              <Link href={mod.path} className="hover:text-[var(--studio-ink)] transition-colors">
                 {mod.label}
               </Link>
               {!isModuleIndex && parentFolder && (
                 <>
-                  <span>/</span>
-                  <span className="font-medium">{parentFolder.label}</span>
+                  {' / '}
+                  <span>{parentFolder.label}</span>
                 </>
               )}
-              <span>/</span>
-              <code className="font-mono text-[11.5px] px-1.5 py-0.5 rounded studio-elevated text-[var(--studio-ink)]">
-                {clean}
-              </code>
-              {!isModuleIndex && submodule.objType !== undefined && (
-                <span className="px-1.5 py-0.5 rounded studio-elevated font-mono text-[11px] font-bold text-[var(--studio-ink)]">
-                  ObjType #{submodule.objType}
-                </span>
-              )}
-            </div>
+            </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href="/erp/accounting/tax-close"
-              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[12px] font-semibold text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] transition-colors"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-[#6E8B14]" />
-              Portal Contador RG 90
-            </Link>
-            <span className="px-2.5 py-1 rounded-[8px] studio-elevated text-[11.5px] font-bold text-[var(--studio-ink)]">
-              Sprint {isModuleIndex ? 'S03' : submodule.targetSprint} · Contabilidad Trimoneda
-            </span>
-          </div>
+          <Link
+            href="/erp/accounting/tax-close"
+            className="min-h-[34px] inline-flex items-center gap-1.5 px-3 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[12px] font-semibold text-[var(--studio-ink)] hover:border-[#6E8B14] transition-colors shrink-0"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-[#6E8B14]" aria-hidden="true" />
+            Portal Contador RG 90
+          </Link>
         </div>
 
         {!isModuleIndex && (
@@ -137,7 +123,7 @@ export function ErpFinanceModule02Screens({
             status="Abierto"
           />
         )}
-      </section>
+      </header>
 
       {renderScreenBody()}
     </div>

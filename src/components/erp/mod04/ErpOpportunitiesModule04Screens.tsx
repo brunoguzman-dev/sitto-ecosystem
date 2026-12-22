@@ -2,6 +2,7 @@
 
 import React from 'react';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
+import { ErpModuleHeader } from '@/components/erp/core/ErpModuleHeader';
 import { Mod04SubNav } from './mod04-client';
 import {
   Mod04OpportunitiesOverviewHub,
@@ -41,16 +42,12 @@ export function ErpOpportunitiesModule04Screens({
 
   return (
     <div className="space-y-4">
-      <header className="space-y-1">
-        <h1 className="text-[20px] font-bold text-[var(--studio-ink)]">
-          {resolved.submodule.label}
-        </h1>
-        <p className="text-[13px] text-[var(--studio-muted)]">
-          Embudo de ventas y compras con ponderación probabilística exacta en PostgreSQL, control de etapas concurrentes y trazabilidad hacia documentos comerciales.
-        </p>
-      </header>
-
-      <Mod04SubNav pathname={pathname} />
+      <ErpModuleHeader
+        title={resolved.submodule.label}
+        subtitle="Seguimiento de oportunidades, embudo comercial y trazabilidad."
+      >
+        <Mod04SubNav pathname={pathname} />
+      </ErpModuleHeader>
 
       {content}
     </div>

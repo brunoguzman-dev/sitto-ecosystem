@@ -2,6 +2,7 @@
 
 import React from 'react';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
+import { ErpModuleHeader } from '@/components/erp/core/ErpModuleHeader';
 import { Mod03SubNav } from './mod03-client';
 import {
   Mod03ActivitiesScreen,
@@ -53,16 +54,12 @@ export function ErpCrmModule03Screens({
 
   return (
     <div className="space-y-4">
-      <header className="space-y-1">
-        <h1 className="text-[20px] font-bold text-[var(--studio-ink)]">
-          {resolved.submodule.label}
-        </h1>
-        <p className="text-[13px] text-[var(--studio-muted)]">
-          Operación CRM conectada a PostgreSQL con RLS, motor de recurrencia de actividades, grupos objetivo con control GDPR y retorno ROI exacto.
-        </p>
-      </header>
-
-      <Mod03SubNav pathname={pathname} />
+      <ErpModuleHeader
+        title={resolved.submodule.label}
+        subtitle="Actividades, calendario comercial, campañas y grupos objetivo."
+      >
+        <Mod03SubNav pathname={pathname} />
+      </ErpModuleHeader>
 
       {content}
     </div>

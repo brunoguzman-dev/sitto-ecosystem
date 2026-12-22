@@ -90,33 +90,25 @@ export function ErpAdminModule01Screens({
   };
 
   return (
-    <div className="space-y-5">
-      <section className="studio-card rounded-[16px] p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-          <div className="space-y-1">
-            <h1 className="text-[20px] sm:text-[22px] font-bold text-[var(--studio-ink)] leading-tight">
+    <div className="space-y-4">
+      <header className="space-y-3 border-b border-[var(--studio-border)] pb-3">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+          <div className="min-w-0 space-y-0.5">
+            <h1 className="text-[20px] sm:text-[22px] font-semibold tracking-[-0.025em] text-[var(--studio-ink)] leading-tight">
               {pageTitle}
             </h1>
-            <div className="flex flex-wrap items-center gap-2 text-[12px] text-[var(--studio-muted)]">
-              <Link href={mod.path} className="font-semibold hover:text-[var(--studio-ink)]">
+            <p className="text-[12.5px] text-[var(--studio-muted)]">
+              <Link href={mod.path} className="hover:text-[var(--studio-ink)] transition-colors">
                 {mod.label}
               </Link>
               {!isModuleIndex && parentFolder && (
                 <>
-                  <span>/</span>
-                  <span className="font-medium">{parentFolder.label}</span>
+                  {' / '}
+                  <span>{parentFolder.label}</span>
                 </>
               )}
-              <span>/</span>
-              <code className="font-mono text-[11.5px] px-1.5 py-0.5 rounded studio-elevated text-[var(--studio-ink)]">
-                {clean}
-              </code>
-            </div>
+            </p>
           </div>
-
-          <span className="px-2.5 py-1 rounded-[8px] studio-elevated text-[11.5px] font-bold text-[var(--studio-ink)]">
-            Sprint {isModuleIndex ? 'S02' : submodule.targetSprint} · PostgreSQL RLS Activo
-          </span>
         </div>
 
         {!isModuleIndex && (
@@ -126,7 +118,7 @@ export function ErpAdminModule01Screens({
             status="Abierto"
           />
         )}
-      </section>
+      </header>
 
       {renderScreenBody()}
     </div>

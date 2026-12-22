@@ -40,6 +40,7 @@ import {
 } from '@/lib/paraguay-catalog-2026';
 import { buildPgPoolConfig } from '@/lib/pg-ssl';
 import { getMod02Pool } from '@/modules/finance/mod02-db';
+import { hashErpCompanyPassword } from './erp-credentials';
 
 const DEFAULT_MOD01_DATABASE_URL =
   process.env.MOD01_DATABASE_URL ??
@@ -521,6 +522,7 @@ export class Mod01AdministrationPgService {
     adminUserCode?: string;
     adminFullName?: string;
     adminEmail?: string;
+    adminErpPassword?: string | null;
     founderSittoAccountId?: string | null;
     founderHandle?: string | null;
     idempotencyKey?: string | null;
@@ -556,6 +558,9 @@ export class Mod01AdministrationPgService {
 
     const legalEntityType: PyLegalEntityType = input.legalEntityType ?? 'SA';
     const taxRegime: PyTaxRegime = input.taxRegime ?? 'IRE_GENERAL';
+    const adminCredDigest = input.adminErpPassword?.trim()
+      ? await hashErpCompanyPassword(input.adminErpPassword)
+      : null;
     const regimeCheck = validateEntityTypeAndRegime(legalEntityType, taxRegime);
     if (!regimeCheck.valid) {
       throw new Mod01ApiError(
@@ -743,6 +748,7 @@ export class Mod01AdministrationPgService {
            sitto_account_id, sitto_handle_cached,
            role_code, is_primary_owner, data_scope,
            allowed_branch_ids, session_epoch, membership_status, linked_at,
+           erp_credential_hash, erp_credential_salt, erp_credential_updated_at,
            created_by, updated_by
          ) VALUES (
            $1, $2, $3, $4, TRUE,
@@ -750,6 +756,7 @@ export class Mod01AdministrationPgService {
            $6, $7,
            'OWNER_ADMIN', TRUE, 'COMPANY',
            ARRAY[$5]::BIGINT[], 1, 'ACTIVE', CASE WHEN $6::UUID IS NOT NULL THEN NOW() ELSE NULL END,
+           $8, $9, CASE WHEN $8::TEXT IS NOT NULL THEN NOW() ELSE NULL END,
            0, 0
          )
          RETURNING *`,
@@ -761,6 +768,8 @@ export class Mod01AdministrationPgService {
           mainBranch.branchId,
           input.founderSittoAccountId ?? null,
           input.founderHandle ? input.founderHandle.slice(0, 60) : null,
+          adminCredDigest?.hashHex ?? null,
+          adminCredDigest?.saltHex ?? null,
         ]
       );
       const adminUser = mapUserRow(userRes.rows[0]);

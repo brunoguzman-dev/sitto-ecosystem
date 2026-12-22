@@ -105,7 +105,7 @@ export function Mod10Notice({
 
 const MOD10_NAV_ITEMS = [
   { href: '/erp/resources', label: 'Centro de Recursos y Configuración', icon: Compass },
-  { href: '/erp/resources/master', label: 'Datos Maestros (ObjType 290)', icon: Wrench },
+  { href: '/erp/resources/master', label: 'Datos Maestros', icon: Wrench },
   { href: '/erp/resources/capacities', label: 'Capacidad, Reservas y WIP', icon: CalendarClock },
   { href: '/erp/resources/reports', label: 'Informes de Recursos', icon: BarChart3 },
 ] as const;

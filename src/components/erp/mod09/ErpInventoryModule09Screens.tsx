@@ -11,6 +11,7 @@ import {
   ShieldAlert,
   Unlock,
 } from 'lucide-react';
+import { ErpModuleHeader } from '@/components/erp/core/ErpModuleHeader';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
 import type {
   InvBatchDto,
@@ -1183,22 +1184,12 @@ export function ErpInventoryModule09Screens({
 
   return (
     <div className="space-y-4">
-      <section className="studio-card rounded-[16px] p-4 sm:p-5 border border-[var(--studio-border)] space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h1 className="text-[20px] font-bold text-[var(--studio-ink)]">
-              {resolved.submodule?.label ?? resolved.module.label}
-            </h1>
-            <p className="text-[13px] text-[var(--studio-body)]">
-              {resolved.module.summary}
-            </p>
-          </div>
-          <span className="px-2.5 py-1 rounded-[7px] bg-[var(--studio-surface)] border border-[var(--studio-border)] text-[11.5px] font-semibold tabular-nums text-[var(--studio-muted)]">
-            Módulo 09 · Inventario y Precios
-          </span>
-        </div>
+      <ErpModuleHeader
+        title={resolved.submodule?.label ?? resolved.module.label}
+        subtitle={resolved.module.summary}
+      >
         <Mod09SubNav pathname={clean} />
-      </section>
+      </ErpModuleHeader>
 
       {err && <Mod09Notice error={err} ok={null} />}
 

@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Download, Play, PlusCircle, RefreshCw, Ban, RotateCcw } from 'lucide-react';
 import { parseParaguayBankStatementCsv } from '@/modules/banking/py-bank-csv-domain';
+import { ErpModuleHeader } from '@/components/erp/core/ErpModuleHeader';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
 import type {
   BnkBankStatementDto,
@@ -1321,22 +1322,12 @@ export function ErpBankingModule08Screens({
 
   return (
     <div className="space-y-4">
-      <section className="studio-card rounded-[16px] p-4 sm:p-5 border border-[var(--studio-border)] space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h1 className="text-[20px] font-bold text-[var(--studio-ink)]">
-              {resolved.submodule?.label ?? resolved.module.label}
-            </h1>
-            <p className="text-[13px] text-[var(--studio-body)]">
-              {resolved.module.summary}
-            </p>
-          </div>
-          <span className="px-2.5 py-1 rounded-[7px] bg-[var(--studio-surface)] border border-[var(--studio-border)] text-[11.5px] font-semibold tabular-nums text-[var(--studio-muted)]">
-            Módulo 08 · Bancos y Tesorería
-          </span>
-        </div>
+      <ErpModuleHeader
+        title={resolved.submodule?.label ?? resolved.module.label}
+        subtitle={resolved.module.summary}
+      >
         <Mod08SubNav pathname={clean} />
-      </section>
+      </ErpModuleHeader>
 
       {err && <Mod08Notice error={err} ok={null} />}
 

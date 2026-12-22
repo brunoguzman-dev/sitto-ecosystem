@@ -81,6 +81,20 @@ export function OverviewTopBar({
               </Link>
 
               <Link
+                href="/crm"
+                className="px-3 py-1.5 rounded-lg text-[13px] font-medium text-[var(--studio-body)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] transition-colors whitespace-nowrap"
+              >
+                CRM
+              </Link>
+
+              <Link
+                href="/erp"
+                className="px-3 py-1.5 rounded-lg text-[13px] font-medium text-[var(--studio-body)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] transition-colors whitespace-nowrap"
+              >
+                Sitto ERP
+              </Link>
+
+              <Link
                 href="/connect/actividad"
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium text-[var(--studio-body)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] transition-colors whitespace-nowrap"
               >

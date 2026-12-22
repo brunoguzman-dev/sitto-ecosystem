@@ -1,4 +1,6 @@
 import React from 'react';
+import Link from 'next/link';
+import { ArrowRight } from 'lucide-react';
 import { getEcosystemModuleById } from '@/config/sitto-ecosystem';
 
 export function FutureRoadmapSection() {
@@ -6,46 +8,65 @@ export function FutureRoadmapSection() {
 
   return (
     <section
-      id="hoja-de-ruta"
+      id="erp"
       className="border-t border-[var(--studio-border)] mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-20 sm:py-24"
     >
-      <div className="rounded-3xl border border-dashed border-[var(--studio-border-strong)] bg-[var(--studio-surface)] overflow-hidden grid grid-cols-1 lg:grid-cols-12">
+      <div
+        id="hoja-de-ruta"
+        className="rounded-3xl border border-[var(--studio-border)] bg-[var(--studio-surface)] overflow-hidden grid grid-cols-1 lg:grid-cols-12"
+      >
         <div className="lg:col-span-7 p-6 sm:p-8 flex flex-col justify-between gap-6 min-w-0">
           <div className="space-y-4">
             <h2 className="sitto-h1 text-[var(--studio-ink)]">
-              {erpModule.name}: próximo paso para administrar tu negocio
+              {erpModule.name}: control comercial, financiero y fiscal
             </h2>
             <p className="sitto-body text-[var(--studio-body)]">
-              Estamos preparando la solución de ventas, finanzas, caja y facturación pensada para la realidad de las MiPymes paraguayas, conectada desde el día uno con tus equipos de Workspace y tu cuenta en Centro ID.
+              Administrá ventas, compras, inventario, caja PDV, contabilidad bimoneda en guaraníes y dólares, y portal para contador externo con permisos por rol, sucursal y caja asignada.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="rounded-xl border border-[var(--studio-border)] bg-[var(--studio-canvas)] p-3.5">
               <p className="text-xs font-semibold text-[var(--studio-ink)]">
-                Integración con Centro ID
+                Sociedad y roles en un paso
               </p>
               <p className="text-xs text-[var(--studio-muted)] mt-1">
-                Reutilizará tu cuenta, roles y organizaciones activas.
+                Creá tu empresa con RUC opcional en borrador e invitá vendedores, cajeros o contadores sin exponer datos privados.
               </p>
             </div>
 
             <div className="rounded-xl border border-[var(--studio-border)] bg-[var(--studio-canvas)] p-3.5">
               <p className="text-xs font-semibold text-[var(--studio-ink)]">
-                Conexión con Workspace
+                Integrado con CRM y Centro ID
               </p>
               <p className="text-xs text-[var(--studio-muted)] mt-1">
-                Vinculación proyectada con operaciones comerciales.
+                Compartí clientes, prospectos y acceso único con revocación inmediata de sesiones por usuario.
               </p>
             </div>
           </div>
+
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <Link
+              href="/erp"
+              className="sitto-motion-btn inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#6E8B14] hover:bg-[#556D10] dark:bg-[#B4D927] dark:hover:bg-[#a3c71f] px-5 py-2 text-xs sm:text-sm font-semibold text-white dark:text-zinc-950"
+            >
+              <span>Abrir Sitto ERP</span>
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </Link>
+            <Link
+              href="/erp/gate"
+              className="sitto-motion-btn inline-flex min-h-[42px] items-center justify-center rounded-xl border border-[var(--studio-border-strong)] bg-[var(--studio-canvas)] hover:bg-[var(--studio-elevated)] px-5 py-2 text-xs sm:text-sm font-semibold text-[var(--studio-ink)]"
+            >
+              Ingresar con invitación
+            </Link>
+          </div>
         </div>
 
-        <div className="lg:col-span-5 min-h-[240px] bg-[var(--studio-elevated)] overflow-hidden">
+        <div className="lg:col-span-5 min-h-[260px] bg-[var(--studio-elevated)] overflow-hidden">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={erpModule.image}
-            alt="Equipo MiPyme proyectando crecimiento con Sitto ERP"
+            alt="Oficina empresarial operando Sitto ERP"
             loading="lazy"
             className="w-full h-full object-cover"
           />

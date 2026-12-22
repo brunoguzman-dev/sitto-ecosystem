@@ -25,8 +25,8 @@ export function EcosystemDirectory({
     : SITTO_ECOSYSTEM_MODULES;
 
   const gridClass = onlyActive
-    ? 'grid grid-cols-1 md:grid-cols-3 gap-4'
-    : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5';
+    ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5'
+    : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5';
 
   const innerContent = (
     <div className={compact ? 'space-y-6' : 'space-y-8'}>

@@ -11,6 +11,8 @@ import { OverviewSupportStrip } from '@/components/overview/OverviewSupportStrip
 import { OverviewTopBar } from '@/components/overview/OverviewTopBar';
 import type {
   OverviewConnectSummary,
+  OverviewCrmSummary,
+  OverviewErpSummary,
   OverviewUserProfile,
   OverviewWorkSummary,
 } from '@/components/overview/overview-types';
@@ -20,14 +22,38 @@ import {
   useSittoOpsStore,
 } from '@/store/useSittoOpsStore';
 
+const DEFAULT_CRM_SUMMARY: OverviewCrmSummary = {
+  accessible: false,
+  leadsCount: 0,
+  openOpportunitiesCount: 0,
+  urgentActivitiesCount: 0,
+  recentOpportunities: [],
+};
+
+const DEFAULT_ERP_SUMMARY: OverviewErpSummary = {
+  canAccessErp: false,
+  canCreateErpCompany: false,
+  membershipsCount: 0,
+  activeCompanyName: null,
+  activeCompanyCode: null,
+  activeRoleCode: null,
+  activeRoleLabel: null,
+  landingRoute: '/erp/gate',
+  isTaxReady: false,
+};
+
 export function SittoOverviewClient({
   user,
   workSummary,
   connectSummary,
+  crmSummary = DEFAULT_CRM_SUMMARY,
+  erpSummary = DEFAULT_ERP_SUMMARY,
 }: {
   user: OverviewUserProfile;
   workSummary: OverviewWorkSummary;
   connectSummary: OverviewConnectSummary;
+  crmSummary?: OverviewCrmSummary;
+  erpSummary?: OverviewErpSummary;
 }) {
   const temaVisual = useSittoOpsStore((s) => s.temaVisual);
   const esOscuro = temaVisual !== 'CLARO';
@@ -53,16 +79,24 @@ export function SittoOverviewClient({
       <OverviewTopBar user={user} connectSummary={connectSummary} />
 
       <main className="flex-1 mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-7 sm:py-10 space-y-9">
-        <OverviewHeader user={user} connectSummary={connectSummary} />
+        <OverviewHeader
+          user={user}
+          connectSummary={connectSummary}
+          erpSummary={erpSummary}
+        />
         <OverviewPulseMetrics
           workSummary={workSummary}
           connectSummary={connectSummary}
+          crmSummary={crmSummary}
+          erpSummary={erpSummary}
         />
         <DualWorkspaceConnectSummary
           workSummary={workSummary}
           connectSummary={connectSummary}
+          crmSummary={crmSummary}
+          erpSummary={erpSummary}
         />
-        <OverviewEcosystemBento />
+        <OverviewEcosystemBento erpSummary={erpSummary} />
         <OverviewSupportStrip handle={user.handle} />
       </main>
 
