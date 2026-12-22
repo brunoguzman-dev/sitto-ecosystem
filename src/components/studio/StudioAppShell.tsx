@@ -67,6 +67,7 @@ export interface StudioMobileNavItem {
   href?: string;
   onClick?: () => void;
   active?: boolean;
+  primary?: boolean;
   icon: React.ReactNode;
 }
 
@@ -1284,7 +1285,7 @@ export function StudioAppShell({
       {!hideMobileBottomNav && (
         <nav
           aria-label="Navegación inferior móvil"
-          className={`lg:hidden fixed bottom-0 left-0 right-0 z-40 studio-rail border-t px-1.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] grid gap-1 ${
+          className={`lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--studio-surface)]/92 backdrop-blur-md border-t border-[var(--studio-border)] px-1 pt-0 pb-[max(0.4rem,env(safe-area-inset-bottom,0px))] grid gap-0.5 ${
             (hideMobileMore ? defaultMobileItems.length : defaultMobileItems.length + 1) >= 5
               ? 'grid-cols-5'
               : (hideMobileMore ? defaultMobileItems.length : defaultMobileItems.length + 1) === 4
@@ -1295,25 +1296,45 @@ export function StudioAppShell({
           }`}
         >
           {defaultMobileItems.slice(0, hideMobileMore ? 5 : 4).map((item) => {
-            const itemCls = `min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[9px] text-[10.5px] font-semibold transition-all active:scale-[0.97] cursor-pointer ${
-              item.active
-                ? 'text-[#495F08] dark:text-[#CBE766] font-bold bg-[var(--studio-elevated)]'
-                : 'text-[var(--studio-muted)]'
-            }`;
-            return item.href ? (
-              <Link key={item.id} href={item.href} className={itemCls}>
+            const itemCls = item.primary
+              ? 'min-h-[48px] flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10.5px] font-semibold text-[#495F08] dark:text-[#B4D927] transition-transform active:scale-[0.95] cursor-pointer'
+              : `relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10.5px] font-medium transition-colors active:scale-[0.96] cursor-pointer ${
+                  item.active
+                    ? 'text-[var(--studio-ink)] font-semibold'
+                    : 'text-[var(--studio-muted)] hover:text-[var(--studio-ink)]'
+                }`;
+            const content = item.primary ? (
+              <>
+                <span className="h-8 w-8 rounded-full bg-[#6E8B14] dark:bg-[#B4D927] text-white dark:text-zinc-950 flex items-center justify-center shadow-sm">
+                  {item.icon}
+                </span>
+                <span className="sr-only">{item.label}</span>
+              </>
+            ) : (
+              <>
+                {item.active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-0 inset-x-4 h-[2px] rounded-b-full bg-[#6E8B14] dark:bg-[#B4D927]"
+                  />
+                )}
                 {item.icon}
                 <span className="truncate max-w-[64px]">{item.label}</span>
+              </>
+            );
+            return item.href ? (
+              <Link key={item.id} href={item.href} aria-current={item.active ? 'page' : undefined} className={itemCls}>
+                {content}
               </Link>
             ) : (
               <button
                 key={item.id}
                 type="button"
                 onClick={item.onClick}
+                aria-label={item.primary ? item.label : undefined}
                 className={itemCls}
               >
-                {item.icon}
-                <span className="truncate max-w-[64px]">{item.label}</span>
+                {content}
               </button>
             );
           })}
@@ -1324,8 +1345,16 @@ export function StudioAppShell({
               onClick={() => setMobileMoreOpen((v) => !v)}
               aria-label="Mostrar más opciones"
               aria-expanded={mobileMoreOpen}
-              className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[9px] text-[10.5px] font-semibold text-[var(--studio-muted)] transition-all active:scale-[0.97] cursor-pointer"
+              className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10.5px] font-medium transition-colors active:scale-[0.96] cursor-pointer ${
+                mobileMoreOpen ? 'text-[var(--studio-ink)] font-semibold' : 'text-[var(--studio-muted)]'
+              }`}
             >
+              {mobileMoreOpen && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-0 inset-x-4 h-[2px] rounded-b-full bg-[#6E8B14] dark:bg-[#B4D927]"
+                />
+              )}
               <MoreHorizontal className="w-4 h-4" />
               <span>Más</span>
             </button>

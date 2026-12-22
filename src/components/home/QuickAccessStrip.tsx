@@ -7,14 +7,14 @@ export function QuickAccessStrip() {
   return (
     <section
       aria-label="Accesos rápidos del ecosistema"
-      className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 pb-16 sm:pb-20"
+      className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 pb-10 sm:pb-16"
     >
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
         {SITTO_QUICK_ACCESS_ITEMS.map((item) => (
           <Link
             key={item.id}
             href={item.href}
-            className="group flex items-center justify-between gap-3 rounded-2xl border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] dark:hover:border-[#B4D927] p-3 transition-colors"
+            className="group min-h-[76px] flex items-center justify-between gap-3 rounded-2xl border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] dark:hover:border-[#B4D927] p-3 transition-colors"
           >
             <div className="flex flex-col justify-between min-w-0 h-full gap-3 py-0.5 pl-1">
               <span className="text-sm font-bold text-[var(--studio-ink)] truncate">

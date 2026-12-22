@@ -29,7 +29,7 @@ export function AboutAndDock() {
 
   return (
     <section className="border-t border-[var(--studio-border)]">
-      <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-20 sm:py-24 space-y-12">
+      <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-12 sm:py-20 space-y-8 sm:space-y-12">
         <div className="text-center max-w-2xl mx-auto space-y-3">
           <h2 className="sitto-h1 text-[var(--studio-ink)]">
             Herramientas pensadas para el día a día de tu empresa

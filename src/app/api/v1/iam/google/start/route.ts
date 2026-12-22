@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { randomBase64Url } from '@/iam/crypto';
+import { isSecureRequestProtocol } from '@/iam/iam-postgres.service';
 import {
   buildPkceChallengeS256,
   getGoogleOAuthCredentials,
@@ -37,13 +38,12 @@ export async function GET(req: NextRequest) {
   googleAuthUrl.searchParams.set('code_challenge_method', 'S256');
   googleAuthUrl.searchParams.set('prompt', 'select_account');
 
-  const isHttps = origin.startsWith('https://');
   const res = NextResponse.redirect(googleAuthUrl.toString());
 
   const cookieOpts = {
     httpOnly: true,
     sameSite: 'lax' as const,
-    secure: isHttps,
+    secure: isSecureRequestProtocol(req),
     path: '/api/v1/iam/google',
     maxAge: 600,
   };

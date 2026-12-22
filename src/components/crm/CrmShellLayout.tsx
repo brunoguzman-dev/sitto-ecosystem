@@ -131,6 +131,7 @@ export function CrmShellLayout({ children }: { children: React.ReactNode }) {
     {
       id: 'crm-mob-new',
       label: 'Nuevo',
+      primary: true,
       onClick: () => setQuickLeadOpen(true),
       icon: <Plus className="w-4 h-4" />,
     },

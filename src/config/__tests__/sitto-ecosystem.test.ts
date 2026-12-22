@@ -190,7 +190,7 @@ describe('Configuración compartida del ecosistema, /home y /overview', () => {
     expect(visibleText).toContain('Abrir Workspace');
     expect(visibleText).toContain('Abrir CRM');
     expect(visibleText).toContain('Explorar Connect');
-    expect(visibleText).toContain('Crear tu primer proyecto en Workspace');
+    expect(visibleText).toContain('Crear proyecto');
     expect(visibleText).toContain('Acceso ERP');
     expect(visibleText).toContain('Gestionar Centro ID');
 

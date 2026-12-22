@@ -26,14 +26,11 @@ export function OverviewSupportStrip({ handle }: { handle: string }) {
     <>
       <section
         aria-label="Soporte y postulación de aliados"
-        className="border-t border-[var(--studio-border)] pt-10 grid grid-cols-1 md:grid-cols-2 gap-8"
+        className="border-t border-[var(--studio-border)] pt-7 sm:pt-10 grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8"
       >
         {/* Columna 1: ¿Ofrecés servicios o espacios? */}
-        <div className="flex flex-col justify-between gap-5">
-          <div className="space-y-2">
-            <p className="text-xs font-semibold text-[#495F08] dark:text-[#B4D927]">
-              Red Connect
-            </p>
+        <div className="flex flex-col justify-between gap-4 sm:gap-5">
+          <div className="space-y-1.5">
             <h2 className="sitto-h2 text-[var(--studio-ink)]">
               ¿Ofrecés servicios o espacios?
             </h2>
@@ -42,21 +39,21 @@ export function OverviewSupportStrip({ handle }: { handle: string }) {
               <span className="font-mono font-semibold text-[var(--studio-ink)]">
                 @{handle.replace(/^@+/, '')}
               </span>{' '}
-              de Centro ID para que el equipo audite tu propuesta y la publique en el catálogo.
+              de Centro ID para que el equipo audite tu propuesta y la publique en Connect.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setOnboardingOpen(true)}
-              className="inline-flex min-h-[38px] items-center justify-center rounded-xl bg-[#6E8B14] hover:bg-[#556D10] dark:bg-[#B4D927] dark:hover:bg-[#a3c71f] px-4 py-1.5 text-xs font-semibold text-white dark:text-zinc-950 transition-colors cursor-pointer"
+              className="inline-flex min-h-[40px] w-full sm:w-auto items-center justify-center rounded-xl bg-[#6E8B14] hover:bg-[#556D10] dark:bg-[#B4D927] dark:hover:bg-[#a3c71f] px-4 py-1.5 text-xs font-semibold text-white dark:text-zinc-950 transition-colors cursor-pointer"
             >
               Postularme ahora
             </button>
             <a
               href={allyLinks.mailtoHref}
-              className="inline-flex min-h-[38px] items-center justify-center rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] px-3.5 py-1.5 text-xs font-semibold text-[var(--studio-ink)] transition-colors"
+              className="inline-flex min-h-[40px] w-full sm:w-auto items-center justify-center rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] px-3.5 py-1.5 text-xs font-semibold text-[var(--studio-ink)] transition-colors"
             >
               Gmail
             </a>
@@ -64,7 +61,7 @@ export function OverviewSupportStrip({ handle }: { handle: string }) {
               href={SITTO_OFFICIAL_CHANNELS.instagramUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-[38px] items-center justify-center rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] px-3.5 py-1.5 text-xs font-semibold text-[var(--studio-ink)] transition-colors"
+              className="inline-flex min-h-[40px] w-full sm:w-auto items-center justify-center rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] px-3.5 py-1.5 text-xs font-semibold text-[var(--studio-ink)] transition-colors"
             >
               @{SITTO_OFFICIAL_CHANNELS.instagramHandle}
             </a>
@@ -72,7 +69,7 @@ export function OverviewSupportStrip({ handle }: { handle: string }) {
               href={SITTO_OFFICIAL_CHANNELS.linkedinUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-[38px] items-center justify-center rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] px-3.5 py-1.5 text-xs font-semibold text-[var(--studio-ink)] transition-colors"
+              className="inline-flex min-h-[40px] w-full sm:w-auto items-center justify-center rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] px-3.5 py-1.5 text-xs font-semibold text-[var(--studio-ink)] transition-colors"
             >
               LinkedIn
             </a>

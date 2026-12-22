@@ -439,13 +439,6 @@ export function ErpShellLayout({
       icon: <LayoutGrid className="w-4 h-4" />,
     },
     {
-      id: 'erp-mob-fin',
-      label: 'Finanzas',
-      href: '/erp/finance/journal-entries',
-      active: cleanPathname.startsWith('/erp/finance'),
-      icon: <Calculator className="w-4 h-4" />,
-    },
-    {
       id: 'erp-mob-sales',
       label: 'Ventas',
       href: '/erp/sales/invoices',
@@ -453,8 +446,15 @@ export function ErpShellLayout({
       icon: <ShoppingBag className="w-4 h-4" />,
     },
     {
+      id: 'erp-mob-pos',
+      label: 'PDV',
+      href: '/erp/pos',
+      active: cleanPathname.startsWith('/erp/pos'),
+      icon: <Store className="w-4 h-4" />,
+    },
+    {
       id: 'erp-mob-inv',
-      label: 'Inventario',
+      label: 'Stock',
       href: '/erp/inventory/items',
       active: cleanPathname.startsWith('/erp/inventory'),
       icon: <Boxes className="w-4 h-4" />,
@@ -535,7 +535,8 @@ export function ErpShellLayout({
             href="/erp/gate"
             className="inline-flex items-center min-h-[34px] px-2.5 py-1 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[11.5px] font-semibold text-[var(--studio-body)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
           >
-            Portal ERP
+            <span className="hidden sm:inline">Portal ERP</span>
+            <span className="sm:hidden">Portal</span>
           </Link>
         </div>
       }

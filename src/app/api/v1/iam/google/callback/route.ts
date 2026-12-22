@@ -4,6 +4,7 @@ import {
   applyPersistentSessionCookies,
   dbAuthenticateWithGoogleOAuth,
   extractIamRequestMeta,
+  isSecureRequestProtocol,
 } from '@/iam/iam-postgres.service';
 import {
   getGoogleOAuthCredentials,
@@ -15,11 +16,21 @@ import {
 
 export const dynamic = 'force-dynamic';
 
-function redirectWithOAuthError(origin: string, code: string): NextResponse {
+function redirectWithOAuthError(
+  req: NextRequest,
+  origin: string,
+  code: string
+): NextResponse {
   const target = new URL('/acceso', origin);
   target.searchParams.set('oauthError', code);
   const res = NextResponse.redirect(target.toString());
-  const clearOpts = { path: '/api/v1/iam/google', maxAge: 0 };
+  const clearOpts = {
+    httpOnly: true,
+    sameSite: 'lax' as const,
+    secure: isSecureRequestProtocol(req),
+    path: '/api/v1/iam/google',
+    maxAge: 0,
+  };
   res.cookies.set('sitto_google_oauth_state', '', clearOpts);
   res.cookies.set('sitto_google_oauth_verifier', '', clearOpts);
   res.cookies.set('sitto_google_oauth_next', '', clearOpts);
@@ -29,13 +40,14 @@ function redirectWithOAuthError(origin: string, code: string): NextResponse {
 export async function GET(req: NextRequest) {
   const origin = resolvePublicOrigin(req);
   if (!isGoogleOAuthConfigured()) {
-    return redirectWithOAuthError(origin, 'google_not_configured');
+    return redirectWithOAuthError(req, origin, 'google_not_configured');
   }
 
   const sp = req.nextUrl.searchParams;
   const oauthError = sp.get('error');
   if (oauthError) {
     return redirectWithOAuthError(
+      req,
       origin,
       oauthError === 'access_denied' ? 'access_denied' : 'google_oauth_failed'
     );
@@ -50,7 +62,7 @@ export async function GET(req: NextRequest) {
   );
 
   if (!code || !queryState || !cookieState || queryState !== cookieState || !codeVerifier) {
-    return redirectWithOAuthError(origin, 'state_mismatch');
+    return redirectWithOAuthError(req, origin, 'state_mismatch');
   }
 
   try {
@@ -79,7 +91,7 @@ export async function GET(req: NextRequest) {
     };
 
     if (!tokenRes.ok || !tokenJson.access_token) {
-      return redirectWithOAuthError(origin, 'token_exchange_failed');
+      return redirectWithOAuthError(req, origin, 'token_exchange_failed');
     }
 
     const userInfoRes = await fetch(
@@ -99,7 +111,7 @@ export async function GET(req: NextRequest) {
     };
 
     if (!userInfoRes.ok || !userInfo.sub || !userInfo.email) {
-      return redirectWithOAuthError(origin, 'userinfo_failed');
+      return redirectWithOAuthError(req, origin, 'userinfo_failed');
     }
 
     const { clientIp, userAgent } = extractIamRequestMeta(req);
@@ -129,7 +141,13 @@ export async function GET(req: NextRequest) {
       refreshToken: authResult.refreshToken,
     });
 
-    const clearOpts = { path: '/api/v1/iam/google', maxAge: 0 };
+    const clearOpts = {
+      httpOnly: true,
+      sameSite: 'lax' as const,
+      secure: isSecureRequestProtocol(req),
+      path: '/api/v1/iam/google',
+      maxAge: 0,
+    };
     res.cookies.set('sitto_google_oauth_state', '', clearOpts);
     res.cookies.set('sitto_google_oauth_verifier', '', clearOpts);
     res.cookies.set('sitto_google_oauth_next', '', clearOpts);
@@ -138,12 +156,12 @@ export async function GET(req: NextRequest) {
   } catch (err) {
     if (err instanceof IamPgServiceError) {
       if (err.code === 'IAM_GOOGLE_EMAIL_UNVERIFIED') {
-        return redirectWithOAuthError(origin, 'email_unverified');
+        return redirectWithOAuthError(req, origin, 'email_unverified');
       }
       if (err.code === 'IAM_ACCOUNT_BLOCKED') {
-        return redirectWithOAuthError(origin, 'account_blocked');
+        return redirectWithOAuthError(req, origin, 'account_blocked');
       }
     }
-    return redirectWithOAuthError(origin, 'google_oauth_failed');
+    return redirectWithOAuthError(req, origin, 'google_oauth_failed');
   }
 }

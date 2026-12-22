@@ -1,6 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { extractIamRequestMeta, getIamPgPool } from '@/iam/iam-postgres.service';
+import {
+  extractIamRequestMeta,
+  getIamPgPool,
+  isSecureRequestProtocol,
+} from '@/iam/iam-postgres.service';
 import {
   BOT_MIN_ELAPSED_INTERACTIVE_MS,
   BOT_MIN_ELAPSED_MS,
@@ -64,11 +68,18 @@ function deviceKeyOf(ctx: BotRequestContext, deviceId: string | null = ctx.devic
   return hashOpaque(primaryMaster(), raw);
 }
 
-export function applyBotDeviceCookie(res: NextResponse, deviceId: string): void {
+export function applyBotDeviceCookie(
+  res: NextResponse,
+  deviceId: string,
+  req?: NextRequest
+): void {
+  const secure = req
+    ? isSecureRequestProtocol(req)
+    : process.env.NODE_ENV === 'production';
   res.cookies.set(BOT_DEVICE_COOKIE, deviceId, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    secure,
     path: '/',
     maxAge: 60 * 60 * 24 * 365,
   });

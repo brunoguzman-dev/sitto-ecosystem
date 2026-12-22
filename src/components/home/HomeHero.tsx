@@ -10,9 +10,9 @@ export function HomeHero({
 }) {
   return (
     <section className="relative overflow-hidden">
-      <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 pt-16 pb-16 sm:pt-24 sm:pb-24">
-        <div className="sitto-fade-up max-w-3xl mx-auto text-center space-y-6">
-          <h1 className="text-4xl sm:text-5xl lg:text-[3.75rem] font-bold tracking-[-0.04em] leading-[1.03] text-[var(--studio-ink)]">
+      <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 pt-10 pb-10 sm:pt-20 sm:pb-20">
+        <div className="sitto-fade-up max-w-3xl mx-auto text-center space-y-4 sm:space-y-6">
+          <h1 className="text-[1.85rem] sm:text-5xl lg:text-[3.75rem] font-bold tracking-[-0.04em] leading-[1.06] sm:leading-[1.03] text-[var(--studio-ink)]">
             Operá, vendé y administrá tu MiPyme desde un solo ecosistema
           </h1>
 
@@ -48,7 +48,7 @@ export function HomeHero({
         </div>
 
         {/* Escena Fotográfica Humana Panorámica */}
-        <div className="mt-14 sm:mt-16 relative rounded-3xl overflow-hidden border border-[var(--studio-border)] bg-[var(--studio-elevated)] aspect-[16/10] sm:aspect-[21/9] max-h-[460px] w-full">
+        <div className="mt-8 sm:mt-14 relative rounded-2xl sm:rounded-3xl overflow-hidden border border-[var(--studio-border)] bg-[var(--studio-elevated)] aspect-[16/10] sm:aspect-[21/9] max-h-[460px] w-full">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={SITTO_ECOSYSTEM_MEDIA.heroStudio}

@@ -26,7 +26,7 @@ export function HomeNavbar({
 
   return (
     <header className="sitto-safe-header sticky top-0 z-40 w-full bg-[var(--studio-canvas)]/88 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-14 sm:h-16 max-w-6xl items-center justify-between gap-2.5 sm:gap-3 px-4 sm:px-6 lg:px-8">
         <div className="flex items-center gap-6 min-w-0">
           <Link
             href="/home"
@@ -105,7 +105,7 @@ export function HomeNavbar({
               key={item.href}
               href={item.href}
               onClick={() => setMobileMenuOpen(false)}
-              className="block px-3 py-2 rounded-lg text-sm font-medium text-[var(--studio-body)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)]"
+              className="flex items-center min-h-[44px] px-3 py-2 rounded-lg text-sm font-medium text-[var(--studio-body)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)]"
             >
               {item.label}
             </a>

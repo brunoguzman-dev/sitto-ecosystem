@@ -69,7 +69,7 @@ export function HomeFaqAndFooter({
       {/* FAQ Split */}
       <section
         id="faq"
-        className="border-t border-[var(--studio-border)] mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-20 sm:py-24 space-y-8"
+        className="border-t border-[var(--studio-border)] mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-12 sm:py-20 space-y-6 sm:space-y-8"
       >
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div className="space-y-1.5">
@@ -227,7 +227,7 @@ export function HomeFaqAndFooter({
 
       {/* Banner Final Centrado (sin logos decorativos ni glow) */}
       <section className="border-t border-[var(--studio-border)]">
-        <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-20 text-center space-y-6">
+        <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-14 sm:py-20 text-center space-y-5 sm:space-y-6">
           <div className="max-w-xl mx-auto space-y-2.5">
             <h2 className="sitto-h1 text-[var(--studio-ink)]">
               Empezá a operar con Sitto hoy

@@ -131,6 +131,7 @@ export default function AccesoSittoPage() {
         initialRol={rolSugerido}
         initialPilotoRef={pilotoRef}
         initialOAuthError={oauthErrorMsg}
+        googleRedirectNext={redirectTarget}
         onCerrar={() => {
           if (typeof window !== 'undefined') {
             window.location.assign(redirectTarget);

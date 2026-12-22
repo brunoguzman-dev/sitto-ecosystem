@@ -9,7 +9,7 @@ export function ModuleBentoShowcase() {
       {/* Bloque A — Workspace */}
       <section
         id="soluciones"
-        className="border-t border-[var(--studio-border)] mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-20 sm:py-24 space-y-10"
+        className="border-t border-[var(--studio-border)] mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-12 sm:py-20 space-y-7 sm:space-y-10"
       >
         <div className="text-center max-w-2xl mx-auto space-y-3">
           <h2 className="sitto-h1 text-[var(--studio-ink)]">
@@ -112,7 +112,7 @@ export function ModuleBentoShowcase() {
       {/* Bloque B — Connect */}
       <section
         id="connect"
-        className="border-t border-[var(--studio-border)] mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-20 sm:py-24 space-y-10"
+        className="border-t border-[var(--studio-border)] mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-12 sm:py-20 space-y-7 sm:space-y-10"
       >
         <div className="text-center max-w-2xl mx-auto space-y-3">
           <h2 className="sitto-h1 text-[var(--studio-ink)]">
@@ -219,7 +219,7 @@ export function ModuleBentoShowcase() {
       {/* Bloque C — CRM */}
       <section
         id="crm"
-        className="border-t border-[var(--studio-border)] mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-20 sm:py-24 space-y-10"
+        className="border-t border-[var(--studio-border)] mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-12 sm:py-20 space-y-7 sm:space-y-10"
       >
         <div className="text-center max-w-2xl mx-auto space-y-3">
           <h2 className="sitto-h1 text-[var(--studio-ink)]">

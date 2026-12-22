@@ -9,7 +9,7 @@ export function FutureRoadmapSection() {
   return (
     <section
       id="erp"
-      className="border-t border-[var(--studio-border)] mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-20 sm:py-24"
+      className="border-t border-[var(--studio-border)] mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-12 sm:py-20"
     >
       <div
         id="hoja-de-ruta"

@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
       },
       { status: 200, headers: { 'Cache-Control': 'no-store' } }
     );
-    if (challenge.isNewDevice) applyBotDeviceCookie(res, challenge.deviceId);
+    if (challenge.isNewDevice) applyBotDeviceCookie(res, challenge.deviceId, req);
     return res;
   } catch {
     return NextResponse.json(

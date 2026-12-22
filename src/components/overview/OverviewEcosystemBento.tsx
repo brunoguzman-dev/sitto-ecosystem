@@ -1,5 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
+import { ArrowUpRight } from 'lucide-react';
 import { getEcosystemModuleById } from '@/config/sitto-ecosystem';
 import type { OverviewErpSummary } from '@/components/overview/overview-types';
 
@@ -44,21 +45,22 @@ export function OverviewEcosystemBento({
   ] as const;
 
   return (
-    <section className="border-t border-[var(--studio-border)] pt-10 space-y-6">
-      <div className="space-y-1.5 max-w-2xl">
+    <section className="border-t border-[var(--studio-border)] pt-7 sm:pt-10 space-y-4 sm:space-y-6">
+      <div className="space-y-1 max-w-2xl">
         <h2 className="sitto-h1 text-[var(--studio-ink)]">Tu ecosistema</h2>
-        <p className="text-sm text-[var(--studio-body)]">
-          Accedé directamente a los cuatro pilares de Sitto y administrá tu cuenta desde Centro ID.
+        <p className="text-xs sm:text-sm text-[var(--studio-body)]">
+          Accedé a los cuatro pilares de Sitto y gestioná tu cuenta desde Centro ID.
         </p>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
         {cards.map(({ mod, ctaLabel, ctaHref, primary }) => (
-          <div
+          <Link
             key={mod.id}
-            className="group sitto-motion-card rounded-3xl border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[var(--studio-border-strong)] overflow-hidden flex flex-col"
+            href={ctaHref}
+            className="group sitto-motion-card rounded-2xl sm:rounded-3xl border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[var(--studio-border-strong)] overflow-hidden flex flex-row sm:flex-col items-center sm:items-stretch p-2.5 sm:p-0 gap-3 sm:gap-0"
           >
-            <div className="h-32 w-full bg-[var(--studio-elevated)] overflow-hidden">
+            <div className="h-[72px] w-[72px] rounded-xl sm:rounded-none sm:h-32 sm:w-full bg-[var(--studio-elevated)] overflow-hidden shrink-0">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={mod.image}
@@ -68,33 +70,37 @@ export function OverviewEcosystemBento({
               />
             </div>
 
-            <div className="p-5 flex-1 flex flex-col justify-between gap-4">
-              <div className="space-y-1.5">
-                <h3 className="sitto-h2 text-[var(--studio-ink)]">{mod.name}</h3>
-                <p className="text-xs text-[var(--studio-body)] leading-relaxed line-clamp-2">
+            <div className="flex-1 min-w-0 sm:p-5 flex items-center sm:items-stretch sm:flex-col justify-between gap-2 sm:gap-4">
+              <div className="min-w-0 space-y-0.5 sm:space-y-1.5">
+                <h3 className="text-sm sm:text-base font-bold text-[var(--studio-ink)] truncate">
+                  {mod.name}
+                </h3>
+                <p className="text-[11.5px] sm:text-xs text-[var(--studio-body)] leading-snug sm:leading-relaxed line-clamp-2">
                   {mod.description}
                 </p>
               </div>
 
-              <div>
-                <Link
-                  href={ctaHref}
-                  className={
-                    primary
-                      ? 'sitto-motion-btn inline-flex min-h-[38px] items-center justify-center rounded-xl bg-[#6E8B14] hover:bg-[#556D10] dark:bg-[#B4D927] dark:hover:bg-[#a3c71f] px-4 py-1.5 text-xs font-semibold text-white dark:text-zinc-950'
-                      : 'sitto-motion-btn inline-flex min-h-[38px] items-center justify-center rounded-xl border border-[var(--studio-border-strong)] bg-[var(--studio-canvas)] hover:bg-[var(--studio-elevated)] px-4 py-1.5 text-xs font-semibold text-[var(--studio-ink)]'
-                  }
-                >
-                  {ctaLabel}
-                </Link>
-              </div>
+              <ArrowUpRight
+                className="w-4 h-4 text-[var(--studio-muted)] group-hover:text-[var(--studio-ink)] shrink-0 sm:hidden"
+                aria-hidden="true"
+              />
+
+              <span
+                className={
+                  primary
+                    ? 'hidden sm:inline-flex min-h-[38px] self-start items-center justify-center rounded-xl bg-[#6E8B14] group-hover:bg-[#556D10] dark:bg-[#B4D927] dark:group-hover:bg-[#a3c71f] px-4 py-1.5 text-xs font-semibold text-white dark:text-zinc-950 transition-colors'
+                    : 'hidden sm:inline-flex min-h-[38px] self-start items-center justify-center rounded-xl border border-[var(--studio-border-strong)] bg-[var(--studio-canvas)] group-hover:bg-[var(--studio-elevated)] px-4 py-1.5 text-xs font-semibold text-[var(--studio-ink)] transition-colors'
+                }
+              >
+                {ctaLabel}
+              </span>
             </div>
-          </div>
+          </Link>
         ))}
       </div>
 
       {/* Franja Glassmorphism de Centro ID */}
-      <div className="sitto-glass-surface rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="sitto-glass-surface rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4">
         <div className="space-y-0.5">
           <p className="text-sm font-bold text-[var(--studio-ink)]">
             {idMod.name}
@@ -105,7 +111,7 @@ export function OverviewEcosystemBento({
         </div>
         <Link
           href={idMod.href ?? '/id'}
-          className="sitto-motion-btn self-start sm:self-center inline-flex min-h-[38px] items-center justify-center rounded-xl border border-[var(--studio-border-strong)] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] px-4 py-1.5 text-xs font-semibold text-[var(--studio-ink)] shrink-0"
+          className="sitto-motion-btn inline-flex min-h-[40px] w-full sm:w-auto items-center justify-center rounded-xl border border-[var(--studio-border-strong)] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] px-4 py-1.5 text-xs font-semibold text-[var(--studio-ink)] shrink-0"
         >
           Gestionar Centro ID
         </Link>

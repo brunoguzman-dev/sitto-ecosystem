@@ -29,10 +29,10 @@ export function DualWorkspaceConnectSummary({
   return (
     <section
       aria-label="Resumen operativo"
-      className="grid grid-cols-1 lg:grid-cols-2 gap-5"
+      className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 sm:gap-5"
     >
       {/* Workspace */}
-      <div className="rounded-3xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-6 flex flex-col justify-between gap-5">
+      <div className="rounded-2xl sm:rounded-3xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 sm:p-6 flex flex-col justify-between gap-4 sm:gap-5">
         <div className="space-y-4">
           <div className="flex items-center justify-between gap-3">
             <h2 className="sitto-h2 text-[var(--studio-ink)] truncate">
@@ -81,15 +81,15 @@ export function DualWorkspaceConnectSummary({
               ))}
             </div>
           ) : (
-            <div className="rounded-2xl border border-dashed border-[var(--studio-border)] bg-[var(--studio-canvas)] p-6 text-center space-y-3">
+            <div className="border-t border-[var(--studio-border)] pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <p className="text-xs text-[var(--studio-body)]">
                 Todavía no tenés proyectos activos en Workspace.
               </p>
               <Link
                 href="/workspaces?seccion=PROYECTOS&nuevoProyecto=1"
-                className="inline-flex min-h-[38px] items-center justify-center rounded-xl bg-[#6E8B14] hover:bg-[#556D10] dark:bg-[#B4D927] dark:hover:bg-[#a3c71f] px-4 py-1.5 text-xs font-semibold text-white dark:text-zinc-950 transition-colors"
+                className="inline-flex min-h-[40px] w-full sm:w-auto items-center justify-center rounded-xl bg-[#6E8B14] hover:bg-[#556D10] dark:bg-[#B4D927] dark:hover:bg-[#a3c71f] px-4 py-1.5 text-xs font-semibold text-white dark:text-zinc-950 transition-colors shrink-0"
               >
-                Crear tu primer proyecto en Workspace
+                Crear proyecto
               </Link>
             </div>
           )}
@@ -97,7 +97,7 @@ export function DualWorkspaceConnectSummary({
       </div>
 
       {/* Connect */}
-      <div className="rounded-3xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-6 flex flex-col justify-between gap-5">
+      <div className="rounded-2xl sm:rounded-3xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 sm:p-6 flex flex-col justify-between gap-4 sm:gap-5">
         <div className="space-y-4">
           <div className="flex items-center justify-between gap-3">
             <h2 className="sitto-h2 text-[var(--studio-ink)] truncate">
@@ -146,15 +146,15 @@ export function DualWorkspaceConnectSummary({
               ))}
             </div>
           ) : (
-            <div className="rounded-2xl border border-dashed border-[var(--studio-border)] bg-[var(--studio-canvas)] p-6 text-center space-y-3">
+            <div className="border-t border-[var(--studio-border)] pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <p className="text-xs text-[var(--studio-body)]">
                 Aún no registraste contactos en el catálogo de Connect.
               </p>
               <Link
                 href="/connect"
-                className="inline-flex min-h-[38px] items-center justify-center rounded-xl border border-[var(--studio-border-strong)] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] px-4 py-1.5 text-xs font-semibold text-[var(--studio-ink)] transition-colors"
+                className="inline-flex min-h-[40px] w-full sm:w-auto items-center justify-center rounded-xl border border-[var(--studio-border-strong)] bg-[var(--studio-canvas)] hover:bg-[var(--studio-elevated)] px-4 py-1.5 text-xs font-semibold text-[var(--studio-ink)] transition-colors shrink-0"
               >
-                Explorar servicios y espacios
+                Explorar catálogo
               </Link>
             </div>
           )}
@@ -162,7 +162,7 @@ export function DualWorkspaceConnectSummary({
       </div>
 
       {/* CRM */}
-      <div className="rounded-3xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-6 flex flex-col justify-between gap-5">
+      <div className="rounded-2xl sm:rounded-3xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 sm:p-6 flex flex-col justify-between gap-4 sm:gap-5">
         <div className="space-y-4">
           <div className="flex items-center justify-between gap-3">
             <h2 className="sitto-h2 text-[var(--studio-ink)] truncate">
@@ -223,13 +223,13 @@ export function DualWorkspaceConnectSummary({
               ))}
             </div>
           ) : (
-            <div className="rounded-2xl border border-dashed border-[var(--studio-border)] bg-[var(--studio-canvas)] p-5 text-center space-y-3">
+            <div className="border-t border-[var(--studio-border)] pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <p className="text-xs text-[var(--studio-body)]">
-                Capturá tu primer prospecto sin RUC y seguí cada oportunidad desde CRM.
+                Capturá tu primer prospecto sin RUC y seguí cada oportunidad.
               </p>
               <Link
                 href="/crm/leads"
-                className="inline-flex min-h-[38px] items-center justify-center rounded-xl border border-[var(--studio-border-strong)] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] px-4 py-1.5 text-xs font-semibold text-[var(--studio-ink)] transition-colors"
+                className="inline-flex min-h-[40px] w-full sm:w-auto items-center justify-center rounded-xl border border-[var(--studio-border-strong)] bg-[var(--studio-canvas)] hover:bg-[var(--studio-elevated)] px-4 py-1.5 text-xs font-semibold text-[var(--studio-ink)] transition-colors shrink-0"
               >
                 Abrir Prospectos
               </Link>
@@ -239,7 +239,7 @@ export function DualWorkspaceConnectSummary({
       </div>
 
       {/* Sitto ERP */}
-      <div className="rounded-3xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-6 flex flex-col justify-between gap-5">
+      <div className="rounded-2xl sm:rounded-3xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 sm:p-6 flex flex-col justify-between gap-4 sm:gap-5">
         <div className="space-y-4">
           <div className="flex items-center justify-between gap-3">
             <h2 className="sitto-h2 text-[var(--studio-ink)] truncate">
@@ -291,20 +291,18 @@ export function DualWorkspaceConnectSummary({
               </div>
             </div>
           ) : (
-            <div className="rounded-2xl border border-dashed border-[var(--studio-border)] bg-[var(--studio-canvas)] p-5 text-center space-y-3">
+            <div className="border-t border-[var(--studio-border)] pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <p className="text-xs text-[var(--studio-body)]">
                 {erpSummary.canCreateErpCompany
-                  ? 'Tu cuenta está habilitada para crear tu sociedad ERP con RUC opcional en borrador.'
-                  : 'Ingresá con un token de invitación de tu empresa o solicitá acceso para administrar tu negocio.'}
+                  ? 'Creá tu sociedad ERP con RUC opcional en borrador.'
+                  : 'Ingresá con invitación o solicitá acceso para administrar tu negocio.'}
               </p>
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                <Link
-                  href="/erp/gate"
-                  className="inline-flex min-h-[38px] items-center justify-center rounded-xl bg-[#6E8B14] hover:bg-[#556D10] dark:bg-[#B4D927] dark:hover:bg-[#a3c71f] px-4 py-1.5 text-xs font-semibold text-white dark:text-zinc-950 transition-colors"
-                >
-                  {erpSummary.canCreateErpCompany ? 'Crear empresa ERP' : 'Canjear invitación'}
-                </Link>
-              </div>
+              <Link
+                href="/erp/gate"
+                className="inline-flex min-h-[40px] w-full sm:w-auto items-center justify-center rounded-xl bg-[#6E8B14] hover:bg-[#556D10] dark:bg-[#B4D927] dark:hover:bg-[#a3c71f] px-4 py-1.5 text-xs font-semibold text-white dark:text-zinc-950 transition-colors shrink-0"
+              >
+                {erpSummary.canCreateErpCompany ? 'Crear empresa' : 'Canjear invitación'}
+              </Link>
             </div>
           )}
         </div>

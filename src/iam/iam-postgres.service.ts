@@ -158,10 +158,8 @@ const REFRESH_TTL_MS = REFRESH_COOKIE_MAX_AGE_SEC * 1000;
 const SESSION_SLIDING_RENEWAL_THRESHOLD_MS = 15 * 24 * 60 * 60 * 1000;
 
 export function isSecureRequestProtocol(req: NextRequest): boolean {
-  return (
-    req.headers.get('x-forwarded-proto') === 'https' ||
-    req.nextUrl.protocol === 'https:'
-  );
+  const forwardedProto = req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
+  return forwardedProto === 'https' || req.nextUrl.protocol === 'https:';
 }
 
 export function applyPersistentSessionCookies(
