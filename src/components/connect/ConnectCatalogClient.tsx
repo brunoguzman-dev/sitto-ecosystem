@@ -40,6 +40,7 @@ import {
   type ConnectListingKind,
   type ConnectListingSummaryDto,
 } from '@/modules/connect/connect-domain';
+import { isLocalScreenshotDemoClient } from '@/lib/local-demo-screenshots';
 import {
   asegurarRehidratacionSitto,
   sincronizarSesionServidorSiAplica,
@@ -167,6 +168,7 @@ export function ConnectCatalogClient({
       }
       qs.set('sort', sort);
       qs.set('limit', '60');
+      qs.set('demo', isLocalScreenshotDemoClient() ? '1' : '0');
 
       const res = await fetch(`/api/v1/connect/listings?${qs.toString()}`, {
         cache: 'no-store',

@@ -18,6 +18,7 @@ Usa este skill cuando diseñes o mejores cualquier pantalla del ecosistema Sitto
   - Máximo 4 KPIs superiores con micro-sparklines o variaciones tabulares.
   - Conmutador limpio entre **Tarjetas**, **Kanban** y **Lista/Tabla**.
   - Drawers laterales para detalle y foros de tareas en lugar de llenar el viewport con texto largo.
+  - Para pantallas de **Sitto CRM (`/crm`)**, **Sitto ERP (`/erp`)** y **Caja PDV (`/erp/pos`)**, consultar obligatoriamente los wireframes, árbol simplificado y flujos Mobile-First en `docs/architecture/blueprint/08-ERP-AND-CRM-UI-UX-ARCHITECTURE.md`.
 
 ## 2. Recetas de Componentes Sitto
 

@@ -18,6 +18,10 @@ import {
 import { AuthOnboardingModal } from '@/components/auth/AuthOnboardingModal';
 import { SittoLogo } from '@/components/brand/SittoLogo';
 import { ConfirmLogoutModal } from '@/components/common/ConfirmLogoutModal';
+import { ErpAccessRequestView } from '@/components/erp/ErpAccessRequestView';
+import type { SittoProductEntitlementsDto } from '@/iam/sitto-id-domain';
+import { setActiveErpCompanyId, sittoErpFetch } from '@/lib/sitto-http-client';
+import type { ErpAccessRequestDto } from '@/modules/admin/erp-access-requests-pg.service';
 import { obtenerEmpresasYEquiposDeUsuario } from '@/lib/ops-logic';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
 
@@ -152,6 +156,45 @@ export function SittoErpGateView({
     reason: string;
   } | null>(null);
   const [mfaCodeInput, setMfaCodeInput] = useState('');
+  const [creatingCompany, setCreatingCompany] = useState(false);
+  const [accessState, setAccessState] = useState<{
+    checked: boolean;
+    account: { handle: string; fullName: string; email: string } | null;
+    entitlements: SittoProductEntitlementsDto | null;
+    latestRequest: ErpAccessRequestDto | null;
+  }>({ checked: false, account: null, entitlements: null, latestRequest: null });
+
+  const checkAccess = React.useCallback(async () => {
+    try {
+      const res = await fetch('/api/v1/iam/id/erp-access-request', {
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+      if (!res.ok) {
+        setAccessState((prev) => ({ ...prev, checked: true }));
+        return;
+      }
+      const data = (await res.json()) as {
+        account?: { handle: string; fullName: string; email: string };
+        entitlements?: SittoProductEntitlementsDto;
+        latestRequest?: ErpAccessRequestDto | null;
+      };
+      setAccessState({
+        checked: true,
+        account: data.account ?? null,
+        entitlements: data.entitlements ?? null,
+        latestRequest: data.latestRequest ?? null,
+      });
+    } catch {
+      setAccessState((prev) => ({ ...prev, checked: true }));
+    }
+  }, []);
+
+  useEffect(() => {
+    if (sesionAuthActiva) {
+      void checkAccess();
+    }
+  }, [sesionAuthActiva, checkAccess]);
 
   // REGLA CRÍTICA DOC 18: Bloqueo total del Gate a usuarios anónimos.
   // Jamás renderizar campos de Código de Empresa ni Token sin Sitto ID activo.
@@ -167,6 +210,22 @@ export function SittoErpGateView({
             window.location.assign('/erp/gate');
           }
         }}
+      />
+    );
+  }
+
+  if (
+    accessState.checked &&
+    accessState.entitlements &&
+    accessState.account &&
+    !accessState.entitlements.erpAccess
+  ) {
+    return (
+      <ErpAccessRequestView
+        account={accessState.account}
+        entitlements={accessState.entitlements}
+        latestRequest={accessState.latestRequest}
+        onRefresh={checkAccess}
       />
     );
   }
@@ -360,19 +419,63 @@ export function SittoErpGateView({
     navigateToErp();
   };
 
-  const handleCreateNewCompany = (e: React.FormEvent) => {
+  const handleCreateNewCompany = async (e: React.FormEvent) => {
     e.preventDefault();
     setGateError(null);
-    const created = crearEmpresaYPrimerEquipo({
-      organizacionNombre: newLegalName,
-      nombreEquipo: newCompanyCode.trim() || 'Administración Central',
-      plantillaId: 'CORPORATIVO_ENTERPRISE',
-    });
-    if (!created.ok) {
-      setGateError(created.error ?? 'No se pudo provisionar la nueva empresa.');
+    const legalName = newLegalName.trim();
+    const companyCode = (slugifyErpCompanyCode(newCompanyCode || legalName) || 'MI-EMPRESA')
+      .toUpperCase()
+      .slice(0, 32);
+    if (legalName.length < 3) {
+      setGateError('Ingresá una razón social de al menos 3 caracteres.');
       return;
     }
-    navigateToErp();
+    setCreatingCompany(true);
+    try {
+      const apiCreated = await sittoErpFetch<{
+        company?: { companyId: number; companyCode: string; legalName: string };
+      }>('/api/v1/admin/companies', {
+        method: 'POST',
+        body: JSON.stringify({
+          companyCode,
+          legalName,
+          tradeName: legalName,
+          localCurrency: 'PYG',
+          systemCurrency: 'USD',
+          taxId: '80012345-0',
+          countryCode: 'PY',
+          localizationCode: 'PY-SIFEN',
+          exchangeRateDisplayMode: 'DIRECT',
+          usePerpetualInventory: true,
+          defaultValuationMethod: 'MOVING_AVERAGE',
+          glDeterminationMode: 'ADVANCED',
+          adminUserCode: sesionAuthActiva.username.slice(0, 32),
+          adminFullName: sesionAuthActiva.nombre,
+          adminEmail: sesionAuthActiva.email,
+        }),
+      });
+      if (apiCreated?.company?.companyId) {
+        setActiveErpCompanyId(apiCreated.company.companyId);
+      }
+      const created = crearEmpresaYPrimerEquipo({
+        organizacionNombre: legalName,
+        nombreEquipo: newCompanyCode.trim() || 'Administración Central',
+        plantillaId: 'CORPORATIVO_ENTERPRISE',
+      });
+      if (!created.ok) {
+        setGateError(created.error ?? 'No se pudo provisionar la empresa en la sesión.');
+        return;
+      }
+      navigateToErp();
+    } catch (err) {
+      setGateError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo crear la empresa en el servidor. Verificá tu acceso ERP.'
+      );
+    } finally {
+      setCreatingCompany(false);
+    }
   };
 
   const handleCompleteMfaStepUp = (e: React.FormEvent) => {
@@ -739,10 +842,11 @@ export function SittoErpGateView({
 
                 <button
                   type="submit"
-                  className="w-full min-h-[42px] py-2.5 px-4 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[13px] font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                  disabled={creatingCompany}
+                  className="w-full min-h-[42px] py-2.5 px-4 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] disabled:opacity-60 text-white text-[13px] font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
                 >
                   <Plus className="w-4 h-4" aria-hidden="true" />
-                  <span>Crear Empresa ERP e ingresar</span>
+                  <span>{creatingCompany ? 'Provisionando empresa...' : 'Crear Empresa ERP e ingresar'}</span>
                 </button>
               </form>
             )}

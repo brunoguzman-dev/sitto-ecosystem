@@ -937,8 +937,6 @@ export function Mod16QueryManagerScreen() {
                   <option value="analytics.sem_inventory_status">analytics.sem_inventory_status</option>
                   <option value="analytics.sem_bp_receivables">analytics.sem_bp_receivables</option>
                   <option value="bp_master">bp_master</option>
-                  <option value="demo_items">demo_items</option>
-                  <option value="demo_o2c_flows">demo_o2c_flows</option>
                 </select>
               </div>
               <div className="space-y-1">

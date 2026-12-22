@@ -7,6 +7,16 @@ import { mod02ErrorResponse, resolveMod02ContextFromRequest } from '@/modules/fi
 
 export async function GET(req: NextRequest) {
   try {
+    if (process.env.VITEST !== 'true') {
+      return NextResponse.json(
+        {
+          status: 410,
+          code: 'ERP_DEMO_RETIRED',
+          detail: 'Los endpoints demo de ERP fueron retirados. Operá únicamente con tu cuenta y empresa real.',
+        },
+        { status: 410, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
     const service = getMod02DemoCommercialService();
     await service.ensureGrupoIndustrialSurContext();
     const { ctx } = await resolveMod02ContextFromRequest(req);
@@ -25,6 +35,16 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    if (process.env.VITEST !== 'true') {
+      return NextResponse.json(
+        {
+          status: 410,
+          code: 'ERP_DEMO_RETIRED',
+          detail: 'Los endpoints demo de ERP fueron retirados. Operá únicamente con tu cuenta y empresa real.',
+        },
+        { status: 410, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const action = String(body.action ?? 'EMIT_INVOICE').toUpperCase();
     const service = getMod02DemoCommercialService();

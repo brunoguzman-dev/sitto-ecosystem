@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="96" height="96">
+  <title>Organización / Workspace</title>
+  <g id="icono-solucion-empresa-edificio" fill="none" stroke="#0E1210" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z" id="trazo-1" />
+    <path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2" id="trazo-2" />
+    <path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2" id="trazo-3" />
+    <path d="M10 6h4" id="trazo-4" />
+    <path d="M10 10h4" id="trazo-5" />
+    <path d="M10 14h4" id="trazo-6" />
+    <path d="M10 18h4" id="trazo-7" />
+  </g>
+</svg>

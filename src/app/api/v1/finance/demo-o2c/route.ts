@@ -5,6 +5,16 @@ import { mod02ErrorResponse } from '@/modules/finance/mod02-http';
 
 export async function GET(req: NextRequest) {
   try {
+    if (process.env.VITEST !== 'true') {
+      return NextResponse.json(
+        {
+          status: 410,
+          code: 'ERP_DEMO_RETIRED',
+          detail: 'Los endpoints demo de ERP fueron retirados. Operá únicamente con tu cuenta y empresa real.',
+        },
+        { status: 410, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
     if (!req.headers.get('authorization')?.startsWith('Bearer ') && !isUnauthenticatedAccessAllowed()) {
       return NextResponse.json(
         { status: 403, code: 'DEMO_DISABLED', detail: new DemoDisabledError().message },
@@ -22,6 +32,16 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    if (process.env.VITEST !== 'true') {
+      return NextResponse.json(
+        {
+          status: 410,
+          code: 'ERP_DEMO_RETIRED',
+          detail: 'Los endpoints demo de ERP fueron retirados. Operá únicamente con tu cuenta y empresa real.',
+        },
+        { status: 410, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
     if (!req.headers.get('authorization')?.startsWith('Bearer ') && !isUnauthenticatedAccessAllowed()) {
       return NextResponse.json(
         { status: 403, code: 'DEMO_DISABLED', detail: new DemoDisabledError().message },

@@ -456,6 +456,66 @@ export function resolveErpGateMetadata(path = '/erp/gate'): Metadata {
   });
 }
 
+export type CrmMetadataSection =
+  | 'pipeline'
+  | 'leads'
+  | 'activities'
+  | 'contacts'
+  | 'insights'
+  | 'settings';
+
+const CRM_SECTION_META: Record<
+  CrmMetadataSection,
+  { title: string; description: string; path: string }
+> = {
+  pipeline: {
+    title: 'Pipeline comercial | Sitto CRM',
+    description:
+      'Seguí tus oportunidades de venta en tiempo real con tablero Kanban mobile-first, montos ponderados en Gs. y próxima actividad.',
+    path: '/crm',
+  },
+  leads: {
+    title: 'Prospectos | Sitto CRM',
+    description:
+      'Capturá prospectos sin RUC en segundos y calificalos directamente hacia tu pipeline comercial.',
+    path: '/crm/leads',
+  },
+  activities: {
+    title: 'Agenda y seguimiento | Sitto CRM',
+    description:
+      'Organizá llamadas, reuniones y tareas comerciales con alertas de vencidas, para hoy y próximas.',
+    path: '/crm/activities',
+  },
+  contacts: {
+    title: 'Contactos y empresas | Sitto CRM',
+    description:
+      'Directorio comercial compartido de clientes y prospectos para MiPymes en Paraguay.',
+    path: '/crm/contacts',
+  },
+  insights: {
+    title: 'Resultados comerciales | Sitto CRM',
+    description:
+      'Embudo de conversión, ticket promedio y pronóstico comercial en guaraníes y dólares.',
+    path: '/crm/insights',
+  },
+  settings: {
+    title: 'Ajustes CRM | Sitto CRM',
+    description:
+      'Configurá etapas del pipeline, orígenes de prospectos y motivos de cierre comercial.',
+    path: '/crm/settings',
+  },
+};
+
+export function resolveCrmMetadata(section: CrmMetadataSection = 'pipeline'): Metadata {
+  const meta = CRM_SECTION_META[section];
+  return buildSittoPageMetadata({
+    title: meta.title,
+    description: meta.description,
+    path: meta.path,
+    badge: 'Sitto CRM',
+  });
+}
+
 export function resolveConnectMetadata(
   searchParams?: SittoSearchParams
 ): Metadata {

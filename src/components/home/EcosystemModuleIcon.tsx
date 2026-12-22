@@ -9,6 +9,7 @@ import type { SittoModuleIconKey } from '@/config/sitto-ecosystem';
 const ICON_TO_MARK: Record<SittoModuleIconKey, SittoMarkId> = {
   'folder-kanban': 'workspaces',
   compass: 'connect',
+  target: 'crm',
   'shield-check': 'id',
   'building-2': 'erp',
 };

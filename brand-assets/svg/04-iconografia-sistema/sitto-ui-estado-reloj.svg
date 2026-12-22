@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="96" height="96">
+  <title>Horario / Tiempo de respuesta</title>
+  <g id="icono-estado-reloj" fill="none" stroke="#0E1210" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="10" id="trazo-1" />
+    <polyline points="12 6 12 12 16 14" id="trazo-2" />
+  </g>
+</svg>

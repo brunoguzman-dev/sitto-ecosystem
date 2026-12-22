@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="256" height="256">
+  <title>Isotipo Workspace (Kanban) — Modo Oscuro</title>
+  <g id="isotipo-workspace">
+    <rect id="columna-izquierda" x="3" y="4" width="4.5" height="16" rx="1.5" fill="#FFFFFF" />
+    <rect id="columna-central" x="9.75" y="4" width="4.5" height="10" rx="1.5" fill="#B4B7B5" />
+    <rect id="columna-derecha-activa" x="16.5" y="4" width="4.5" height="13.5" rx="1.5" fill="#B4D927" />
+  </g>
+</svg>

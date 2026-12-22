@@ -5,13 +5,6 @@ import Link from 'next/link';
 import { Play, PlusCircle, RefreshCw, Wand2 } from 'lucide-react';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
 import {
-  ErpSalesDeliveryScreen,
-  ErpSalesInvoiceScreen,
-  ErpSalesOrderScreen,
-  ErpSalesQuotationScreen,
-  ErpSalesReportsScreen,
-} from '@/components/erp/o2c';
-import {
   Mod05DebitMemosView,
   Mod05OfficialReceiptsView,
   Mod05PosTerminalAndZCloseView,
@@ -99,7 +92,10 @@ function SalesOverviewHub() {
           </button>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link href="/erp/sales/invoices-with-payment" className={MOD05_BTN_PRIMARY}>
+          <Link href="/erp/pos" className={MOD05_BTN_PRIMARY}>
+            Abrir Caja PDV
+          </Link>
+          <Link href="/erp/sales/invoices-with-payment" className={MOD05_BTN_SECONDARY}>
             Factura + Pago Mostrador
           </Link>
           <Link href="/erp/sales/receipts" className={MOD05_BTN_SECONDARY}>
@@ -133,6 +129,10 @@ function GenericSalesDocScreen({
   subtitle: string;
   endpoint: string;
   defaultPayloadMode:
+    | 'QUOTATION'
+    | 'ORDER'
+    | 'DELIVERY'
+    | 'INVOICE'
     | 'RETURN_REQUEST'
     | 'RETURN'
     | 'DP_REQUEST'
@@ -520,6 +520,154 @@ function RecurringAndDraftsScreen({ mode }: { mode: 'RECURRING' | 'DRAFTS' }) {
   );
 }
 
+type SalesReportType =
+  | 'sales-analysis'
+  | 'open-items'
+  | 'backorder'
+  | 'gross-profit'
+  | 'sales-tax-book';
+
+const SALES_REPORT_TABS: Array<{ id: SalesReportType; label: string }> = [
+  { id: 'sales-analysis', label: 'Análisis de Ventas' },
+  { id: 'open-items', label: 'Documentos Abiertos' },
+  { id: 'backorder', label: 'Pendientes de Entrega' },
+  { id: 'gross-profit', label: 'Margen Bruto' },
+  { id: 'sales-tax-book', label: 'Libro IVA Ventas' },
+];
+
+function Mod05SalesReportsView() {
+  const [reportType, setReportType] = useState<SalesReportType>('sales-analysis');
+  const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
+  const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const load = useCallback(async (type: SalesReportType) => {
+    try {
+      setLoading(true);
+      setErr(null);
+      const res = await mod05FetchJson<{
+        reportType: string;
+        items: Array<Record<string, unknown>>;
+      }>(`/api/v1/sales/reports/${type}`);
+      setRows(Array.isArray(res.items) ? res.items : []);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Error cargando reporte de ventas');
+      setRows([]);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load(reportType);
+  }, [load, reportType]);
+
+  const columns = rows.length > 0 ? Object.keys(rows[0]) : [];
+  const isNumericCol = (key: string) =>
+    /(total|amount|count|qty|quantity|profit|gp|on_hand|tax|subtotal)/i.test(key);
+
+  return (
+    <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div>
+          <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
+            Informes Comerciales y Libro IVA Ventas (PostgreSQL)
+          </h2>
+          <p className="text-[12px] text-[var(--studio-muted)]">
+            Consultas en tiempo real sobre documentos comerciales contabilizados del ciclo Order-to-Cash.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void load(reportType)}
+          disabled={loading}
+          className={MOD05_BTN_SECONDARY}
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          <span>Actualizar</span>
+        </button>
+      </div>
+
+      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Tipos de reporte de ventas">
+        {SALES_REPORT_TABS.map((tab) => {
+          const active = reportType === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setReportType(tab.id)}
+              className={`min-h-[34px] px-3 py-1.5 rounded-[9px] text-[12px] font-semibold border transition-colors cursor-pointer ${
+                active
+                  ? 'bg-[#6E8B14] border-[#6E8B14] text-white'
+                  : 'studio-elevated border-[var(--studio-border)] text-[var(--studio-ink)] hover:border-[#6E8B14]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      <Mod05Notice error={err} ok={null} />
+
+      {loading ? (
+        <div className="py-8 text-center text-[13px] text-[var(--studio-muted)]">
+          Consultando reporte en PostgreSQL...
+        </div>
+      ) : rows.length === 0 ? (
+        <div className="py-8 text-center text-[13px] text-[var(--studio-muted)]">
+          No hay registros disponibles para este reporte.
+        </div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-[12.5px] text-left">
+            <thead>
+              <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                {columns.map((col) => (
+                  <th
+                    key={col}
+                    className={`py-2 pr-3 whitespace-nowrap ${
+                      isNumericCol(col) ? 'text-right' : ''
+                    }`}
+                  >
+                    {col.replace(/_/g, ' ')}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row, idx) => (
+                <tr key={idx} className="border-b border-[var(--studio-border)]/60">
+                  {columns.map((col) => {
+                    const val = row[col];
+                    const numeric = isNumericCol(col);
+                    return (
+                      <td
+                        key={col}
+                        className={`py-2 pr-3 whitespace-nowrap text-[var(--studio-ink)] ${
+                          numeric ? 'text-right tabular-nums' : ''
+                        }`}
+                      >
+                        {numeric && val !== null && val !== undefined && val !== ''
+                          ? fmtMod05Num(String(val))
+                          : val === null || val === undefined
+                            ? '—'
+                            : String(val)}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ErpSalesModule05Screens({
   pathname,
   resolved,
@@ -534,11 +682,32 @@ export function ErpSalesModule05Screens({
       case '/erp/sales':
         return <SalesOverviewHub />;
       case '/erp/sales/quotations':
-        return <ErpSalesQuotationScreen />;
+        return (
+          <GenericSalesDocScreen
+            title="Ofertas de Venta (ObjType 23)"
+            subtitle="Propuestas comerciales preliminares sin compromiso de inventario ni contabilización."
+            endpoint="/api/v1/sales/quotations"
+            defaultPayloadMode="QUOTATION"
+          />
+        );
       case '/erp/sales/orders':
-        return <ErpSalesOrderScreen />;
+        return (
+          <GenericSalesDocScreen
+            title="Pedidos de Clientes (ObjType 17)"
+            subtitle="Compromiso comercial con verificación de stock disponible (ATP) para despacho."
+            endpoint="/api/v1/sales/orders"
+            defaultPayloadMode="ORDER"
+          />
+        );
       case '/erp/sales/deliveries':
-        return <ErpSalesDeliveryScreen />;
+        return (
+          <GenericSalesDocScreen
+            title="Entregas / Remisiones (ObjType 15)"
+            subtitle="Salida física de almacén con contabilización de costo de mercaderías (GSNI)."
+            endpoint="/api/v1/sales/deliveries"
+            defaultPayloadMode="DELIVERY"
+          />
+        );
       case '/erp/sales/return-requests':
         return (
           <GenericSalesDocScreen
@@ -576,7 +745,14 @@ export function ErpSalesModule05Screens({
           />
         );
       case '/erp/sales/invoices':
-        return <ErpSalesInvoiceScreen />;
+        return (
+          <GenericSalesDocScreen
+            title="Facturas de Deudores (ObjType 13)"
+            subtitle="Contabilización de CxC, Ingreso, IVA Débito Fiscal y numeración timbrada."
+            endpoint="/api/v1/sales/invoices?pg=1"
+            defaultPayloadMode="INVOICE"
+          />
+        );
       case '/erp/sales/invoices-with-payment':
         return <Mod05PosTerminalAndZCloseView />;
       case '/erp/sales/debit-memos':
@@ -608,7 +784,7 @@ export function ErpSalesModule05Screens({
       case '/erp/sales/drafts':
         return <RecurringAndDraftsScreen mode="DRAFTS" />;
       case '/erp/sales/reports':
-        return <ErpSalesReportsScreen />;
+        return <Mod05SalesReportsView />;
       default:
         return <SalesOverviewHub />;
     }

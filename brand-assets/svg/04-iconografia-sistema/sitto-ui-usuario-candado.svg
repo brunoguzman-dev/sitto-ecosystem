@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="96" height="96">
+  <title>Privacidad y Protección</title>
+  <g id="icono-usuario-candado" fill="none" stroke="#0E1210" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect width="18" height="11" x="3" y="11" rx="2" ry="2" id="trazo-1" />
+    <path d="M7 11V7a5 5 0 0 1 10 0v4" id="trazo-2" />
+  </g>
+</svg>

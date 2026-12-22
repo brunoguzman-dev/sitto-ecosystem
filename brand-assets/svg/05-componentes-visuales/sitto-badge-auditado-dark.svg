@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 184 36" width="368" height="72">
+  <title>Badge Auditado por Sitto — Modo Oscuro</title>
+  <g id="fondo-badge">
+    <rect id="pildora-base" x="0.5" y="0.5" width="183" height="35" rx="17.5" ry="17.5" fill="#182012" stroke="#B4D927" stroke-width="1" />
+  </g>
+  <g id="icono-verificado">
+    <circle id="sello-aro" cx="18" cy="18" r="8" fill="#B4D927" />
+    <path id="sello-check" d="M14.5 18.2L17 20.6L21.5 15.8" fill="none" stroke="#090A0C" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+  <g id="texto-badge">
+    <text id="etiqueta-auditado" x="34" y="22.5" font-family="Inter, Helvetica Neue, Arial, sans-serif" font-size="13" font-weight="600" fill="#F4F7EA">Auditado por Sitto</text>
+  </g>
+</svg>

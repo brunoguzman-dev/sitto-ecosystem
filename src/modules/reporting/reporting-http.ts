@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isDirectPgTestBypassAllowed } from '@/lib/demo-mode';
 import {
   mod02ErrorResponse,
   resolveMod02ContextFromRequest,
@@ -23,8 +24,20 @@ export function getMod16ReportingService(): Mod16ReportingPgService {
 
 export function resolveReportingRightsFromRequest(
   req: NextRequest,
-  fallbackSuperuser = true
+  fallbackSuperuser = false
 ): ReportingAccessRights {
+  if (!isDirectPgTestBypassAllowed()) {
+    return {
+      queryGroupMask: 0,
+      isSuperuser: false,
+      hasConfidentialAccess: false,
+      hasHrSalaryAccess: false,
+      allowedObjTypes: null,
+      ownerEmployeeId: null,
+      branchId: null,
+    };
+  }
+
   const h = req.headers;
   const parseBool = (val: string | null, def: boolean): boolean => {
     if (val === null || val === '') return def;
@@ -68,8 +81,45 @@ export async function resolveMod16RequestContext(req: NextRequest): Promise<{
   rights: ReportingAccessRights;
 }> {
   const { ctx } = await resolveMod02ContextFromRequest(req);
-  const rights = resolveReportingRightsFromRequest(req, true);
-  return { ctx, rights };
+  if (isDirectPgTestBypassAllowed()) {
+    return { ctx, rights: resolveReportingRightsFromRequest(req, true) };
+  }
+
+  // En runtime real, resolver privilegios desde adm_users sin confiar en headers x-sitto-rpt-*.
+  let isDbSuperuser = false;
+  let dbBranchId: number | null = ctx.branchId ?? null;
+  try {
+    const pool = getMod02Pool();
+    const res = await pool.query(
+      `SELECT is_superuser, default_branch_id
+         FROM adm_users
+        WHERE company_id = $1 AND user_id = $2
+        LIMIT 1`,
+      [ctx.companyId, ctx.userId]
+    );
+    if (res.rows.length > 0) {
+      isDbSuperuser = Boolean(res.rows[0].is_superuser);
+      if (dbBranchId === null && res.rows[0].default_branch_id != null) {
+        const parsedBranch = Number(res.rows[0].default_branch_id);
+        dbBranchId = Number.isInteger(parsedBranch) && parsedBranch > 0 ? parsedBranch : null;
+      }
+    }
+  } catch {
+    // Fallback estricto de privilegio mínimo si la consulta falla.
+  }
+
+  return {
+    ctx,
+    rights: {
+      queryGroupMask: isDbSuperuser ? 0xfffff : 0,
+      isSuperuser: isDbSuperuser,
+      hasConfidentialAccess: isDbSuperuser,
+      hasHrSalaryAccess: isDbSuperuser,
+      allowedObjTypes: null,
+      ownerEmployeeId: null,
+      branchId: dbBranchId,
+    },
+  };
 }
 
 export function reportingErrorResponse(err: unknown): NextResponse {

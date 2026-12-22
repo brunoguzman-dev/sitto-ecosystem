@@ -293,6 +293,8 @@ export interface SifenCanonicalItemInput {
   unitPrice: string;
   discountAmount?: string;
   taxRatePct: 10 | 5 | 0;
+  iAfecIVA?: 1 | 2 | 3 | 4;
+  propIvaPct?: number | string;
   lineSubtotal: string;
   lineTax: string;
   lineTotal: string;
@@ -326,6 +328,17 @@ export interface SifenCanonicalDeInput {
     installmentsCount?: number;
     indPres?: number;
     paymentTypeCode?: number;
+    payments?: Array<{
+      paymentTypeCode: number;
+      amount: string | number;
+      currencyCode?: string;
+      exchangeRate?: string;
+    }>;
+    installments?: Array<{
+      currencyCode?: string;
+      amount: string | number;
+      dueDate: string;
+    }>;
   };
   issuer: {
     ruc: string;
@@ -345,6 +358,7 @@ export interface SifenCanonicalDeInput {
     email?: string;
     activityCode: string;
     activityDesc: string;
+    economicActivities?: Array<{ code: string; description: string }>;
   };
   recipient: {
     natRec: 1 | 2; // 1 = Contribuyente, 2 = No contribuyente

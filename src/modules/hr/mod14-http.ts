@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isDirectPgTestBypassAllowed } from '@/lib/demo-mode';
 import { type Mod02Context } from '@/modules/finance/mod02-db';
 import {
   mod02ErrorResponse,
@@ -18,20 +19,27 @@ export function getMod14Service(): Mod14HrPgService {
   return globalThis.__sittoMod14Service;
 }
 
+export function resolveSimulatedHrPermissions(req: NextRequest): string[] | undefined {
+  if (!isDirectPgTestBypassAllowed()) {
+    return undefined;
+  }
+  const simHeader =
+    req.headers.get('x-hr-simulate-perms') ??
+    req.nextUrl.searchParams.get('simulatePerms');
+  if (!simHeader) return undefined;
+  const parsed = simHeader
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return parsed.length ? parsed : undefined;
+}
+
 export async function resolveMod14RequestContext(req: NextRequest): Promise<{
   ctx: Mod02Context;
   actorOpts: HrRequestActorOptions;
 }> {
   const { ctx } = await resolveMod02ContextFromRequest(req);
-  const simHeader =
-    req.headers.get('x-hr-simulate-perms') ??
-    req.nextUrl.searchParams.get('simulatePerms');
-  const simulatePermissions = simHeader
-    ? simHeader
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean)
-    : undefined;
+  const simulatePermissions = resolveSimulatedHrPermissions(req);
   const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null;
   return {
     ctx,

@@ -70,6 +70,7 @@ import {
   type ConnectListingDetailDto,
   type ConnectReviewPublicDto,
 } from '@/modules/connect/connect-domain';
+import { isLocalScreenshotDemoClient } from '@/lib/local-demo-screenshots';
 import {
   asegurarRehidratacionSitto,
   sincronizarSesionServidorSiAplica,
@@ -210,8 +211,9 @@ export function ConnectListingDetailClient({ slug }: ConnectListingDetailClientP
     setLoading(true);
     setErrorMsg(null);
     try {
+      const demoQs = isLocalScreenshotDemoClient() ? '?demo=1' : '?demo=0';
       const res = await fetch(
-        `/api/v1/connect/listings/${encodeURIComponent(slug)}`,
+        `/api/v1/connect/listings/${encodeURIComponent(slug)}${demoQs}`,
         { cache: 'no-store' }
       );
       const json = (await res.json()) as {

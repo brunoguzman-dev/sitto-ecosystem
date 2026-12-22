@@ -6,7 +6,9 @@ import {
   resolveSittoBaseUrl,
 } from '@/lib/sitto-metadata';
 import { serializeJsonLd } from '@/lib/sitto-structured-data';
+import { isLocalScreenshotDemoServer } from '@/lib/local-demo-screenshots';
 import { getPublicConnectListingBySlug } from '@/modules/connect/connect-catalog-pg.service';
+import { getDemoConnectListingBySlug } from '@/modules/connect/connect-demo-fixtures';
 import { formatConnectPrice } from '@/modules/connect/connect-domain';
 
 export async function generateMetadata({
@@ -16,7 +18,9 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const cleanSlug = decodeURIComponent(params.slug ?? '').trim();
   try {
-    const listing = await getPublicConnectListingBySlug(cleanSlug);
+    const listing = isLocalScreenshotDemoServer()
+      ? getDemoConnectListingBySlug(cleanSlug)
+      : await getPublicConnectListingBySlug(cleanSlug);
     if (listing) {
       return resolveConnectListingMetadata(
         {

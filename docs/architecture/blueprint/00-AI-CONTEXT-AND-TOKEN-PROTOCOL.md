@@ -76,6 +76,9 @@ flowchart TB
 | **`SEC-01..12`** | `04-SECURITY-COMPLIANCE-AND-RISK-REGISTER.md` | Sitto ID sessions, anti-spoofing, AES-256-GCM, 20-item risk register |
 | **`OPS-01..09`** | `05-DEVOPS-CICD-OBSERVABILITY-AND-SCALING.md` | OrbStack `:54322`, CI/CD GitHub Actions, 3-Tramo cloud, SLOs |
 | **`QA-01..08`** | `06-SDLC-PLAYBOOKS-FOR-AI-AGENTS.md` | Vitest 4-layer testing, refactoring playbooks, 14-point gate |
+| **`CRM-01..06`** | `07-ERP-CRM-AND-SIFEN-EVOLUTION-ARCHITECTURE.md` | Standalone `/crm` surface, Lead-to-Quote bridge, Connect/WS ACL |
+| **`SIF-01..06`** | `07-ERP-CRM-AND-SIFEN-EVOLUTION-ARCHITECTURE.md` | Deterministic `ErpDecimal` SIFEN v150 5-stage pipeline (TIPS-SA pattern) |
+| **`UX-01..08`** | `08-ERP-AND-CRM-UI-UX-ARCHITECTURE.md` | Visual wireframes, mobile-first flows & navigation for `/crm`, `/erp` & `/erp/pos` |
 
 ---
 

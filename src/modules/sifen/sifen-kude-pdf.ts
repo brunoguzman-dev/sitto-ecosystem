@@ -450,3 +450,95 @@ export function buildSifenKudePdf(input: SifenKudePdfInput): Buffer {
 
   return Buffer.from(header + body + xref + trailer, 'latin1');
 }
+
+function padRight42(str: string, width = 42): string {
+  return str.length >= width ? str.slice(0, width) : str + ' '.repeat(width - str.length);
+}
+
+function row42(left: string, right: string, width = 42): string {
+  const space = Math.max(1, width - left.length - right.length);
+  if (left.length + right.length + 1 > width) {
+    return `${left.slice(0, Math.max(1, width - right.length - 1))} ${right}`;
+  }
+  return `${left}${' '.repeat(space)}${right}`;
+}
+
+function center42(text: string, width = 42): string {
+  if (text.length >= width) return text.slice(0, width);
+  const left = Math.floor((width - text.length) / 2);
+  return ' '.repeat(left) + text;
+}
+
+function wrap42(text: string, width = 42): string[] {
+  const lines: string[] = [];
+  for (let i = 0; i < text.length; i += width) {
+    lines.push(text.slice(i, i + width));
+  }
+  return lines.length > 0 ? lines : [''];
+}
+
+/**
+ * Renderiza KuDE térmico de 80mm (42 columnas) para impresoras ESC/POS locales.
+ * Incluye CDC agrupado en bloques de 4 dígitos, desglose de IVA y advertencia OFFLINE_VALIDATED.
+ */
+export function renderSifenKudeThermal80mmText(input: SifenKudePdfInput): string {
+  const W = 42;
+  const sep = '-'.repeat(W);
+  const dsep = '='.repeat(W);
+  const cur = (input.currencyCode || 'PYG').toUpperCase();
+  const meta = SIFEN_ITIDE_MAP[input.docTypeCode];
+  const cdcGrouped = input.cdc44.replace(/(.{4})/g, '$1 ').trim();
+
+  const out: string[] = [];
+  out.push(dsep);
+  if (input.environment === 'OFFLINE_VALIDATED') {
+    out.push(center42('MODO OFFLINE VALIDADO', W));
+    out.push(center42('SIN TRANSMISION DNIT', W));
+    out.push(sep);
+  }
+  out.push(center42(input.issuerName.slice(0, W), W));
+  out.push(center42(`RUC: ${input.issuerRuc}`, W));
+  out.push(center42(input.issuerAddress.slice(0, W), W));
+  out.push(sep);
+  out.push(center42(`KuDE - ${meta.dDesTiDE}`, W));
+  out.push(row42('Timbrado:', input.timbradoNumber, W));
+  out.push(row42('Vigencia desde:', input.timbradoValidFrom.slice(0, 10), W));
+  out.push(row42('Comprobante:', input.voucherNumber, W));
+  out.push(row42('Fecha:', input.issueTimestamp.slice(0, 19).replace('T', ' '), W));
+  out.push(row42('Condicion:', input.saleCondition ?? 'CONTADO', W));
+  out.push(sep);
+  out.push(padRight42(`Cliente: ${input.recipientName}`, W));
+  out.push(padRight42(`Doc/RUC: ${input.recipientTaxId ?? '0 (Innominado)'}`, W));
+  out.push(sep);
+  out.push(row42('CANT x DESCRIPCION', `TOTAL (${cur})`, W));
+  out.push(sep);
+  for (const line of input.lines) {
+    const desc = `${line.quantity} x ${line.description}`;
+    const total = fmtMoney(line.lineTotal, cur);
+    out.push(row42(desc, total, W));
+    out.push(padRight42(`  [${line.itemCode}] IVA ${line.taxRatePct}%`, W));
+  }
+  out.push(sep);
+  out.push(row42('Subtotal Exento:', `${cur} ${fmtMoney(input.exentoLc, cur)}`, W));
+  out.push(row42('Subtotal Grav. 5%:', `${cur} ${fmtMoney(input.gravado5Lc, cur)}`, W));
+  out.push(row42('Subtotal Grav. 10%:', `${cur} ${fmtMoney(input.gravado10Lc, cur)}`, W));
+  out.push(sep);
+  out.push(row42('TOTAL OPERACION:', `${cur} ${fmtMoney(input.totalOpeLc, cur)}`, W));
+  out.push(row42('Liq. IVA 5%:', `${cur} ${fmtMoney(input.iva5Lc, cur)}`, W));
+  out.push(row42('Liq. IVA 10%:', `${cur} ${fmtMoney(input.iva10Lc, cur)}`, W));
+  out.push(row42('TOTAL IVA:', `${cur} ${fmtMoney(input.totalIvaLc, cur)}`, W));
+  out.push(dsep);
+  out.push(center42('Consulte la validez de este DE en:', W));
+  out.push(center42('https://ekuatia.set.gov.py/consultas', W));
+  out.push('CDC:');
+  for (const chunk of wrap42(cdcGrouped, W)) {
+    out.push(chunk);
+  }
+  out.push(sep);
+  out.push('QR URL:');
+  for (const chunk of wrap42(input.qrUrl, W)) {
+    out.push(chunk);
+  }
+  out.push(dsep);
+  return out.join('\n');
+}

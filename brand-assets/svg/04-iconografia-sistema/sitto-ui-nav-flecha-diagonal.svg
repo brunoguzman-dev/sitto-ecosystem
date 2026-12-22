@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="96" height="96">
+  <title>Abrir destino / CTA</title>
+  <g id="icono-nav-flecha-diagonal" fill="none" stroke="#0E1210" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M7 7h10v10" id="trazo-1" />
+    <path d="M7 17 17 7" id="trazo-2" />
+  </g>
+</svg>

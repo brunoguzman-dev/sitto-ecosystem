@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isDirectPgTestBypassAllowed } from '@/lib/demo-mode';
 import { getMod02Pool, type Mod02Context } from '@/modules/finance/mod02-db';
 import {
   mod02ErrorResponse,
@@ -23,9 +24,13 @@ export async function resolveMod03RequestContext(req: NextRequest): Promise<{
   viewerUserId: number;
 }> {
   const { ctx } = await resolveMod02ContextFromRequest(req);
-  const viewerHdr = req.headers.get('x-viewer-user-id') ?? req.headers.get('x-user-id');
-  const viewerUserId =
-    viewerHdr && Number.isFinite(Number(viewerHdr)) ? Number(viewerHdr) : ctx.userId;
+  let viewerUserId = ctx.userId;
+  if (isDirectPgTestBypassAllowed()) {
+    const viewerHdr = req.headers.get('x-viewer-user-id') ?? req.headers.get('x-user-id');
+    if (viewerHdr && Number.isFinite(Number(viewerHdr))) {
+      viewerUserId = Number(viewerHdr);
+    }
+  }
   return { ctx, viewerUserId };
 }
 

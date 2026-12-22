@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 180" width="720" height="360">
+  <title>Tarjeta Estudio Sólida (.card) — Modo Claro</title>
+  <g id="contenedor-card">
+    <rect id="superficie-solida" x="0.5" y="0.5" width="359" height="179" rx="16" ry="16" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+  </g>
+  <g id="cabecera-card">
+    <g id="isotipo-workspace">
+      <rect id="columna-1" x="24" y="24" width="4.5" height="16" rx="1.5" fill="#0E1210" />
+      <rect id="columna-2" x="30.75" y="24" width="4.5" height="10" rx="1.5" fill="#5A5D5B" />
+      <rect id="columna-3" x="37.5" y="24" width="4.5" height="13.5" rx="1.5" fill="#6E8B14" />
+    </g>
+    <g id="chip-estado">
+      <rect id="chip-fondo" x="256" y="21" width="80" height="24" rx="12" fill="#F4F7EA" stroke="#6E8B14" stroke-opacity="0.35" stroke-width="1" />
+      <text id="chip-texto" x="296" y="37" text-anchor="middle" font-family="Plus Jakarta Sans, -apple-system, Helvetica Neue, Arial, sans-serif" font-size="11" font-weight="600" fill="#243016">Activo</text>
+    </g>
+  </g>
+  <g id="cuerpo-card">
+    <text id="titulo-h2" x="24" y="76" font-family="Plus Jakarta Sans, -apple-system, Helvetica Neue, Arial, sans-serif" font-size="18" font-weight="600" letter-spacing="-0.36" fill="#0E1210">Workspace</text>
+    <text id="descripcion-1" x="24" y="102" font-family="Plus Jakarta Sans, -apple-system, Helvetica Neue, Arial, sans-serif" font-size="14" font-weight="400" fill="#4B5563">Proyectos, tableros Kanban, responsables</text>
+    <text id="descripcion-2" x="24" y="122" font-family="Plus Jakarta Sans, -apple-system, Helvetica Neue, Arial, sans-serif" font-size="14" font-weight="400" fill="#4B5563">y seguimiento operativo para equipos.</text>
+  </g>
+  <g id="pie-card">
+    <text id="meta-codigo" x="24" y="154" font-family="JetBrains Mono, ui-monospace, Menlo, monospace" font-size="12" font-weight="500" fill="#6B7280">WS-04 · 12 tareas activas</text>
+    <g id="icono-accion" fill="none" stroke="#6B7280" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path id="trazo-1" d="M322 142H332V152" />
+      <path id="trazo-2" d="M322 152L332 142" />
+    </g>
+  </g>
+</svg>

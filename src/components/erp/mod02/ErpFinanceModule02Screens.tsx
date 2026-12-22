@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
+import { FileSpreadsheet } from 'lucide-react';
 import { FormModeToolbar, type FormMode } from '@/components/erp/core';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
 import {
@@ -115,9 +116,18 @@ export function ErpFinanceModule02Screens({
             </div>
           </div>
 
-          <span className="px-2.5 py-1 rounded-[8px] studio-elevated text-[11.5px] font-bold text-[var(--studio-ink)]">
-            Sprint {isModuleIndex ? 'S03' : submodule.targetSprint} · Contabilidad Trimoneda
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/erp/accounting/tax-close"
+              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[12px] font-semibold text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] transition-colors"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-[#6E8B14]" />
+              Portal Contador RG 90
+            </Link>
+            <span className="px-2.5 py-1 rounded-[8px] studio-elevated text-[11.5px] font-bold text-[var(--studio-ink)]">
+              Sprint {isModuleIndex ? 'S03' : submodule.targetSprint} · Contabilidad Trimoneda
+            </span>
+          </div>
         </div>
 
         {!isModuleIndex && (

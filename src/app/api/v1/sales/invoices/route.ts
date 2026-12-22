@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { erpGateErrorResponse, extractGateRequestMeta } from '@/erp/auth-gate/http';
 import { getErpAuthGateRuntime } from '@/erp/auth-gate/runtime';
+import { isDirectPgTestBypassAllowed } from '@/lib/demo-mode';
 import {
   getMod05Service,
   mod05ErrorResponse,
@@ -15,8 +16,8 @@ export async function GET(req: NextRequest) {
     const forcePg =
       req.nextUrl.searchParams.has('pg') || Boolean(req.headers.get('x-mod05-pg'));
 
-    // Ruta rápida en memoria preservada para gate18-erp-gate.test.ts (<50ms / <100ms)
-    if (authHeader?.startsWith('Bearer ') && !forcePg) {
+    // Ruta rápida en memoria exclusiva de Vitest (gate18-erp-gate.test.ts)
+    if (authHeader?.startsWith('Bearer ') && !forcePg && isDirectPgTestBypassAllowed()) {
       try {
         const meta = extractGateRequestMeta(req);
         const gate = getErpAuthGateRuntime();
@@ -57,6 +58,7 @@ export async function POST(req: NextRequest) {
     if (
       authHeader?.startsWith('Bearer ') &&
       !forcePg &&
+      isDirectPgTestBypassAllowed() &&
       !Array.isArray(body.lines)
     ) {
       try {

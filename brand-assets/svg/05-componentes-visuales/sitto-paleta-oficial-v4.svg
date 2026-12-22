@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1076 190" width="1076" height="190">
+  <title>Paleta Oficial Sitto Precision Studio v4.0</title>
+  <g id="swatch-obsidian-canvas">
+    <rect id="color-obsidian-canvas" x="24" y="24" width="100" height="100" rx="14" ry="14" fill="#090A0C" />
+    <text id="hex-obsidian-canvas" x="24" y="144" font-family="ui-monospace, Menlo, monospace" font-size="11" font-weight="700" fill="#0E1210">#090A0C</text>
+    <text id="nombre-obsidian-canvas" x="24" y="160" font-family="Inter, Helvetica Neue, Arial, sans-serif" font-size="10" fill="#5A5D5B">Obsidian Canvas</text>
+  </g>
+  <g id="swatch-obsidian-slate">
+    <rect id="color-obsidian-slate" x="140" y="24" width="100" height="100" rx="14" ry="14" fill="#0E1210" />
+    <text id="hex-obsidian-slate" x="140" y="144" font-family="ui-monospace, Menlo, monospace" font-size="11" font-weight="700" fill="#0E1210">#0E1210</text>
+    <text id="nombre-obsidian-slate" x="140" y="160" font-family="Inter, Helvetica Neue, Arial, sans-serif" font-size="10" fill="#5A5D5B">Obsidian Slate</text>
+  </g>
+  <g id="swatch-surface-dark">
+    <rect id="color-surface-dark" x="256" y="24" width="100" height="100" rx="14" ry="14" fill="#121417" />
+    <text id="hex-surface-dark" x="256" y="144" font-family="ui-monospace, Menlo, monospace" font-size="11" font-weight="700" fill="#0E1210">#121417</text>
+    <text id="nombre-surface-dark" x="256" y="160" font-family="Inter, Helvetica Neue, Arial, sans-serif" font-size="10" fill="#5A5D5B">Surface Dark</text>
+  </g>
+  <g id="swatch-crisp-white">
+    <rect id="color-crisp-white" x="372" y="24" width="100" height="100" rx="14" ry="14" fill="#FFFFFF" stroke="#E4E2DD" stroke-width="1" />
+    <text id="hex-crisp-white" x="372" y="144" font-family="ui-monospace, Menlo, monospace" font-size="11" font-weight="700" fill="#0E1210">#FFFFFF</text>
+    <text id="nombre-crisp-white" x="372" y="160" font-family="Inter, Helvetica Neue, Arial, sans-serif" font-size="10" fill="#5A5D5B">Crisp White</text>
+  </g>
+  <g id="swatch-paper-warm">
+    <rect id="color-paper-warm" x="488" y="24" width="100" height="100" rx="14" ry="14" fill="#F6F5F0" stroke="#E4E2DD" stroke-width="1" />
+    <text id="hex-paper-warm" x="488" y="144" font-family="ui-monospace, Menlo, monospace" font-size="11" font-weight="700" fill="#0E1210">#F6F5F0</text>
+    <text id="nombre-paper-warm" x="488" y="160" font-family="Inter, Helvetica Neue, Arial, sans-serif" font-size="10" fill="#5A5D5B">Paper Warm</text>
+  </g>
+  <g id="swatch-electric-moss">
+    <rect id="color-electric-moss" x="604" y="24" width="100" height="100" rx="14" ry="14" fill="#6E8B14" />
+    <text id="hex-electric-moss" x="604" y="144" font-family="ui-monospace, Menlo, monospace" font-size="11" font-weight="700" fill="#0E1210">#6E8B14</text>
+    <text id="nombre-electric-moss" x="604" y="160" font-family="Inter, Helvetica Neue, Arial, sans-serif" font-size="10" fill="#5A5D5B">Electric Moss (CTA)</text>
+  </g>
+  <g id="swatch-lime-pulse">
+    <rect id="color-lime-pulse" x="720" y="24" width="100" height="100" rx="14" ry="14" fill="#B4D927" />
+    <text id="hex-lime-pulse" x="720" y="144" font-family="ui-monospace, Menlo, monospace" font-size="11" font-weight="700" fill="#0E1210">#B4D927</text>
+    <text id="nombre-lime-pulse" x="720" y="160" font-family="Inter, Helvetica Neue, Arial, sans-serif" font-size="10" fill="#5A5D5B">Lime Pulse (Dark Accent)</text>
+  </g>
+  <g id="swatch-cypress-forest">
+    <rect id="color-cypress-forest" x="836" y="24" width="100" height="100" rx="14" ry="14" fill="#243016" />
+    <text id="hex-cypress-forest" x="836" y="144" font-family="ui-monospace, Menlo, monospace" font-size="11" font-weight="700" fill="#0E1210">#243016</text>
+    <text id="nombre-cypress-forest" x="836" y="160" font-family="Inter, Helvetica Neue, Arial, sans-serif" font-size="10" fill="#5A5D5B">Cypress Forest</text>
+  </g>
+  <g id="swatch-deep-cypress">
+    <rect id="color-deep-cypress" x="952" y="24" width="100" height="100" rx="14" ry="14" fill="#143D2E" />
+    <text id="hex-deep-cypress" x="952" y="144" font-family="ui-monospace, Menlo, monospace" font-size="11" font-weight="700" fill="#0E1210">#143D2E</text>
+    <text id="nombre-deep-cypress" x="952" y="160" font-family="Inter, Helvetica Neue, Arial, sans-serif" font-size="10" fill="#5A5D5B">Deep Cypress Emerald</text>
+  </g>
+</svg>

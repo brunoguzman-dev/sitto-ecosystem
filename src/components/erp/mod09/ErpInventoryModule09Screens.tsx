@@ -12,7 +12,6 @@ import {
   Unlock,
 } from 'lucide-react';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
-import { ErpItemMasterScreen } from '@/components/erp/o2c';
 import type {
   InvBatchDto,
   InvBinLocationDto,
@@ -1205,15 +1204,12 @@ export function ErpInventoryModule09Screens({
 
       {clean === '/erp/inventory/remisiones' ? (
         <Mod09ParaguayRemisionesView data={data} reload={reload} loading={loading} />
-      ) : clean === '/erp/inventory/items' ? (
-        <div className="space-y-4">
-          <ErpItemMasterScreen />
-          {data && <Mod09PgItemPanel data={data} reload={reload} />}
-        </div>
       ) : loading || !data ? (
         <div className="studio-card rounded-[14px] p-6 text-[13px] text-[var(--studio-muted)] border border-[var(--studio-border)]">
           Cargando datos de Inventario y WMS...
         </div>
+      ) : clean === '/erp/inventory/items' ? (
+        <Mod09PgItemPanel data={data} reload={reload} />
       ) : clean === '/erp/inventory' ? (
         <Mod09HubView data={data} reload={reload} />
       ) : clean === '/erp/inventory/warehouses-bins' ? (

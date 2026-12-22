@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="256" height="256">
+  <title>Isotipo Centro ID (Identidad) — Modo Claro</title>
+  <g id="isotipo-centro-id">
+    <circle id="cabeza-perfil" cx="12" cy="7.5" r="3.25" fill="#6E8B14" />
+    <path id="arco-hombros" d="M5.25 19.25C5.25 15.8 8.25 13.5 12 13.5C15.75 13.5 18.75 15.8 18.75 19.25" fill="none" stroke="#0E1210" stroke-width="2.35" stroke-linecap="round" />
+  </g>
+</svg>

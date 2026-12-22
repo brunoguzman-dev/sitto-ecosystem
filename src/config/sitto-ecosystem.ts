@@ -12,7 +12,7 @@ export const SITTO_OFFICIAL_CHANNELS = {
   linkedinUrl: 'https://www.linkedin.com/in/sittoparaguay',
 } as const;
 
-export type SittoModuleId = 'workspaces' | 'connect' | 'id' | 'erp';
+export type SittoModuleId = 'workspaces' | 'connect' | 'crm' | 'id' | 'erp';
 
 export type SittoModuleRole = 'solution' | 'core';
 
@@ -29,6 +29,7 @@ export type SittoModuleFilterCategory = 'todos' | SittoModuleCategory;
 export type SittoModuleIconKey =
   | 'folder-kanban'
   | 'compass'
+  | 'target'
   | 'shield-check'
   | 'building-2';
 
@@ -419,8 +420,39 @@ export const SITTO_OVERVIEW_FAQ_ITEMS: readonly SittoFaqItem[] = [
   },
 ] as const;
 
+export const SITTO_CRM_MODULE: SittoEcosystemModule = {
+  id: 'crm',
+  name: 'CRM',
+  shortName: 'CRM',
+  role: 'solution',
+  roleLabel: 'Pipeline y ventas',
+  dockLabel: 'Ventas y clientes',
+  tagline: 'Pipeline comercial, prospectos sin RUC y seguimiento diario.',
+  description:
+    'Gestioná prospectos desde la primera consulta hasta el cierre con tablero Kanban mobile-first, agenda de seguimiento con semáforo y directorio compartido con ERP.',
+  status: 'active',
+  statusLabel: 'Activo',
+  category: 'gestion',
+  categoryLabel: 'Gestión',
+  href: '/crm',
+  secondaryHref: '/crm/leads',
+  secondaryLabel: 'Prospectos',
+  icon: 'target',
+  image: SITTO_ECOSYSTEM_MEDIA.pymeGrowth,
+  highlights: [
+    'Captura rápida de prospectos sin exigir RUC inicial',
+    'Tablero Kanban y lista paginada con ficha lateral Side-Peek',
+    'Agenda con semáforo de vencimiento y paso a presupuesto ERP',
+  ],
+};
+
+export const SITTO_ALL_ECOSYSTEM_MODULES: readonly SittoEcosystemModule[] = [
+  ...SITTO_ECOSYSTEM_MODULES,
+  SITTO_CRM_MODULE,
+] as const;
+
 export function getEcosystemModuleById(id: SittoModuleId): SittoEcosystemModule {
-  const found = SITTO_ECOSYSTEM_MODULES.find((mod) => mod.id === id);
+  const found = SITTO_ALL_ECOSYSTEM_MODULES.find((mod) => mod.id === id);
   if (!found) {
     return SITTO_ECOSYSTEM_MODULES[0];
   }

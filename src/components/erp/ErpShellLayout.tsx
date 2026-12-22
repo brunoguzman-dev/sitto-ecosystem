@@ -10,8 +10,10 @@ import {
   Calculator,
   Contact,
   Cpu,
+  FileSpreadsheet,
   FileText,
   FolderKanban,
+  HelpCircle,
   IdCard,
   Landmark,
   Layers,
@@ -22,6 +24,7 @@ import {
   ShieldAlert,
   ShoppingBag,
   ShoppingCart,
+  Store,
   Target,
   Users,
   Wrench,
@@ -29,10 +32,20 @@ import {
 } from 'lucide-react';
 import { AuthOnboardingModal } from '@/components/auth/AuthOnboardingModal';
 import { SittoLogo } from '@/components/brand/SittoLogo';
+import { InAppOnboardingCard } from '@/components/common/InAppOnboardingCard';
+import { ErpAccessRequestView } from '@/components/erp/ErpAccessRequestView';
 import { ErpEnterpriseSearchModal } from '@/components/erp/ErpEnterpriseSearchModal';
+import {
+  ERP_EXPERIENCE_MODE_STORAGE_KEY,
+  ERP_ONBOARDING_STEPS,
+  filterErpModulesByMode,
+  type ErpExperienceMode,
+} from '@/erp/navigation/erp-experience-mode';
 import { SittoErpComingSoonView } from '@/components/erp/SittoErpComingSoonView';
 import { SittoErpGateView } from '@/components/erp/SittoErpGateView';
-import { isSittoErpEnabled } from '@/lib/sitto-public-flags';
+import type { SittoProductEntitlementsDto } from '@/iam/sitto-id-domain';
+import type { ErpAccessRequestDto } from '@/modules/admin/erp-access-requests-pg.service';
+import { isSittoErpRouteAccessible } from '@/lib/sitto-public-flags';
 import {
   StudioAppShell,
   type StudioMobileNavItem,
@@ -119,12 +132,107 @@ export function ErpShellLayout({
 
   const [modalAuthAbierto, setModalAuthAbierto] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [experienceMode, setExperienceMode] = useState<ErpExperienceMode>('CORE_MIPYME');
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [accessState, setAccessState] = useState<{
+    status: 'IDLE' | 'LOADING' | 'READY' | 'ERROR';
+    account: { sittoAccountId: string; handle: string; fullName: string; email: string } | null;
+    entitlements: SittoProductEntitlementsDto | null;
+    latestRequest: ErpAccessRequestDto | null;
+    errorText: string | null;
+  }>({
+    status: 'IDLE',
+    account: null,
+    entitlements: null,
+    latestRequest: null,
+    errorText: null,
+  });
 
   const cleanPathname = pathname.replace(/\/+$/, '') || '/erp';
+
+  const loadErpAccess = React.useCallback(async () => {
+    setAccessState((prev) => ({ ...prev, status: 'LOADING', errorText: null }));
+    try {
+      const res = await fetch('/api/v1/iam/id/erp-access-request', {
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+      if (res.status === 401) {
+        setAccessState({
+          status: 'ERROR',
+          account: null,
+          entitlements: null,
+          latestRequest: null,
+          errorText: 'Tu sesión de Sitto ID expiró. Iniciá sesión nuevamente.',
+        });
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        account?: { sittoAccountId: string; handle: string; fullName: string; email: string };
+        entitlements?: SittoProductEntitlementsDto;
+        latestRequest?: ErpAccessRequestDto | null;
+        error?: string;
+      };
+      if (!res.ok || !data.entitlements || !data.account) {
+        setAccessState({
+          status: 'ERROR',
+          account: null,
+          entitlements: null,
+          latestRequest: null,
+          errorText:
+            data.error ?? 'No se pudo verificar el estado de acceso a Sitto ERP.',
+        });
+        return;
+      }
+      setAccessState({
+        status: 'READY',
+        account: data.account,
+        entitlements: data.entitlements,
+        latestRequest: data.latestRequest ?? null,
+        errorText: null,
+      });
+    } catch {
+      setAccessState({
+        status: 'ERROR',
+        account: null,
+        entitlements: null,
+        latestRequest: null,
+        errorText: 'Sin conexión con el servidor para validar acceso a Sitto ERP.',
+      });
+    }
+  }, []);
 
   useEffect(() => {
     void asegurarRehidratacionSitto();
   }, []);
+
+  useEffect(() => {
+    if (sesionAuthActiva) {
+      void loadErpAccess();
+    }
+  }, [sesionAuthActiva, loadErpAccess]);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(ERP_EXPERIENCE_MODE_STORAGE_KEY);
+      if (saved === 'CORE_MIPYME' || saved === 'AVANZADO') {
+        setExperienceMode(saved);
+      }
+    } catch {
+      // Sin acceso a localStorage
+    }
+  }, []);
+
+  const handleModeChange = (nextMode: ErpExperienceMode) => {
+    setExperienceMode(nextMode);
+    try {
+      window.localStorage.setItem(ERP_EXPERIENCE_MODE_STORAGE_KEY, nextMode);
+    } catch {
+      // Sin acceso a localStorage
+    }
+  };
 
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
@@ -141,6 +249,7 @@ export function ErpShellLayout({
 
   const navGroups: StudioNavGroup[] = useMemo(() => {
     const isHome = cleanPathname === '/erp';
+    const visibleModules = filterErpModulesByMode(ERP_16_MODULES_TREE, experienceMode);
     return [
       {
         title: 'Centro de Control',
@@ -151,6 +260,20 @@ export function ErpShellLayout({
             href: '/erp',
             active: isHome,
             icon: <LayoutGrid className="w-4 h-4" />,
+          },
+          {
+            id: 'erp-quick-pos',
+            label: 'Caja PDV',
+            href: '/erp/pos',
+            active: cleanPathname.startsWith('/erp/pos'),
+            icon: <Store className="w-4 h-4" />,
+          },
+          {
+            id: 'erp-quick-tax-close',
+            label: 'Portal Contador RG 90',
+            href: '/erp/accounting/tax-close',
+            active: cleanPathname.startsWith('/erp/accounting/tax-close'),
+            icon: <FileSpreadsheet className="w-4 h-4" />,
           },
           {
             id: 'erp-quick-admin',
@@ -166,16 +289,26 @@ export function ErpShellLayout({
             active: cleanPathname.startsWith('/erp/finance'),
             icon: <Calculator className="w-4 h-4" />,
           },
+          {
+            id: 'erp-quick-guides',
+            label: 'Guías de uso',
+            href: '/docs/guides',
+            active: cleanPathname.startsWith('/docs/guides'),
+            icon: <BookOpen className="w-4 h-4" />,
+          },
         ],
       },
       {
-        title: 'Módulos ERP',
-        items: ERP_16_MODULES_TREE.map((mod) => mapSidebarNode(mod, cleanPathname)),
+        title:
+          experienceMode === 'CORE_MIPYME'
+            ? 'Módulos Core MiPyME (7)'
+            : 'Módulos ERP (16)',
+        items: visibleModules.map((mod) => mapSidebarNode(mod, cleanPathname)),
       },
     ];
-  }, [cleanPathname]);
+  }, [cleanPathname, experienceMode]);
 
-  if (!isSittoErpEnabled()) {
+  if (!isSittoErpRouteAccessible()) {
     return <SittoErpComingSoonView />;
   }
 
@@ -195,33 +328,25 @@ export function ErpShellLayout({
     );
   }
 
-  const cuentaBase = cuentasRegistradas.find(
-    (c) => c.idUsuario === sesionAuthActiva.usuarioId
-  );
-  const capacidades = resolverCapacidadesUsuarioEnContexto({
-    usuarioId: sesionAuthActiva.usuarioId,
-    equipoId: equipoActivoId || politicaModalidad.equipoId,
-    empresaId: empresaActivaId || sesionAuthActiva.organizacionId,
-    rolActivo: sesionAuthActiva.rol,
-    rolBaseCuenta: cuentaBase?.rol ?? sesionAuthActiva.rol,
-    estado: {
-      empresas,
-      equipos,
-      empresaLideres,
-      empresaMiembros,
-      equipoLideres,
-      equipoMiembros,
-    },
-  });
-
-  if (
-    sesionAuthActiva.rol === 'COLABORADOR' &&
-    !capacidades.puedeGestionarEmpresa &&
-    !capacidades.puedeOperarEquipo
-  ) {
+  if (accessState.status === 'IDLE' || accessState.status === 'LOADING') {
     return (
       <div className="min-h-screen studio-canvas flex items-center justify-center p-6">
-        <div className="max-w-md w-full studio-card sitto-hero-glow rounded-[16px] p-6 space-y-4 text-center">
+        <div className="max-w-sm w-full studio-card rounded-[14px] p-6 text-center space-y-2">
+          <div className="flex justify-center">
+            <SittoLogo variant="color" className="h-5 w-auto" />
+          </div>
+          <p className="text-[13px] text-[var(--studio-muted)]">
+            Verificando acceso y suscripción de Sitto ERP...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (accessState.status === 'ERROR' || !accessState.entitlements || !accessState.account) {
+    return (
+      <div className="min-h-screen studio-canvas flex items-center justify-center p-6">
+        <div className="max-w-md w-full studio-card rounded-[16px] p-6 space-y-4 text-center">
           <div className="flex justify-center">
             <SittoLogo variant="color" className="h-6 w-auto" />
           </div>
@@ -230,30 +355,41 @@ export function ErpShellLayout({
           </div>
           <div className="space-y-1.5">
             <h1 className="text-[18px] font-bold text-[var(--studio-ink)]">
-              Acceso restringido por rol
+              No se pudo verificar tu acceso a ERP
             </h1>
             <p className="text-[13px] text-[var(--studio-body)] leading-relaxed">
-              Ingresaste como Colaborador (<span className="font-mono">@{sesionAuthActiva.username}</span>). Sitto ERP es exclusivo para Administración y Dirección; tus tareas y proyectos diarios están en Sitto Workspaces.
+              {accessState.errorText ?? 'Reintentá en unos segundos o verificá tu sesión Sitto ID.'}
             </p>
           </div>
           <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={() => void loadErpAccess()}
+              className="flex-1 min-h-[40px] px-4 py-2 rounded-[10px] bg-[#6E8B14] hover:bg-[#5E7810] text-white text-[12.5px] font-semibold transition-colors"
+            >
+              Reintentar
+            </button>
             <Link
               href="/workspaces"
-              className="flex-1 min-h-[40px] px-4 py-2.5 rounded-[10px] bg-[#243016] hover:bg-[#1B2410] border border-[#364720] text-[#EBF1DC] text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
+              className="min-h-[40px] px-4 py-2 rounded-[10px] studio-elevated text-[var(--studio-ink)] text-[12.5px] font-semibold inline-flex items-center justify-center gap-1"
             >
-              <Layers className="w-4 h-4" aria-hidden="true" />
-              <span>Ir a Sitto Workspaces</span>
-            </Link>
-            <Link
-              href="/"
-              className="min-h-[40px] px-4 py-2.5 rounded-[10px] studio-elevated text-[var(--studio-ink)] text-[12.5px] font-semibold inline-flex items-center justify-center gap-1 transition-colors"
-            >
-              <span>Sitto Home</span>
+              <span>Workspaces</span>
               <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
             </Link>
           </div>
         </div>
       </div>
+    );
+  }
+
+  if (!accessState.entitlements.erpAccess) {
+    return (
+      <ErpAccessRequestView
+        account={accessState.account}
+        entitlements={accessState.entitlements}
+        latestRequest={accessState.latestRequest}
+        onRefresh={loadErpAccess}
+      />
     );
   }
 
@@ -313,32 +449,133 @@ export function ErpShellLayout({
         icon: <Plus className="w-3.5 h-3.5" />,
       }}
       headerActions={
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <div
+            role="group"
+            aria-label="Modo de navegación ERP"
+            className="hidden md:inline-flex items-center rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-0.5"
+          >
+            <button
+              type="button"
+              onClick={() => handleModeChange('CORE_MIPYME')}
+              aria-pressed={experienceMode === 'CORE_MIPYME'}
+              className={`min-h-[30px] px-2.5 rounded-[6px] text-[11.5px] font-semibold transition-colors ${
+                experienceMode === 'CORE_MIPYME'
+                  ? 'bg-[#6E8B14] text-white'
+                  : 'text-[var(--studio-muted)] hover:text-[var(--studio-ink)]'
+              }`}
+            >
+              Core MiPyME
+            </button>
+            <button
+              type="button"
+              onClick={() => handleModeChange('AVANZADO')}
+              aria-pressed={experienceMode === 'AVANZADO'}
+              className={`min-h-[30px] px-2.5 rounded-[6px] text-[11.5px] font-semibold transition-colors ${
+                experienceMode === 'AVANZADO'
+                  ? 'bg-[#6E8B14] text-white'
+                  : 'text-[var(--studio-muted)] hover:text-[var(--studio-ink)]'
+              }`}
+            >
+              Avanzado (16)
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setOnboardingOpen((prev) => !prev)}
+            aria-label="Mostrar u ocultar guía de inicio ERP"
+            aria-expanded={onboardingOpen}
+            className="inline-flex items-center gap-1 min-h-[34px] px-2.5 py-1 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[11.5px] font-semibold text-[var(--studio-body)] hover:text-[var(--studio-ink)] transition-colors"
+          >
+            <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">Guía</span>
+          </button>
+
           <Link
             href="/erp/gate"
-            className="inline-flex items-center min-h-[34px] px-2.5 py-1 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[11.5px] font-semibold text-[var(--studio-body)] hover:text-[var(--studio-ink)] transition-colors"
+            className="inline-flex items-center min-h-[34px] px-2.5 py-1 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[11.5px] font-semibold text-[var(--studio-body)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
           >
-            Cambiar empresa
+            <span className="hidden sm:inline">Cambiar empresa</span>
+            <span className="sm:hidden">Empresa</span>
           </Link>
         </div>
       }
       sidebarFooterCard={
-        <div className="rounded-[12px] studio-elevated sitto-dot-grid p-3 space-y-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold text-[var(--studio-ink)]">
-              Operación Contable Activa
+        <div className="space-y-2">
+          <Link
+            href="/crm"
+            className="flex items-center justify-between gap-2 w-full min-h-[38px] px-3 py-2 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-ink)] transition-colors"
+          >
+            <span className="inline-flex items-center gap-2 min-w-0">
+              <Target className="w-3.5 h-3.5 shrink-0 text-[#495F08] dark:text-[#CBE766]" aria-hidden="true" />
+              <span className="truncate">Ir a CRM Comercial</span>
             </span>
-            <span className="text-[10.5px] font-bold font-mono text-[#495F08] dark:text-[#CBE766] tabular-nums">
-              {integridadLedger.eventosVerificados} mov.
-            </span>
+            <ArrowRight className="w-3.5 h-3.5 shrink-0 text-[var(--studio-muted)]" aria-hidden="true" />
+          </Link>
+          <div className="rounded-[12px] studio-elevated sitto-dot-grid p-3 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-[var(--studio-ink)]">
+                Operación Contable Activa
+              </span>
+              <span className="text-[10.5px] font-bold font-mono text-[#495F08] dark:text-[#CBE766] tabular-nums">
+                {integridadLedger.eventosVerificados} mov.
+              </span>
+            </div>
+            <p className="text-[11px] text-[var(--studio-muted)] leading-snug">
+              Libro Mayor multimoneda y facturación PY_SIFEN activos.
+            </p>
           </div>
-          <p className="text-[11px] text-[var(--studio-muted)] leading-snug">
-            Libro Mayor multimoneda y facturación PY_SIFEN activos.
-          </p>
         </div>
       }
     >
-      {children}
+      <div className="space-y-4">
+        <div
+          role="group"
+          aria-label="Modo de navegación ERP móvil"
+          className="md:hidden inline-flex w-full items-center rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-1"
+        >
+          <button
+            type="button"
+            onClick={() => handleModeChange('CORE_MIPYME')}
+            aria-pressed={experienceMode === 'CORE_MIPYME'}
+            className={`flex-1 min-h-[36px] px-2 rounded-[7px] text-[12px] font-semibold transition-colors ${
+              experienceMode === 'CORE_MIPYME'
+                ? 'bg-[#6E8B14] text-white'
+                : 'text-[var(--studio-muted)] hover:text-[var(--studio-ink)]'
+            }`}
+          >
+            Core MiPyME (7)
+          </button>
+          <button
+            type="button"
+            onClick={() => handleModeChange('AVANZADO')}
+            aria-pressed={experienceMode === 'AVANZADO'}
+            className={`flex-1 min-h-[36px] px-2 rounded-[7px] text-[12px] font-semibold transition-colors ${
+              experienceMode === 'AVANZADO'
+                ? 'bg-[#6E8B14] text-white'
+                : 'text-[var(--studio-muted)] hover:text-[var(--studio-ink)]'
+            }`}
+          >
+            Avanzado (16)
+          </button>
+        </div>
+
+        {(cleanPathname === '/erp' || onboardingOpen) && (
+          <InAppOnboardingCard
+            scope="erp"
+            title="Primeros pasos en Sitto ERP"
+            subtitle="Activá lo esencial de tu MiPyME en minutos. Podés ocultar esta guía cuando quieras."
+            steps={ERP_ONBOARDING_STEPS}
+            guideHref="/docs/guides/dueno-mipyme"
+            guideLabel="Leer guía para Dueños (.md)"
+            forceOpen={onboardingOpen}
+            onDismiss={() => setOnboardingOpen(false)}
+          />
+        )}
+
+        {children}
+      </div>
 
       <ErpEnterpriseSearchModal
         open={searchOpen}

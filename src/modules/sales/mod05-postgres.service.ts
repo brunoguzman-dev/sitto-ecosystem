@@ -19,6 +19,12 @@ import { Mod02FinancePgService } from '@/modules/finance/mod02-postgres.service'
 import { Mod09InventoryPgService } from '@/modules/inventory/mod09-postgres.service';
 import { Mod07BpPgService } from '@/modules/mdm/mod07-postgres.service';
 import {
+  computePosCashReport,
+  type PosCashMovementDto,
+  type PosCashMovementType,
+  type PosCashReportSummary,
+} from './pos-agile-domain';
+import {
   buildInstallmentSchedule,
   Mod05ApiError,
   type DocGenerationRunDto,
@@ -86,10 +92,28 @@ export class Mod05SalesPgService {
            WHERE table_schema = 'public' AND table_name = 'sls_official_receipts'
            LIMIT 1`
         );
-        if (chk.rows.length > 0) return;
-        const sqlPath = path.resolve(process.cwd(), 'prisma/erp_mod05_sales.sql');
-        const ddl = fs.readFileSync(sqlPath, 'utf8');
-        await this.pool.query(ddl);
+        if (chk.rows.length === 0) {
+          const sqlPath = path.resolve(process.cwd(), 'prisma/erp_mod05_sales.sql');
+          const ddl = fs.readFileSync(sqlPath, 'utf8');
+          await this.pool.query(ddl);
+        }
+        await this.pool.query(`
+          ALTER TABLE sls_quotations ADD COLUMN IF NOT EXISTS source_opportunity_id BIGINT;
+          ALTER TABLE sls_orders ADD COLUMN IF NOT EXISTS source_opportunity_id BIGINT;
+          ALTER TABLE sls_invoices ADD COLUMN IF NOT EXISTS source_opportunity_id BIGINT;
+          CREATE TABLE IF NOT EXISTS sls_pos_cash_movements (
+            movement_id BIGSERIAL PRIMARY KEY,
+            company_id BIGINT NOT NULL,
+            session_id BIGINT NOT NULL,
+            movement_type VARCHAR(16) NOT NULL CHECK (movement_type IN ('CASH_IN','CASH_OUT')),
+            amount_lc NUMERIC(18,2) NOT NULL CHECK (amount_lc > 0),
+            reason TEXT NOT NULL,
+            created_by BIGINT NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          );
+          CREATE INDEX IF NOT EXISTS idx_sls_pos_cash_mov_session
+            ON sls_pos_cash_movements(company_id, session_id);
+        `);
       })().catch((err) => {
         mod05SchemaInitPromise = null;
         throw err;
@@ -1319,6 +1343,10 @@ export class Mod05SalesPgService {
         hdr.blanket_agreement_id !== null && hdr.blanket_agreement_id !== undefined
           ? Number(hdr.blanket_agreement_id)
           : null,
+      sourceOpportunityId:
+        hdr.source_opportunity_id !== null && hdr.source_opportunity_id !== undefined
+          ? Number(hdr.source_opportunity_id)
+          : null,
       baseObjType:
         hdr.base_obj_type !== null && hdr.base_obj_type !== undefined
           ? Number(hdr.base_obj_type)
@@ -1426,6 +1454,7 @@ export class Mod05SalesPgService {
       currencyCode?: string;
       exchangeRate?: string;
       blanketAgreementId?: number | null;
+      sourceOpportunityId?: number | null;
       remarks?: string;
       lines: SalesLineInput[];
     }
@@ -1458,12 +1487,14 @@ export class Mod05SalesPgService {
            company_id, series_id, doc_num, doc_type, doc_status,
            bp_id, bp_code, bp_name, bp_tax_id, posting_date, valid_until_date,
            currency_code, exchange_rate, subtotal_doc, tax_total_doc, doc_total_doc,
-           doc_total_lc, gross_profit_total_lc, blanket_agreement_id, remarks, created_by
+           doc_total_lc, gross_profit_total_lc, blanket_agreement_id,
+           source_opportunity_id, remarks, created_by
          ) VALUES (
            $1, 23, $2, $3, 'OPEN',
            $4, $5, $6, $7, $8::DATE, $9::DATE,
            $10, $11, $12, $13, $14,
-           $15, $16, $17, $18, $19
+           $15, $16, $17,
+           $18, $19, $20
          ) RETURNING *`,
         [
           ctx.companyId,
@@ -1483,6 +1514,7 @@ export class Mod05SalesPgService {
           resolved.docTotalLc.toFixed(2),
           resolved.grossProfitTotalLc.toFixed(2),
           resolved.appliedAgreementId,
+          input.sourceOpportunityId ?? null,
           input.remarks ?? null,
           ctx.userId,
         ]
@@ -1576,6 +1608,7 @@ export class Mod05SalesPgService {
       currencyCode?: string;
       exchangeRate?: string;
       blanketAgreementId?: number | null;
+      sourceOpportunityId?: number | null;
       enforceCreditLimit?: boolean;
       remarks?: string;
       lines: SalesLineInput[];
@@ -1622,19 +1655,31 @@ export class Mod05SalesPgService {
       }
 
       const docNum = await this.nextDocNumInTx(client, 'sls_orders', ctx.companyId);
+      const orderBaseObj = resolved.lines[0]?.baseObjType ?? null;
+      const orderBaseEntry = resolved.lines[0]?.baseDocEntry ?? null;
+      let orderSourceOppId: number | null = input.sourceOpportunityId ?? null;
+      if (!orderSourceOppId && orderBaseObj === 23 && orderBaseEntry) {
+        const qOpp = await client.query(
+          `SELECT source_opportunity_id FROM sls_quotations WHERE company_id = $1 AND doc_entry = $2 LIMIT 1`,
+          [ctx.companyId, orderBaseEntry]
+        );
+        if (qOpp.rows[0]?.source_opportunity_id) {
+          orderSourceOppId = Number(qOpp.rows[0].source_opportunity_id);
+        }
+      }
       const ins = await client.query(
         `INSERT INTO sls_orders (
            company_id, series_id, doc_num, doc_type, doc_status,
            bp_id, bp_code, bp_name, bp_tax_id, posting_date, due_date, tax_date,
            currency_code, exchange_rate, subtotal_doc, tax_total_doc, doc_total_doc,
            doc_total_lc, gross_profit_total_lc, blanket_agreement_id,
-           base_obj_type, base_doc_entry, remarks, created_by
+           base_obj_type, base_doc_entry, source_opportunity_id, remarks, created_by
          ) VALUES (
            $1, 17, $2, $3, 'OPEN',
            $4, $5, $6, $7, $8::DATE, $9::DATE, $8::DATE,
            $10, $11, $12, $13, $14,
            $15, $16, $17,
-           $18, $19, $20, $21
+           $18, $19, $20, $21, $22
          ) RETURNING *`,
         [
           ctx.companyId,
@@ -1654,8 +1699,9 @@ export class Mod05SalesPgService {
           resolved.docTotalLc.toFixed(2),
           resolved.grossProfitTotalLc.toFixed(2),
           resolved.appliedAgreementId,
-          resolved.lines[0]?.baseObjType ?? null,
-          resolved.lines[0]?.baseDocEntry ?? null,
+          orderBaseObj,
+          orderBaseEntry,
+          orderSourceOppId,
           input.remarks ?? null,
           ctx.userId,
         ]
@@ -3136,6 +3182,7 @@ export class Mod05SalesPgService {
       numInstallments?: number;
       installmentDueDates?: string[];
       blanketAgreementId?: number | null;
+      sourceOpportunityId?: number | null;
       enforceCreditLimit?: boolean;
       remarks?: string;
       downPaymentsToDraw?: Array<{ dpDocEntry: number; drawnGrossDoc: string }>;
@@ -3324,6 +3371,40 @@ export class Mod05SalesPgService {
       requirePyTimbrado: input.requirePyTimbrado,
     });
 
+    const invBaseObj = resolved.lines[0]?.baseObjType ?? null;
+    const invBaseEntry = resolved.lines[0]?.baseDocEntry ?? null;
+    let invSourceOppId: number | null = input.sourceOpportunityId ?? null;
+    if (!invSourceOppId && invBaseEntry) {
+      if (invBaseObj === 23) {
+        const qOpp = await client.query(
+          `SELECT source_opportunity_id FROM sls_quotations WHERE company_id = $1 AND doc_entry = $2 LIMIT 1`,
+          [ctx.companyId, invBaseEntry]
+        );
+        if (qOpp.rows[0]?.source_opportunity_id) {
+          invSourceOppId = Number(qOpp.rows[0].source_opportunity_id);
+        }
+      } else if (invBaseObj === 17) {
+        const oOpp = await client.query(
+          `SELECT source_opportunity_id FROM sls_orders WHERE company_id = $1 AND doc_entry = $2 LIMIT 1`,
+          [ctx.companyId, invBaseEntry]
+        );
+        if (oOpp.rows[0]?.source_opportunity_id) {
+          invSourceOppId = Number(oOpp.rows[0].source_opportunity_id);
+        }
+      } else if (invBaseObj === 15) {
+        const dOpp = await client.query(
+          `SELECT o.source_opportunity_id
+           FROM sls_deliveries d
+           JOIN sls_orders o ON o.company_id = d.company_id AND o.doc_entry = d.base_doc_entry AND d.base_obj_type = 17
+           WHERE d.company_id = $1 AND d.doc_entry = $2 LIMIT 1`,
+          [ctx.companyId, invBaseEntry]
+        );
+        if (dOpp.rows[0]?.source_opportunity_id) {
+          invSourceOppId = Number(dOpp.rows[0].source_opportunity_id);
+        }
+      }
+    }
+
     const hdrIns = await client.query(
       `INSERT INTO sls_invoices (
          company_id, series_id, doc_num, doc_type, is_reserve_invoice, is_pos_invoice_payment,
@@ -3334,7 +3415,7 @@ export class Mod05SalesPgService {
          dp_drawn_net_doc, dp_drawn_tax_doc, dp_drawn_gross_doc,
          doc_total_doc, doc_total_lc, doc_total_sc, open_amount_lc,
          gross_profit_total_lc, num_installments, blanket_agreement_id,
-         base_obj_type, base_doc_entry, remarks, created_by
+         base_obj_type, base_doc_entry, source_opportunity_id, remarks, created_by
        ) VALUES (
          $1, 13, $2, $3, $4, $5,
          $6, $7, $8, $9, $10,
@@ -3343,7 +3424,7 @@ export class Mod05SalesPgService {
          $22, $23, $24, $25, $26,
          $27, $28, $29,
          $30, $31, 0, $31,
-         $32, $33, $34, $35, $36, $37, $38
+         $32, $33, $34, $35, $36, $37, $38, $39
        ) RETURNING *`,
       [
         ctx.companyId,
@@ -3380,8 +3461,9 @@ export class Mod05SalesPgService {
         resolved.grossProfitTotalLc.toFixed(2),
         numInst,
         resolved.appliedAgreementId,
-        resolved.lines[0]?.baseObjType ?? null,
-        resolved.lines[0]?.baseDocEntry ?? null,
+        invBaseObj,
+        invBaseEntry,
+        invSourceOppId,
         input.remarks ?? null,
         ctx.userId,
       ]
@@ -6156,5 +6238,166 @@ export class Mod05SalesPgService {
     });
 
     return { remision, delivery };
+  }
+
+  async listPosCashMovements(
+    ctx: Mod02Context,
+    sessionId: number
+  ): Promise<PosCashMovementDto[]> {
+    await this.ensureCompanySalesBootstrapped(ctx);
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const res = await client.query(
+        `SELECT movement_id, session_id, movement_type, amount_lc, reason, created_by, created_at
+           FROM sls_pos_cash_movements
+          WHERE company_id = $1 AND session_id = $2
+          ORDER BY movement_id DESC`,
+        [ctx.companyId, sessionId]
+      );
+      return res.rows.map((r) => ({
+        movementId: Number(r.movement_id),
+        sessionId: Number(r.session_id),
+        movementType: String(r.movement_type) as PosCashMovementType,
+        amountLc: String(r.amount_lc),
+        reason: String(r.reason),
+        createdBy: Number(r.created_by),
+        createdAt:
+          r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+      }));
+    });
+  }
+
+  async recordPosCashMovement(
+    ctx: Mod02Context,
+    sessionId: number,
+    input: {
+      movementType: PosCashMovementType;
+      amountLc: number | string;
+      reason: string;
+    }
+  ): Promise<{ movement: PosCashMovementDto; session: SlsPosSessionDto }> {
+    await this.ensureCompanySalesBootstrapped(ctx);
+    const amount = ErpDecimal.from(String(input.amountLc ?? '0'), 2);
+    if (amount.lte(0)) {
+      throw new Mod05ApiError(
+        422,
+        'SLS_POS_INVALID_MOVEMENT_AMOUNT',
+        'El monto de sangría o ingreso debe ser mayor a cero.'
+      );
+    }
+    const reason = (input.reason ?? '').trim();
+    if (reason.length < 3) {
+      throw new Mod05ApiError(
+        422,
+        'SLS_POS_MOVEMENT_REASON_REQUIRED',
+        'Indicá el motivo del movimiento de caja (mínimo 3 caracteres).'
+      );
+    }
+
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const sRes = await client.query(
+        `SELECT * FROM sls_pos_sessions WHERE company_id = $1 AND session_id = $2 FOR UPDATE`,
+        [ctx.companyId, sessionId]
+      );
+      if (!sRes.rows.length) {
+        throw new Mod05ApiError(404, 'SLS_POS_SESSION_NOT_FOUND', `Turno POS #${sessionId} no encontrado.`);
+      }
+      if (String(sRes.rows[0].status) !== 'OPEN') {
+        throw new Mod05ApiError(
+          409,
+          'SLS_POS_SESSION_CLOSED',
+          'No se pueden registrar movimientos sobre un turno cerrado.'
+        );
+      }
+
+      const ins = await client.query(
+        `INSERT INTO sls_pos_cash_movements (
+           company_id, session_id, movement_type, amount_lc, reason, created_by
+         ) VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING movement_id, session_id, movement_type, amount_lc, reason, created_by, created_at`,
+        [ctx.companyId, sessionId, input.movementType, amount.toFixed(2), reason, ctx.userId]
+      );
+
+      const delta =
+        input.movementType === 'CASH_IN' ? amount : ErpDecimal.zero(2).sub(amount);
+      const upd = await client.query(
+        `UPDATE sls_pos_sessions
+            SET expected_cash_lc = expected_cash_lc + $3::NUMERIC
+          WHERE company_id = $1 AND session_id = $2
+          RETURNING *`,
+        [ctx.companyId, sessionId, delta.toFixed(2)]
+      );
+
+      const r = ins.rows[0];
+      return {
+        movement: {
+          movementId: Number(r.movement_id),
+          sessionId: Number(r.session_id),
+          movementType: String(r.movement_type) as PosCashMovementType,
+          amountLc: String(r.amount_lc),
+          reason: String(r.reason),
+          createdBy: Number(r.created_by),
+          createdAt:
+            r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+        },
+        session: this.mapPosSessionRow(upd.rows[0]),
+      };
+    });
+  }
+
+  async getPosSessionXReport(
+    ctx: Mod02Context,
+    sessionId: number
+  ): Promise<{
+    session: SlsPosSessionDto;
+    movements: PosCashMovementDto[];
+    summary: PosCashReportSummary;
+  }> {
+    await this.ensureCompanySalesBootstrapped(ctx);
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const sRes = await client.query(
+        `SELECT * FROM sls_pos_sessions WHERE company_id = $1 AND session_id = $2 LIMIT 1`,
+        [ctx.companyId, sessionId]
+      );
+      if (!sRes.rows.length) {
+        throw new Mod05ApiError(404, 'SLS_POS_SESSION_NOT_FOUND', `Turno POS #${sessionId} no encontrado.`);
+      }
+      const session = this.mapPosSessionRow(sRes.rows[0]);
+      const mRes = await client.query(
+        `SELECT movement_id, session_id, movement_type, amount_lc, reason, created_by, created_at
+           FROM sls_pos_cash_movements
+          WHERE company_id = $1 AND session_id = $2
+          ORDER BY movement_id DESC`,
+        [ctx.companyId, sessionId]
+      );
+      const movements: PosCashMovementDto[] = mRes.rows.map((r) => ({
+        movementId: Number(r.movement_id),
+        sessionId: Number(r.session_id),
+        movementType: String(r.movement_type) as PosCashMovementType,
+        amountLc: String(r.amount_lc),
+        reason: String(r.reason),
+        createdBy: Number(r.created_by),
+        createdAt:
+          r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+      }));
+
+      // expected_cash_lc ya incluye CASH_IN/CASH_OUT; para no duplicar en computePosCashReport, derivamos ventas en efectivo puras.
+      const netMovements = movements.reduce(
+        (sum, m) => sum + (m.movementType === 'CASH_IN' ? Number(m.amountLc) : -Number(m.amountLc)),
+        0
+      );
+      const cashSalesPyg = Math.max(0, Number(session.expectedCashLc) - netMovements);
+
+      const summary = computePosCashReport({
+        openingFloatPyg: session.openingFloatLc,
+        cashSalesPyg,
+        sipapQrSalesPyg: session.expectedTransferLc,
+        cardSalesPyg: session.expectedCardLc,
+        checkSalesPyg: session.expectedCheckLc,
+        movements,
+        countedCashPyg: session.countedCashLc,
+      });
+
+      return { session, movements, summary };
+    });
   }
 }

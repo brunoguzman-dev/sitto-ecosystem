@@ -14,7 +14,6 @@ import {
   X,
 } from 'lucide-react';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
-import { ErpBusinessPartnerMasterScreen } from '@/components/erp/o2c';
 import {
   PY_CREDIT_ENFORCEMENT_LABELS,
   PY_DEPARTMENTS_SIFEN,
@@ -528,8 +527,6 @@ function Mod07MasterEnrichedView() {
 
   return (
     <div className="space-y-6">
-      <ErpBusinessPartnerMasterScreen />
-
       <div className="studio-card rounded-[14px] p-4 sm:p-5 border border-[var(--studio-border)] space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>

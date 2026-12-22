@@ -1,5 +1,7 @@
 'use client';
 
+import { sittoErpFetch } from '@/lib/sitto-http-client';
+
 import React, { type FormEvent } from 'react';
 import Link from 'next/link';
 import {
@@ -23,22 +25,7 @@ export const MOD16_INPUT =
   'w-full px-3 py-2 rounded-[9px] bg-[var(--studio-surface)] border border-[var(--studio-border)] text-[13px] text-[var(--studio-ink)] focus:outline-none focus:border-[#6E8B14]';
 
 export async function mod16FetchJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...init?.headers,
-    },
-    cache: 'no-store',
-  });
-  const data = (await res.json().catch(() => ({}))) as T & {
-    code?: string;
-    detail?: string;
-  };
-  if (!res.ok) {
-    throw new Error(data.detail || data.code || `Error HTTP ${res.status}`);
-  }
-  return data;
+  return sittoErpFetch<T>(url, init);
 }
 
 export async function mod16DownloadBlob(

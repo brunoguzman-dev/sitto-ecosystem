@@ -4,6 +4,7 @@ export type SittoMarkId =
   | 'ecosystem'
   | 'workspaces'
   | 'connect'
+  | 'crm'
   | 'erp'
   | 'id';
 
@@ -21,6 +22,7 @@ const LABEL_MAP: Record<SittoMarkId, string> = {
   ecosystem: 'Sitto Ecosystems',
   workspaces: 'Workspace',
   connect: 'Connect',
+  crm: 'CRM',
   erp: 'Sitto ERP',
   id: 'Centro ID',
 };
@@ -103,6 +105,37 @@ export function SittoSolutionMark({
             cx="12"
             cy="12"
             r="3"
+            className="fill-[#6E8B14] dark:fill-[#B4D927]"
+          />
+        </>
+      )}
+
+      {/* CRM — Pipeline comercial (3 barras progresivas centradas + nodo de conversión) */}
+      {id === 'crm' && (
+        <>
+          <rect x="3" y="4" width="18" height="3.75" rx="1.5" fill="currentColor" />
+          <rect
+            x="5.75"
+            y="9.75"
+            width="12.5"
+            height="3.75"
+            rx="1.5"
+            fill="currentColor"
+            fillOpacity="0.68"
+          />
+          <rect
+            x="8.75"
+            y="15.5"
+            width="6.5"
+            height="3.25"
+            rx="1.5"
+            fill="currentColor"
+            fillOpacity="0.34"
+          />
+          <circle
+            cx="12"
+            cy="20.75"
+            r="1.75"
             className="fill-[#6E8B14] dark:fill-[#B4D927]"
           />
         </>

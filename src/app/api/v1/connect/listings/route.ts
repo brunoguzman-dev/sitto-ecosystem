@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isLocalScreenshotDemoServer } from '@/lib/local-demo-screenshots';
 import { listPublicConnectListings } from '@/modules/connect/connect-catalog-pg.service';
+import { listDemoConnectListings } from '@/modules/connect/connect-demo-fixtures';
 import { connectPgErrorResponse } from '@/modules/connect/connect-pg';
 
 export const dynamic = 'force-dynamic';
@@ -16,7 +18,7 @@ export async function GET(req: NextRequest) {
     const limitRaw = parseOptionalNumber(sp.get('limit'));
     const offsetRaw = parseOptionalNumber(sp.get('offset'));
 
-    const catalog = await listPublicConnectListings({
+    const filters = {
       kind: sp.get('kind'),
       nature: sp.get('nature'),
       category: sp.get('category'),
@@ -30,7 +32,11 @@ export async function GET(req: NextRequest) {
       sort: sp.get('sort'),
       limit: limitRaw !== null ? Math.trunc(limitRaw) : undefined,
       offset: offsetRaw !== null ? Math.trunc(offsetRaw) : undefined,
-    });
+    };
+
+    const catalog = isLocalScreenshotDemoServer(sp.get('demo'))
+      ? listDemoConnectListings(filters)
+      : await listPublicConnectListings(filters);
 
     return NextResponse.json(
       { ok: true, ...catalog },

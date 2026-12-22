@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 86" width="480" height="172">
+  <title>Botón Glassmorphism (.sitto-glass-surface) — Modo Oscuro</title>
+  <defs>
+    <linearGradient id="glass-dark-sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#22262E" stop-opacity="0.82" />
+      <stop offset="100%" stop-color="#14161A" stop-opacity="0.72" />
+    </linearGradient>
+    <filter id="glass-dark-shadow" x="-15%" y="-25%" width="130%" height="170%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000000" flood-opacity="0.55" />
+    </filter>
+  </defs>
+  <g id="fondo-muestra-eliminar">
+    <rect id="escenario-oscuro" x="0" y="0" width="240" height="86" rx="16" fill="#090A0C" />
+    <circle id="acento-ambiente-1" cx="56" cy="24" r="32" fill="#6E8B14" fill-opacity="0.32" />
+    <circle id="acento-ambiente-2" cx="188" cy="64" r="36" fill="#B4D927" fill-opacity="0.18" />
+  </g>
+  <g id="boton-glass" filter="url(#glass-dark-shadow)">
+    <rect id="superficie-cristal" x="15.5" y="20.5" width="209" height="45" rx="12" ry="12" fill="url(#glass-dark-sheen)" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1" />
+    <line id="brillo-especular-superior" x1="27" y1="21.5" x2="213" y2="21.5" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="1" />
+  </g>
+  <g id="contenido-boton">
+    <text id="etiqueta" x="108" y="48" text-anchor="middle" font-family="Plus Jakarta Sans, -apple-system, Helvetica Neue, Arial, sans-serif" font-size="14" font-weight="600" fill="#F4F5F7">Explorar Connect</text>
+    <g id="icono-arrow-up-right" fill="none" stroke="#B4D927" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path id="trazo-1" d="M181 39H189V47" />
+      <path id="trazo-2" d="M181 47L189 39" />
+    </g>
+  </g>
+</svg>

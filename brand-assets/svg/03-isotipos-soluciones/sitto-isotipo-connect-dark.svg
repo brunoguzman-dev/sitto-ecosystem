@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="256" height="256">
+  <title>Isotipo Connect (Servicios y Encuentro) — Modo Oscuro</title>
+  <g id="isotipo-connect">
+    <path id="arco-superior" d="M5.5 15.75A7.5 7.5 0 0 1 15.75 5.5" fill="none" stroke="#FFFFFF" stroke-width="2.35" stroke-linecap="round" />
+    <path id="arco-inferior" d="M18.5 8.25A7.5 7.5 0 0 1 8.25 18.5" fill="none" stroke="#FFFFFF" stroke-width="2.35" stroke-linecap="round" />
+    <circle id="nodo-central" cx="12" cy="12" r="3" fill="#B4D927" />
+  </g>
+</svg>

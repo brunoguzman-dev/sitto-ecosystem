@@ -2,6 +2,7 @@
 
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
+import { isLocalScreenshotDemoClient } from '@/lib/local-demo-screenshots';
 import {
   ComentarioRevisionItem,
   DedicacionMiembro,
@@ -6322,9 +6323,16 @@ export async function sincronizarSesionServidorSiAplica(
         cache: 'no-store',
       });
       if (res.status === 401) {
+        const activeSession = useSittoOpsStore.getState().sesionAuthActiva;
+        if (
+          activeSession?.tokenId === 'demo-local-session' &&
+          isLocalScreenshotDemoClient()
+        ) {
+          return true;
+        }
         lastServerSessionCheckAt = 0;
         lastServerSessionUnauthAt = Date.now();
-        if (useSittoOpsStore.getState().sesionAuthActiva) {
+        if (activeSession) {
           useSittoOpsStore.getState().purgarDatosSensiblesSesion();
         }
         return false;

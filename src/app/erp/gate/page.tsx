@@ -3,7 +3,7 @@
 import React, { useEffect } from 'react';
 import { SittoErpComingSoonView } from '@/components/erp/SittoErpComingSoonView';
 import { SittoErpGateView } from '@/components/erp/SittoErpGateView';
-import { isSittoErpEnabled } from '@/lib/sitto-public-flags';
+import { isSittoErpRouteAccessible } from '@/lib/sitto-public-flags';
 import { asegurarRehidratacionSitto } from '@/store/useSittoOpsStore';
 
 export default function SittoErpGatePage() {
@@ -11,7 +11,7 @@ export default function SittoErpGatePage() {
     void asegurarRehidratacionSitto();
   }, []);
 
-  if (!isSittoErpEnabled()) {
+  if (!isSittoErpRouteAccessible()) {
     return <SittoErpComingSoonView />;
   }
 

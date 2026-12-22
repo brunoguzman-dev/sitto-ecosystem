@@ -1,5 +1,7 @@
 'use client';
 
+import { getActiveErpCompanyId, getErpAccessToken, sittoErpFetch } from '@/lib/sitto-http-client';
+
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
@@ -40,33 +42,8 @@ const STUDIO_PRIMARY_BTN =
 const STUDIO_SECONDARY_BTN =
   'inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-[10px] text-[12.5px] font-semibold border border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[var(--studio-ink)] hover:border-[#6E8B14]/50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer';
 
-function getActiveCompanyHeaders(extra?: HeadersInit): HeadersInit {
-  const companyId =
-    typeof window !== 'undefined'
-      ? window.sessionStorage.getItem('sitto_mod01_active_company_id') ||
-        window.localStorage.getItem('sitto_mod01_active_company_id')
-      : null;
-  return {
-    'Content-Type': 'application/json',
-    ...(companyId ? { 'X-Company-Id': companyId } : {}),
-    ...extra,
-  };
-}
-
 async function sifenFetchJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    ...init,
-    headers: getActiveCompanyHeaders(init?.headers),
-    cache: 'no-store',
-  });
-  const data = (await res.json().catch(() => ({}))) as T & {
-    code?: string;
-    detail?: string;
-  };
-  if (!res.ok) {
-    throw new Error(data.detail || data.code || `Error HTTP ${res.status}`);
-  }
-  return data;
+  return sittoErpFetch<T>(url, init);
 }
 
 function fmtMoney(val: string | number, cur = 'PYG'): string {
@@ -222,13 +199,14 @@ export function Mod01SifenMonitorView() {
 
   const handleDownloadArtifact = async (sifenDocId: number, cdc44: string, kind: 'xml' | 'kude') => {
     try {
-      const companyId =
-        typeof window !== 'undefined'
-          ? window.sessionStorage.getItem('sitto_mod01_active_company_id') ||
-            window.localStorage.getItem('sitto_mod01_active_company_id')
-          : null;
+      const companyId = getActiveErpCompanyId();
+      const token = getErpAccessToken();
       const res = await fetch(`/api/v1/sifen/documents/${sifenDocId}/${kind}`, {
-        headers: companyId ? { 'X-Company-Id': companyId } : {},
+        headers: {
+          ...(companyId !== null ? { 'X-Company-Id': String(companyId) } : {}),
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        credentials: 'include',
         cache: 'no-store',
       });
       if (!res.ok) {

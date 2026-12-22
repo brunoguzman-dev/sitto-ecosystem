@@ -53,11 +53,13 @@ import {
   redeemAnySittoInvite,
   savePendingInviteToken,
 } from '@/lib/sitto-invite-redeem';
+import { isLocalScreenshotDemoClient } from '@/lib/local-demo-screenshots';
 import {
   getActiveWorkspaceScope,
   setActiveWorkspaceScope,
   workspacesFetch,
 } from '@/lib/sitto-workspaces-client';
+import { WORKSPACES_DEMO_SESSION } from '@/modules/workspaces/workspaces-local-demo';
 import type { IamAccountWorkspaceContextDto } from '@/iam/iam-postgres.service';
 import type {
   ProjectMemberDto,
@@ -567,8 +569,11 @@ export default function SittoWorkspacesPage() {
 
     void asegurarRehidratacionSitto()
       .then(() => sincronizarSesionServidorSiAplica(isOAuthReturn))
-      .then(() => {
+      .then((ok) => {
         if (!activo || typeof window === 'undefined') return;
+        if (!ok && isLocalScreenshotDemoClient()) {
+          useSittoOpsStore.setState({ sesionAuthActiva: WORKSPACES_DEMO_SESSION });
+        }
         const sp = new URLSearchParams(window.location.search);
         if (sp.has('oauth')) {
           sp.delete('oauth');

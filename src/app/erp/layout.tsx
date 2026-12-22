@@ -2,6 +2,7 @@ import React from 'react';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { resolveErpMetadata } from '@/lib/sitto-metadata';
+import { isSittoErpRouteAccessible } from '@/lib/sitto-public-flags';
 
 export const metadata: Metadata = resolveErpMetadata();
 
@@ -10,7 +11,9 @@ export default function ErpLayout({
 }: {
   children: React.ReactNode;
 }) {
-  // Módulo Sitto ERP deshabilitado hasta su lanzamiento oficial.
-  notFound();
+  // Módulo Sitto ERP deshabilitado en producción hasta su lanzamiento oficial.
+  if (!isSittoErpRouteAccessible()) {
+    notFound();
+  }
   return <>{children}</>;
 }

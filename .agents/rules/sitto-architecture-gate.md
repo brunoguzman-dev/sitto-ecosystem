@@ -31,6 +31,8 @@ Consult ONLY the blueprint section(s) matching your task before editing code.
 | **Auth / Sitto ID / Gate / Risk Register** | `04-SECURITY-COMPLIANCE-AND-RISK-REGISTER.md` (`#s1`–`#s4`) |
 | **OrbStack / CI-CD / Scaling / SLOs** | `05-DEVOPS-CICD-OBSERVABILITY-AND-SCALING.md` (`#s1`–`#s5`) |
 | **Playbooks / Stage-1 Refactor / Vitest** | `06-SDLC-PLAYBOOKS-FOR-AI-AGENTS.md` (`#s1`–`#s6`) |
+| **Standalone CRM (/crm) / ERP Evolution / SIFEN v150** | `07-ERP-CRM-AND-SIFEN-EVOLUTION-ARCHITECTURE.md` (`#s1`–`#s5`) |
+| **CRM & ERP UI/UX Wireframes (/crm, /erp, /erp/pos)** | `08-ERP-AND-CRM-UI-UX-ARCHITECTURE.md` (`#s1`–`#s6`) |
 
 ## Forbidden Reads & Patterns
 `docs/external/DocumentacionSifen/**`, `prisma/schema.prisma`, `prisma/rls_policies.sql`, `.next/**`, `package-lock.json`, full-file reads of `mod05`/`mod06`/`mod07`/`mod09`/`mod11`/`mod12`/`mod13`/`mod14`/`mod15`/`reporting`/`iam-postgres` services, `demo-o2c`, float math, and client-header tenant overrides.

@@ -873,9 +873,12 @@ export function resolveProductEntitlements(params: {
 
   const workspacesAccess =
     accountActive && params.personal.workspacesAccessEnabled !== false;
+  const personalSubActive =
+    params.personal.status === 'ACTIVE' || params.personal.status === 'TRIAL';
+  const explicitPersonalErp =
+    personalSubActive && Boolean(params.personal.erpAccessEnabled);
   const erpAccess =
-    accountActive &&
-    (paidPersonal || Boolean(params.personal.erpAccessEnabled && paidPersonal) || paidOrgIds.length > 0);
+    accountActive && (paidPersonal || explicitPersonalErp || paidOrgIds.length > 0);
 
   return {
     effectivePlanCode,
@@ -884,7 +887,7 @@ export function resolveProductEntitlements(params: {
     erpAccess,
     erpBlockedReason: erpAccess
       ? null
-      : 'Tu cuenta Sitto ID está en Plan FREE (acceso exclusivo a Sitto Workspaces). Sitto ERP requiere un plan pago activo (CORE, PRO o ENTERPRISE).',
+      : 'Tu cuenta Sitto ID aún no tiene acceso habilitado a Sitto ERP. Solicitá acceso desde esta pantalla o aguardá aprobación de administración.',
     paidOrgIds,
     linkedErpOrgIds: params.linkedErpOrgIds,
   };

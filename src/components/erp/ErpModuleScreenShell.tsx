@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -15,29 +16,109 @@ import {
   MarketingDocumentLayout,
   type FormMode,
 } from '@/components/erp/core';
-import { ErpRootDashboard } from '@/components/erp/ErpRootDashboard';
 import {
   findErpRouteNode,
   type ErpScreenCategory,
   type ErpSidebarNode,
 } from '@/erp/navigation/erp-sidebar-tree';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
-import { ErpAdminModule01Screens } from '@/components/erp/mod01/ErpAdminModule01Screens';
-import { ErpFinanceModule02Screens } from '@/components/erp/mod02/ErpFinanceModule02Screens';
-import { ErpCrmModule03Screens } from '@/components/erp/mod03';
-import { ErpOpportunitiesModule04Screens } from '@/components/erp/mod04';
-import { ErpSalesModule05Screens } from '@/components/erp/mod05';
-import { ErpPurchasingModule06Screens } from '@/components/erp/mod06';
-import { ErpBpModule07Screens } from '@/components/erp/mod07';
-import { ErpBankingModule08Screens } from '@/components/erp/mod08';
-import { ErpInventoryModule09Screens } from '@/components/erp/mod09';
-import { ErpResourcesModule10Screens } from '@/components/erp/mod10';
-import { ErpProductionModule11Screens } from '@/components/erp/mod11';
-import { ErpMrpModule12Screens } from '@/components/erp/mod12';
-import { ErpServiceModule13Screens } from '@/components/erp/mod13';
-import { ErpHrModule14Screens } from '@/components/erp/mod14';
-import { ErpProjectsModule15Screens } from '@/components/erp/mod15';
-import { ErpReportingModule16Screens } from '@/components/erp/mod16';
+
+function ErpModuleLoadingSkeleton() {
+  return (
+    <div
+      role="status"
+      aria-label="Cargando módulo ERP"
+      className="space-y-4 animate-pulse"
+    >
+      <div className="studio-card rounded-[16px] p-5 border border-[var(--studio-border)] space-y-3">
+        <div className="h-5 w-48 rounded-[6px] bg-[var(--studio-surface)]" />
+        <div className="h-3.5 w-80 max-w-full rounded-[6px] bg-[var(--studio-surface)]" />
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="studio-card rounded-[12px] h-20 border border-[var(--studio-border)] bg-[var(--studio-surface)]/50" />
+        <div className="studio-card rounded-[12px] h-20 border border-[var(--studio-border)] bg-[var(--studio-surface)]/50" />
+        <div className="studio-card rounded-[12px] h-20 border border-[var(--studio-border)] bg-[var(--studio-surface)]/50" />
+        <div className="studio-card rounded-[12px] h-20 border border-[var(--studio-border)] bg-[var(--studio-surface)]/50" />
+      </div>
+      <div className="studio-card rounded-[14px] h-64 border border-[var(--studio-border)] bg-[var(--studio-surface)]/40" />
+    </div>
+  );
+}
+
+const ErpRootDashboard = dynamic(
+  () => import('@/components/erp/ErpRootDashboard').then((m) => m.ErpRootDashboard),
+  { ssr: false, loading: () => <ErpModuleLoadingSkeleton /> }
+);
+const ErpAdminModule01Screens = dynamic(
+  () =>
+    import('@/components/erp/mod01/ErpAdminModule01Screens').then(
+      (m) => m.ErpAdminModule01Screens
+    ),
+  { ssr: false, loading: () => <ErpModuleLoadingSkeleton /> }
+);
+const ErpFinanceModule02Screens = dynamic(
+  () =>
+    import('@/components/erp/mod02/ErpFinanceModule02Screens').then(
+      (m) => m.ErpFinanceModule02Screens
+    ),
+  { ssr: false, loading: () => <ErpModuleLoadingSkeleton /> }
+);
+const ErpCrmModule03Screens = dynamic(
+  () => import('@/components/erp/mod03').then((m) => m.ErpCrmModule03Screens),
+  { ssr: false, loading: () => <ErpModuleLoadingSkeleton /> }
+);
+const ErpOpportunitiesModule04Screens = dynamic(
+  () => import('@/components/erp/mod04').then((m) => m.ErpOpportunitiesModule04Screens),
+  { ssr: false, loading: () => <ErpModuleLoadingSkeleton /> }
+);
+const ErpSalesModule05Screens = dynamic(
+  () => import('@/components/erp/mod05').then((m) => m.ErpSalesModule05Screens),
+  { ssr: false, loading: () => <ErpModuleLoadingSkeleton /> }
+);
+const ErpPurchasingModule06Screens = dynamic(
+  () => import('@/components/erp/mod06').then((m) => m.ErpPurchasingModule06Screens),
+  { ssr: false, loading: () => <ErpModuleLoadingSkeleton /> }
+);
+const ErpBpModule07Screens = dynamic(
+  () => import('@/components/erp/mod07').then((m) => m.ErpBpModule07Screens),
+  { ssr: false, loading: () => <ErpModuleLoadingSkeleton /> }
+);
+const ErpBankingModule08Screens = dynamic(
+  () => import('@/components/erp/mod08').then((m) => m.ErpBankingModule08Screens),
+  { ssr: false, loading: () => <ErpModuleLoadingSkeleton /> }
+);
+const ErpInventoryModule09Screens = dynamic(
+  () => import('@/components/erp/mod09').then((m) => m.ErpInventoryModule09Screens),
+  { ssr: false, loading: () => <ErpModuleLoadingSkeleton /> }
+);
+const ErpResourcesModule10Screens = dynamic(
+  () => import('@/components/erp/mod10').then((m) => m.ErpResourcesModule10Screens),
+  { ssr: false, loading: () => <ErpModuleLoadingSkeleton /> }
+);
+const ErpProductionModule11Screens = dynamic(
+  () => import('@/components/erp/mod11').then((m) => m.ErpProductionModule11Screens),
+  { ssr: false, loading: () => <ErpModuleLoadingSkeleton /> }
+);
+const ErpMrpModule12Screens = dynamic(
+  () => import('@/components/erp/mod12').then((m) => m.ErpMrpModule12Screens),
+  { ssr: false, loading: () => <ErpModuleLoadingSkeleton /> }
+);
+const ErpServiceModule13Screens = dynamic(
+  () => import('@/components/erp/mod13').then((m) => m.ErpServiceModule13Screens),
+  { ssr: false, loading: () => <ErpModuleLoadingSkeleton /> }
+);
+const ErpHrModule14Screens = dynamic(
+  () => import('@/components/erp/mod14').then((m) => m.ErpHrModule14Screens),
+  { ssr: false, loading: () => <ErpModuleLoadingSkeleton /> }
+);
+const ErpProjectsModule15Screens = dynamic(
+  () => import('@/components/erp/mod15').then((m) => m.ErpProjectsModule15Screens),
+  { ssr: false, loading: () => <ErpModuleLoadingSkeleton /> }
+);
+const ErpReportingModule16Screens = dynamic(
+  () => import('@/components/erp/mod16').then((m) => m.ErpReportingModule16Screens),
+  { ssr: false, loading: () => <ErpModuleLoadingSkeleton /> }
+);
 
 const SCREEN_CATEGORY_META: Record<
   ErpScreenCategory,

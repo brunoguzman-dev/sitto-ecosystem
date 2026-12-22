@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="96" height="96">
+  <title>Resumen / Overview</title>
+  <g id="icono-nav-overview" fill="none" stroke="#0E1210" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect width="7" height="9" x="3" y="3" rx="1" id="trazo-1" />
+    <rect width="7" height="5" x="14" y="3" rx="1" id="trazo-2" />
+    <rect width="7" height="9" x="14" y="12" rx="1" id="trazo-3" />
+    <rect width="7" height="5" x="3" y="16" rx="1" id="trazo-4" />
+  </g>
+</svg>

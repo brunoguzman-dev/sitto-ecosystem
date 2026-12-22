@@ -251,10 +251,20 @@ const RESTRICTED_PERSONAL_FIELDS = [
 ];
 
 function getPiiCipherKey(): Buffer {
-  const secret =
+  const configured = (
     process.env.SITTO_PII_ENCRYPTION_KEY ??
     process.env.PII_ENCRYPTION_KEY ??
-    'sitto-erp-mod14-dev-pii-aes256gcm-key-v1';
+    ''
+  ).trim();
+  if (process.env.NODE_ENV === 'production' && process.env.VITEST !== 'true') {
+    if (configured.length < 32) {
+      throw new Error(
+        '[INV-11] SITTO_PII_ENCRYPTION_KEY obligatoria en producción (mínimo 32 caracteres).'
+      );
+    }
+    return crypto.createHash('sha256').update(configured, 'utf8').digest();
+  }
+  const secret = configured || 'sitto-erp-mod14-dev-pii-aes256gcm-key-v1';
   return crypto.createHash('sha256').update(secret, 'utf8').digest();
 }
 

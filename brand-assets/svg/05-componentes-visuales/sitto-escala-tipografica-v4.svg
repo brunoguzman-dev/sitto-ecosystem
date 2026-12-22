@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 540" width="880" height="540">
+  <title>Escala Tipográfica Oficial — Plus Jakarta Sans &amp; JetBrains Mono</title>
+  <g id="fondo-lamina">
+    <rect id="canvas" x="0.5" y="0.5" width="879" height="539" rx="20" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+  </g>
+  <g id="cabecera-lamina">
+    <text id="titulo-lamina" x="40" y="54" font-family="Plus Jakarta Sans, -apple-system, Helvetica Neue, Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="-0.4" fill="#0E1210">Escala Tipográfica Sitto (Precision Studio v4.0)</text>
+    <text id="subtitulo-lamina" x="40" y="78" font-family="JetBrains Mono, ui-monospace, Menlo, monospace" font-size="12" font-weight="500" fill="#6E8B14">Sans: Plus Jakarta Sans (400/500/600/700) · Mono: JetBrains Mono (400/500/600/700)</text>
+    <line id="divisor" x1="40" y1="98" x2="840" y2="98" stroke="#E5E7EB" stroke-width="1" />
+  </g>
+  <g id="muestra-display">
+    <text id="spec-display" x="40" y="136" font-family="JetBrains Mono, ui-monospace, Menlo, monospace" font-size="11" fill="#6B7280">Hero Display · 52-60px · Bold 700 · tracking -0.035em</text>
+    <text id="txt-display" x="40" y="182" font-family="Plus Jakarta Sans, -apple-system, Helvetica Neue, Arial, sans-serif" font-size="42" font-weight="700" letter-spacing="-1.4" fill="#0E1210">Ordená tu MiPyme en Paraguay</text>
+  </g>
+  <g id="muestra-h1">
+    <text id="spec-h1" x="40" y="224" font-family="JetBrains Mono, ui-monospace, Menlo, monospace" font-size="11" fill="#6B7280">H1 App (.sitto-h1) · 18-24px · Bold 700 · tracking -0.025em</text>
+    <text id="txt-h1" x="40" y="256" font-family="Plus Jakarta Sans, -apple-system, Helvetica Neue, Arial, sans-serif" font-size="24" font-weight="700" letter-spacing="-0.6" fill="#0E1210">Bienvenido de nuevo a Workspace</text>
+  </g>
+  <g id="muestra-h2">
+    <text id="spec-h2" x="40" y="294" font-family="JetBrains Mono, ui-monospace, Menlo, monospace" font-size="11" fill="#6B7280">H2 Sección (.sitto-h2) · 15.2-18px · SemiBold 600 · tracking -0.02em</text>
+    <text id="txt-h2" x="40" y="320" font-family="Plus Jakarta Sans, -apple-system, Helvetica Neue, Arial, sans-serif" font-size="18" font-weight="600" letter-spacing="-0.36" fill="#0E1210">Soluciones conectadas para equipos e identidad única</text>
+  </g>
+  <g id="muestra-body">
+    <text id="spec-body" x="40" y="356" font-family="JetBrains Mono, ui-monospace, Menlo, monospace" font-size="11" fill="#6B7280">Body (.sitto-body) · 14px (App) / 16px (Landing) · Regular 400 · lh 1.5</text>
+    <text id="txt-body" x="40" y="380" font-family="Plus Jakarta Sans, -apple-system, Helvetica Neue, Arial, sans-serif" font-size="14" font-weight="400" fill="#4B5563">Centralizá proyectos Kanban, aliados verificados en Connect y accesos con Centro ID.</text>
+  </g>
+  <g id="muestra-kpi-mono">
+    <text id="spec-kpi" x="40" y="420" font-family="JetBrains Mono, ui-monospace, Menlo, monospace" font-size="11" fill="#6B7280">KPI &amp; Mono Tabular · .sitto-kpi (20-26px Bold) + .sitto-meta (12px tabular-nums)</text>
+    <text id="txt-kpi" x="40" y="454" font-family="Plus Jakarta Sans, -apple-system, Helvetica Neue, Arial, sans-serif" font-size="26" font-weight="700" fill="#0E1210">Gs. 1.250.000</text>
+    <text id="txt-mono-code" x="260" y="454" font-family="JetBrains Mono, ui-monospace, Menlo, monospace" font-size="13" font-weight="600" fill="#6E8B14">SC-DC0A62 · @handle · 24/24 completadas</text>
+  </g>
+  <g id="muestra-cta">
+    <text id="spec-cta" x="40" y="492" font-family="JetBrains Mono, ui-monospace, Menlo, monospace" font-size="11" fill="#6B7280">Botón / Acción · 14px SemiBold 600 (Landing) · 12-13px SemiBold 600 (App Shell)</text>
+  </g>
+</svg>

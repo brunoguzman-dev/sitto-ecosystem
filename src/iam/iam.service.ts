@@ -95,14 +95,30 @@ export class SittoIamService {
     this.hibpLookup = options.hibpLookup;
     this.backchannelDispatcher = options.backchannelDispatcher;
 
+    const isProdNonTest =
+      process.env.NODE_ENV === 'production' && process.env.VITEST !== 'true';
+    const configuredWsSecret =
+      options.clientSecrets?.['sitto-workspaces'] ?? process.env.SITTO_WS_BACKCHANNEL_SECRET;
+    const configuredErpSecret =
+      options.clientSecrets?.['sitto-erp'] ?? process.env.SITTO_ERP_BACKCHANNEL_SECRET;
+
+    if (isProdNonTest && !configuredWsSecret) {
+      console.warn(
+        '[INV-11] SITTO_WS_BACKCHANNEL_SECRET no configurado en producción; usando secreto efímero en memoria.'
+      );
+    }
+    if (isProdNonTest && !configuredErpSecret) {
+      console.warn(
+        '[INV-11] SITTO_ERP_BACKCHANNEL_SECRET no configurado en producción; usando secreto efímero en memoria.'
+      );
+    }
+
     const wsSecret =
-      options.clientSecrets?.['sitto-workspaces'] ??
-      process.env.SITTO_WS_BACKCHANNEL_SECRET ??
-      'sitto-ws-backchannel-hmac-2026-dev-secret';
+      configuredWsSecret ??
+      (isProdNonTest ? randomHex(32) : 'sitto-ws-backchannel-hmac-2026-dev-secret');
     const erpSecret =
-      options.clientSecrets?.['sitto-erp'] ??
-      process.env.SITTO_ERP_BACKCHANNEL_SECRET ??
-      'sitto-erp-backchannel-hmac-2026-dev-secret';
+      configuredErpSecret ??
+      (isProdNonTest ? randomHex(32) : 'sitto-erp-backchannel-hmac-2026-dev-secret');
 
     const now = new Date().toISOString();
     this.oauthClients = [

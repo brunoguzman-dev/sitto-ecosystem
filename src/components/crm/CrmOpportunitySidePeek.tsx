@@ -1,0 +1,539 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
+import {
+  ArrowRight,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  FileText,
+  Mail,
+  MapPin,
+  Phone,
+  X,
+  XCircle,
+} from 'lucide-react';
+import { isSittoErpRouteAccessible } from '@/lib/sitto-public-flags';
+import {
+  classifyActivityTrafficLight,
+  computeOpportunityNextActivity,
+  formatCrmMoney,
+  formatShortDateEsPy,
+} from '@/modules/crm/crm-standalone-domain';
+import { useCrmContext } from './CrmContextProvider';
+import {
+  CRM_BTN_PRIMARY,
+  CRM_BTN_SECONDARY,
+  CRM_INPUT,
+  CRM_LABEL,
+  trafficLightBadgeClass,
+} from './crm-ui-styles';
+
+type PeekTab = 'resumen' | 'seguimiento' | 'documentos';
+
+export function CrmOpportunitySidePeek() {
+  const {
+    overview,
+    selectedOppId,
+    setSelectedOppId,
+    advanceStage,
+    closeOpportunity,
+    convertToQuotation,
+    createWorkspaceProjectFromOpp,
+    createActivity,
+    closeActivity,
+    setQualifyLeadBp,
+  } = useCrmContext();
+
+  const [tab, setTab] = useState<PeekTab>('resumen');
+  const [includeBudgetInWs, setIncludeBudgetInWs] = useState(false);
+  const [actType, setActType] = useState<'PHONE_CALL' | 'MEETING' | 'TASK'>('PHONE_CALL');
+  const [actWhen, setActWhen] = useState(() => {
+    const d = new Date(Date.now() + 2 * 3600000);
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  });
+  const [actNotes, setActNotes] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const opp = overview?.opportunities.find((o) => o.oppId === selectedOppId) ?? null;
+  const bp = overview?.businessPartners.find((b) => b.bpId === opp?.bpId) ?? null;
+  const salesStages = (overview?.catalogs.stages ?? [])
+    .filter((s) => s.isSalesStage && !s.isCancelled)
+    .sort((a, b) => a.stageNum - b.stageNum);
+  const erpEnabled = isSittoErpRouteAccessible();
+
+  useEffect(() => {
+    if (!opp) return;
+    setTab('resumen');
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setSelectedOppId(null);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [opp?.oppId, opp, setSelectedOppId]);
+
+  if (!opp || !overview) return null;
+
+  const linkedActivities = overview.activities
+    .filter(
+      (a) =>
+        (a.linkedDocEntry !== null && a.linkedDocEntry === opp.oppId) ||
+        (a.bpId !== null && a.bpId === opp.bpId)
+    )
+    .sort((a, b) => {
+      if (a.isClosed !== b.isClosed) return a.isClosed ? 1 : -1;
+      return new Date(a.startDatetime).getTime() - new Date(b.startDatetime).getTime();
+    });
+
+  const nextAct = computeOpportunityNextActivity(opp, overview.activities);
+
+  const handleCreateActivity = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    if (!actNotes.trim()) return;
+    setBusy(true);
+    const iso = new Date(actWhen).toISOString();
+    const ok = await createActivity({
+      actionType: actType,
+      bpId: opp.bpId,
+      linkedDocEntry: opp.oppId,
+      startDatetime: iso,
+      endDatetime: iso,
+      notes: actNotes.trim(),
+    });
+    setBusy(false);
+    if (ok) setActNotes('');
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-[2px]"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="crm-peek-title"
+      onClick={(ev) => {
+        if (ev.target === ev.currentTarget) setSelectedOppId(null);
+      }}
+    >
+      <aside className="w-full sm:max-w-xl h-full bg-[var(--studio-surface)] border-l border-[var(--studio-border)] flex flex-col overflow-hidden">
+        {/* Encabezado */}
+        <div className="p-5 border-b border-[var(--studio-border)] space-y-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 space-y-1">
+              <h2
+                id="crm-peek-title"
+                className="text-[18px] font-bold text-[var(--studio-ink)] leading-snug"
+              >
+                {opp.name}
+              </h2>
+              <p className="text-[13px] text-[var(--studio-muted)] truncate">
+                {opp.bpName} ·{' '}
+                <span className="font-mono text-[12px]">{opp.bpCode}</span>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedOppId(null)}
+              aria-label="Cerrar detalle de oportunidad"
+              className="min-w-[36px] min-h-[36px] rounded-[8px] inline-flex items-center justify-center text-[var(--studio-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="text-[20px] font-bold tabular-nums text-[var(--studio-ink)]">
+              {formatCrmMoney(opp.potentialAmtDoc, opp.currencyCode)}
+            </span>
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11.5px] font-semibold tabular-nums ${trafficLightBadgeClass(
+                nextAct.trafficLight
+              )}`}
+            >
+              <Clock className="w-3 h-3" aria-hidden="true" />
+              <span>{nextAct.label}</span>
+            </span>
+            {opp.status !== 'OPEN' && (
+              <span
+                className={`px-2 py-0.5 rounded-full border text-[11.5px] font-semibold ${
+                  opp.status === 'WON'
+                    ? trafficLightBadgeClass('CLOSED')
+                    : trafficLightBadgeClass('OVERDUE')
+                }`}
+              >
+                {opp.status === 'WON' ? 'Ganada' : 'Perdida'}
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+            <div>
+              <label htmlFor="crm-peek-stage" className="text-[11px] font-semibold text-[var(--studio-muted)] block mb-1">
+                Etapa
+              </label>
+              <select
+                id="crm-peek-stage"
+                value={opp.currentStageDefId ?? ''}
+                disabled={opp.status !== 'OPEN'}
+                onChange={(e) => {
+                  const nextId = Number(e.target.value);
+                  if (nextId > 0) void advanceStage(opp.oppId, nextId);
+                }}
+                className={`${CRM_INPUT} min-h-[36px] py-1.5 text-[12.5px]`}
+              >
+                {salesStages.map((s) => (
+                  <option key={s.stageDefId} value={s.stageDefId}>
+                    {s.name} ({Math.round(Number(s.defaultClosingPct))}%)
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex flex-col justify-end text-[12px] text-[var(--studio-muted)]">
+              <span className="inline-flex items-center gap-1.5 tabular-nums">
+                <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Cierre estimado: {opp.predictedClosingDate}</span>
+              </span>
+              <span className="tabular-nums mt-1">
+                Ponderado: {formatCrmMoney(opp.weightedAmtLc, 'PYG')}
+              </span>
+            </div>
+          </div>
+
+          {/* 3 pestañas máximas (UX-03) */}
+          <div className="flex gap-1 pt-2" role="tablist" aria-label="Secciones de la oportunidad">
+            {(
+              [
+                { id: 'resumen', label: 'Resumen' },
+                { id: 'seguimiento', label: `Seguimiento (${linkedActivities.length})` },
+                { id: 'documentos', label: 'Documentos' },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={tab === t.id}
+                onClick={() => setTab(t.id)}
+                className={`min-h-[36px] px-3 rounded-[8px] text-[12.5px] font-semibold transition-colors cursor-pointer ${
+                  tab === t.id
+                    ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] border border-[var(--studio-border)]'
+                    : 'text-[var(--studio-muted)] hover:text-[var(--studio-ink)] border border-transparent'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Cuerpo */}
+        <div className="flex-1 overflow-y-auto p-5 space-y-5">
+          {tab === 'resumen' && (
+            <>
+              <section className="space-y-2.5">
+                <h3 className="text-[13px] font-bold text-[var(--studio-ink)]">
+                  Datos del contacto
+                </h3>
+                <div className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-elevated)]/40 p-4 space-y-2 text-[13px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[var(--studio-muted)]">Tipo</span>
+                    <span className="font-semibold text-[var(--studio-ink)]">
+                      {bp?.bpType === 'LEAD' ? 'Prospecto' : 'Cliente'}
+                    </span>
+                  </div>
+                  {bp?.phone && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[var(--studio-muted)]">
+                        <Phone className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Teléfono</span>
+                      </span>
+                      <span className="font-mono text-[12.5px] text-[var(--studio-ink)]">
+                        {bp.phone}
+                      </span>
+                    </div>
+                  )}
+                  {bp?.email && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[var(--studio-muted)]">
+                        <Mail className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Correo</span>
+                      </span>
+                      <span className="text-[var(--studio-ink)] truncate">{bp.email}</span>
+                    </div>
+                  )}
+                  {bp?.pyCityName && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[var(--studio-muted)]">
+                        <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Ciudad</span>
+                      </span>
+                      <span className="text-[var(--studio-ink)]">{bp.pyCityName}</span>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[var(--studio-muted)]">RUC / CI</span>
+                    <span className="font-mono text-[12.5px] text-[var(--studio-ink)]">
+                      {bp?.taxId ?? 'Pendiente'}
+                    </span>
+                  </div>
+                </div>
+                {bp?.bpType === 'LEAD' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedOppId(null);
+                      setQualifyLeadBp(bp);
+                    }}
+                    className={CRM_BTN_SECONDARY}
+                  >
+                    Completar RUC y calificar prospecto
+                  </button>
+                )}
+              </section>
+
+              <section className="space-y-2 border-t border-[var(--studio-border)] pt-4">
+                <h3 className="text-[13px] font-bold text-[var(--studio-ink)]">Notas</h3>
+                <p className="text-[13px] text-[var(--studio-body)] leading-relaxed whitespace-pre-line">
+                  {opp.remarks || 'Sin notas registradas para esta oportunidad.'}
+                </p>
+              </section>
+
+              {opp.status === 'OPEN' && (
+                <section className="flex flex-wrap gap-2.5 border-t border-[var(--studio-border)] pt-4">
+                  <button
+                    type="button"
+                    onClick={() => void closeOpportunity(opp.oppId, 'WON')}
+                    className={CRM_BTN_PRIMARY}
+                  >
+                    <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                    <span>Marcar ganada</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void closeOpportunity(opp.oppId, 'LOST')}
+                    className={CRM_BTN_SECONDARY}
+                  >
+                    <XCircle className="w-4 h-4" aria-hidden="true" />
+                    <span>Marcar perdida</span>
+                  </button>
+                </section>
+              )}
+            </>
+          )}
+
+          {tab === 'seguimiento' && (
+            <div className="space-y-4">
+              <form
+                onSubmit={handleCreateActivity}
+                className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-elevated)]/40 p-4 space-y-3"
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="crm-peek-act-type" className={CRM_LABEL}>
+                      Tipo
+                    </label>
+                    <select
+                      id="crm-peek-act-type"
+                      value={actType}
+                      onChange={(e) =>
+                        setActType(e.target.value as 'PHONE_CALL' | 'MEETING' | 'TASK')
+                      }
+                      className={CRM_INPUT}
+                    >
+                      <option value="PHONE_CALL">Llamada</option>
+                      <option value="MEETING">Reunión</option>
+                      <option value="TASK">Tarea</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="crm-peek-act-when" className={CRM_LABEL}>
+                      Fecha y hora
+                    </label>
+                    <input
+                      id="crm-peek-act-when"
+                      type="datetime-local"
+                      value={actWhen}
+                      onChange={(e) => setActWhen(e.target.value)}
+                      className={`${CRM_INPUT} tabular-nums`}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label htmlFor="crm-peek-act-notes" className={CRM_LABEL}>
+                    Descripción
+                  </label>
+                  <input
+                    id="crm-peek-act-notes"
+                    type="text"
+                    required
+                    placeholder="Ej. Confirmar presupuesto enviado"
+                    value={actNotes}
+                    onChange={(e) => setActNotes(e.target.value)}
+                    className={CRM_INPUT}
+                  />
+                </div>
+                <button type="submit" disabled={busy} className={CRM_BTN_PRIMARY}>
+                  {busy ? 'Guardando...' : 'Agendar seguimiento'}
+                </button>
+              </form>
+
+              <div className="space-y-2">
+                {linkedActivities.length === 0 ? (
+                  <p className="text-[13px] text-[var(--studio-muted)] py-4 text-center">
+                    Todavía no hay actividades vinculadas a esta oportunidad.
+                  </p>
+                ) : (
+                  linkedActivities.map((act) => {
+                    const light = classifyActivityTrafficLight(act);
+                    return (
+                      <div
+                        key={act.activityId}
+                        className="rounded-[12px] border border-[var(--studio-border)] p-3.5 flex items-start justify-between gap-3"
+                      >
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold tabular-nums ${trafficLightBadgeClass(
+                                light
+                              )}`}
+                            >
+                              {light === 'OVERDUE'
+                                ? 'Vencida'
+                                : light === 'TODAY'
+                                  ? 'Hoy'
+                                  : light === 'CLOSED'
+                                    ? 'Hecha'
+                                    : formatShortDateEsPy(act.startDatetime)}
+                            </span>
+                            <span className="text-[12px] font-semibold text-[var(--studio-muted)]">
+                              {act.actionType === 'PHONE_CALL'
+                                ? 'Llamada'
+                                : act.actionType === 'MEETING'
+                                  ? 'Reunión'
+                                  : 'Tarea'}
+                            </span>
+                          </div>
+                          <p className="text-[13px] text-[var(--studio-ink)]">
+                            {act.notes || 'Seguimiento comercial'}
+                          </p>
+                        </div>
+                        {!act.isClosed && (
+                          <button
+                            type="button"
+                            onClick={() => void closeActivity(act.activityId)}
+                            className={CRM_BTN_SECONDARY}
+                          >
+                            Listo
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          )}
+
+          {tab === 'documentos' && (
+            <div className="space-y-4">
+              <div className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-elevated)]/40 p-4 space-y-3">
+                <div className="flex items-start gap-2.5">
+                  <FileText className="w-4 h-4 mt-0.5 text-[#495F08] dark:text-[#CBE766] shrink-0" aria-hidden="true" />
+                  <div className="space-y-1">
+                    <p className="text-[13px] font-semibold text-[var(--studio-ink)]">
+                      Presupuesto comercial
+                    </p>
+                    <p className="text-[12.5px] text-[var(--studio-muted)] leading-relaxed">
+                      Convertí esta oportunidad en un presupuesto dentro de Sitto ERP manteniendo la trazabilidad comercial.
+                    </p>
+                  </div>
+                </div>
+                {erpEnabled ? (
+                  <button
+                    type="button"
+                    onClick={() => void convertToQuotation(opp.oppId)}
+                    className={CRM_BTN_PRIMARY}
+                  >
+                    <span>Crear presupuesto en ERP</span>
+                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                ) : (
+                  <p className="text-[12px] text-[var(--studio-muted)]">
+                    La integración directa con presupuestos se activa al habilitar Sitto ERP en tu sociedad.
+                  </p>
+                )}
+              </div>
+
+              {opp.linkedFinalDocEntry && (
+                <div className="rounded-[12px] border border-[var(--studio-border)] p-3.5 flex items-center justify-between gap-2 text-[13px]">
+                  <span className="font-mono text-[var(--studio-ink)]">
+                    Documento #{opp.linkedFinalDocEntry}
+                  </span>
+                  {erpEnabled && (
+                    <Link
+                      href="/erp/sales/quotations"
+                      className="text-[12.5px] font-semibold text-[#495F08] dark:text-[#CBE766] hover:underline"
+                    >
+                      Ver en Ventas
+                    </Link>
+                  )}
+                </div>
+              )}
+
+              <div className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-elevated)]/40 p-4 space-y-3">
+                <div className="space-y-1">
+                  <p className="text-[13px] font-semibold text-[var(--studio-ink)]">
+                    Proyecto operativo en Workspace
+                  </p>
+                  <p className="text-[12.5px] text-[var(--studio-muted)] leading-relaxed">
+                    Coordiná la entrega con tu equipo en un tablero Kanban sin exponer datos fiscales ni contables.
+                  </p>
+                </div>
+
+                {opp.projectCode ? (
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <span className="font-mono text-[12.5px] font-semibold text-[var(--studio-ink)]">
+                      {opp.projectCode}
+                    </span>
+                    <Link
+                      href="/workspaces"
+                      className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-[#495F08] dark:text-[#CBE766] hover:underline"
+                    >
+                      <span>Abrir en Workspace</span>
+                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                    </Link>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    <label className="inline-flex items-center gap-2 text-[12px] text-[var(--studio-body)] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={includeBudgetInWs}
+                        onChange={(e) => setIncludeBudgetInWs(e.target.checked)}
+                      />
+                      <span>Incluir monto estimado como presupuesto del proyecto</span>
+                    </label>
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void createWorkspaceProjectFromOpp(opp.oppId, {
+                            includeBudget: includeBudgetInWs,
+                          })
+                        }
+                        className={CRM_BTN_SECONDARY}
+                      >
+                        <span>Crear proyecto en Workspace</span>
+                        <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </aside>
+    </div>
+  );
+}

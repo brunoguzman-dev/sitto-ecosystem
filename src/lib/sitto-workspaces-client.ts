@@ -2,6 +2,9 @@
 // SITTO WORKSPACES — CLIENTE HTTP UNIFICADO (ABORT, TELEMETRÍA, REFRESH Y ERRORES)
 // ============================================================================
 
+import { isLocalScreenshotDemoClient } from '@/lib/local-demo-screenshots';
+import { handleLocalDemoWorkspacesFetch } from '@/modules/workspaces/workspaces-local-demo';
+
 export class WorkspacesClientError extends Error {
   readonly status: number;
   readonly code: string;
@@ -91,6 +94,17 @@ export async function workspacesFetch<T = Record<string, unknown>>(
   options: RequestInit = {},
   internalRetry = false
 ): Promise<WorkspacesFetchResult<T>> {
+  if (isLocalScreenshotDemoClient()) {
+    const demoData = await handleLocalDemoWorkspacesFetch(url, options);
+    if (demoData !== null) {
+      return {
+        data: demoData as T,
+        requestId: 'demo-local',
+        responseTimeMs: 4,
+      };
+    }
+  }
+
   const headers = new Headers(options.headers);
   if (typeof FormData !== 'undefined' && options.body instanceof FormData) {
     headers.delete('Content-Type');

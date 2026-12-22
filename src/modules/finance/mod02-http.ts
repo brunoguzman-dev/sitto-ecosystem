@@ -7,6 +7,7 @@ import {
   isDirectPgTestBypassAllowed,
   isUnauthenticatedAccessAllowed,
 } from '@/lib/demo-mode';
+import { resolveErpSessionContextFromCookie } from '@/modules/administration/erp-session-auth';
 import { type Mod02Context, getMod02Pool } from './mod02-db';
 import { Mod02FixedAssetsPgService } from './mod02-fixed-assets.service';
 import { Mod02FinancePgService } from './mod02-postgres.service';
@@ -198,6 +199,8 @@ export async function resolveMod02ContextFromRequest(req: NextRequest): Promise<
 
   const allowDirectPgBypass =
     isDirectPgTestBypassAllowed() && Boolean(req.headers.get('x-mod02-direct-pg'));
+  let verifiedUserIdRaw: string | null = null;
+  let verifiedBranchIdRaw: string | null = null;
   if (authHeader?.startsWith('Bearer ') && !allowDirectPgBypass) {
     const meta = extractGateRequestMeta(req);
     const verified = await getErpAuthGateRuntime().requireErpTenantAuth({
@@ -206,11 +209,28 @@ export async function resolveMod02ContextFromRequest(req: NextRequest): Promise<
       selectedBranchId: meta.selectedBranchId,
     });
     gateCompanyId = verified.rlsContext.currentCompanyId;
+    verifiedUserIdRaw = verified.rlsContext.currentUserId;
+    verifiedBranchIdRaw = verified.rlsContext.currentBranchId ?? null;
     rlsStatements = verified.rlsContext.sqlSetLocalStatements;
   }
 
+  if (!authHeader?.startsWith('Bearer ') && !allowDirectPgBypass) {
+    const cookieCtx = await resolveErpSessionContextFromCookie(req);
+    if (cookieCtx) {
+      return {
+        ctx: {
+          companyId: cookieCtx.companyId,
+          userId: cookieCtx.userId,
+          branchId: cookieCtx.branchId,
+        },
+        gateCompanyId: String(cookieCtx.companyId),
+        rlsStatements: [`SET LOCAL app.current_company_id = '${cookieCtx.companyId}'`],
+      };
+    }
+  }
+
   if (!authHeader?.startsWith('Bearer ') && !isUnauthenticatedAccessAllowed()) {
-    throw new Mod02ApiError(401, 'AUTH_REQUIRED', 'Autenticación requerida (Bearer).');
+    throw new Mod02ApiError(401, 'AUTH_REQUIRED', 'Autenticación requerida (Sitto ID o Bearer).');
   }
 
   const explicitCompanyId =
@@ -220,6 +240,38 @@ export async function resolveMod02ContextFromRequest(req: NextRequest): Promise<
     parsePositiveInt(req.headers.get('x-user-id')) ??
     parsePositiveInt(req.nextUrl.searchParams.get('userId'));
   const explicitBranchId = parsePositiveInt(req.headers.get('x-branch-id'));
+
+  if (gateCompanyId && !allowDirectPgBypass) {
+    const numericGateCompanyId = parsePositiveInt(gateCompanyId);
+    if (numericGateCompanyId && explicitCompanyId && explicitCompanyId !== numericGateCompanyId) {
+      throw new Mod02ApiError(
+        403,
+        'TENANT_SPOOFING_BLOCKED',
+        'El tenant solicitado no coincide con el token autenticado.'
+      );
+    }
+
+    const seeded = await seedCompanyDefaultsIfEmpty(
+      gateCompanyId,
+      `Empresa ${gateCompanyId}`
+    );
+    if (explicitCompanyId && explicitCompanyId !== seeded.companyId) {
+      throw new Mod02ApiError(
+        403,
+        'TENANT_SPOOFING_BLOCKED',
+        'El tenant solicitado no coincide con el token autenticado.'
+      );
+    }
+    return {
+      ctx: {
+        companyId: seeded.companyId,
+        userId: parsePositiveInt(verifiedUserIdRaw) ?? seeded.userId,
+        branchId: parsePositiveInt(verifiedBranchIdRaw) ?? seeded.branchId,
+      },
+      gateCompanyId,
+      rlsStatements,
+    };
+  }
 
   if (explicitCompanyId) {
     return {

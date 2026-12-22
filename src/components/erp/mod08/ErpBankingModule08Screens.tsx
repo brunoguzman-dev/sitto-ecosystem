@@ -3,8 +3,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Download, Play, PlusCircle, RefreshCw, Ban, RotateCcw } from 'lucide-react';
+import { parseParaguayBankStatementCsv } from '@/modules/banking/py-bank-csv-domain';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
-import { ErpIncomingPaymentScreen } from '@/components/erp/o2c';
 import type {
   BnkBankStatementDto,
   BnkDepositDto,
@@ -987,6 +987,45 @@ function Mod08StatementsView({ data, reload }: { data: Mod08OverviewPayload; rel
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
+  const previewLines = parseParaguayBankStatementCsv(rawContent);
+
+  const handleFileUpload = (ev: React.ChangeEvent<HTMLInputElement>) => {
+    const file = ev.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setRawContent(reader.result);
+        setMsg(`Archivo "${file.name}" cargado. Revisá las líneas detectadas y confirmá la importación.`);
+        setErr(null);
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const doImportCsvPy = async () => {
+    try {
+      setErr(null);
+      const res = await mod08FetchJson<{ statement: BnkBankStatementDto; parsedLinesCount: number }>(
+        '/api/v1/banking/statements/import-csv',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            houseBankId,
+            statementDate: new Date().toISOString().slice(0, 10),
+            csvText: rawContent,
+          }),
+        }
+      );
+      setMsg(
+        `Extracto CSV PY #${res.statement.statementNum} importado con ${res.parsedLinesCount} movimientos.`
+      );
+      await reload();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Error importando CSV paraguayo');
+    }
+  };
+
   const doImport = async () => {
     try {
       setErr(null);
@@ -1039,9 +1078,29 @@ function Mod08StatementsView({ data, reload }: { data: Mod08OverviewPayload; rel
             <textarea rows={3} className={MOD08_INPUT} value={rawContent} onChange={(e) => setRawContent(e.target.value)} />
           </div>
         </div>
-        <button type="button" onClick={() => void doImport()} className={MOD08_BTN_PRIMARY}>
-          Importar y Auto-Emparejar Extracto
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={() => void doImportCsvPy()} className={MOD08_BTN_PRIMARY}>
+            Importar Extracto CSV PY ({previewLines.length})
+          </button>
+          <button type="button" onClick={() => void doImport()} className={MOD08_BTN_SECONDARY}>
+            Importar y Auto-Emparejar Extracto
+          </button>
+          <label className={`${MOD08_BTN_SECONDARY} cursor-pointer`}>
+            <span>Subir archivo .CSV</span>
+            <input
+              type="file"
+              accept=".csv,text/csv"
+              className="hidden"
+              onChange={handleFileUpload}
+            />
+          </label>
+        </div>
+        {previewLines.length > 0 && (
+          <div className="text-[12px] text-[var(--studio-muted)] tabular-nums">
+            Vista previa PY detectada: {previewLines.length} línea(s) válida(s) (primer movimiento:{' '}
+            {previewLines[0].date} · {previewLines[0].memo}).
+          </div>
+        )}
       </div>
 
       {data.statements.map((st) => (
@@ -1281,15 +1340,12 @@ export function ErpBankingModule08Screens({
 
       {err && <Mod08Notice error={err} ok={null} />}
 
-      {clean === '/erp/banking/incoming-payments' ? (
-        <div className="space-y-4">
-          <ErpIncomingPaymentScreen />
-          {data && <Mod08PostgreSqlIncomingPanel data={data} reload={reload} />}
-        </div>
-      ) : loading || !data ? (
+      {loading || !data ? (
         <div className="studio-card rounded-[14px] p-6 text-[13px] text-[var(--studio-muted)] border border-[var(--studio-border)]">
           Cargando datos de Tesorería...
         </div>
+      ) : clean === '/erp/banking/incoming-payments' ? (
+        <Mod08PostgreSqlIncomingPanel data={data} reload={reload} />
       ) : clean === '/erp/banking' ? (
         <Mod08HubView data={data} reload={reload} />
       ) : clean === '/erp/banking/deposits' ? (

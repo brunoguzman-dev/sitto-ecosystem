@@ -71,6 +71,7 @@ export interface SalesDocHeaderSummaryDto {
   reopenedBaseOrder?: boolean;
   journalEntryId?: number | null;
   blanketAgreementId?: number | null;
+  sourceOpportunityId?: number | null;
   baseObjType?: number | null;
   baseDocEntry?: number | null;
   pyDocTypeCode?: 'FAC' | 'NCE' | 'NDE';
@@ -271,4 +272,14 @@ export interface SlsOfficialReceiptDto {
   reconNum: number | null;
   status: 'POSTED' | 'CANCELLED';
   remarks: string | null;
+}
+
+export interface SlsPosCashMovementDto {
+  movementId: number;
+  sessionId: number;
+  movementType: 'CASH_IN' | 'CASH_OUT';
+  amountLc: string;
+  reason: string;
+  createdBy: number;
+  createdAt: string;
 }

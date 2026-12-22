@@ -2,6 +2,7 @@
 
 import React, { type FormEvent } from 'react';
 import { AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { sittoErpFetch } from '@/lib/sitto-http-client';
 
 export const MOD02_BTN_PRIMARY =
   'inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-2 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12.5px] font-bold transition-colors cursor-pointer disabled:opacity-50';
@@ -11,28 +12,7 @@ export const MOD02_INPUT =
   'w-full px-3 py-2 rounded-[9px] bg-[var(--studio-surface)] border border-[var(--studio-border)] text-[13px] text-[var(--studio-ink)] focus:outline-none focus:border-[#6E8B14]';
 
 export async function mod02FetchJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const companyIdRaw =
-    typeof window !== 'undefined'
-      ? window.sessionStorage.getItem('sitto_mod01_active_company_id')
-      : null;
-  const companyId = companyIdRaw && /^[1-9]\d*$/.test(companyIdRaw) ? companyIdRaw : null;
-  const res = await fetch(url, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(companyId ? { 'X-Company-Id': companyId } : {}),
-      ...init?.headers,
-    },
-    cache: 'no-store',
-  });
-  const data = (await res.json().catch(() => ({}))) as T & {
-    code?: string;
-    detail?: string;
-  };
-  if (!res.ok) {
-    throw new Error(data.detail || data.code || `Error HTTP ${res.status}`);
-  }
-  return data;
+  return sittoErpFetch<T>(url, init);
 }
 
 export function stopSubmit(ev: FormEvent): void {

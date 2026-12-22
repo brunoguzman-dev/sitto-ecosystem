@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="256" height="256">
+  <title>Isotipo Sitto ERP (Gestión Modular) — Modo Claro</title>
+  <g id="isotipo-erp">
+    <rect id="barra-superior" x="3" y="4" width="18" height="4" rx="1.5" fill="#0E1210" />
+    <rect id="bloque-izquierdo" x="3" y="10.25" width="7.5" height="9.75" rx="1.5" fill="#5A5D5B" />
+    <rect id="modulo-activo" x="12.75" y="10.25" width="8.25" height="4" rx="1.5" fill="#6E8B14" />
+    <rect id="modulo-secundario" x="12.75" y="16.25" width="8.25" height="3.75" rx="1.5" fill="#AEB0AF" />
+  </g>
+</svg>

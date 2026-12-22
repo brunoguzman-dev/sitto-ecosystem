@@ -1,5 +1,7 @@
 'use client';
 
+import { sittoErpFetch } from '@/lib/sitto-http-client';
+
 import React, { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import {
@@ -112,28 +114,7 @@ export function fmtNum(val: string | number | null | undefined, dec = 2): string
 }
 
 export async function mod06FetchJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const companyIdRaw =
-    typeof window !== 'undefined'
-      ? window.sessionStorage.getItem('sitto_mod01_active_company_id')
-      : null;
-  const companyId = companyIdRaw && /^[1-9]\d*$/.test(companyIdRaw) ? companyIdRaw : null;
-  const res = await fetch(url, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(companyId ? { 'X-Company-Id': companyId } : {}),
-      ...init?.headers,
-    },
-    cache: 'no-store',
-  });
-  const data = (await res.json().catch(() => ({}))) as T & {
-    code?: string;
-    detail?: string;
-  };
-  if (!res.ok) {
-    throw new Error(data.detail || data.code || `Error HTTP ${res.status}`);
-  }
-  return data;
+  return sittoErpFetch<T>(url, init);
 }
 
 export function mod06StopSubmit(ev: FormEvent): void {

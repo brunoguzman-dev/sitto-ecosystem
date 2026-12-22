@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 46" width="400" height="92">
+  <title>Botón Primario Sólido — Modo Claro (Electric Moss)</title>
+  <g id="fondo-boton">
+    <rect id="superficie-solida" x="0" y="0" width="200" height="46" rx="12" ry="12" fill="#6E8B14" />
+  </g>
+  <g id="contenido-boton">
+    <text id="etiqueta" x="100" y="28" text-anchor="middle" font-family="Plus Jakarta Sans, -apple-system, Helvetica Neue, Arial, sans-serif" font-size="14" font-weight="600" fill="#FFFFFF">Crear cuenta</text>
+  </g>
+</svg>

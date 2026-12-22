@@ -1,5 +1,7 @@
 'use client';
 
+import { sittoErpFetch } from '@/lib/sitto-http-client';
+
 import React, { type FormEvent } from 'react';
 import Link from 'next/link';
 import {
@@ -85,22 +87,7 @@ export function fmtMod14Pyg(val: string | number | null | undefined): string {
 }
 
 export async function mod14FetchJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...init?.headers,
-    },
-    cache: 'no-store',
-  });
-  const data = (await res.json().catch(() => ({}))) as T & {
-    code?: string;
-    detail?: string;
-  };
-  if (!res.ok) {
-    throw new Error(data.detail || data.code || `Error HTTP ${res.status}`);
-  }
-  return data;
+  return sittoErpFetch<T>(url, init);
 }
 
 export function mod14StopSubmit(ev: FormEvent): void {

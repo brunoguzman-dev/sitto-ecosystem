@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="96" height="96">
+  <title>Volver / Flecha izquierda</title>
+  <g id="icono-nav-flecha-izquierda" fill="none" stroke="#0E1210" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m12 19-7-7 7-7" id="trazo-1" />
+    <path d="M19 12H5" id="trazo-2" />
+  </g>
+</svg>

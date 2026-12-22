@@ -12,6 +12,13 @@ import {
 import { Mod05SalesPgService } from '@/modules/sales/mod05-postgres.service';
 import type { SalesDocHeaderSummaryDto, SalesLineInput } from '@/modules/sales/mod05-shared';
 import {
+  validateLeadQualificationInput,
+  validateQuickLeadInput,
+  type CrmBusinessPartnerSummaryDto,
+  type CrmQualifyLeadInput,
+  type CrmQuickLeadInput,
+} from './crm-standalone-domain';
+import {
   addDaysIso,
   buildICalendarIcs,
   computeDaysDiff,
@@ -1861,6 +1868,9 @@ export class Mod03CrmPgService {
         ];
 
     const salesSvc = new Mod05SalesPgService(this.pool);
+    const marker = `[CRM-OPP:#${oppId}]`;
+    const baseRemarks = input.remarks?.trim() || `Generado desde Oportunidad CRM #${oppId}`;
+    const remarks = baseRemarks.includes(marker) ? baseRemarks : `${marker} ${baseRemarks}`;
     const quotation = await salesSvc.createQuotation(ctx, {
       bpId: oppMeta.bpId,
       docType: resolvedDocType,
@@ -1868,8 +1878,19 @@ export class Mod03CrmPgService {
       validUntilDate: input.validUntilDate,
       currencyCode: input.currencyCode ?? oppMeta.currencyCode,
       exchangeRate: input.exchangeRate,
-      remarks: input.remarks ?? `Generado desde Oportunidad CRM #${oppId}`,
+      sourceOpportunityId: oppId,
+      remarks,
       lines,
+    });
+
+    await withMod02CompanyTx(this.pool, ctx, async (client) => {
+      await client.query(
+        `UPDATE crm_opportunities
+            SET linked_final_obj_type = COALESCE(linked_final_obj_type, 23),
+                linked_final_doc_entry = COALESCE(linked_final_doc_entry, $3)
+          WHERE company_id = $1 AND opp_id = $2`,
+        [ctx.companyId, oppId, quotation.docEntry]
+      );
     });
 
     const opportunity = await this.linkDocumentToStage(ctx, oppId, {
@@ -3572,5 +3593,253 @@ export class Mod03CrmPgService {
         rows: items,
       };
     });
+  }
+
+  async listLeads(ctx: Mod02Context): Promise<{
+    leads: CrmBusinessPartnerSummaryDto[];
+    opportunities: CrmOpportunityDto[];
+  }> {
+    await this.ensureCompanyCrmBootstrapped(ctx);
+    const [leads, opportunities] = await Promise.all([
+      withMod02CompanyTx(this.pool, ctx, async (client) => {
+        const res = await client.query(
+          `SELECT bp_id, bp_code, bp_name, bp_type, tax_id, consent_marketing,
+                  email, phone, py_city_name, py_department_code, remarks
+             FROM bp_master
+            WHERE company_id = $1 AND UPPER(bp_type) = 'LEAD'
+            ORDER BY bp_id DESC`,
+          [ctx.companyId]
+        );
+        return res.rows.map((b) => ({
+          bpId: Number(b.bp_id),
+          bpCode: String(b.bp_code),
+          bpName: String(b.bp_name),
+          bpType: String(b.bp_type),
+          taxId: b.tax_id ? String(b.tax_id) : null,
+          consentMarketing: b.consent_marketing !== false,
+          email: b.email ? String(b.email) : null,
+          phone: b.phone ? String(b.phone) : null,
+          pyCityName: b.py_city_name ? String(b.py_city_name) : null,
+          pyDepartmentCode:
+            b.py_department_code !== null && b.py_department_code !== undefined
+              ? Number(b.py_department_code)
+              : null,
+          remarks: b.remarks ? String(b.remarks) : null,
+        }));
+      }),
+      this.listOpportunities(ctx, { oppType: 'SALES' }),
+    ]);
+
+    return { leads, opportunities };
+  }
+
+  async createQuickLead(
+    ctx: Mod02Context,
+    input: CrmQuickLeadInput
+  ): Promise<{
+    leadBp: CrmBusinessPartnerSummaryDto;
+    opportunity: CrmOpportunityDto | null;
+  }> {
+    const validated = validateQuickLeadInput(input);
+    if (!validated.ok || !validated.data) {
+      throw new Mod03ApiError(
+        422,
+        'CRM_QUICK_LEAD_INVALID',
+        validated.error ?? 'Datos inválidos para crear el prospecto.'
+      );
+    }
+
+    await this.ensureCompanyCrmBootstrapped(ctx);
+    const data = validated.data;
+
+    const leadBp = await withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const suffix = `${Date.now().toString(36).toUpperCase().slice(-5)}${Math.floor(
+        Math.random() * 90 + 10
+      )}`;
+      const bpCode = `LD-${suffix}`;
+      const ins = await client.query(
+        `INSERT INTO bp_master (
+           company_id, bp_code, bp_name, bp_type, currency_code,
+           tax_id, phone, phone1, email, py_city_name, py_department_code,
+           remarks, created_by, updated_by
+         ) VALUES (
+           $1, $2, $3, 'LEAD', $4,
+           NULL, $5, $5, $6, $7, $8,
+           $9, $10, $10
+         )
+         RETURNING bp_id, bp_code, bp_name, bp_type, tax_id, consent_marketing,
+                   email, phone, py_city_name, py_department_code, remarks`,
+        [
+          ctx.companyId,
+          bpCode,
+          data.contactOrCompanyName,
+          data.currencyCode,
+          data.phone,
+          data.email,
+          data.city,
+          data.departmentCode,
+          data.notes,
+          ctx.userId,
+        ]
+      );
+      const b = ins.rows[0];
+      return {
+        bpId: Number(b.bp_id),
+        bpCode: String(b.bp_code),
+        bpName: String(b.bp_name),
+        bpType: String(b.bp_type),
+        taxId: b.tax_id ? String(b.tax_id) : null,
+        consentMarketing: b.consent_marketing !== false,
+        email: b.email ? String(b.email) : null,
+        phone: b.phone ? String(b.phone) : null,
+        pyCityName: b.py_city_name ? String(b.py_city_name) : null,
+        pyDepartmentCode:
+          b.py_department_code !== null && b.py_department_code !== undefined
+            ? Number(b.py_department_code)
+            : null,
+        remarks: b.remarks ? String(b.remarks) : null,
+      } satisfies CrmBusinessPartnerSummaryDto;
+    });
+
+    let opportunity: CrmOpportunityDto | null = null;
+    if (data.createOpportunity) {
+      opportunity = await this.createOpportunity(ctx, {
+        oppType: 'SALES',
+        name: data.opportunityName,
+        bpId: leadBp.bpId,
+        currencyCode: data.currencyCode,
+        potentialAmtDoc: data.estimatedAmount,
+        remarks: data.notes,
+      });
+    }
+
+    return { leadBp, opportunity };
+  }
+
+  async qualifyLead(
+    ctx: Mod02Context,
+    bpId: number,
+    input: CrmQualifyLeadInput
+  ): Promise<{
+    bp: CrmBusinessPartnerSummaryDto;
+    opportunity: CrmOpportunityDto;
+  }> {
+    if (!Number.isInteger(bpId) || bpId <= 0) {
+      throw new Mod03ApiError(400, 'CRM_INVALID_BP_ID', 'Identificador de prospecto inválido.');
+    }
+
+    const validated = validateLeadQualificationInput(input);
+    if (!validated.ok || !validated.data) {
+      throw new Mod03ApiError(
+        422,
+        'CRM_LEAD_QUALIFY_INVALID',
+        validated.error ?? 'Datos inválidos para calificar el prospecto.'
+      );
+    }
+
+    await this.ensureCompanyCrmBootstrapped(ctx);
+    const data = validated.data;
+
+    const updatedMeta = await withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const bpRes = await client.query(
+        `SELECT bp_id, bp_code, bp_name, bp_type, tax_id, consent_marketing,
+                email, phone, py_city_name, py_department_code, remarks
+           FROM bp_master
+          WHERE company_id = $1 AND bp_id = $2
+          FOR UPDATE`,
+        [ctx.companyId, bpId]
+      );
+      if (!bpRes.rows.length) {
+        throw new Mod03ApiError(404, 'CRM_BP_NOT_FOUND', 'Prospecto no encontrado.');
+      }
+
+      const current = bpRes.rows[0];
+      const nextBpType = data.promoteToCustomer ? 'CUSTOMER' : String(current.bp_type);
+      const nextTaxId = data.normalizedTaxId ?? (current.tax_id ? String(current.tax_id) : null);
+
+      const upd = await client.query(
+        `UPDATE bp_master
+            SET bp_type = $3,
+                tax_id = $4,
+                tax_doc_type = CASE WHEN $5::TEXT IS NOT NULL THEN $5 ELSE tax_doc_type END,
+                remarks = COALESCE($6, remarks),
+                updated_by = $7
+          WHERE company_id = $1 AND bp_id = $2
+          RETURNING bp_id, bp_code, bp_name, bp_type, tax_id, consent_marketing,
+                    email, phone, py_city_name, py_department_code, remarks`,
+        [
+          ctx.companyId,
+          bpId,
+          nextBpType,
+          nextTaxId,
+          data.normalizedTaxId ? data.fiscalDocType : null,
+          data.notes,
+          ctx.userId,
+        ]
+      );
+
+      const existingOppRes = await client.query(
+        `SELECT opp_id
+           FROM crm_opportunities
+          WHERE company_id = $1
+            AND bp_id = $2
+            AND status = 'OPEN'
+            AND ($3::BIGINT IS NULL OR opp_id = $3)
+          ORDER BY opp_id DESC
+          LIMIT 1`,
+        [ctx.companyId, bpId, input.opportunityId ?? null]
+      );
+
+      const b = upd.rows[0];
+      return {
+        existingOppId: existingOppRes.rows.length ? Number(existingOppRes.rows[0].opp_id) : null,
+        bp: {
+          bpId: Number(b.bp_id),
+          bpCode: String(b.bp_code),
+          bpName: String(b.bp_name),
+          bpType: String(b.bp_type),
+          taxId: b.tax_id ? String(b.tax_id) : null,
+          consentMarketing: b.consent_marketing !== false,
+          email: b.email ? String(b.email) : null,
+          phone: b.phone ? String(b.phone) : null,
+          pyCityName: b.py_city_name ? String(b.py_city_name) : null,
+          pyDepartmentCode:
+            b.py_department_code !== null && b.py_department_code !== undefined
+              ? Number(b.py_department_code)
+              : null,
+          remarks: b.remarks ? String(b.remarks) : null,
+        } satisfies CrmBusinessPartnerSummaryDto,
+      };
+    });
+
+    let opportunity: CrmOpportunityDto;
+    if (updatedMeta.existingOppId) {
+      opportunity = await this.updateOpportunity(ctx, updatedMeta.existingOppId, {
+        ...(data.opportunityName ? { name: data.opportunityName } : {}),
+        predictedClosingDate: data.predictedClosingDate,
+        ...(data.estimatedAmount !== null ? { potentialAmtDoc: data.estimatedAmount } : {}),
+        ...(data.notes ? { remarks: data.notes } : {}),
+      });
+      if (data.stageDefId && opportunity.currentStageDefId !== data.stageDefId) {
+        opportunity = await this.advanceOpportunityStage(ctx, updatedMeta.existingOppId, {
+          stageDefId: data.stageDefId,
+          closingDate: data.predictedClosingDate,
+          potentialAmtDoc: data.estimatedAmount ?? opportunity.potentialAmtDoc,
+        });
+      }
+    } else {
+      opportunity = await this.createOpportunity(ctx, {
+        oppType: 'SALES',
+        name: data.opportunityName ?? updatedMeta.bp.bpName,
+        bpId: updatedMeta.bp.bpId,
+        currencyCode: data.currencyCode,
+        predictedClosingDate: data.predictedClosingDate,
+        potentialAmtDoc: data.estimatedAmount ?? 0,
+        remarks: data.notes ?? updatedMeta.bp.remarks,
+        ...(data.stageDefId ? { initialStage: { stageDefId: data.stageDefId } } : {}),
+      });
+    }
+
+    return { bp: updatedMeta.bp, opportunity };
   }
 }

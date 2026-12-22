@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
+import { ErpDecimal } from '@/erp/kernel/core-engines/decimal';
 import { computeParaguayRucDv } from '@/lib/paraguay-fiscal-docs';
 import {
   buildXmlSignatureBlock,
@@ -31,13 +32,28 @@ function escXml(val: unknown): string {
     .replace(/'/g, '&apos;');
 }
 
-function roundPyAmount(val: string | number | undefined, currencyCode = 'PYG'): string {
-  const num = Number(val ?? 0);
-  if (!Number.isFinite(num)) return '0';
-  if (currencyCode.toUpperCase() === 'PYG') {
-    return String(Math.round(num));
+function currencyDecimals(currencyCode = 'PYG'): number {
+  return currencyCode.toUpperCase() === 'PYG' ? 0 : 2;
+}
+
+function toDec(val: string | number | ErpDecimal | undefined, scale = 8): ErpDecimal {
+  if (val instanceof ErpDecimal) return ErpDecimal.from(val, scale);
+  const raw = String(val ?? '0').trim();
+  if (!raw || !/^-?\d+(?:\.\d+)?$/.test(raw)) {
+    return ErpDecimal.zero(scale);
   }
-  return num.toFixed(2);
+  return ErpDecimal.from(raw, scale);
+}
+
+function roundPyAmount(val: string | number | ErpDecimal | undefined, currencyCode = 'PYG'): string {
+  const dec = currencyDecimals(currencyCode);
+  return toDec(val, 8).round(dec).toFixed(dec);
+}
+
+function formatQtyDecimal(val: string | number | undefined): string {
+  const q = toDec(val ?? '1', 4);
+  const fixed = q.toFixed(4);
+  return fixed.replace(/\.?0+$/, '') || '0';
 }
 
 /**
@@ -217,8 +233,41 @@ export function generateSifenXmlDeV150(input: SifenCanonicalDeInput): {
   const tiDeMeta = SIFEN_ITIDE_MAP[input.header.docTypeCode];
   const emissionType: 1 | 2 = input.header.emissionType === 2 ? 2 : 1;
   const currency = (input.operation.currencyCode || 'PYG').trim().toUpperCase();
+  const dec = currencyDecimals(currency);
   const issueTs = input.header.issueTimestamp.slice(0, 19);
   const tipCont: 1 | 2 = input.issuer.tipCont === 1 ? 1 : 2;
+
+  if (
+    !Number.isInteger(input.issuer.departmentCode) ||
+    input.issuer.departmentCode < 0 ||
+    input.issuer.departmentCode > 18
+  ) {
+    throw new SifenApiError(
+      422,
+      'SIFEN_INVALID_DEPARTMENT_CODE',
+      `Código de departamento emisor fuera de catálogo DNIT (0..18): ${String(input.issuer.departmentCode)}.`
+    );
+  }
+
+  if (input.header.docTypeCode === 'NCE' || input.header.docTypeCode === 'NDE') {
+    if (!input.associatedDe) {
+      throw new SifenApiError(
+        422,
+        'SIFEN_ASSOCIATED_DE_REQUIRED',
+        'NCE y NDE requieren documento electrónico o impreso asociado (gCamDEAsoc).'
+      );
+    }
+    if (
+      input.associatedDe.iTipDocAso === 1 &&
+      !/^\d{44}$/.test((input.associatedDe.dCdCDERef ?? '').trim())
+    ) {
+      throw new SifenApiError(
+        422,
+        'SIFEN_INVALID_ASSOCIATED_CDC',
+        'El CDC referenciado (dCdCDERef) en gCamDEAsoc debe tener exactamente 44 dígitos numéricos.'
+      );
+    }
+  }
   const securityCode =
     input.header.securityCode?.trim() ||
     deriveDeterministicSecurityCode(
@@ -241,45 +290,150 @@ export function generateSifenXmlDeV150(input: SifenCanonicalDeInput): {
   const pun = input.header.emissionPointCode.replace(/\D/g, '').padStart(3, '0').slice(-3);
   const num7 = input.header.docNumber.replace(/\D/g, '').padStart(7, '0').slice(-7);
 
-  // Totales discriminados por tasa IVA
-  let subExe = 0;
-  let subExo = 0;
-  let sub5 = 0;
-  let sub10 = 0;
-  let baseGrav5 = 0;
-  let baseGrav10 = 0;
-  let iva5 = 0;
-  let iva10 = 0;
-  let totDesc = 0;
+  // Totales discriminados por afectación y tasa IVA (aritmética exacta ErpDecimal)
+  let subExe = ErpDecimal.zero(dec);
+  let subExo = ErpDecimal.zero(dec);
+  let sub5 = ErpDecimal.zero(dec);
+  let sub10 = ErpDecimal.zero(dec);
+  let baseGrav5 = ErpDecimal.zero(dec);
+  let baseGrav10 = ErpDecimal.zero(dec);
+  let iva5 = ErpDecimal.zero(dec);
+  let iva10 = ErpDecimal.zero(dec);
+  let totDesc = ErpDecimal.zero(dec);
 
-  for (const item of input.items) {
-    const lineSub = Number(item.lineSubtotal || 0);
-    const lineTax = Number(item.lineTax || 0);
-    const lineTot = Number(item.lineTotal || lineSub + lineTax);
-    const desc = Number(item.discountAmount || 0);
-    totDesc += desc;
+  const computedItems = input.items.map((it) => {
+    const qtyRaw = toDec(it.quantity ?? '1', 8);
+    const minQty = ErpDecimal.from('0.0001', 8);
+    const qtyDec = qtyRaw.gt(ErpDecimal.zero(8)) ? qtyRaw : minQty;
+    const discDec = toDec(it.discountAmount ?? '0', 8).round(dec);
 
-    if (item.taxRatePct === 10) {
-      sub10 += lineTot;
-      baseGrav10 += lineSub;
-      iva10 += lineTax;
-    } else if (item.taxRatePct === 5) {
-      sub5 += lineTot;
-      baseGrav5 += lineSub;
-      iva5 += lineTax;
-    } else {
-      subExe += lineTot;
+    const hasExplicitLineTot =
+      it.lineTotal !== undefined && String(it.lineTotal).trim() !== '';
+    const lineSubExplicit = toDec(it.lineSubtotal ?? '0', 8).round(dec);
+    const lineTaxExplicit = toDec(it.lineTax ?? '0', 8).round(dec);
+    const lineTotDec = hasExplicitLineTot
+      ? toDec(it.lineTotal, 8).round(dec)
+      : lineSubExplicit.add(lineTaxExplicit).round(dec);
+    const lineGrossDec = lineTotDec.add(discDec).round(dec);
+    const unitPriceWithVatDec = lineGrossDec.div(qtyDec, 8).round(dec);
+
+    const rateNum = it.taxRatePct;
+    const afec: 1 | 2 | 3 | 4 = it.iAfecIVA ?? (rateNum > 0 ? 1 : 3);
+
+    let dDesAfecIVA = 'Exento';
+    let dPropIVA = '0';
+    let dTasaIVA = '0';
+    let baseGravDec = ErpDecimal.zero(dec);
+    let ivaDec = ErpDecimal.zero(dec);
+    let exemptPartDec = ErpDecimal.zero(dec);
+
+    if (afec === 1) {
+      if (rateNum !== 5 && rateNum !== 10) {
+        throw new SifenApiError(
+          422,
+          'SIFEN_INVALID_TAX_RATE',
+          `Ítem '${it.itemCode}' con iAfecIVA=1 requiere tasa IVA 5 o 10.`
+        );
+      }
+      dDesAfecIVA = 'Gravado IVA';
+      dPropIVA = '100';
+      dTasaIVA = String(rateNum);
+      if (
+        it.lineSubtotal !== undefined &&
+        it.lineTax !== undefined &&
+        lineSubExplicit.add(lineTaxExplicit).round(dec).eq(lineTotDec)
+      ) {
+        baseGravDec = lineSubExplicit;
+        ivaDec = lineTaxExplicit;
+      } else {
+        const divisor = ErpDecimal.from(rateNum === 10 ? '1.10' : '1.05', 8);
+        baseGravDec = lineTotDec.div(divisor, 8).round(dec);
+        ivaDec = lineTotDec.sub(baseGravDec).round(dec);
+      }
+      if (rateNum === 10) {
+        sub10 = sub10.add(lineTotDec).round(dec);
+        baseGrav10 = baseGrav10.add(baseGravDec).round(dec);
+        iva10 = iva10.add(ivaDec).round(dec);
+      } else {
+        sub5 = sub5.add(lineTotDec).round(dec);
+        baseGrav5 = baseGrav5.add(baseGravDec).round(dec);
+        iva5 = iva5.add(ivaDec).round(dec);
+      }
+    } else if (afec === 2) {
+      dDesAfecIVA = 'Exonerado (Art. 83- Ley 125/91)';
+      dPropIVA = '0';
+      dTasaIVA = '0';
+      subExo = subExo.add(lineTotDec).round(dec);
+    } else if (afec === 3) {
+      dDesAfecIVA = 'Exento';
+      dPropIVA = '0';
+      dTasaIVA = '0';
+      subExe = subExe.add(lineTotDec).round(dec);
+    } else if (afec === 4) {
+      if (rateNum !== 5 && rateNum !== 10) {
+        throw new SifenApiError(
+          422,
+          'SIFEN_INVALID_TAX_RATE',
+          `Ítem '${it.itemCode}' con iAfecIVA=4 (Gravado parcial) requiere tasa IVA 5 o 10.`
+        );
+      }
+      const propDec = toDec(it.propIvaPct, 8);
+      if (propDec.lte(ErpDecimal.zero(8)) || propDec.gte(ErpDecimal.from('100', 8))) {
+        throw new SifenApiError(
+          422,
+          'SIFEN_INVALID_PROP_IVA',
+          `Ítem '${it.itemCode}' con iAfecIVA=4 requiere propIvaPct estrictamente entre 0 y 100.`
+        );
+      }
+      const hundred = ErpDecimal.from('100', 8);
+      const gravGrossDec = lineTotDec.mul(propDec, 8).div(hundred, 8).round(dec);
+      exemptPartDec = lineTotDec.sub(gravGrossDec).round(dec);
+      const divisor = ErpDecimal.from(rateNum === 10 ? '1.10' : '1.05', 8);
+      baseGravDec = gravGrossDec.div(divisor, 8).round(dec);
+      ivaDec = gravGrossDec.sub(baseGravDec).round(dec);
+
+      dDesAfecIVA = 'Gravado parcial (Grav-Exento)';
+      dPropIVA = propDec.toFixed(2).replace(/\.?0+$/, '');
+      dTasaIVA = String(rateNum);
+
+      if (rateNum === 10) {
+        sub10 = sub10.add(gravGrossDec).round(dec);
+        baseGrav10 = baseGrav10.add(baseGravDec).round(dec);
+        iva10 = iva10.add(ivaDec).round(dec);
+      } else {
+        sub5 = sub5.add(gravGrossDec).round(dec);
+        baseGrav5 = baseGrav5.add(baseGravDec).round(dec);
+        iva5 = iva5.add(ivaDec).round(dec);
+      }
+      subExe = subExe.add(exemptPartDec).round(dec);
     }
-  }
 
-  const totOpe = subExe + subExo + sub5 + sub10;
+    totDesc = totDesc.add(discDec).round(dec);
+
+    return {
+      item: it,
+      afec,
+      dDesAfecIVA,
+      dPropIVA,
+      dTasaIVA,
+      unitPriceWithVatDec,
+      lineGrossDec,
+      discDec,
+      lineTotDec,
+      baseGravDec,
+      ivaDec,
+      exemptPartDec,
+    };
+  });
+
+  const totOpe = subExe.add(subExo).add(sub5).add(sub10).round(dec);
   const totGralOpe = totOpe;
-  const totIva = iva5 + iva10;
-  const tBasGraIva = baseGrav5 + baseGrav10;
+  const totIva = iva5.add(iva10).round(dec);
+  const tBasGraIva = baseGrav5.add(baseGrav10).round(dec);
 
   const isNre = input.header.docTypeCode === 'NRE';
-  const totalOpeStr = isNre ? '0' : roundPyAmount(totGralOpe, currency);
-  const totalIvaStr = isNre ? '0' : roundPyAmount(totIva, currency);
+  const totalOpeStr = isNre ? '0' : totGralOpe.toFixed(dec);
+  const totalIvaStr = isNre ? '0' : totIva.toFixed(dec);
 
   // Receptor para XML y QR
   let recIdentXml = '';
@@ -344,10 +498,11 @@ export function generateSifenXmlDeV150(input: SifenCanonicalDeInput): {
         );
       })();
 
-  const itemsXml = input.items
-    .map((it) => {
+  const itemsXml = computedItems
+    .map((ci) => {
+      const it = ci.item;
       const ncmTag = it.ncmCode ? `<dNCM>${escXml(it.ncmCode.replace(/\D/g, '').slice(0, 8))}</dNCM>` : '';
-      const qtyStr = Number(it.quantity).toFixed(4).replace(/\.?0+$/, '');
+      const qtyStr = formatQtyDecimal(it.quantity);
       if (isNre) {
         return (
           `<gCamItem>` +
@@ -361,16 +516,8 @@ export function generateSifenXmlDeV150(input: SifenCanonicalDeInput): {
         );
       }
 
-      const qtyNum = Math.max(0.0001, Number(it.quantity || 1));
-      const lineSub = Number(it.lineSubtotal || 0);
-      const lineTax = Number(it.lineTax || 0);
-      const lineTot = Number(it.lineTotal || lineSub + lineTax);
-      const disc = Number(it.discountAmount || 0);
-      const lineGross = lineTot + disc;
-      const unitPriceWithVat = lineGross / qtyNum;
-      const iAfecIVA = it.taxRatePct === 0 ? 3 : 1;
-      const dDesAfecIVA = it.taxRatePct === 0 ? 'Exento' : 'Gravado IVA';
-      const dPropIVA = it.taxRatePct === 0 ? '0' : '100';
+      const dBasExeTag =
+        ci.afec === 4 ? `<dBasExe>${ci.exemptPartDec.toFixed(dec)}</dBasExe>` : '';
 
       return (
         `<gCamItem>` +
@@ -381,23 +528,24 @@ export function generateSifenXmlDeV150(input: SifenCanonicalDeInput): {
         `<dDesUniMed>${escXml(it.uomLabel || 'UNI')}</dDesUniMed>` +
         `<dCantProSer>${escXml(qtyStr)}</dCantProSer>` +
         `<gValorItem>` +
-        `<dPUniProSer>${roundPyAmount(unitPriceWithVat, currency)}</dPUniProSer>` +
-        `<dTotBruOpeItem>${roundPyAmount(lineGross, currency)}</dTotBruOpeItem>` +
+        `<dPUniProSer>${ci.unitPriceWithVatDec.toFixed(dec)}</dPUniProSer>` +
+        `<dTotBruOpeItem>${ci.lineGrossDec.toFixed(dec)}</dTotBruOpeItem>` +
         `<gValorRestaItem>` +
-        `<dDescItem>${roundPyAmount(disc, currency)}</dDescItem>` +
+        `<dDescItem>${ci.discDec.toFixed(dec)}</dDescItem>` +
         `<dDescGloItem>0</dDescGloItem>` +
         `<dAntPreUniIt>0</dAntPreUniIt>` +
         `<dAntGloPreUniIt>0</dAntGloPreUniIt>` +
-        `<dTotOpeItem>${roundPyAmount(lineTot, currency)}</dTotOpeItem>` +
+        `<dTotOpeItem>${ci.lineTotDec.toFixed(dec)}</dTotOpeItem>` +
         `</gValorRestaItem>` +
         `</gValorItem>` +
         `<gCamIVA>` +
-        `<iAfecIVA>${iAfecIVA}</iAfecIVA>` +
-        `<dDesAfecIVA>${escXml(dDesAfecIVA)}</dDesAfecIVA>` +
-        `<dPropIVA>${dPropIVA}</dPropIVA>` +
-        `<dTasaIVA>${it.taxRatePct}</dTasaIVA>` +
-        `<dBasGravIVA>${it.taxRatePct === 0 ? '0' : roundPyAmount(lineSub, currency)}</dBasGravIVA>` +
-        `<dLiqIVAItem>${it.taxRatePct === 0 ? '0' : roundPyAmount(lineTax, currency)}</dLiqIVAItem>` +
+        `<iAfecIVA>${ci.afec}</iAfecIVA>` +
+        `<dDesAfecIVA>${escXml(ci.dDesAfecIVA)}</dDesAfecIVA>` +
+        `<dPropIVA>${ci.dPropIVA}</dPropIVA>` +
+        `<dTasaIVA>${ci.dTasaIVA}</dTasaIVA>` +
+        `<dBasGravIVA>${ci.baseGravDec.toFixed(dec)}</dBasGravIVA>` +
+        `<dLiqIVAItem>${ci.ivaDec.toFixed(dec)}</dLiqIVAItem>` +
+        dBasExeTag +
         `</gCamIVA>` +
         `</gCamItem>`
       );
@@ -407,6 +555,46 @@ export function generateSifenXmlDeV150(input: SifenCanonicalDeInput): {
   const buildCamCondXml = () => {
     const isCredit = input.operation.saleCondition === 'CREDITO';
     if (isCredit) {
+      const installments = input.operation.installments;
+      if (installments && installments.length > 0) {
+        const sumInstallments = installments.reduce(
+          (acc, inst) => acc.add(toDec(inst.amount, 8).round(dec)),
+          ErpDecimal.zero(dec)
+        );
+        if (!sumInstallments.eq(totGralOpe)) {
+          throw new SifenApiError(
+            422,
+            'SIFEN_INSTALLMENT_TOTAL_MISMATCH',
+            `La suma de cuotas (${sumInstallments.toFixed(dec)}) no coincide con dTotGralOpe (${totGralOpe.toFixed(dec)}).`
+          );
+        }
+        const cuotasXml = installments
+          .map((inst) => {
+            const instCur = (inst.currencyCode || currency).trim().toUpperCase();
+            return (
+              `<gCuotas>` +
+              `<cMoneCuo>${escXml(instCur)}</cMoneCuo>` +
+              `<dDMoneCuo>${escXml(currencyDescription(instCur))}</dDMoneCuo>` +
+              `<dMonCuota>${roundPyAmount(inst.amount, instCur)}</dMonCuota>` +
+              `<dVencCuo>${escXml(inst.dueDate.slice(0, 10))}</dVencCuo>` +
+              `</gCuotas>`
+            );
+          })
+          .join('');
+        return (
+          `<gCamCond>` +
+          `<iCondOpe>2</iCondOpe>` +
+          `<dDCondOpe>Crédito</dDCondOpe>` +
+          `<gPagCred>` +
+          `<iCondCred>2</iCondCred>` +
+          `<dDCondCred>Cuota</dDCondCred>` +
+          `<dCuotas>${installments.length}</dCuotas>` +
+          cuotasXml +
+          `</gPagCred>` +
+          `</gCamCond>`
+        );
+      }
+
       const days = Math.max(1, input.operation.creditTermDays ?? 30);
       const cuotas = Math.max(1, input.operation.installmentsCount ?? 1);
       return (
@@ -422,6 +610,49 @@ export function generateSifenXmlDeV150(input: SifenCanonicalDeInput): {
         `</gCamCond>`
       );
     }
+
+    const payments = input.operation.payments;
+    if (payments && payments.length > 0) {
+      const sumPayments = payments.reduce(
+        (acc, p) => acc.add(toDec(p.amount, 8).round(dec)),
+        ErpDecimal.zero(dec)
+      );
+      if (!sumPayments.eq(totGralOpe)) {
+        throw new SifenApiError(
+          422,
+          'SIFEN_PAYMENT_TOTAL_MISMATCH',
+          `La suma de pagos (${sumPayments.toFixed(dec)}) no coincide con dTotGralOpe (${totGralOpe.toFixed(dec)}).`
+        );
+      }
+      const payBlocks = payments
+        .map((p) => {
+          const pCur = (p.currencyCode || currency).trim().toUpperCase();
+          const payLabel = SIFEN_PAYMENT_TYPE_MAP[p.paymentTypeCode] ?? 'Efectivo';
+          const tcTag =
+            pCur !== 'PYG' && p.exchangeRate
+              ? `<dTiCamTiPag>${escXml(p.exchangeRate)}</dTiCamTiPag>`
+              : '';
+          return (
+            `<gPaConEIni>` +
+            `<iTiPago>${p.paymentTypeCode}</iTiPago>` +
+            `<dDesTiPag>${escXml(payLabel)}</dDesTiPag>` +
+            `<dMonTiPag>${roundPyAmount(p.amount, pCur)}</dMonTiPag>` +
+            `<cMoneTiPag>${escXml(pCur)}</cMoneTiPag>` +
+            `<dDMoneTiPag>${escXml(currencyDescription(pCur))}</dDMoneTiPag>` +
+            tcTag +
+            `</gPaConEIni>`
+          );
+        })
+        .join('');
+      return (
+        `<gCamCond>` +
+        `<iCondOpe>1</iCondOpe>` +
+        `<dDCondOpe>Contado</dDCondOpe>` +
+        payBlocks +
+        `</gCamCond>`
+      );
+    }
+
     const payCode = input.operation.paymentTypeCode ?? 1;
     const payLabel = SIFEN_PAYMENT_TYPE_MAP[payCode] ?? 'Efectivo';
     return (
@@ -652,10 +883,23 @@ export function generateSifenXmlDeV150(input: SifenCanonicalDeInput): {
     `<dDesCiuEmi>${escXml(input.issuer.cityName)}</dDesCiuEmi>` +
     `<dTelEmi>${escXml((input.issuer.phone ?? '021000000').replace(/\D/g, '') || '021000000')}</dTelEmi>` +
     `<dEmailE>${escXml(input.issuer.email ?? 'facturacion@empresa.com.py')}</dEmailE>` +
-    `<gActEco>` +
-    `<cActEco>${escXml(input.issuer.activityCode || '46900')}</cActEco>` +
-    `<dDesActEco>${escXml(input.issuer.activityDesc || 'Actividades comerciales generales')}</dDesActEco>` +
-    `</gActEco>` +
+    (input.issuer.economicActivities && input.issuer.economicActivities.length > 0
+      ? input.issuer.economicActivities
+      : [
+          {
+            code: input.issuer.activityCode || '46900',
+            description: input.issuer.activityDesc || 'Actividades comerciales generales',
+          },
+        ]
+    )
+      .map(
+        (act) =>
+          `<gActEco>` +
+          `<cActEco>${escXml(act.code)}</cActEco>` +
+          `<dDesActEco>${escXml(act.description)}</dDesActEco>` +
+          `</gActEco>`
+      )
+      .join('') +
     `</gEmis>` +
     `<gDatRec>` +
     `<iNatRec>${input.recipient.natRec}</iNatRec>` +
@@ -863,14 +1107,30 @@ export function validateSifenDeXmlV150(
   if (iTiDe !== 7) {
     const totItemMatches = Array.from(xmlSigned.matchAll(/<dTotOpeItem>([^<]+)<\/dTotOpeItem>/g));
     const ivaItemMatches = Array.from(xmlSigned.matchAll(/<dLiqIVAItem>([^<]+)<\/dLiqIVAItem>/g));
-    const sumItems = totItemMatches.reduce((acc, m) => acc + Number(m[1] || 0), 0);
-    const sumIvaItems = ivaItemMatches.reduce((acc, m) => acc + Number(m[1] || 0), 0);
-    const dTotGralOpe = Number(readTagText(xmlSigned, 'dTotGralOpe') ?? 0);
-    const dTotIVA = Number(readTagText(xmlSigned, 'dTotIVA') ?? 0);
-    if (Math.abs(sumItems - dTotGralOpe) > 0.02 || Math.abs(sumIvaItems - dTotIVA) > 0.02) {
+    const sumItems = totItemMatches.reduce(
+      (acc, m) => acc.add(toDec(m[1] || '0', 6)),
+      ErpDecimal.zero(6)
+    );
+    const sumIvaItems = ivaItemMatches.reduce(
+      (acc, m) => acc.add(toDec(m[1] || '0', 6)),
+      ErpDecimal.zero(6)
+    );
+    const dSubExe = toDec(readTagText(xmlSigned, 'dSubExe') ?? '0', 6);
+    const dSubExo = toDec(readTagText(xmlSigned, 'dSubExo') ?? '0', 6);
+    const dSub5 = toDec(readTagText(xmlSigned, 'dSub5') ?? '0', 6);
+    const dSub10 = toDec(readTagText(xmlSigned, 'dSub10') ?? '0', 6);
+    const dTotOpe = toDec(readTagText(xmlSigned, 'dTotOpe') ?? '0', 6);
+    const dTotGralOpe = toDec(readTagText(xmlSigned, 'dTotGralOpe') ?? '0', 6);
+    const dTotIVA = toDec(readTagText(xmlSigned, 'dTotIVA') ?? '0', 6);
+    const sumSubs = dSubExe.add(dSubExo).add(dSub5).add(dSub10);
+    if (
+      !sumItems.eq(dTotGralOpe) ||
+      !sumIvaItems.eq(dTotIVA) ||
+      !sumSubs.eq(dTotOpe)
+    ) {
       totalsBalanced = false;
       errors.push(
-        `Descuadre aritmético gCamItem vs gTotSub: items=${sumItems} vs dTotGralOpe=${dTotGralOpe}, IVA items=${sumIvaItems} vs dTotIVA=${dTotIVA}.`
+        `Descuadre aritmético exacto gCamItem vs gTotSub: items=${sumItems.toFixed(2)} vs dTotGralOpe=${dTotGralOpe.toFixed(2)}, subtotales=${sumSubs.toFixed(2)} vs dTotOpe=${dTotOpe.toFixed(2)}, IVA items=${sumIvaItems.toFixed(2)} vs dTotIVA=${dTotIVA.toFixed(2)}.`
       );
     }
   }

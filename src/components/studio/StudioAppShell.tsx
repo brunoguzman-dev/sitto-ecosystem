@@ -37,11 +37,11 @@ import { ConfirmLogoutModal } from '@/components/common/ConfirmLogoutModal';
 import { SittoUserAvatar } from '@/components/common/SittoUserAvatar';
 import { ToastNotificacion } from '@/components/common/ToastNotificacion';
 import { useCommandShortcutLabel } from '@/lib/platform-shortcut';
-import { isSittoErpEnabled } from '@/lib/sitto-public-flags';
+import { isSittoCrmRouteAccessible, isSittoErpRouteAccessible } from '@/lib/sitto-public-flags';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
 import type { RolOperativo } from '@/types/sitto-ops';
 
-export type StudioProductKey = 'HOME' | 'ERP' | 'WORKSPACES' | 'CONNECT' | 'ID';
+export type StudioProductKey = 'HOME' | 'ERP' | 'CRM' | 'WORKSPACES' | 'CONNECT' | 'ID';
 
 export interface StudioNavItem {
   id: string;
@@ -116,6 +116,12 @@ const PRODUCT_META: Record<
     href: '/erp',
     badge: 'ERP',
   },
+  CRM: {
+    name: 'CRM',
+    subtitle: 'Pipeline, Prospectos y Clientes',
+    href: '/crm',
+    badge: 'CRM',
+  },
   WORKSPACES: {
     name: 'Workspace',
     subtitle: 'Proyectos, Kanban y Equipos',
@@ -139,6 +145,7 @@ const PRODUCT_META: Record<
 const PRODUCT_MARK_ID: Record<StudioProductKey, SittoMarkId> = {
   HOME: 'ecosystem',
   ERP: 'erp',
+  CRM: 'crm',
   WORKSPACES: 'workspaces',
   CONNECT: 'connect',
   ID: 'id',
@@ -340,16 +347,23 @@ export function StudioAppShell({
     : 'Exploración local';
   const userAvatarUrl = sesionAuthActiva?.avatarUrl ?? null;
 
-  const erpEnabled = isSittoErpEnabled();
+  const erpEnabled = isSittoErpRouteAccessible();
+  const crmVisible = isSittoCrmRouteAccessible() || product === 'CRM';
   const baseKeys: StudioProductKey[] =
     product === 'ERP'
-      ? ['HOME', 'ERP', 'ID']
-      : product === 'WORKSPACES' || product === 'CONNECT'
-        ? ['HOME', 'WORKSPACES', 'CONNECT', 'ID']
-        : ['HOME', 'ERP', 'WORKSPACES', 'CONNECT', 'ID'];
-  const visibleProductKeys: StudioProductKey[] = erpEnabled
-    ? baseKeys
-    : baseKeys.filter((k) => k !== 'ERP');
+      ? ['HOME', 'ERP', 'CRM', 'WORKSPACES', 'CONNECT', 'ID']
+      : product === 'CRM'
+        ? ['HOME', 'CRM', 'WORKSPACES', 'CONNECT', 'ERP', 'ID']
+        : product === 'WORKSPACES' || product === 'CONNECT'
+          ? erpEnabled
+            ? ['HOME', 'WORKSPACES', 'CONNECT', 'CRM', 'ERP', 'ID']
+            : ['HOME', 'WORKSPACES', 'CONNECT', 'CRM', 'ID']
+          : ['HOME', 'ERP', 'CRM', 'WORKSPACES', 'CONNECT', 'ID'];
+  const visibleProductKeys: StudioProductKey[] = baseKeys.filter((k) => {
+    if (k === 'ERP') return erpEnabled;
+    if (k === 'CRM') return crmVisible;
+    return true;
+  });
 
   const collectLeafItems = (items: StudioNavItem[]): StudioNavItem[] => {
     const leaves: StudioNavItem[] = [];
