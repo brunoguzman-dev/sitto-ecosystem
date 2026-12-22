@@ -44,7 +44,7 @@ import {
 import { SittoErpComingSoonView } from '@/components/erp/SittoErpComingSoonView';
 import { SittoErpGateView } from '@/components/erp/SittoErpGateView';
 import type { SittoProductEntitlementsDto } from '@/iam/sitto-id-domain';
-import type { ErpAccessRequestDto } from '@/modules/admin/erp-access-requests-pg.service';
+import type { ErpAccessRequestDto } from '@/iam/erp-access-requests-pg.service';
 import { isSittoErpRouteAccessible } from '@/lib/sitto-public-flags';
 import {
   StudioAppShell,

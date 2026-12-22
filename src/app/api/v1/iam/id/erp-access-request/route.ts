@@ -7,8 +7,7 @@ import { getMyProductEntitlements } from '@/iam/sitto-id-center-pg.service';
 import {
   getLatestErpAccessRequestForAccount,
   submitErpAccessRequest,
-} from '@/modules/admin/erp-access-requests-pg.service';
-import { connectPgErrorResponse } from '@/modules/connect/connect-pg';
+} from '@/iam/erp-access-requests-pg.service';
 
 export const dynamic = 'force-dynamic';
 
@@ -63,9 +62,6 @@ export async function POST(req: NextRequest) {
       { status: 201, headers: { 'Cache-Control': 'no-store' } }
     );
   } catch (err) {
-    if (err && typeof err === 'object' && 'statusCode' in err && 'code' in err) {
-      return connectPgErrorResponse(err);
-    }
     return iamPgErrorResponse(err);
   }
 }

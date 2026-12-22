@@ -21,7 +21,7 @@ import { ConfirmLogoutModal } from '@/components/common/ConfirmLogoutModal';
 import { ErpAccessRequestView } from '@/components/erp/ErpAccessRequestView';
 import type { SittoProductEntitlementsDto } from '@/iam/sitto-id-domain';
 import { setActiveErpCompanyId, sittoErpFetch } from '@/lib/sitto-http-client';
-import type { ErpAccessRequestDto } from '@/modules/admin/erp-access-requests-pg.service';
+import type { ErpAccessRequestDto } from '@/iam/erp-access-requests-pg.service';
 import { obtenerEmpresasYEquiposDeUsuario } from '@/lib/ops-logic';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
 

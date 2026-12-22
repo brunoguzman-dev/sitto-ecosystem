@@ -16,7 +16,7 @@ import type {
   SittoProductEntitlementsDto,
   SittoSubscriptionPlanCode,
 } from '@/iam/sitto-id-domain';
-import type { ErpAccessRequestDto } from '@/modules/admin/erp-access-requests-pg.service';
+import type { ErpAccessRequestDto } from '@/iam/erp-access-requests-pg.service';
 
 export interface ErpAccessRequestViewProps {
   account: {

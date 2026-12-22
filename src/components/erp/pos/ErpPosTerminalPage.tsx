@@ -21,7 +21,7 @@ import {
 import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import { ErpAccessRequestView } from '@/components/erp/ErpAccessRequestView';
 import type { SittoProductEntitlementsDto } from '@/iam/sitto-id-domain';
-import type { ErpAccessRequestDto } from '@/modules/admin/erp-access-requests-pg.service';
+import type { ErpAccessRequestDto } from '@/iam/erp-access-requests-pg.service';
 import { sittoErpFetch } from '@/lib/sitto-http-client';
 import type { SlsPosSessionDto } from '@/modules/sales/mod05-shared';
 import {
