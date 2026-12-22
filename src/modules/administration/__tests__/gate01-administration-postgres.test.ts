@@ -393,7 +393,7 @@ describe('Gate 01 — Módulo 01 Gestión (PostgreSQL 17 + RLS Real)', () => {
       name: 'Listado Socios Activos',
       alertType: 'USER_QUERY',
       priority: 'HIGH',
-      querySql: 'SELECT bp_code, bp_name FROM bp_master',
+      querySql: "SELECT bp_code, bp_name FROM bp_master WHERE bp_code = 'C-ALERT-1'",
     });
     expect(goodAlert.matchedRows).toBe(1);
     expect(goodAlert.messageId).toBeTruthy();

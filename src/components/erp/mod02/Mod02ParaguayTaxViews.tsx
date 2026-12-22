@@ -182,7 +182,7 @@ export function Mod02ParaguayTaxScreen() {
 
   // RG 90 form
   const [rgBookType, setRgBookType] = useState<'VENTAS' | 'COMPRAS'>('VENTAS');
-  const [rgTaxId, setRgTaxId] = useState<string>('80012345-0');
+  const [rgTaxId, setRgTaxId] = useState<string>('');
   const [rgName, setRgName] = useState<string>('Cliente Comercial S.A.');
   const [rgTimbrado, setRgTimbrado] = useState<string>('16842519');
   const [rgVoucher, setRgVoucher] = useState<string>('001-001-0000101');

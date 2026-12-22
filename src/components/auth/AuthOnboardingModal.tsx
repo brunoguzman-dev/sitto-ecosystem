@@ -122,29 +122,6 @@ function SelectChevron() {
   );
 }
 
-function GoogleBrandIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" className="w-4 h-4 shrink-0">
-      <path
-        fill="#4285F4"
-        d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.45c-.28 1.5-1.12 2.77-2.38 3.62v3.01h3.85c2.25-2.07 3.57-5.13 3.57-8.66z"
-      />
-      <path
-        fill="#34A853"
-        d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.85-3.01c-1.07.72-2.44 1.15-4.08 1.15-3.14 0-5.8-2.12-6.75-4.97H1.27v3.11C3.24 21.29 7.3 24 12 24z"
-      />
-      <path
-        fill="#FBBC05"
-        d="M5.25 14.26A7.19 7.19 0 014.87 12c0-.79.14-1.55.38-2.26V6.63H1.27A11.98 11.98 0 000 12c0 1.93.46 3.76 1.27 5.37l3.98-3.11z"
-      />
-      <path
-        fill="#EA4335"
-        d="M12 4.77c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0 7.3 0 3.24 2.71 1.27 6.63l3.98 3.11c.95-2.85 3.61-4.97 6.75-4.97z"
-      />
-    </svg>
-  );
-}
-
 function EyeToggleIcon({ visible }: { visible: boolean }) {
   return visible ? (
     <svg
@@ -1104,16 +1081,6 @@ export function AuthOnboardingModal({
   const anchoModalClass =
     tab === 'CUENTA' ? 'max-w-2xl' : 'max-w-[408px]';
 
-  const googleNextDest =
-    targetProduct === 'ERP'
-      ? '/erp'
-      : targetProduct === 'WORKSPACES'
-        ? '/workspaces'
-        : '/workspaces';
-  const googleStartHref = `/api/v1/iam/google/start?next=${encodeURIComponent(
-    googleNextDest
-  )}`;
-
   const contenedorClase = modoPantallaCompleta
     ? 'flex-1 studio-canvas flex flex-col items-center justify-center px-4 py-8 sm:p-8'
     : 'fixed inset-0 z-50 bg-[#090A0C]/70 flex items-start sm:items-center justify-center px-4 pt-[calc(env(safe-area-inset-top,0px)+1rem)] pb-[calc(env(safe-area-inset-bottom,0px)+1rem)] overflow-y-auto';
@@ -1502,22 +1469,6 @@ export function AuthOnboardingModal({
                 </div>
               )}
 
-              <a
-                href={googleStartHref}
-                className="w-full min-h-[42px] px-4 py-2.5 rounded-[11px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14] text-[13px] font-semibold text-[var(--studio-ink)] inline-flex items-center justify-center gap-2.5 transition-colors"
-              >
-                <GoogleBrandIcon />
-                <span>Continuar con Google</span>
-              </a>
-
-              <div className="flex items-center gap-3">
-                <span className="h-px flex-1 bg-[var(--studio-border)]" />
-                <span className="text-[11px] font-medium text-[var(--studio-muted)]">
-                  o continuá con tu cuenta
-                </span>
-                <span className="h-px flex-1 bg-[var(--studio-border)]" />
-              </div>
-
               <div className="space-y-3">
                 <div>
                   <label
@@ -1695,21 +1646,6 @@ export function AuthOnboardingModal({
                     answer={regBot.botAnswer}
                     onAnswerChange={regBot.setBotAnswer}
                   />
-                  <a
-                    href={googleStartHref}
-                    className="w-full min-h-[42px] px-4 py-2.5 rounded-[11px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14] text-[13px] font-semibold text-[var(--studio-ink)] inline-flex items-center justify-center gap-2.5 transition-colors"
-                  >
-                    <GoogleBrandIcon />
-                    <span>Continuar con Google</span>
-                  </a>
-
-                  <div className="flex items-center gap-3">
-                    <span className="h-px flex-1 bg-[var(--studio-border)]" />
-                    <span className="text-[11px] font-medium text-[var(--studio-muted)]">
-                      o creá tu cuenta con correo
-                    </span>
-                    <span className="h-px flex-1 bg-[var(--studio-border)]" />
-                  </div>
                   <div className="flex items-center gap-3.5">
                     <div
                       className="w-14 h-14 rounded-full text-white font-bold text-[17px] flex items-center justify-center shrink-0 overflow-hidden border border-[var(--studio-border)]"

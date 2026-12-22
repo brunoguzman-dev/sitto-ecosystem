@@ -85,7 +85,24 @@ export async function resolveMod16RequestContext(req: NextRequest): Promise<{
     return { ctx, rights: resolveReportingRightsFromRequest(req, true) };
   }
 
-  // En runtime real, resolver privilegios desde adm_users sin confiar en headers x-sitto-rpt-*.
+  // En runtime real, resolver privilegios desde RBAC (effectivePermissions o adm_users) sin confiar en x-sitto-rpt-*.
+  if (ctx.effectivePermissions) {
+    const isOwnerOrGm =
+      ctx.roleCode === 'OWNER_ADMIN' || ctx.roleCode === 'GENERAL_MANAGER';
+    return {
+      ctx,
+      rights: {
+        queryGroupMask: isOwnerOrGm ? 0xfffff : ctx.effectivePermissions.includes('RPT.STANDARD.READ') ? 0x00ff : 0,
+        isSuperuser: ctx.roleCode === 'OWNER_ADMIN',
+        hasConfidentialAccess: ctx.effectivePermissions.includes('RPT.CONFIDENTIAL.READ'),
+        hasHrSalaryAccess: ctx.effectivePermissions.includes('RPT.HR_SALARY.READ'),
+        allowedObjTypes: null,
+        ownerEmployeeId: null,
+        branchId: ctx.branchId ?? null,
+      },
+    };
+  }
+
   let isDbSuperuser = false;
   let dbBranchId: number | null = ctx.branchId ?? null;
   try {

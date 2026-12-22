@@ -27,7 +27,7 @@ describe('Sprint 0 — Hardening de Producción y Aislamiento Demo/Fiscal', () =
     }
   });
 
-  it('habilita demo explícita únicamente cuando SITTO_DEMO_ENABLED=true', () => {
+  it('mantiene bloqueados acceso sin autenticación, auto-seeding y bypass direct-pg fuera de Vitest incluso si SITTO_DEMO_ENABLED=true', () => {
     const prevVitest = process.env.VITEST;
     const prevDemo = process.env.SITTO_DEMO_ENABLED;
 
@@ -35,8 +35,8 @@ describe('Sprint 0 — Hardening de Producción y Aislamiento Demo/Fiscal', () =
       delete process.env.VITEST;
       process.env.SITTO_DEMO_ENABLED = 'true';
 
-      expect(isUnauthenticatedAccessAllowed()).toBe(true);
-      expect(isDemoSeedingAllowed()).toBe(true);
+      expect(isUnauthenticatedAccessAllowed()).toBe(false);
+      expect(isDemoSeedingAllowed()).toBe(false);
       expect(isDirectPgTestBypassAllowed()).toBe(false);
     } finally {
       if (prevVitest === undefined) delete process.env.VITEST;

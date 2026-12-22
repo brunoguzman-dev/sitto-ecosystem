@@ -78,40 +78,6 @@ export interface GlobalAdminErpRequestRow extends ErpAccessRequestDto {
   currentErpAccessEnabled: boolean;
 }
 
-let schemaReadyPromise: Promise<void> | null = null;
-
-export async function ensureErpAccessRequestsSchema(): Promise<void> {
-  if (!schemaReadyPromise) {
-    schemaReadyPromise = (async () => {
-      const pool = getIamPgPool();
-      await pool.query(`
-        CREATE TABLE IF NOT EXISTS iam_erp_access_requests (
-          request_id       UUID PRIMARY KEY,
-          sitto_account_id UUID NOT NULL REFERENCES iam_accounts(sitto_account_id) ON DELETE CASCADE,
-          company_name     VARCHAR(160) NOT NULL,
-          tax_id           VARCHAR(32),
-          team_size        VARCHAR(32),
-          requested_plan   VARCHAR(25) NOT NULL DEFAULT 'CORE',
-          notes            TEXT NOT NULL DEFAULT '',
-          status           VARCHAR(24) NOT NULL DEFAULT 'PENDING',
-          reviewed_by_note TEXT,
-          reviewed_at      TIMESTAMPTZ,
-          created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-          updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        );
-        CREATE INDEX IF NOT EXISTS idx_iam_erp_req_account_status
-          ON iam_erp_access_requests (sitto_account_id, status, created_at DESC);
-        CREATE INDEX IF NOT EXISTS idx_iam_erp_req_status_created
-          ON iam_erp_access_requests (status, created_at DESC);
-      `);
-    })().catch((err) => {
-      schemaReadyPromise = null;
-      throw err;
-    });
-  }
-  await schemaReadyPromise;
-}
-
 function mapRequestRow(row: Record<string, unknown>): ErpAccessRequestDto {
   const toIso = (val: unknown): string | null => {
     if (!val) return null;
@@ -137,7 +103,6 @@ function mapRequestRow(row: Record<string, unknown>): ErpAccessRequestDto {
 export async function getLatestErpAccessRequestForAccount(
   sittoAccountId: string
 ): Promise<ErpAccessRequestDto | null> {
-  await ensureErpAccessRequestsSchema();
   const pool = getIamPgPool();
   const res = await pool.query(
     `SELECT *
@@ -159,8 +124,6 @@ export async function submitErpAccessRequest(params: {
   requestedPlan?: string | null;
   notes?: string | null;
 }): Promise<ErpAccessRequestDto> {
-  await ensureErpAccessRequestsSchema();
-
   const companyName = String(params.companyName ?? '').trim().slice(0, 160);
   if (companyName.length < 2) {
     throw new IamPgServiceError(
@@ -261,7 +224,6 @@ export async function listGlobalAdminErpRequests(params: {
   page: number;
   pageSize: number;
 }> {
-  await ensureErpAccessRequestsSchema();
   const pool = getIamPgPool();
   const { page, pageSize, offset } = normalizePagination(
     params.page,
@@ -343,8 +305,6 @@ export async function reviewGlobalAdminErpRequest(params: {
   erpAccessEnabled?: boolean;
   reviewNote?: string | null;
 }): Promise<ErpAccessRequestDto> {
-  await ensureErpAccessRequestsSchema();
-
   if (!VALID_UUID_RE.test(params.requestId ?? '')) {
     throw new IamPgServiceError(400, 'ERP_REQ_INVALID_ID', 'ID de solicitud inválido.');
   }

@@ -774,13 +774,28 @@ export class Mod03CrmPgService {
   ): Promise<CrmOpportunityDto[]> {
     await this.ensureCompanyCrmBootstrapped(ctx);
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const scope = ctx.dataScope ?? 'COMPANY';
+      const allowedBranches = ctx.allowedBranchIds ?? [];
       const res = await client.query(
         `SELECT * FROM crm_opportunities
          WHERE company_id = $1
            AND ($2::VARCHAR IS NULL OR opp_type = $2)
            AND ($3::VARCHAR IS NULL OR status = $3)
-         ORDER BY opp_id DESC`,
-        [ctx.companyId, filters?.oppType ?? null, filters?.status ?? null]
+           AND (
+             $4::VARCHAR = 'COMPANY'
+             OR ($4::VARCHAR = 'OWN' AND created_by = $5)
+             OR ($4::VARCHAR = 'BRANCH' AND (cardinality($6::BIGINT[]) = 0 OR branch_id IS NULL OR branch_id = ANY($6::BIGINT[])))
+           )
+         ORDER BY opp_id DESC
+         LIMIT 100`,
+        [
+          ctx.companyId,
+          filters?.oppType ?? null,
+          filters?.status ?? null,
+          scope,
+          ctx.userId,
+          allowedBranches,
+        ]
       );
       const out: CrmOpportunityDto[] = [];
       for (const r of res.rows) {
@@ -3602,13 +3617,17 @@ export class Mod03CrmPgService {
     await this.ensureCompanyCrmBootstrapped(ctx);
     const [leads, opportunities] = await Promise.all([
       withMod02CompanyTx(this.pool, ctx, async (client) => {
+        const scope = ctx.dataScope ?? 'COMPANY';
         const res = await client.query(
           `SELECT bp_id, bp_code, bp_name, bp_type, tax_id, consent_marketing,
                   email, phone, py_city_name, py_department_code, remarks
              FROM bp_master
-            WHERE company_id = $1 AND UPPER(bp_type) = 'LEAD'
-            ORDER BY bp_id DESC`,
-          [ctx.companyId]
+            WHERE company_id = $1
+              AND UPPER(bp_type) = 'LEAD'
+              AND ($2::VARCHAR <> 'OWN' OR created_by = $3)
+            ORDER BY bp_id DESC
+            LIMIT 100`,
+          [ctx.companyId, scope, ctx.userId]
         );
         return res.rows.map((b) => ({
           bpId: Number(b.bp_id),

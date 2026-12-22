@@ -1,13 +1,12 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowRight,
   Building2,
   CheckCircle2,
   KeyRound,
-  Lock,
   LogOut,
   Moon,
   Plus,
@@ -19,43 +18,57 @@ import { AuthOnboardingModal } from '@/components/auth/AuthOnboardingModal';
 import { SittoLogo } from '@/components/brand/SittoLogo';
 import { ConfirmLogoutModal } from '@/components/common/ConfirmLogoutModal';
 import { ErpAccessRequestView } from '@/components/erp/ErpAccessRequestView';
+import type { ErpAccessRequestDto } from '@/iam/erp-access-requests-pg.service';
 import type { SittoProductEntitlementsDto } from '@/iam/sitto-id-domain';
 import { setActiveErpCompanyId, sittoErpFetch } from '@/lib/sitto-http-client';
-import type { ErpAccessRequestDto } from '@/iam/erp-access-requests-pg.service';
-import { obtenerEmpresasYEquiposDeUsuario } from '@/lib/ops-logic';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
 
 type TabGateErp = 'EMPRESA' | 'TOKEN' | 'NUEVA';
 
-export interface StoredErpGatePolicyLocal {
-  companyId: string;
+interface GateCompanySummary {
+  companyId: number;
   companyCode: string;
-  allowedAuthMethods: ('PASSWORD' | 'GOOGLE' | 'MICROSOFT_ENTRA' | 'ATLASSIAN')[];
-  requireMfaInErp: boolean;
-  allowedEntraTenantId?: string;
-  allowedEmailDomains: string[];
-  ipAllowlist: string[];
+  legalName: string;
+  taxId: string | null;
+  isTaxReady: boolean;
+  userId: number;
+  roleCode: string;
+  isPrimaryOwner: boolean;
+  dataScope: string;
+  landingRoute: string;
+  sessionEpoch: number;
 }
 
-export interface StoredErpGateInviteLocal {
+interface GateStatePayload {
+  authenticated: boolean;
+  account: {
+    sittoAccountId: string;
+    handle: string;
+    fullName: string;
+    email: string;
+    mfaEnabled: boolean;
+  } | null;
+  entitlements: {
+    canCreateErpCompany: boolean;
+    canAccessErp: boolean;
+    erpAccess: boolean;
+    erpMembershipsCount: number;
+    erpBlockedReason: string | null;
+  } | null;
+  companies: GateCompanySummary[];
+  latestRequest: ErpAccessRequestDto | null;
+}
+
+interface InvitePreview {
   inviteId: string;
-  companyId: string;
-  companyCode: string;
   companyName: string;
-  equipoId: string;
-  tokenPlainMasked: string;
-  tokenUpper: string;
-  inviteType: 'PERSONAL' | 'TEAM_TOKEN';
-  targetEmail?: string;
-  targetHandle?: string;
-  maxUses: number;
-  currentUses: number;
-  status: 'PENDING' | 'REDEEMED' | 'REVOKED';
-  createdAtIso: string;
+  companyCode: string;
+  presetRoleCode: string;
+  presetDataScope: string;
+  presetPosRegisters: string[];
+  privacyDisclosureNotice: string;
+  expiresAt: string;
 }
-
-export const GATE_POLICIES_STORAGE_KEY = 'sitto_erp_gate_policies_v1';
-export const GATE_INVITES_STORAGE_KEY = 'sitto_erp_gate_invites_v1';
 
 export function slugifyErpCompanyCode(raw: string): string {
   return raw
@@ -67,39 +80,40 @@ export function slugifyErpCompanyCode(raw: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
-function readLocalJson<T>(key: string, fallback: T): T {
-  if (typeof window === 'undefined') return fallback;
-  try {
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return fallback;
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
-}
+const ROLE_LABELS: Record<string, string> = {
+  OWNER_ADMIN: 'Propietario / Admin',
+  GENERAL_MANAGER: 'Gerente General',
+  SALES_LEAD: 'Líder Comercial',
+  SALES_REP: 'Vendedor / CRM',
+  CASHIER_POS: 'Cajero PDV',
+  INVENTORY_OPS: 'Inventario / Logística',
+  EXTERNAL_ACCOUNTANT: 'Contador Externo',
+};
 
 export function SittoErpGateView({
   onEnteredErp,
 }: {
   onEnteredErp?: () => void;
 }) {
-  const {
-    sesionAuthActiva,
-    empresas,
-    equipos,
-    empresaLideres,
-    empresaMiembros,
-    equipoLideres,
-    equipoMiembros,
-    invitacionesEquipo,
-    seleccionarEquipoActivo,
-    crearEmpresaYPrimerEquipo,
-    vincularCuentaAEquipoYEmpresa,
-    marcarMfaVerificadoEnSesion,
-    temaVisual,
-    setTemaVisual,
-  } = useSittoOpsStore();
+  const { sesionAuthActiva, temaVisual, setTemaVisual } = useSittoOpsStore();
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+
+  const [tab, setTab] = useState<TabGateErp>('EMPRESA');
+  const [loading, setLoading] = useState(true);
+  const [gateData, setGateData] = useState<GateStatePayload | null>(null);
+  const [gateError, setGateError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // Canje de invitación (con vista previa y consentimiento explícito de privacidad)
+  const [inviteToken, setInviteToken] = useState('');
+  const [invitePreview, setInvitePreview] = useState<InvitePreview | null>(null);
+  const [acceptPrivacy, setAcceptPrivacy] = useState(false);
+
+  // Creación atómica de sociedad (RUC opcional en borrador)
+  const [newLegalName, setNewLegalName] = useState('');
+  const [newCompanyCode, setNewCompanyCode] = useState('');
+  const [newTaxId, setNewTaxId] = useState('');
+  const [newTaxRegime, setNewTaxRegime] = useState<'IRE_GENERAL' | 'IRE_SIMPLE' | 'RESIMPLE'>('IRE_GENERAL');
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -113,91 +127,176 @@ export function SittoErpGateView({
     });
   }, [temaVisual]);
 
-  const misEmpresas = useMemo(() => {
-    if (!sesionAuthActiva) return [];
-    const acceso = obtenerEmpresasYEquiposDeUsuario(sesionAuthActiva.usuarioId, {
-      empresas,
-      equipos,
-      empresaLideres,
-      empresaMiembros,
-      equipoLideres,
-      equipoMiembros,
-    });
-    return acceso.empresas.map((emp) => {
-      const primerEquipo = acceso.equipos.find((eq) => eq.empresaId === emp.id);
-      return {
-        empresa: emp,
-        companyCode: slugifyErpCompanyCode(emp.nombre),
-        primerEquipoId: primerEquipo?.id ?? '',
-      };
-    });
-  }, [
-    sesionAuthActiva,
-    empresas,
-    equipos,
-    empresaLideres,
-    empresaMiembros,
-    equipoLideres,
-    equipoMiembros,
-  ]);
-
-  const [tab, setTab] = useState<TabGateErp>(
-    misEmpresas.length > 0 ? 'EMPRESA' : 'TOKEN'
-  );
-  const [companyCodeInput, setCompanyCodeInput] = useState('');
-  const [inviteTokenInput, setInviteTokenInput] = useState('');
-  const [newLegalName, setNewLegalName] = useState('');
-  const [newCompanyCode, setNewCompanyCode] = useState('');
-  const [gateError, setGateError] = useState<string | null>(null);
-  const [inviteMismatch, setInviteMismatch] = useState(false);
-  const [stepUpTarget, setStepUpTarget] = useState<{
-    companyName: string;
-    equipoId: string;
-    reason: string;
-  } | null>(null);
-  const [mfaCodeInput, setMfaCodeInput] = useState('');
-  const [creatingCompany, setCreatingCompany] = useState(false);
-  const [accessState, setAccessState] = useState<{
-    checked: boolean;
-    account: { handle: string; fullName: string; email: string } | null;
-    entitlements: SittoProductEntitlementsDto | null;
-    latestRequest: ErpAccessRequestDto | null;
-  }>({ checked: false, account: null, entitlements: null, latestRequest: null });
-
-  const checkAccess = React.useCallback(async () => {
+  const loadGateState = useCallback(async () => {
+    setLoading(true);
+    setGateError(null);
     try {
-      const res = await fetch('/api/v1/iam/id/erp-access-request', {
-        credentials: 'same-origin',
-        cache: 'no-store',
-      });
-      if (!res.ok) {
-        setAccessState((prev) => ({ ...prev, checked: true }));
-        return;
+      const data = await sittoErpFetch<GateStatePayload>(
+        '/api/v1/erp/gate/my-companies'
+      );
+      setGateData(data);
+      if (data.companies.length > 0) {
+        setTab('EMPRESA');
+      } else if (data.entitlements?.canCreateErpCompany) {
+        setTab('NUEVA');
+      } else {
+        setTab('TOKEN');
       }
-      const data = (await res.json()) as {
-        account?: { handle: string; fullName: string; email: string };
-        entitlements?: SittoProductEntitlementsDto;
-        latestRequest?: ErpAccessRequestDto | null;
-      };
-      setAccessState({
-        checked: true,
-        account: data.account ?? null,
-        entitlements: data.entitlements ?? null,
-        latestRequest: data.latestRequest ?? null,
-      });
-    } catch {
-      setAccessState((prev) => ({ ...prev, checked: true }));
+    } catch (err) {
+      setGateError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo consultar tus empresas ERP en el servidor.'
+      );
+    } finally {
+      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     if (sesionAuthActiva) {
-      void checkAccess();
+      void loadGateState();
+    } else {
+      setLoading(false);
     }
-  }, [sesionAuthActiva, checkAccess]);
+  }, [sesionAuthActiva, loadGateState]);
 
-  // REGLA CRÍTICA DOC 18: Bloqueo total del Gate a usuarios anónimos.
-  // Jamás renderizar campos de Código de Empresa ni Token sin Sitto ID activo.
+  const handleEnterCompany = async (company: GateCompanySummary) => {
+    setBusy(true);
+    setGateError(null);
+    try {
+      const res = await sittoErpFetch<{
+        ok: boolean;
+        companyId: number;
+        landingRoute: string;
+      }>('/api/v1/erp/gate/enter-company', {
+        method: 'POST',
+        body: JSON.stringify({ companyId: company.companyId }),
+      });
+      setActiveErpCompanyId(res.companyId);
+      if (onEnteredErp) {
+        onEnteredErp();
+      } else if (typeof window !== 'undefined') {
+        window.location.assign(res.landingRoute || '/erp');
+      }
+    } catch (err) {
+      setGateError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo iniciar la sesión en esta empresa.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePreviewInvite = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    const clean = inviteToken.trim();
+    if (!clean) {
+      setGateError('Pegá el token de invitación que te envió tu empresa.');
+      return;
+    }
+    setBusy(true);
+    setGateError(null);
+    setInvitePreview(null);
+    setAcceptPrivacy(false);
+    try {
+      const res = await sittoErpFetch<{ ok: boolean; preview: InvitePreview }>(
+        `/api/v1/erp/gate/redeem-invite?token=${encodeURIComponent(clean)}`
+      );
+      setInvitePreview(res.preview);
+    } catch (err) {
+      setGateError(
+        err instanceof Error ? err.message : 'Token de invitación inválido o vencido.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRedeemInvite = async () => {
+    if (!invitePreview) return;
+    if (!acceptPrivacy) {
+      setGateError(
+        'Aceptá explícitamente compartir tu handle, nombre y correo operativo con la empresa para continuar.'
+      );
+      return;
+    }
+    setBusy(true);
+    setGateError(null);
+    try {
+      const res = await sittoErpFetch<{
+        ok: boolean;
+        companyId: number;
+        landingRoute: string;
+      }>('/api/v1/erp/gate/redeem-invite', {
+        method: 'POST',
+        body: JSON.stringify({
+          token: inviteToken.trim(),
+          acceptPrivacyConsent: true,
+        }),
+      });
+      setActiveErpCompanyId(res.companyId);
+      if (onEnteredErp) {
+        onEnteredErp();
+      } else if (typeof window !== 'undefined') {
+        window.location.assign(res.landingRoute || '/erp');
+      }
+    } catch (err) {
+      setGateError(
+        err instanceof Error ? err.message : 'No se pudo canjear la invitación.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreateCompany = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    if (!newLegalName.trim()) {
+      setGateError('Ingresá la razón social de tu empresa.');
+      return;
+    }
+    const cleanCode = (newCompanyCode.trim() || slugifyErpCompanyCode(newLegalName)).toUpperCase();
+    if (!cleanCode) {
+      setGateError('Definí un código identificador válido para la empresa.');
+      return;
+    }
+
+    setBusy(true);
+    setGateError(null);
+    try {
+      const res = await sittoErpFetch<{
+        company: { companyId: number };
+        landingRoute?: string;
+      }>('/api/v1/admin/companies', {
+        method: 'POST',
+        body: JSON.stringify({
+          companyCode: cleanCode,
+          legalName: newLegalName.trim(),
+          taxId: newTaxId.trim() || null,
+          taxRegime: newTaxRegime,
+          countryCode: 'PY',
+          localCurrency: 'PYG',
+          systemCurrency: 'USD',
+        }),
+      });
+      setActiveErpCompanyId(res.company.companyId);
+      if (onEnteredErp) {
+        onEnteredErp();
+      } else if (typeof window !== 'undefined') {
+        window.location.assign(res.landingRoute || '/erp');
+      }
+    } catch (err) {
+      setGateError(
+        err instanceof Error ? err.message : 'No se pudo crear la sociedad ERP.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
   if (!sesionAuthActiva) {
     return (
       <AuthOnboardingModal
@@ -206,663 +305,401 @@ export function SittoErpGateView({
         initialTab="LOGIN"
         targetProduct="ERP"
         onCerrar={() => {
-          if (typeof window !== 'undefined' && window.location.pathname !== '/erp/gate') {
-            window.location.assign('/erp/gate');
-          }
+          if (typeof window !== 'undefined') window.location.assign('/erp');
         }}
       />
     );
   }
 
+  const isDark = temaVisual !== 'CLARO';
+  const canCreate = Boolean(gateData?.entitlements?.canCreateErpCompany);
+  const companies = gateData?.companies ?? [];
+
   if (
-    accessState.checked &&
-    accessState.entitlements &&
-    accessState.account &&
-    !accessState.entitlements.erpAccess
+    !loading &&
+    gateData?.account &&
+    gateData?.entitlements &&
+    !gateData.entitlements.canAccessErp &&
+    tab !== 'TOKEN'
   ) {
+    const reqEntitlements: SittoProductEntitlementsDto = {
+      effectivePlanCode: 'FREE',
+      effectivePlanStatus: 'ACTIVE',
+      workspacesAccess: true,
+      canCreateErpCompany: false,
+      canAccessErp: false,
+      erpMembershipsCount: 0,
+      erpAccess: false,
+      erpBlockedReason: gateData.entitlements.erpBlockedReason,
+      paidOrgIds: [],
+      linkedErpOrgIds: [],
+    };
     return (
-      <ErpAccessRequestView
-        account={accessState.account}
-        entitlements={accessState.entitlements}
-        latestRequest={accessState.latestRequest}
-        onRefresh={checkAccess}
-      />
+      <div className="min-h-dvh studio-canvas flex flex-col">
+        <div className="max-w-3xl w-full mx-auto px-4 pt-6 flex justify-end">
+          <button
+            type="button"
+            onClick={() => setTab('TOKEN')}
+            className="min-h-[40px] px-4 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[13px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-2"
+          >
+            <KeyRound className="w-4 h-4 text-[#6E8B14]" aria-hidden="true" />
+            <span>Tengo una invitación</span>
+          </button>
+        </div>
+        <ErpAccessRequestView
+          account={gateData.account}
+          entitlements={reqEntitlements}
+          latestRequest={gateData.latestRequest}
+          onRefresh={loadGateState}
+        />
+      </div>
     );
   }
 
-  const navigateToErp = () => {
-    if (onEnteredErp) {
-      onEnteredErp();
-      return;
-    }
-    if (typeof window !== 'undefined') {
-      window.location.assign('/erp');
-    }
-  };
-
-  const evaluatePolicyAndEnter = (
-    companyId: string,
-    companyName: string,
-    equipoId: string
-  ) => {
-    const policies = readLocalJson<StoredErpGatePolicyLocal[]>(
-      GATE_POLICIES_STORAGE_KEY,
-      []
-    );
-    const policy = policies.find((p) => p.companyId === companyId);
-
-    if (policy) {
-      const authMethod = sesionAuthActiva.authMethod ?? 'PASSWORD';
-      if (
-        policy.allowedAuthMethods.length > 0 &&
-        !policy.allowedAuthMethods.includes(authMethod)
-      ) {
-        setStepUpTarget({
-          companyName,
-          equipoId,
-          reason: `La política de ${companyName} exige autenticación con: ${policy.allowedAuthMethods.join(', ')}.`,
-        });
-        return;
-      }
-
-      if (policy.allowedEmailDomains.length > 0) {
-        const domain = sesionAuthActiva.email.split('@')[1]?.toLowerCase() ?? '';
-        if (!policy.allowedEmailDomains.map((d) => d.toLowerCase()).includes(domain)) {
-          setGateError(
-            'El dominio de tu correo en Sitto ID no figura en los dominios permitidos por esta empresa.'
-          );
-          return;
-        }
-      }
-
-      if (policy.requireMfaInErp && !sesionAuthActiva.mfaVerified) {
-        setStepUpTarget({
-          companyName,
-          equipoId,
-          reason: `La política corporativa de ${companyName} requiere verificación MFA (TOTP) activa.`,
-        });
-        return;
-      }
-    }
-
-    if (equipoId) {
-      seleccionarEquipoActivo(equipoId);
-    }
-    navigateToErp();
-  };
-
-  const handleEnterByCompanyCode = (e: React.FormEvent) => {
-    e.preventDefault();
-    setGateError(null);
-    setInviteMismatch(false);
-    const codeNorm = slugifyErpCompanyCode(companyCodeInput);
-    const matched = misEmpresas.find(
-      (item) =>
-        item.companyCode === codeNorm ||
-        item.empresa.id.toLowerCase() === companyCodeInput.trim().toLowerCase()
-    );
-
-    if (!matched) {
-      // Mensaje genérico anti-enumeración idéntico tanto si no existe como si no tiene membresía
-      setGateError(
-        'No se encontró la empresa o tu cuenta Sitto ID no tiene acceso autorizado. Solicita un token de invitación a tu administrador.'
-      );
-      return;
-    }
-
-    evaluatePolicyAndEnter(
-      matched.empresa.id,
-      matched.empresa.nombre,
-      matched.primerEquipoId
-    );
-  };
-
-  const handleRedeemInvite = (e: React.FormEvent) => {
-    e.preventDefault();
-    setGateError(null);
-    setInviteMismatch(false);
-    const clean = inviteTokenInput.trim().toUpperCase();
-    if (!clean) {
-      setGateError('Ingresá tu token de invitación de empresa.');
-      return;
-    }
-
-    const storedInvites = readLocalJson<StoredErpGateInviteLocal[]>(
-      GATE_INVITES_STORAGE_KEY,
-      []
-    );
-    const gateInv = storedInvites.find((inv) => inv.tokenUpper === clean);
-    if (gateInv) {
-      if (gateInv.status === 'REVOKED') {
-        setGateError('Este token de invitación fue revocado por el administrador.');
-        return;
-      }
-      if (gateInv.status === 'REDEEMED' || gateInv.currentUses >= gateInv.maxUses) {
-        setGateError('Este token de invitación ya alcanzó su límite de uso.');
-        return;
-      }
-      if (gateInv.inviteType === 'PERSONAL') {
-        const emailMatch =
-          !gateInv.targetEmail ||
-          gateInv.targetEmail.toLowerCase() === sesionAuthActiva.email.toLowerCase();
-        const handleMatch =
-          !gateInv.targetHandle ||
-          gateInv.targetHandle.toLowerCase().replace(/^@/, '') ===
-            sesionAuthActiva.username.toLowerCase();
-        if (!emailMatch || !handleMatch) {
-          setInviteMismatch(true);
-          setGateError(
-            `Esta invitación nominativa fue emitida para otra cuenta Sitto ID. Estás autenticado como @${sesionAuthActiva.username}.`
-          );
-          return;
-        }
-      }
-
-      const linked = vincularCuentaAEquipoYEmpresa({
-        identificador: sesionAuthActiva.username,
-        equipoId: gateInv.equipoId,
-        rolVinculo: 'LIDER',
-      });
-      if (!linked.ok) {
-        setGateError(linked.error ?? 'No se pudo vincular tu Sitto ID a esta empresa.');
-        return;
-      }
-
-      gateInv.currentUses += 1;
-      if (gateInv.currentUses >= gateInv.maxUses) {
-        gateInv.status = 'REDEEMED';
-      }
-      if (typeof window !== 'undefined') {
-        window.localStorage.setItem(
-          GATE_INVITES_STORAGE_KEY,
-          JSON.stringify(storedInvites)
-        );
-      }
-      evaluatePolicyAndEnter(
-        gateInv.companyId,
-        gateInv.companyName,
-        gateInv.equipoId
-      );
-      return;
-    }
-
-    const localInv = invitacionesEquipo.find(
-      (i) => i.codigo.toUpperCase() === clean && i.estado === 'PENDIENTE'
-    );
-    if (!localInv) {
-      setGateError(
-        'Token de invitación no válido o expirado. Solicitá un nuevo código al administrador de la empresa.'
-      );
-      return;
-    }
-    if (
-      localInv.emailInvitado &&
-      localInv.emailInvitado.toLowerCase() !== sesionAuthActiva.email.toLowerCase()
-    ) {
-      setInviteMismatch(true);
-      setGateError(
-        `Esta invitación fue emitida para ${localInv.emailInvitado}. Cambiá tu cuenta Sitto ID para canjearla.`
-      );
-      return;
-    }
-
-    const resLink = vincularCuentaAEquipoYEmpresa({
-      identificador: sesionAuthActiva.username,
-      equipoId: localInv.equipoId,
-      rolVinculo: 'LIDER',
-    });
-    if (!resLink.ok) {
-      setGateError(resLink.error ?? 'No se pudo completar el vínculo con el token.');
-      return;
-    }
-    seleccionarEquipoActivo(localInv.equipoId);
-    navigateToErp();
-  };
-
-  const handleCreateNewCompany = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setGateError(null);
-    const legalName = newLegalName.trim();
-    const companyCode = (slugifyErpCompanyCode(newCompanyCode || legalName) || 'MI-EMPRESA')
-      .toUpperCase()
-      .slice(0, 32);
-    if (legalName.length < 3) {
-      setGateError('Ingresá una razón social de al menos 3 caracteres.');
-      return;
-    }
-    setCreatingCompany(true);
-    try {
-      const apiCreated = await sittoErpFetch<{
-        company?: { companyId: number; companyCode: string; legalName: string };
-      }>('/api/v1/admin/companies', {
-        method: 'POST',
-        body: JSON.stringify({
-          companyCode,
-          legalName,
-          tradeName: legalName,
-          localCurrency: 'PYG',
-          systemCurrency: 'USD',
-          taxId: '80012345-0',
-          countryCode: 'PY',
-          localizationCode: 'PY-SIFEN',
-          exchangeRateDisplayMode: 'DIRECT',
-          usePerpetualInventory: true,
-          defaultValuationMethod: 'MOVING_AVERAGE',
-          glDeterminationMode: 'ADVANCED',
-          adminUserCode: sesionAuthActiva.username.slice(0, 32),
-          adminFullName: sesionAuthActiva.nombre,
-          adminEmail: sesionAuthActiva.email,
-        }),
-      });
-      if (apiCreated?.company?.companyId) {
-        setActiveErpCompanyId(apiCreated.company.companyId);
-      }
-      const created = crearEmpresaYPrimerEquipo({
-        organizacionNombre: legalName,
-        nombreEquipo: newCompanyCode.trim() || 'Administración Central',
-        plantillaId: 'CORPORATIVO_ENTERPRISE',
-      });
-      if (!created.ok) {
-        setGateError(created.error ?? 'No se pudo provisionar la empresa en la sesión.');
-        return;
-      }
-      navigateToErp();
-    } catch (err) {
-      setGateError(
-        err instanceof Error
-          ? err.message
-          : 'No se pudo crear la empresa en el servidor. Verificá tu acceso ERP.'
-      );
-    } finally {
-      setCreatingCompany(false);
-    }
-  };
-
-  const handleCompleteMfaStepUp = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!/^\d{6}$/.test(mfaCodeInput.trim())) {
-      setGateError('Ingresá un código TOTP de 6 dígitos para completar el Step-Up.');
-      return;
-    }
-    marcarMfaVerificadoEnSesion();
-    if (stepUpTarget?.equipoId) {
-      seleccionarEquipoActivo(stepUpTarget.equipoId);
-    }
-    setStepUpTarget(null);
-    navigateToErp();
-  };
-
   return (
-    <div className="min-h-screen studio-canvas flex flex-col">
-      <header className="sticky top-0 z-30 sitto-safe-header border-b border-[var(--studio-border)] bg-[var(--studio-rail)] sm:bg-[var(--studio-rail)]/92 sm:backdrop-blur-sm">
-        <div className="max-w-[1040px] mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-2 sm:gap-4">
-          <div className="flex items-center gap-3 sm:gap-4 min-w-0">
-            <Link href="/" aria-label="Sitto Inicio" className="shrink-0">
-              <SittoLogo variant="color" className="h-6 w-auto" />
+    <div className="min-h-dvh studio-canvas flex flex-col">
+      <header className="w-full border-b border-[var(--studio-border)] bg-[var(--studio-surface)]">
+        <div className="max-w-4xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <Link href="/overview" aria-label="Volver a Overview" className="shrink-0">
+              <SittoLogo variant="color" className="h-5 w-auto" />
             </Link>
-            <span className="text-[12.5px] font-semibold text-[var(--studio-muted)] truncate hidden sm:inline">
-              Sitto ERP — Gate de Empresa y Token
+            <span className="text-[var(--studio-border)]">/</span>
+            <span className="text-[13px] font-semibold text-[var(--studio-ink)] truncate">
+              Acceso ERP
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <div
-              role="group"
-              aria-label="Modo de color"
-              className="inline-flex items-center rounded-[10px] p-0.5 bg-[var(--studio-elevated)] border border-[var(--studio-border)]"
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setTemaVisual(isDark ? 'CLARO' : 'OSCURO')}
+              aria-label={isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+              className="min-h-[40px] min-w-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] inline-flex items-center justify-center text-[var(--studio-ink)]"
             >
-              <button
-                type="button"
-                onClick={() => setTemaVisual('OSCURO')}
-                aria-label="Modo oscuro Obsidian"
-                aria-pressed={temaVisual !== 'CLARO'}
-                className={`min-h-[34px] min-w-[34px] px-2 rounded-[8px] inline-flex items-center justify-center gap-1 text-[11px] font-semibold cursor-pointer transition-colors ${
-                  temaVisual !== 'CLARO'
-                    ? 'bg-[var(--studio-surface)] text-[var(--studio-ink)] shadow-sm'
-                    : 'text-[var(--studio-muted)] hover:text-[var(--studio-ink)]'
-                }`}
-              >
-                <Moon className="w-3.5 h-3.5" aria-hidden="true" />
-                <span className="hidden md:inline">Oscuro</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setTemaVisual('CLARO')}
-                aria-label="Modo claro Crisp"
-                aria-pressed={temaVisual === 'CLARO'}
-                className={`min-h-[34px] min-w-[34px] px-2 rounded-[8px] inline-flex items-center justify-center gap-1 text-[11px] font-semibold cursor-pointer transition-colors ${
-                  temaVisual === 'CLARO'
-                    ? 'bg-[var(--studio-surface)] text-[var(--studio-ink)] shadow-sm'
-                    : 'text-[var(--studio-muted)] hover:text-[var(--studio-ink)]'
-                }`}
-              >
-                <Sun className="w-3.5 h-3.5" aria-hidden="true" />
-                <span className="hidden md:inline">Claro</span>
-              </button>
-            </div>
-
-            <div className="px-2.5 sm:px-3 py-1.5 rounded-full studio-card text-[11.5px] sm:text-[12px] font-semibold text-[var(--studio-ink)] flex items-center gap-1.5 min-w-0">
-              <ShieldCheck className="w-3.5 h-3.5 text-[#495F08] dark:text-[#CBE766] shrink-0" aria-hidden="true" />
-              <span className="font-mono max-w-[92px] sm:max-w-none truncate">
-                @{sesionAuthActiva.username}
-              </span>
-            </div>
+              {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
             <button
               type="button"
               onClick={() => setLogoutConfirmOpen(true)}
-              className="min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-[10px] studio-elevated hover:border-[#B42318] text-[12px] font-semibold text-[var(--studio-body)] hover:text-[#B42318] dark:hover:text-rose-300 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              aria-label="Cerrar sesión"
+              className="min-h-[40px] px-3 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--studio-ink)]"
             >
-              <LogOut className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span className="hidden sm:inline">Cambiar de cuenta Sitto ID</span>
-              <span className="sm:hidden">Salir</span>
+              <LogOut className="w-4 h-4" />
+              <span className="hidden sm:inline">Salir</span>
             </button>
           </div>
         </div>
       </header>
 
-      <main className="flex-1 max-w-[1040px] w-full mx-auto px-4 sm:px-8 py-6 sm:py-10 space-y-6 sitto-hero-glow">
-        <div className="space-y-2 sitto-fade-up">
-          <h1 className="text-[24px] sm:text-[34px] font-bold tracking-[-0.025em] leading-[1.12] text-[var(--studio-ink)]">
-            Accedé a tu empresa en Sitto ERP
+      <main className="flex-1 w-full max-w-4xl mx-auto px-4 py-8 sm:py-10 space-y-6">
+        <div className="space-y-1.5">
+          <h1 className="text-[24px] sm:text-[28px] font-bold tracking-[-0.03em] text-[var(--studio-ink)]">
+            Seleccioná tu empresa en Sitto ERP
           </h1>
-          <p className="text-[14px] text-[var(--studio-body)] max-w-2xl">
-            Identidad verificada con Sitto ID (<span className="font-mono">@{sesionAuthActiva.username}</span>). Seleccioná una empresa vinculada, ingresá su código o canjeá un token de invitación para habilitar tu sesión aislada.
+          <p className="text-[13.5px] text-[var(--studio-body)] max-w-2xl leading-relaxed">
+            Cada sesión queda validada en PostgreSQL según tu rol, sucursales y cajas asignadas. Al ingresar aterrizás automáticamente en tu módulo principal.
           </p>
         </div>
 
-        {stepUpTarget && (
-          <div className="p-5 rounded-[16px] studio-card border-[#F59E0B] space-y-3">
-            <div className="flex items-start gap-3">
-              <Lock className="w-5 h-5 text-[#B45309] dark:text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
-              <div className="space-y-1">
-                <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-                  Verificación adicional requerida (Step-Up Auth)
-                </h2>
-                <p className="text-[13px] text-[var(--studio-body)]">
-                  {stepUpTarget.reason}
-                </p>
-              </div>
-            </div>
-            <form
-              onSubmit={handleCompleteMfaStepUp}
-              className="flex flex-wrap items-center gap-2.5 pt-1"
-            >
-              <input
-                type="text"
-                inputMode="numeric"
-                maxLength={6}
-                value={mfaCodeInput}
-                onChange={(e) => setMfaCodeInput(e.target.value)}
-                placeholder="Código TOTP 6 dígitos"
-                className="px-3.5 py-2 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] font-mono text-[13px] text-[var(--studio-ink)]"
-              />
-              <button
-                type="submit"
-                className="min-h-[40px] px-4 py-2 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12.5px] font-bold cursor-pointer transition-colors"
-              >
-                Completar verificación MFA e ingresar
-              </button>
-              <button
-                type="button"
-                onClick={() => setStepUpTarget(null)}
-                className="px-3 py-2 rounded-[10px] studio-elevated text-[12px] font-semibold text-[var(--studio-body)] cursor-pointer"
-              >
-                Cancelar
-              </button>
-            </form>
+        <div
+          role="tablist"
+          aria-label="Opciones de ingreso ERP"
+          className="flex flex-wrap gap-2 border-b border-[var(--studio-border)] pb-3"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'EMPRESA'}
+            onClick={() => {
+              setTab('EMPRESA');
+              setGateError(null);
+            }}
+            className={`min-h-[40px] px-4 rounded-[10px] text-[13px] font-semibold inline-flex items-center gap-2 border transition-colors ${
+              tab === 'EMPRESA'
+                ? 'bg-[#6E8B14] border-[#6E8B14] text-white'
+                : 'bg-[var(--studio-surface)] border-[var(--studio-border)] text-[var(--studio-ink)]'
+            }`}
+          >
+            <Building2 className="w-4 h-4" aria-hidden="true" />
+            <span>Mis empresas ({companies.length})</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'TOKEN'}
+            onClick={() => {
+              setTab('TOKEN');
+              setGateError(null);
+            }}
+            className={`min-h-[40px] px-4 rounded-[10px] text-[13px] font-semibold inline-flex items-center gap-2 border transition-colors ${
+              tab === 'TOKEN'
+                ? 'bg-[#6E8B14] border-[#6E8B14] text-white'
+                : 'bg-[var(--studio-surface)] border-[var(--studio-border)] text-[var(--studio-ink)]'
+            }`}
+          >
+            <KeyRound className="w-4 h-4" aria-hidden="true" />
+            <span>Canjear invitación</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'NUEVA'}
+            onClick={() => {
+              setTab('NUEVA');
+              setGateError(null);
+            }}
+            className={`min-h-[40px] px-4 rounded-[10px] text-[13px] font-semibold inline-flex items-center gap-2 border transition-colors ${
+              tab === 'NUEVA'
+                ? 'bg-[#6E8B14] border-[#6E8B14] text-white'
+                : 'bg-[var(--studio-surface)] border-[var(--studio-border)] text-[var(--studio-ink)]'
+            }`}
+          >
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            <span>Crear empresa</span>
+          </button>
+        </div>
+
+        {gateError && (
+          <div
+            role="alert"
+            className="rounded-[12px] border border-rose-500/40 bg-rose-500/10 p-4 flex items-start gap-2.5 text-[13px] text-rose-700 dark:text-rose-200"
+          >
+            <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>{gateError}</span>
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-[0.9fr_1.1fr] gap-5 items-start">
-          {/* Sección 1: Empresas ya vinculadas a este Sitto ID */}
-          <section className="rounded-[18px] studio-card p-5 space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-                Empresas vinculadas a tu Sitto ID
-              </h2>
-              <span className="px-2 py-0.5 rounded-full studio-elevated text-[11px] font-bold text-[var(--studio-muted)] tabular-nums">
-                {misEmpresas.length}
-              </span>
+        {loading ? (
+          <div className="rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-8 text-center text-[13px] text-[var(--studio-muted)]">
+            Consultando membresías activas en PostgreSQL...
+          </div>
+        ) : tab === 'EMPRESA' ? (
+          companies.length === 0 ? (
+            <div className="rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-6 space-y-3">
+              <p className="text-[14px] font-semibold text-[var(--studio-ink)]">
+                Todavía no formás parte de ninguna empresa ERP.
+              </p>
+              <p className="text-[13px] text-[var(--studio-body)]">
+                Si recibiste un token de invitación, podés canjearlo incluso con tu cuenta gratuita. Si tu cuenta tiene plan activo, creá tu sociedad desde la pestaña &ldquo;Crear empresa&rdquo;.
+              </p>
             </div>
-
-            {misEmpresas.length === 0 ? (
-              <div className="p-4 rounded-[12px] studio-elevated space-y-1.5">
-                <p className="text-[13px] font-semibold text-[var(--studio-ink)]">
-                  Aún no tenés empresas ERP vinculadas
-                </p>
-                <p className="text-[12px] text-[var(--studio-body)] leading-relaxed">
-                  Canjeá un token de invitación entregado por tu administrador o creá una nueva sociedad desde el panel derecho.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {misEmpresas.map((item) => (
-                  <div
-                    key={item.empresa.id}
-                    className="p-3.5 rounded-[12px] studio-elevated flex items-center justify-between gap-3"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-[13.5px] font-bold text-[var(--studio-ink)] truncate">
-                        {item.empresa.nombre}
-                      </p>
-                      <p className="text-[11.5px] text-[var(--studio-muted)] truncate">
-                        Código: <span className="font-mono">{item.companyCode}</span>
-                      </p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              {companies.map((c) => (
+                <div
+                  key={c.companyId}
+                  className="rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 flex flex-col justify-between gap-4"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
+                          {c.legalName}
+                        </h2>
+                        <p className="text-[12px] font-mono text-[var(--studio-muted)]">
+                          {c.companyCode} · {c.taxId ? `RUC ${c.taxId}` : 'RUC pendiente (borrador)'}
+                        </p>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-[6px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[11px] font-semibold text-[var(--studio-ink)] shrink-0">
+                        {ROLE_LABELS[c.roleCode] ?? c.roleCode}
+                      </span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        evaluatePolicyAndEnter(
-                          item.empresa.id,
-                          item.empresa.nombre,
-                          item.primerEquipoId
-                        )
-                      }
-                      className="px-3.5 py-2 rounded-[9px] bg-[#243016] hover:bg-[#1B2410] text-[#EBF1DC] text-[12px] font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
-                    >
-                      <span>Ingresar</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
+                    <p className="text-[12px] text-[var(--studio-body)] tabular-nums">
+                      Alcance: <span className="font-semibold">{c.dataScope}</span> · Inicio:{' '}
+                      <span className="font-mono">{c.landingRoute}</span>
+                    </p>
                   </div>
-                ))}
-              </div>
-            )}
-
-            <div className="p-3.5 rounded-[12px] studio-elevated sitto-dot-grid text-[11.5px] text-[var(--studio-muted)] space-y-1">
-              <p className="font-semibold text-[var(--studio-ink)]">
-                Seguridad de sesión aislada
-              </p>
-              <p>
-                Cada empresa emite su propia sesión aislada con políticas propias de MFA, correo corporativo e historial contable independiente.
-              </p>
-            </div>
-          </section>
-
-          {/* Sección 2: Gate por Código de Empresa, Token de Invitación o Alta Nueva */}
-          <section className="rounded-[16px] studio-card p-4 sm:p-5 space-y-4">
-            <div
-              role="tablist"
-              aria-label="Modo de acceso a empresa Sitto ERP"
-              className="grid grid-cols-3 gap-1 sm:gap-1.5 p-1 rounded-[12px] studio-elevated"
-            >
-              {(
-                [
-                  { id: 'EMPRESA' as const, label: 'Código Empresa' },
-                  { id: 'TOKEN' as const, label: 'Token Invitación' },
-                  { id: 'NUEVA' as const, label: 'Nueva Empresa' },
-                ] as const
-              ).map((item) => {
-                const active = tab === item.id;
-                return (
                   <button
-                    key={item.id}
                     type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => {
-                      setTab(item.id);
-                      setGateError(null);
-                      setInviteMismatch(false);
+                    disabled={busy}
+                    onClick={() => void handleEnterCompany(c)}
+                    className="min-h-[40px] w-full px-4 rounded-[10px] bg-[#6E8B14] hover:bg-[#5B7310] text-white text-[13px] font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+                  >
+                    <span>Entrar a {c.companyCode}</span>
+                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )
+        ) : tab === 'TOKEN' ? (
+          <div className="rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-6 space-y-5">
+            <form onSubmit={handlePreviewInvite} className="space-y-3">
+              <label className="block space-y-1.5">
+                <span className="text-[12.5px] font-semibold text-[var(--studio-ink)]">
+                  Token de invitación
+                </span>
+                <div className="flex flex-col sm:flex-row gap-2.5">
+                  <input
+                    type="text"
+                    value={inviteToken}
+                    onChange={(e) => {
+                      setInviteToken(e.target.value);
+                      setInvitePreview(null);
+                      setAcceptPrivacy(false);
                     }}
-                    className={`min-h-[38px] py-2 px-1.5 sm:px-2.5 rounded-[9px] text-[11.5px] sm:text-[12px] font-bold leading-tight cursor-pointer transition-colors ${
-                      active
-                        ? 'bg-[#6E8B14] text-white'
-                        : 'text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            {gateError && (
-              <div
-                role="alert"
-                className="p-3.5 rounded-[12px] bg-[#FEF3F2] dark:bg-rose-950/50 border border-[#FDA29B] dark:border-rose-500/40 text-[#B42318] dark:text-rose-200 text-[12.5px] space-y-2"
-              >
-                <div className="flex items-start gap-2">
-                  <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-                  <p>{gateError}</p>
-                </div>
-                {inviteMismatch && (
+                    placeholder="inv_..."
+                    className="flex-1 min-h-[42px] px-3.5 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] font-mono text-[13px] text-[var(--studio-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6E8B14]"
+                  />
                   <button
-                    type="button"
-                    onClick={() => setLogoutConfirmOpen(true)}
-                    className="px-3 py-1.5 rounded-[8px] bg-[var(--studio-surface)] border border-[#FDA29B] dark:border-rose-500/40 text-[#B42318] dark:text-rose-200 text-[11.5px] font-bold cursor-pointer hover:brightness-95 transition-all"
+                    type="submit"
+                    disabled={busy}
+                    className="min-h-[42px] px-4 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14] text-[13px] font-semibold text-[var(--studio-ink)] disabled:opacity-60"
                   >
-                    Cambiar de cuenta Sitto ID
+                    {busy ? 'Validando...' : 'Revisar invitación'}
                   </button>
-                )}
+                </div>
+              </label>
+            </form>
+
+            {invitePreview && (
+              <div className="rounded-[12px] border border-[#6E8B14]/40 bg-[var(--studio-elevated)] p-5 space-y-4">
+                <div className="flex items-start gap-3">
+                  <ShieldCheck className="w-5 h-5 text-[#6E8B14] shrink-0 mt-0.5" aria-hidden="true" />
+                  <div className="space-y-1">
+                    <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
+                      {invitePreview.companyName} ({invitePreview.companyCode})
+                    </h2>
+                    <p className="text-[12.5px] text-[var(--studio-body)]">
+                      Rol asignado: <strong>{ROLE_LABELS[invitePreview.presetRoleCode] ?? invitePreview.presetRoleCode}</strong> · Alcance: <strong>{invitePreview.presetDataScope}</strong>
+                      {invitePreview.presetPosRegisters.length > 0 && (
+                        <> · Cajas: <span className="font-mono">{invitePreview.presetPosRegisters.join(', ')}</span></>
+                      )}
+                    </p>
+                  </div>
+                </div>
+
+                <p className="text-[12.5px] text-[var(--studio-body)] leading-relaxed border-t border-[var(--studio-border)] pt-3">
+                  {invitePreview.privacyDisclosureNotice}
+                </p>
+
+                <label className="flex items-start gap-2.5 text-[12.5px] text-[var(--studio-ink)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={acceptPrivacy}
+                    onChange={(e) => setAcceptPrivacy(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-[#6E8B14]"
+                  />
+                  <span>
+                    Acepto compartir mi handle, nombre y correo operativo con esta empresa para operar en Sitto ERP.
+                  </span>
+                </label>
+
+                <button
+                  type="button"
+                  disabled={busy || !acceptPrivacy}
+                  onClick={() => void handleRedeemInvite()}
+                  className="min-h-[42px] px-5 rounded-[10px] bg-[#6E8B14] hover:bg-[#5B7310] text-white text-[13px] font-semibold inline-flex items-center gap-2 transition-colors disabled:opacity-50"
+                >
+                  <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                  <span>Aceptar e ingresar</span>
+                </button>
               </div>
             )}
+          </div>
+        ) : !canCreate ? (
+          <div className="rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-6 space-y-3">
+            <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
+              Plan requerido para crear empresas propias
+            </h2>
+            <p className="text-[13px] text-[var(--studio-body)] leading-relaxed">
+              Con tu cuenta gratuita podés operar como miembro invitado en empresas existentes usando un token de invitación. Para crear una sociedad nueva necesitás un plan pago o una solicitud aprobada.
+            </p>
+            <Link
+              href="/overview"
+              className="min-h-[40px] px-4 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[13px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5"
+            >
+              <span>Volver a Overview</span>
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </Link>
+          </div>
+        ) : (
+          <form
+            onSubmit={handleCreateCompany}
+            className="rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-6 space-y-4"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <label className="space-y-1.5 text-[12.5px] font-semibold text-[var(--studio-ink)]">
+                <span>Razón social</span>
+                <input
+                  type="text"
+                  required
+                  value={newLegalName}
+                  onChange={(e) => {
+                    setNewLegalName(e.target.value);
+                    if (!newCompanyCode) {
+                      setNewCompanyCode(slugifyErpCompanyCode(e.target.value).toUpperCase().slice(0, 30));
+                    }
+                  }}
+                  placeholder="Comercial Guaraní S.A."
+                  className="w-full min-h-[42px] px-3.5 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[13px] text-[var(--studio-ink)]"
+                />
+              </label>
 
-            <ConfirmLogoutModal
-              open={logoutConfirmOpen}
-              userName={sesionAuthActiva.nombre}
-              userHandle={sesionAuthActiva.username}
-              onCancel={() => setLogoutConfirmOpen(false)}
-            />
+              <label className="space-y-1.5 text-[12.5px] font-semibold text-[var(--studio-ink)]">
+                <span>Código de empresa</span>
+                <input
+                  type="text"
+                  required
+                  value={newCompanyCode}
+                  onChange={(e) => setNewCompanyCode(e.target.value.toUpperCase())}
+                  placeholder="GUARANI-PY"
+                  className="w-full min-h-[42px] px-3.5 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] font-mono text-[13px] text-[var(--studio-ink)]"
+                />
+              </label>
 
-            {tab === 'EMPRESA' && (
-              <form onSubmit={handleEnterByCompanyCode} className="space-y-3.5">
-                <div>
-                  <label
-                    htmlFor="gate-company-code"
-                    className="block text-[12px] font-semibold text-[var(--studio-ink)] mb-1.5"
-                  >
-                    Código de Empresa
-                  </label>
-                  <input
-                    id="gate-company-code"
-                    type="text"
-                    value={companyCodeInput}
-                    onChange={(e) => setCompanyCodeInput(e.target.value)}
-                    placeholder="Ej. grupo-industrial-sur"
-                    className="w-full px-3.5 py-2.5 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] font-mono text-[13px] text-[var(--studio-ink)] focus:outline-none focus:border-[#6E8B14]"
-                  />
-                </div>
+              <label className="space-y-1.5 text-[12.5px] font-semibold text-[var(--studio-ink)]">
+                <span>RUC paraguayo (opcional en borrador)</span>
+                <input
+                  type="text"
+                  value={newTaxId}
+                  onChange={(e) => setNewTaxId(e.target.value)}
+                  placeholder="Ej. 80012345-7 (obligatorio al timbrar)"
+                  className="w-full min-h-[42px] px-3.5 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] font-mono text-[13px] text-[var(--studio-ink)]"
+                />
+              </label>
 
-                <button
-                  type="submit"
-                  className="w-full min-h-[42px] py-2.5 px-4 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[13px] font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              <label className="space-y-1.5 text-[12.5px] font-semibold text-[var(--studio-ink)]">
+                <span>Régimen tributario PY</span>
+                <select
+                  value={newTaxRegime}
+                  onChange={(e) =>
+                    setNewTaxRegime(e.target.value as 'IRE_GENERAL' | 'IRE_SIMPLE' | 'RESIMPLE')
+                  }
+                  className="w-full min-h-[42px] px-3.5 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[13px] text-[var(--studio-ink)]"
                 >
-                  <Building2 className="w-4 h-4" aria-hidden="true" />
-                  <span>Validar acceso e ingresar</span>
-                </button>
-              </form>
-            )}
-
-            {tab === 'TOKEN' && (
-              <form onSubmit={handleRedeemInvite} className="space-y-3.5">
-                <div>
-                  <label
-                    htmlFor="gate-invite-token"
-                    className="block text-[12px] font-semibold text-[var(--studio-ink)] mb-1.5"
-                  >
-                    Token de invitación
-                  </label>
-                  <input
-                    id="gate-invite-token"
-                    type="text"
-                    value={inviteTokenInput}
-                    onChange={(e) => setInviteTokenInput(e.target.value)}
-                    placeholder="Ej. SITTO-8492-XK9P-7Q2M"
-                    className="w-full px-3.5 py-2.5 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] font-mono text-[13px] text-[var(--studio-ink)] focus:outline-none focus:border-[#6E8B14]"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  className="w-full min-h-[42px] py-2.5 px-4 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[13px] font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
-                >
-                  <KeyRound className="w-4 h-4" aria-hidden="true" />
-                  <span>Vincular Sitto ID con Token</span>
-                </button>
-              </form>
-            )}
-
-            {tab === 'NUEVA' && (
-              <form onSubmit={handleCreateNewCompany} className="space-y-3.5">
-                <div>
-                  <label
-                    htmlFor="gate-new-legal-name"
-                    className="block text-[12px] font-semibold text-[var(--studio-ink)] mb-1.5"
-                  >
-                    Razón social o nombre de tu empresa
-                  </label>
-                  <input
-                    id="gate-new-legal-name"
-                    type="text"
-                    value={newLegalName}
-                    onChange={(e) => setNewLegalName(e.target.value)}
-                    placeholder="Ej. Distribuidora Central S.A."
-                    required
-                    className="w-full px-3.5 py-2.5 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[13px] text-[var(--studio-ink)] focus:outline-none focus:border-[#6E8B14]"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="gate-new-team-name"
-                    className="block text-[12px] font-semibold text-[var(--studio-ink)] mb-1.5"
-                  >
-                    Área o sucursal inicial
-                  </label>
-                  <input
-                    id="gate-new-team-name"
-                    type="text"
-                    value={newCompanyCode}
-                    onChange={(e) => setNewCompanyCode(e.target.value)}
-                    placeholder="Ej. Casa Matriz"
-                    required
-                    className="w-full px-3.5 py-2.5 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[13px] text-[var(--studio-ink)] focus:outline-none focus:border-[#6E8B14]"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={creatingCompany}
-                  className="w-full min-h-[42px] py-2.5 px-4 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] disabled:opacity-60 text-white text-[13px] font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
-                >
-                  <Plus className="w-4 h-4" aria-hidden="true" />
-                  <span>{creatingCompany ? 'Provisionando empresa...' : 'Crear Empresa ERP e ingresar'}</span>
-                </button>
-              </form>
-            )}
-
-            <div className="pt-2 border-t border-[var(--studio-border)] flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[var(--studio-muted)]">
-              <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="w-3.5 h-3.5 text-[#495F08] dark:text-[#CBE766]" aria-hidden="true" />
-                <span>Autenticación por credenciales Sitto ID activa</span>
-              </span>
-              <Link href="/" className="hover:text-[var(--studio-ink)] underline">
-                Volver al inicio
-              </Link>
+                  <option value="IRE_GENERAL">IRE General</option>
+                  <option value="IRE_SIMPLE">IRE Simple</option>
+                  <option value="RESIMPLE">RESIMPLE</option>
+                </select>
+              </label>
             </div>
-          </section>
-        </div>
+
+            <p className="text-[12px] text-[var(--studio-body)] leading-relaxed">
+              En una sola transacción se crean la sociedad, sucursal <span className="font-mono">001</span>, configuración fiscal base (<span className="font-mono">PYG/USD</span>), cliente real <span className="font-mono">CF-0001</span> (Consumidor Final / Innominado) y tu membresía fundadora <strong>OWNER_ADMIN</strong>.
+            </p>
+
+            <button
+              type="submit"
+              disabled={busy}
+              className="min-h-[42px] px-5 rounded-[10px] bg-[#6E8B14] hover:bg-[#5B7310] text-white text-[13px] font-semibold inline-flex items-center gap-2 transition-colors disabled:opacity-60"
+            >
+              <Plus className="w-4 h-4" aria-hidden="true" />
+              <span>{busy ? 'Creando sociedad...' : 'Crear sociedad e ingresar'}</span>
+            </button>
+          </form>
+        )}
       </main>
+
+      <ConfirmLogoutModal
+        open={logoutConfirmOpen}
+        onCancel={() => setLogoutConfirmOpen(false)}
+        onConfirmed={() => {
+          setLogoutConfirmOpen(false);
+          if (typeof window !== 'undefined') window.location.assign('/acceso');
+        }}
+      />
     </div>
   );
 }

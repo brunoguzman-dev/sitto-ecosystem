@@ -165,6 +165,13 @@ export interface SittoProductEntitlementsDto {
   effectivePlanCode: SittoSubscriptionPlanCode;
   effectivePlanStatus: SittoSubscriptionStatus;
   workspacesAccess: boolean;
+  /** True si puede crear sociedades ERP propias (plan pago o solicitud aprobada). */
+  canCreateErpCompany: boolean;
+  /** True si puede ingresar al ERP (puede crear empresa O es miembro invitado activo incluso con plan FREE). */
+  canAccessErp: boolean;
+  /** Cantidad de membresías ERP activas proyectadas desde adm_iam_sync_outbox. */
+  erpMembershipsCount: number;
+  /** Alias retrocompatible igual a canAccessErp. */
   erpAccess: boolean;
   erpBlockedReason: string | null;
   paidOrgIds: string[];
@@ -844,6 +851,8 @@ export function resolveProductEntitlements(params: {
     Pick<SittoIdOrgSubscriptionSnapshotDto, 'orgId' | 'planCode' | 'status'>
   >;
   linkedErpOrgIds: string[];
+  approvedErpAccessRequest?: boolean;
+  activeErpCompanyIds?: number[];
 }): SittoProductEntitlementsDto {
   const accountActive = (params.accountStatus ?? 'ACTIVE') === 'ACTIVE';
   const paidPersonal = isPaidSubscriptionPlan(
@@ -877,17 +886,31 @@ export function resolveProductEntitlements(params: {
     params.personal.status === 'ACTIVE' || params.personal.status === 'TRIAL';
   const explicitPersonalErp =
     personalSubActive && Boolean(params.personal.erpAccessEnabled);
-  const erpAccess =
-    accountActive && (paidPersonal || explicitPersonalErp || paidOrgIds.length > 0);
+  const erpMembershipsCount = Array.isArray(params.activeErpCompanyIds)
+    ? new Set(params.activeErpCompanyIds.filter((n) => Number.isInteger(n) && n > 0)).size
+    : 0;
+
+  const canCreateErpCompany =
+    accountActive &&
+    (paidPersonal ||
+      explicitPersonalErp ||
+      paidOrgIds.length > 0 ||
+      Boolean(params.approvedErpAccessRequest));
+
+  const canAccessErp = accountActive && (canCreateErpCompany || erpMembershipsCount > 0);
+  const erpAccess = canAccessErp;
 
   return {
     effectivePlanCode,
     effectivePlanStatus,
     workspacesAccess,
+    canCreateErpCompany,
+    canAccessErp,
+    erpMembershipsCount,
     erpAccess,
-    erpBlockedReason: erpAccess
+    erpBlockedReason: canAccessErp
       ? null
-      : 'Tu cuenta Sitto ID aún no tiene acceso habilitado a Sitto ERP. Solicitá acceso desde esta pantalla o aguardá aprobación de administración.',
+      : 'Tu cuenta Sitto ID aún no tiene acceso habilitado a Sitto ERP. Solicitá acceso para crear tu empresa o canjeá una invitación de una empresa existente.',
     paidOrgIds,
     linkedErpOrgIds: params.linkedErpOrgIds,
   };

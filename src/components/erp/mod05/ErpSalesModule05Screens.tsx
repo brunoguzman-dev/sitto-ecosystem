@@ -141,7 +141,7 @@ function GenericSalesDocScreen({
     | 'CREDIT_MEMO';
 }) {
   const [items, setItems] = useState<SalesDocHeaderSummaryDto[]>([]);
-  const [bpCode, setBpCode] = useState('C-IND-SUR');
+  const [bpCode, setBpCode] = useState('CF-0001');
   const [itemCode, setItemCode] = useState('ART-1001');
   const [quantity, setQuantity] = useState('1');
   const [unitPrice, setUnitPrice] = useState('3500000');
@@ -267,7 +267,7 @@ function GenericSalesDocScreen({
 }
 
 function PosInvoiceWithPaymentScreen() {
-  const [bpCode, setBpCode] = useState('C-IND-SUR');
+  const [bpCode, setBpCode] = useState('CF-0001');
   const [itemCode, setItemCode] = useState('ART-1001');
   const [qty, setQty] = useState('1');
   const [unitPrice, setUnitPrice] = useState('3500000');

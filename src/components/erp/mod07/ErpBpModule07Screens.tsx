@@ -758,7 +758,7 @@ function Mod07MasterEnrichedView() {
 
 function Mod07CatalogView() {
   const [items, setItems] = useState<BpCatalogNumberDto[]>([]);
-  const [bpCode, setBpCode] = useState('C-IND-SUR');
+  const [bpCode, setBpCode] = useState('CF-0001');
   const [itemCode, setItemCode] = useState('ART-1001');
   const [bpCatalogNo, setBpCatalogNo] = useState('');
   const [desc, setDesc] = useState('');
@@ -854,7 +854,7 @@ function Mod07CatalogView() {
 
 function Mod07BlanketAgreementsView() {
   const [items, setItems] = useState<BlanketAgreementDto[]>([]);
-  const [bpCode, setBpCode] = useState('C-IND-SUR');
+  const [bpCode, setBpCode] = useState('CF-0001');
   const [itemCode, setItemCode] = useState('ART-1001');
   const [plannedQty, setPlannedQty] = useState('100');
   const [unitPriceDoc, setUnitPriceDoc] = useState('3150000');

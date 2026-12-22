@@ -52,7 +52,7 @@ export function SittoIdCenterShell({
 
   const [section, setSection] = useState<SittoIdSectionKey>(initialSection);
   const [overview, setOverview] = useState<SittoIdOverviewDto | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(sesionAuthActiva));
   const [authRequired, setAuthRequired] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -223,7 +223,7 @@ export function SittoIdCenterShell({
 
           <div className="space-y-2">
             <h1 className="text-[22px] font-bold tracking-[-0.03em] text-[var(--studio-ink)]">
-              Centro de Identidad Única Centro ID
+              Centro de Identidad Única Sitto ID
             </h1>
             <p className="text-[13.5px] text-[var(--studio-body)] leading-relaxed">
               Iniciá sesión con tus credenciales para administrar tu perfil, preferencias, sesiones activas y privacidad en todo el ecosistema.

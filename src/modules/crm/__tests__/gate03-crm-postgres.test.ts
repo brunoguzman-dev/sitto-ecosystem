@@ -502,7 +502,7 @@ describe('Gate 03 — Módulo 03 Oportunidades y CRM (PostgreSQL 17 + RLS + Opti
       currencyCode: 'USD',
       exchangeRate: '7550',
       potentialAmtDoc: '10000',
-      predictedClosingDate: '2026-12-20',
+      predictedClosingDate: '2027-12-20',
       initialStage: { stageDefId: salesStages[2].stageDefId }, // 50%
     });
 
@@ -566,7 +566,7 @@ describe('Gate 03 — Módulo 03 Oportunidades y CRM (PostgreSQL 17 + RLS + Opti
     expect(repHist.summary.winRatePct).toBe('100.00');
     expect(repHist.summary.totalOpenWeightedLc).toBe('37750000.00');
     expect(repHist.monthlyForecast).toHaveLength(1);
-    expect(repHist.monthlyForecast[0].month).toBe('2026-12');
+    expect(repHist.monthlyForecast[0].month).toBe('2027-12');
     expect(repCur.summary.totalOpenWeightedLc).toBe('39000000.00');
 
     const statsRep = await crm.runCrmReport(ctx, { reportType: 'statistics' });

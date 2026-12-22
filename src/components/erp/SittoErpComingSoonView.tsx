@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { ArrowRight, Clock, Layers, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Clock, ShieldCheck } from 'lucide-react';
 import { SittoLogo } from '@/components/brand/SittoLogo';
 
 export function SittoErpComingSoonView() {
@@ -24,19 +24,16 @@ export function SittoErpComingSoonView() {
             Sitto ERP se habilita en la siguiente etapa
           </h1>
           <p className="text-[13.5px] text-[var(--studio-body)] leading-relaxed">
-            Actualmente está habilitado el entorno de producción de{' '}
-            <strong className="text-[var(--studio-ink)]">Sitto Workspaces</strong>{' '}
-            para gestión de proyectos, tableros Kanban, equipos y Sitto ID. El módulo ERP corporativo se activará en el próximo lanzamiento.
+            La gestión empresarial integrada de Sitto ERP se activará progresivamente para cuentas habilitadas y miembros invitados. Podés volver a tu panel general o gestionar tu identidad desde Sitto ID.
           </p>
         </div>
 
         <div className="flex flex-col sm:flex-row gap-2.5">
           <Link
-            href="/workspaces"
+            href="/overview"
             className="flex-1 min-h-[42px] px-4 py-2 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[13px] font-semibold inline-flex items-center justify-center gap-2 transition-colors"
           >
-            <Layers className="w-4 h-4" aria-hidden="true" />
-            <span>Ir a Sitto Workspaces</span>
+            <span>Volver a Overview</span>
             <ArrowRight className="w-4 h-4" aria-hidden="true" />
           </Link>
           <Link

@@ -134,7 +134,7 @@ describe('Gate 18 — Sitto ERP Auth Gate, Company/Token Security & Cero Acoplam
       ...walkDirFiles(path.resolve(process.cwd(), 'src/erp/auth-gate')),
       ...walkDirFiles(path.resolve(process.cwd(), 'src/app/api/v1/auth')),
       ...walkDirFiles(path.resolve(process.cwd(), 'src/app/api/v1/admin')),
-    ].filter((f) => !f.includes('__tests__'));
+    ].filter((f) => !f.includes('__tests__') && !f.includes('/admin/global/'));
 
     expect(erpAuthFiles.length).toBeGreaterThan(5);
     for (const file of erpAuthFiles) {

@@ -132,6 +132,7 @@ export function getDatabaseTargets(target = 'prod') {
     'prisma/erp_mod16_reporting_bi_ai.sql',
     'prisma/erp_mod17_sifen.sql',
     'prisma/erp_mod18_sprint6_py_hr_bi.sql',
+    'prisma/erp_mod01_rbac_governance.sql',
   ];
 
   if (isTest) {
@@ -142,7 +143,7 @@ export function getDatabaseTargets(target = 'prod') {
         url:
           process.env.TEST_IAM_DATABASE_URL ??
           'postgresql://postgres:postgres@127.0.0.1:54322/sitto_iam_test',
-        sqlFiles: ['prisma/sitto_iam_schema.sql'],
+        sqlFiles: ['prisma/sitto_iam_schema.sql', 'prisma/sitto_iam_erp_access.sql'],
       },
       {
         key: 'workspaces',
@@ -177,7 +178,10 @@ export function getDatabaseTargets(target = 'prod') {
         url:
           process.env.TEST_MOD01_DATABASE_URL ??
           'postgresql://postgres:postgres@127.0.0.1:54322/sitto_erp_mod01_test',
-        sqlFiles: ['prisma/erp_mod01_administration.sql'],
+        sqlFiles: [
+          'prisma/erp_mod01_administration.sql',
+          'prisma/erp_mod01_rbac_governance.sql',
+        ],
       },
       {
         key: 'mod02',
@@ -198,7 +202,7 @@ export function getDatabaseTargets(target = 'prod') {
         process.env.IAM_DATABASE_URL ??
         process.env.DATABASE_URL ??
         'postgresql://postgres:postgres@127.0.0.1:54322/sitto_iam_db',
-      sqlFiles: ['prisma/sitto_iam_schema.sql'],
+      sqlFiles: ['prisma/sitto_iam_schema.sql', 'prisma/sitto_iam_erp_access.sql'],
     },
     {
       key: 'workspaces',
@@ -237,7 +241,10 @@ export function getDatabaseTargets(target = 'prod') {
         process.env.MOD01_DATABASE_URL ??
         process.env.DATABASE_URL ??
         'postgresql://postgres:postgres@127.0.0.1:54322/sitto_erp_mod01_db',
-      sqlFiles: ['prisma/erp_mod01_administration.sql'],
+      sqlFiles: [
+        'prisma/erp_mod01_administration.sql',
+        'prisma/erp_mod01_rbac_governance.sql',
+      ],
     },
     {
       key: 'mod02',

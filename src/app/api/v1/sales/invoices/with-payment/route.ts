@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
   try {
-    const { ctx } = await resolveMod05RequestContext(req);
+    const { ctx } = await resolveMod05RequestContext(req, { requirePermission: 'POS.OPERATE' });
     const body = await req.json();
     const res = await getMod05Service().createInvoiceWithPayment(ctx, body);
     return NextResponse.json(res, { status: 201 });

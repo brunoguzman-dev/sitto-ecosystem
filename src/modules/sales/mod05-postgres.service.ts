@@ -1,6 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Pool, PoolClient } from 'pg';
+import {
+  assertBranchAndPosAllowed,
+  extractRbacErrorPayload,
+} from '@/modules/administration/erp-rbac-domain';
 import { ErpDecimal } from '@/erp/kernel/core-engines/decimal';
 import { isDemoSeedingAllowed } from '@/lib/demo-mode';
 import {
@@ -3860,7 +3864,7 @@ export class Mod05SalesPgService {
       const posSessionId = input.payment.posSessionId ?? input.invoice.posSessionId ?? null;
       if (posSessionId) {
         const sRes = await client.query(
-          `SELECT session_id, status FROM sls_pos_sessions WHERE company_id = $1 AND session_id = $2 FOR UPDATE`,
+          `SELECT session_id, status, branch_id, register_code FROM sls_pos_sessions WHERE company_id = $1 AND session_id = $2 FOR UPDATE`,
           [ctx.companyId, posSessionId]
         );
         if (!sRes.rows.length || String(sRes.rows[0].status) !== 'OPEN') {
@@ -3869,6 +3873,23 @@ export class Mod05SalesPgService {
             'SLS_POS_SESSION_NOT_OPEN',
             `La sesión de caja POS #${posSessionId} no existe o ya se encuentra cerrada.`
           );
+        }
+        try {
+          assertBranchAndPosAllowed({
+            allowedBranchIds: ctx.allowedBranchIds,
+            allowedPosRegisters: ctx.allowedPosRegisters,
+            branchId:
+              sRes.rows[0].branch_id !== null && sRes.rows[0].branch_id !== undefined
+                ? Number(sRes.rows[0].branch_id)
+                : ctx.branchId ?? null,
+            registerCode: String(sRes.rows[0].register_code ?? ''),
+          });
+        } catch (rbacErr) {
+          const mapped = extractRbacErrorPayload(rbacErr);
+          if (mapped) {
+            throw new Mod05ApiError(mapped.statusCode, mapped.code, mapped.message);
+          }
+          throw rbacErr;
         }
       }
 
@@ -5551,6 +5572,20 @@ export class Mod05SalesPgService {
   ): Promise<SlsPosSessionDto> {
     await this.ensureCompanySalesBootstrapped(ctx);
     const registerCode = (input.registerCode ?? 'CAJA-01').trim().toUpperCase();
+    try {
+      assertBranchAndPosAllowed({
+        allowedBranchIds: ctx.allowedBranchIds,
+        allowedPosRegisters: ctx.allowedPosRegisters,
+        branchId: ctx.branchId ?? null,
+        registerCode,
+      });
+    } catch (rbacErr) {
+      const mapped = extractRbacErrorPayload(rbacErr);
+      if (mapped) {
+        throw new Mod05ApiError(mapped.statusCode, mapped.code, mapped.message);
+      }
+      throw rbacErr;
+    }
     const openingFloat = ErpDecimal.from(String(input.openingFloatLc ?? '0'), 2);
     if (openingFloat.lt(0)) {
       throw new Mod05ApiError(422, 'SLS_POS_INVALID_FLOAT', 'El fondo inicial de caja no puede ser negativo.');

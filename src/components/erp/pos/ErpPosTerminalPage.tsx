@@ -387,7 +387,7 @@ export function ErpPosTerminalPage() {
         method: 'POST',
         body: JSON.stringify({
           invoice: {
-            bpCode: 'C-IND-SUR',
+            bpCode: 'CF-0001',
             docType: 'ITEM',
             isPosInvoicePayment: true,
             pySaleCondition: 'CONTADO',
@@ -416,7 +416,7 @@ export function ErpPosTerminalPage() {
 
       const txt = buildPosThermalTicket80mmText({
         companyName: sesionAuthActiva?.organizacionId ?? 'Sitto ERP',
-        companyRuc: '80012345-0',
+        companyRuc: customerDoc.trim() || 'En borrador',
         registerCode: session.registerCode,
         voucherNumber: voucher,
         issuedAt: new Date(),

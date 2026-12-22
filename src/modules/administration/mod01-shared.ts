@@ -1,5 +1,10 @@
 import { ErpDecimal } from '@/erp/kernel/core-engines/decimal';
 import type {
+  ErpDataScope,
+  ErpMembershipStatus,
+  ErpRoleCode,
+} from './erp-rbac-domain';
+import type {
   PyDocTypeCode,
   PyLegalEntityType,
   PyTaxRegime,
@@ -269,7 +274,8 @@ export interface Mod01CompanyDto {
   companyCode: string;
   legalName: string;
   tradeName: string | null;
-  taxId: string;
+  taxId: string | null;
+  isTaxReady?: boolean;
   additionalTaxId: string | null;
   countryCode: string;
   localizationCode: string;
@@ -449,6 +455,15 @@ export interface Mod01UserDto {
   maxDiscountSalesPct: string | null;
   maxDiscountPurchPct: string | null;
   maxCashAmtLc: string | null;
+  roleCode?: ErpRoleCode;
+  isPrimaryOwner?: boolean;
+  dataScope?: ErpDataScope;
+  allowedBranchIds?: number[];
+  allowedPosRegisters?: string[];
+  sessionEpoch?: number;
+  membershipStatus?: ErpMembershipStatus;
+  sittoAccountId?: string | null;
+  sittoHandleCached?: string | null;
   version: number;
 }
 

@@ -33,6 +33,11 @@ export interface Mod02Context {
   companyId: number;
   userId: number;
   branchId?: number | null;
+  roleCode?: string;
+  dataScope?: 'OWN' | 'BRANCH' | 'COMPANY';
+  allowedBranchIds?: number[];
+  allowedPosRegisters?: string[];
+  effectivePermissions?: string[];
 }
 
 export interface CompanyFinanceSettingsRow {

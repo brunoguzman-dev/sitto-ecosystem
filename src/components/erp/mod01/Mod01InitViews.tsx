@@ -45,6 +45,7 @@ import {
   preventSubmitDefault,
   setActiveMod01CompanyId,
 } from './mod01-client';
+import { Mod01RbacGovernancePanel } from './Mod01RbacGovernancePanel';
 
 const BTN_PRIMARY =
   'inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-2 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12.5px] font-bold transition-colors cursor-pointer disabled:opacity-50';
@@ -513,7 +514,7 @@ export function Mod01CompanyDetailsScreen() {
       setSettings(res.settings);
       setLegalName(c.legalName);
       setTradeName(c.tradeName ?? '');
-      setTaxId(c.taxId);
+      setTaxId(c.taxId ?? '');
       setLegalEntityType(c.legalEntityType ?? 'SA');
       setTaxRegime(c.taxRegime ?? 'IRE_GENERAL');
       setEconomicActivityCode(c.economicActivityCode ?? '');
@@ -1344,6 +1345,7 @@ export function Mod01UsersScreen() {
 
   return (
     <div className="space-y-4">
+      <Mod01RbacGovernancePanel />
       <NoticeBanner error={error} ok={ok} />
       <form onSubmit={(e) => { preventSubmitDefault(e); handleCreate(); }} className="studio-card rounded-[14px] p-5 grid grid-cols-1 md:grid-cols-5 gap-3 items-end">
         <label className="space-y-1 text-[12px] font-semibold text-[var(--studio-body)]">

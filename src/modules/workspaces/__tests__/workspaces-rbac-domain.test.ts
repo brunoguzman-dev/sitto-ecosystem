@@ -227,7 +227,7 @@ describe('Workspaces RBAC, WIP, Carga de Trabajo y Seguridad de Adjuntos', () =>
         validateUploadedAttachmentBinary({
           fileName: 'grande.png',
           mimeType: 'image/png',
-          buffer: Buffer.alloc(MAX_ATTACHMENT_BYTES + 1, 0),
+          buffer: Buffer.alloc(12 * 1024 * 1024 + 1, 0),
         })
       ).toMatchObject({ ok: false, code: 'ATTACHMENT_TOO_LARGE' });
     });

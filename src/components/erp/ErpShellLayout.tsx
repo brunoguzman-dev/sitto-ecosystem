@@ -370,10 +370,10 @@ export function ErpShellLayout({
               Reintentar
             </button>
             <Link
-              href="/workspaces"
+              href="/overview"
               className="min-h-[40px] px-4 py-2 rounded-[10px] studio-elevated text-[var(--studio-ink)] text-[12.5px] font-semibold inline-flex items-center justify-center gap-1"
             >
-              <span>Workspaces</span>
+              <span>Volver a Overview</span>
               <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
             </Link>
           </div>

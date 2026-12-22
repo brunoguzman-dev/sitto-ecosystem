@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
   try {
-    const { ctx } = await resolveMod05RequestContext(req);
+    const { ctx } = await resolveMod05RequestContext(req, { requirePermission: 'POS.SESSION.MANAGE' });
     const sessions = await getMod05Service().listPosSessions(ctx);
     return NextResponse.json(
       { sessions },
@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const { ctx } = await resolveMod05RequestContext(req);
+    const { ctx } = await resolveMod05RequestContext(req, { requirePermission: 'POS.SESSION.MANAGE' });
     const body = (await req.json().catch(() => ({}))) as Parameters<
       Mod05SalesPgService['openPosSession']
     >[1];

@@ -24,6 +24,13 @@ export async function resolveMod03RequestContext(req: NextRequest): Promise<{
   viewerUserId: number;
 }> {
   const { ctx } = await resolveMod02ContextFromRequest(req);
+  if (ctx.effectivePermissions && !ctx.effectivePermissions.includes('CRM.ACCESS')) {
+    throw new Mod03ApiError(
+      403,
+      'CRM_ACCESS_DENIED',
+      'Tu rol actual no tiene acceso habilitado al módulo CRM.'
+    );
+  }
   let viewerUserId = ctx.userId;
   if (isDirectPgTestBypassAllowed()) {
     const viewerHdr = req.headers.get('x-viewer-user-id') ?? req.headers.get('x-user-id');

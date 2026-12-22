@@ -18,10 +18,24 @@ export function getMod05Service(): Mod05SalesPgService {
   return globalThis.__sittoMod05Service;
 }
 
-export async function resolveMod05RequestContext(req: NextRequest): Promise<{
+export async function resolveMod05RequestContext(
+  req: NextRequest,
+  options?: { requirePermission?: 'POS.OPERATE' | 'POS.SESSION.MANAGE' | 'SALES.DOCS.WRITE' }
+): Promise<{
   ctx: Mod02Context;
 }> {
   const { ctx } = await resolveMod02ContextFromRequest(req);
+  if (
+    options?.requirePermission &&
+    ctx.effectivePermissions &&
+    !ctx.effectivePermissions.includes(options.requirePermission)
+  ) {
+    throw new Mod05ApiError(
+      403,
+      'PERMISSION_DENIED',
+      `Tu rol actual no tiene el permiso '${options.requirePermission}' requerido para esta operación.`
+    );
+  }
   return { ctx };
 }
 

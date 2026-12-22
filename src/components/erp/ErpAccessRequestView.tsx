@@ -7,7 +7,6 @@ import {
   Building2,
   CheckCircle2,
   Clock,
-  Layers,
   RefreshCw,
   ShieldAlert,
 } from 'lucide-react';
@@ -325,13 +324,6 @@ export function ErpAccessRequestView({
         )}
 
         <div className="flex flex-wrap gap-2.5 pt-2">
-          <Link
-            href="/workspaces"
-            className="min-h-[40px] px-4 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] text-[13px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-2 transition-colors"
-          >
-            <Layers className="w-4 h-4 text-[#6E8B14]" aria-hidden="true" />
-            Ir a Sitto Workspaces
-          </Link>
           <Link
             href="/overview"
             className="min-h-[40px] px-4 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] text-[13px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 transition-colors"

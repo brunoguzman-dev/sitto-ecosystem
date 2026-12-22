@@ -7,7 +7,10 @@ import {
   isDirectPgTestBypassAllowed,
   isUnauthenticatedAccessAllowed,
 } from '@/lib/demo-mode';
-import { resolveErpSessionContextFromCookie } from './erp-session-auth';
+import {
+  resolveErpSessionContextFromCookie,
+  type ErpCookieSessionContext,
+} from './erp-session-auth';
 import { Mod01AdministrationPgService, type Mod01Context } from './mod01-postgres.service';
 import { Mod01ApiError } from './mod01-shared';
 
@@ -116,6 +119,7 @@ export interface Mod01VerifiedAuth {
   companyIdRaw: string;
   userIdRaw: string;
   branchIdRaw: string | null;
+  cookieCtx?: ErpCookieSessionContext;
 }
 
 export async function assertMod01Authenticated(
@@ -145,6 +149,7 @@ export async function assertMod01Authenticated(
         companyIdRaw: String(cookieCtx.companyId),
         userIdRaw: String(cookieCtx.userId),
         branchIdRaw: cookieCtx.branchId !== null ? String(cookieCtx.branchId) : null,
+        cookieCtx,
       };
     }
   }
@@ -197,6 +202,15 @@ export async function resolveMod01ContextFromRequest(
       companyId: resolvedCompanyId,
       userId: parsePositiveInt(verified.userIdRaw) ?? 1,
       branchId: parsePositiveInt(verified.branchIdRaw) ?? undefined,
+      ...(verified.cookieCtx
+        ? {
+            roleCode: verified.cookieCtx.roleCode,
+            dataScope: verified.cookieCtx.dataScope,
+            allowedBranchIds: verified.cookieCtx.allowedBranchIds,
+            allowedPosRegisters: verified.cookieCtx.allowedPosRegisters,
+            effectivePermissions: verified.cookieCtx.effectivePermissions,
+          }
+        : {}),
     };
   }
 

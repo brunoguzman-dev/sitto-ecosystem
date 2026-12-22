@@ -775,6 +775,40 @@ export async function getSittoIdOverview(params: {
         notes: 'Identidad personal gratuita: acceso completo a Sitto Workspaces.',
       };
 
+  const [approvedReqRes, erpMembershipsRes] = await Promise.all([
+    iamPool
+      .query<{ cnt: number }>(
+        `SELECT COUNT(*)::int AS cnt
+           FROM iam_erp_access_requests
+          WHERE sitto_account_id = $1 AND status = 'APPROVED'`,
+        [params.sittoAccountId]
+      )
+      .catch((err) => {
+        const code = err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code ?? '') : '';
+        if (code === '42P01') return { rows: [{ cnt: 0 }] };
+        throw err;
+      }),
+    iamPool
+      .query<{ erp_company_id: string | number }>(
+        `SELECT erp_company_id
+           FROM iam_erp_memberships_projection
+          WHERE sitto_account_id = $1 AND membership_status = 'ACTIVE'
+          ORDER BY synced_at DESC
+          LIMIT 100`,
+        [params.sittoAccountId]
+      )
+      .catch((err) => {
+        const code = err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code ?? '') : '';
+        if (code === '42P01') return { rows: [] };
+        throw err;
+      }),
+  ]);
+
+  const approvedErpAccessRequest = Number(approvedReqRes.rows[0]?.cnt ?? 0) > 0;
+  const activeErpCompanyIds = erpMembershipsRes.rows
+    .map((r) => Number(r.erp_company_id))
+    .filter((n) => Number.isInteger(n) && n > 0);
+
   const entitlements = resolveProductEntitlements({
     accountStatus: extendedAccount.status,
     personal: personalSubscription,
@@ -782,6 +816,8 @@ export async function getSittoIdOverview(params: {
     linkedErpOrgIds: companies
       .filter((c) => Boolean(c.companyId))
       .map((c) => c.orgId),
+    approvedErpAccessRequest,
+    activeErpCompanyIds,
   });
 
   const statusHistory: SittoIdStatusHistoryEntryDto[] = historyRes.rows.map((h) => ({

@@ -64,6 +64,11 @@ export interface Mod01Context {
   companyId: number;
   userId: number;
   branchId?: number | null;
+  roleCode?: string;
+  dataScope?: 'OWN' | 'BRANCH' | 'COMPANY';
+  allowedBranchIds?: number[];
+  allowedPosRegisters?: string[];
+  effectivePermissions?: string[];
 }
 
 const POST_TRANSACTION_LOCKED_SETTING_KEYS: Array<keyof Mod01CompanySettingsDto> = [
@@ -87,7 +92,8 @@ function mapCompanyRow(row: Record<string, unknown>): Mod01CompanyDto {
     companyCode: String(row.company_code),
     legalName: String(row.legal_name),
     tradeName: row.trade_name ? String(row.trade_name) : null,
-    taxId: String(row.tax_id),
+    taxId: row.tax_id ? String(row.tax_id) : null,
+    isTaxReady: Boolean(row.is_tax_ready ?? row.tax_id),
     additionalTaxId: row.additional_tax_id ? String(row.additional_tax_id) : null,
     countryCode: String(row.country_code),
     localizationCode: String(row.localization_code),
@@ -290,6 +296,21 @@ function mapUserRow(row: Record<string, unknown>): Mod01UserDto {
     maxDiscountPurchPct:
       row.max_discount_purch_pct !== null ? String(row.max_discount_purch_pct) : null,
     maxCashAmtLc: row.max_cash_amt_lc !== null ? String(row.max_cash_amt_lc) : null,
+    roleCode: row.role_code ? (String(row.role_code) as import('./erp-rbac-domain').ErpRoleCode) : undefined,
+    isPrimaryOwner: Boolean(row.is_primary_owner),
+    dataScope: row.data_scope ? (String(row.data_scope) as import('./erp-rbac-domain').ErpDataScope) : undefined,
+    allowedBranchIds: Array.isArray(row.allowed_branch_ids)
+      ? row.allowed_branch_ids.map(Number).filter((n) => Number.isInteger(n) && n > 0)
+      : [],
+    allowedPosRegisters: Array.isArray(row.allowed_pos_registers)
+      ? row.allowed_pos_registers.map(String)
+      : [],
+    sessionEpoch: row.session_epoch !== undefined && row.session_epoch !== null ? Number(row.session_epoch) : 1,
+    membershipStatus: row.membership_status
+      ? (String(row.membership_status) as import('./erp-rbac-domain').ErpMembershipStatus)
+      : 'ACTIVE',
+    sittoAccountId: row.sitto_account_id ? String(row.sitto_account_id) : null,
+    sittoHandleCached: row.sitto_handle_cached ? String(row.sitto_handle_cached) : null,
     version: Number(row.version),
   };
 }
@@ -371,7 +392,16 @@ export class Mod01AdministrationPgService {
   private async syncCompanyToMod02BestEffort(payload: {
     companyCode: string;
     legalName: string;
-    taxId: string;
+    taxId: string | null;
+    isTaxReady?: boolean;
+    mainBranchCode?: string;
+    mainBranchName?: string;
+    founder?: {
+      userCode: string;
+      fullName: string;
+      sittoAccountId?: string | null;
+      sittoHandle?: string | null;
+    };
     syncToMod02?: boolean;
   }): Promise<void> {
     if (process.env.VITEST === 'true' && !payload.syncToMod02) {
@@ -379,14 +409,71 @@ export class Mod01AdministrationPgService {
     }
     try {
       const mod02Pool = getMod02Pool();
-      await mod02Pool.query(
-        `INSERT INTO adm_companies (company_code, legal_name, tax_id, has_posted_transactions, created_by)
-         VALUES ($1, $2, $3, FALSE, 0)
+      const cRes = await mod02Pool.query<{ company_id: number }>(
+        `INSERT INTO adm_companies (company_code, legal_name, tax_id, is_tax_ready, has_posted_transactions, created_by)
+         VALUES ($1, $2, $3, $4, FALSE, 0)
          ON CONFLICT (company_code) DO UPDATE
            SET legal_name = EXCLUDED.legal_name,
-               tax_id = EXCLUDED.tax_id`,
-        [payload.companyCode, payload.legalName, payload.taxId]
+               tax_id = EXCLUDED.tax_id,
+               is_tax_ready = EXCLUDED.is_tax_ready
+         RETURNING company_id`,
+        [
+          payload.companyCode,
+          payload.legalName,
+          payload.taxId,
+          Boolean(payload.isTaxReady ?? payload.taxId),
+        ]
       );
+      const mod02CompanyId = Number(cRes.rows[0].company_id);
+
+      const branchRes = await mod02Pool.query<{ branch_id: number }>(
+        `INSERT INTO adm_branches (company_id, branch_code, name, is_main_branch)
+         VALUES ($1, $2, $3, TRUE)
+         ON CONFLICT (company_id, branch_code) DO UPDATE SET name = EXCLUDED.name
+         RETURNING branch_id`,
+        [
+          mod02CompanyId,
+          payload.mainBranchCode ?? '001',
+          payload.mainBranchName ?? 'Casa Matriz - 001',
+        ]
+      );
+      const mod02BranchId = Number(branchRes.rows[0].branch_id);
+
+      // Asegurar cliente real Consumidor Final / Innominado en bp_master de Mod 02
+      await mod02Pool.query(
+        `INSERT INTO bp_master (company_id, bp_code, bp_name, bp_type, currency_code, balance_lc, balance_sc)
+         VALUES ($1, 'CF-0001', 'Consumidor Final / Innominado', 'CUSTOMER', 'PYG', 0, 0)
+         ON CONFLICT (company_id, bp_code) DO NOTHING`,
+        [mod02CompanyId]
+      );
+
+      if (payload.founder) {
+        await mod02Pool.query(
+          `INSERT INTO adm_users (
+             company_id, user_code, full_name, is_superuser, is_active,
+             sitto_account_id, sitto_handle_cached, default_branch_id,
+             role_code, is_primary_owner, data_scope, allowed_branch_ids,
+             session_epoch, membership_status, linked_at
+           ) VALUES (
+             $1, $2, $3, TRUE, TRUE,
+             $4, $5, $6,
+             'OWNER_ADMIN', TRUE, 'COMPANY', ARRAY[$6]::BIGINT[],
+             1, 'ACTIVE', NOW()
+           )
+           ON CONFLICT (company_id, user_code) DO UPDATE
+             SET full_name = EXCLUDED.full_name,
+                 sitto_account_id = COALESCE(EXCLUDED.sitto_account_id, adm_users.sitto_account_id),
+                 sitto_handle_cached = COALESCE(EXCLUDED.sitto_handle_cached, adm_users.sitto_handle_cached)`,
+          [
+            mod02CompanyId,
+            payload.founder.userCode,
+            payload.founder.fullName,
+            payload.founder.sittoAccountId ?? null,
+            payload.founder.sittoHandle ?? null,
+            mod02BranchId,
+          ]
+        );
+      }
     } catch {
       // Sincronización best-effort para mantener coherencia entre Mod 01 y Mod 02-16 en operación.
     }
@@ -396,7 +483,7 @@ export class Mod01AdministrationPgService {
     companyCode: string;
     legalName: string;
     tradeName?: string;
-    taxId: string;
+    taxId?: string | null;
     countryCode?: string;
     localizationCode?: string;
     languageCode?: string;
@@ -434,6 +521,9 @@ export class Mod01AdministrationPgService {
     adminUserCode?: string;
     adminFullName?: string;
     adminEmail?: string;
+    founderSittoAccountId?: string | null;
+    founderHandle?: string | null;
+    idempotencyKey?: string | null;
     decimalsAmounts?: number;
     syncToMod02?: boolean;
   }): Promise<{
@@ -444,17 +534,24 @@ export class Mod01AdministrationPgService {
     defaultPeriodIndId: number;
   }> {
     const countryCode = (input.countryCode ?? 'PY').toUpperCase();
-    let normalizedTaxId = input.taxId.trim();
-    if (countryCode === 'PY') {
-      const rucCheck = validateParaguayRuc(normalizedTaxId);
-      if (!rucCheck.valid) {
-        throw new Mod01ApiError(
-          422,
-          'ADM_INVALID_PARAGUAY_RUC',
-          rucCheck.error ?? 'RUC paraguayo inválido según algoritmo Módulo 11.'
-        );
+    const rawTaxId = (input.taxId ?? '').trim();
+    let normalizedTaxId: string | null = null;
+    let isTaxReady = false;
+    if (rawTaxId.length > 0) {
+      if (countryCode === 'PY') {
+        const rucCheck = validateParaguayRuc(rawTaxId);
+        if (!rucCheck.valid) {
+          throw new Mod01ApiError(
+            422,
+            'ADM_INVALID_PARAGUAY_RUC',
+            rucCheck.error ?? 'RUC paraguayo inválido según algoritmo Módulo 11.'
+          );
+        }
+        normalizedTaxId = rucCheck.formatted;
+      } else {
+        normalizedTaxId = rawTaxId;
       }
-      normalizedTaxId = rucCheck.formatted;
+      isTaxReady = true;
     }
 
     const legalEntityType: PyLegalEntityType = input.legalEntityType ?? 'SA';
@@ -498,6 +595,7 @@ export class Mod01AdministrationPgService {
            accountant_name, accountant_ruc, accountant_license,
            is_withholding_agent_iva, is_withholding_agent_ire,
            is_sifen_obligated, is_rg90_obligated,
+           is_tax_ready, created_by_sitto_account_id,
            status, has_posted_transactions, created_by, updated_by
          ) VALUES (
            $1, $2, $3, $4, $5, $6, $7,
@@ -508,6 +606,7 @@ export class Mod01AdministrationPgService {
            $23, $24,
            $25, $26, $27,
            $28, $29, $30, $31,
+           $32, $33,
            'ACTIVE', FALSE, 0, 0
          )
          RETURNING *`,
@@ -543,6 +642,8 @@ export class Mod01AdministrationPgService {
           Boolean(input.isWithholdingAgentIre),
           Boolean(input.isSifenObligated),
           input.isRg90Obligated !== undefined ? Boolean(input.isRg90Obligated) : true,
+          isTaxReady,
+          input.founderSittoAccountId ?? null,
         ]
       );
       const company = mapCompanyRow(compRes.rows[0]);
@@ -584,10 +685,18 @@ export class Mod01AdministrationPgService {
         [companyId]
       );
 
+      await client.query(
+        `INSERT INTO adm_company_auth_policies (
+           company_id, allowed_auth_methods, require_mfa_in_erp, erp_session_max_hours
+         ) VALUES ($1, ARRAY['PASSWORD'], FALSE, 12)
+         ON CONFLICT (company_id) DO NOTHING`,
+        [companyId]
+      );
+
       const branchRes = await client.query(
         `INSERT INTO adm_branches (
            company_id, branch_code, name, is_main_branch, is_active, created_by, updated_by
-         ) VALUES ($1, 'MAIN', 'Casa Matriz', TRUE, TRUE, 0, 0)
+         ) VALUES ($1, '001', 'Casa Matriz - 001', TRUE, TRUE, 0, 0)
          RETURNING *`,
         [companyId]
       );
@@ -630,15 +739,28 @@ export class Mod01AdministrationPgService {
       const userRes = await client.query(
         `INSERT INTO adm_users (
            company_id, user_code, full_name, email, is_superuser,
-           license_type, default_branch_id, created_by, updated_by
-         ) VALUES ($1, $2, $3, $4, TRUE, 'PROFESSIONAL', $5, 0, 0)
+           license_type, default_branch_id,
+           sitto_account_id, sitto_handle_cached,
+           role_code, is_primary_owner, data_scope,
+           allowed_branch_ids, session_epoch, membership_status, linked_at,
+           created_by, updated_by
+         ) VALUES (
+           $1, $2, $3, $4, TRUE,
+           'PROFESSIONAL', $5,
+           $6, $7,
+           'OWNER_ADMIN', TRUE, 'COMPANY',
+           ARRAY[$5]::BIGINT[], 1, 'ACTIVE', CASE WHEN $6::UUID IS NOT NULL THEN NOW() ELSE NULL END,
+           0, 0
+         )
          RETURNING *`,
         [
           companyId,
-          input.adminUserCode ?? 'manager',
+          input.adminUserCode ?? (input.founderHandle ? input.founderHandle.slice(0, 40) : 'manager'),
           input.adminFullName ?? 'Administrador General',
           input.adminEmail ?? `admin@${input.companyCode.toLowerCase()}.sitto.local`,
           mainBranch.branchId,
+          input.founderSittoAccountId ?? null,
+          input.founderHandle ? input.founderHandle.slice(0, 60) : null,
         ]
       );
       const adminUser = mapUserRow(userRes.rows[0]);
@@ -648,6 +770,46 @@ export class Mod01AdministrationPgService {
          VALUES ($1, $2, $3, TRUE)`,
         [companyId, adminUser.userId, mainBranch.branchId]
       );
+
+      // Cuenta puente de clientes y cliente real Consumidor Final / Innominado (CF-0001)
+      const acctRes = await client.query<{ account_id: number }>(
+        `INSERT INTO fin_chart_of_accounts (
+           company_id, account_code, account_name, is_control_account, is_inventory_account, balance_lc
+         ) VALUES ($1, '110300001', 'Clientes / Deudores por Ventas', TRUE, FALSE, 0)
+         ON CONFLICT (company_id, account_code) DO UPDATE SET account_name = EXCLUDED.account_name
+         RETURNING account_id`,
+        [companyId]
+      );
+      const arControlAccountId = Number(acctRes.rows[0].account_id);
+
+      await client.query(
+        `INSERT INTO bp_master (
+           company_id, bp_code, bp_name, bp_type, tax_id,
+           control_account_id, is_active
+         ) VALUES ($1, 'CF-0001', 'Consumidor Final / Innominado', 'CUSTOMER', '44444401-7', $2, TRUE)
+         ON CONFLICT (company_id, bp_code) DO NOTHING`,
+        [companyId, arControlAccountId]
+      );
+
+      if (input.founderSittoAccountId) {
+        await client.query(
+          `INSERT INTO adm_iam_sync_outbox (company_id, sitto_account_id, event_type, payload)
+           VALUES ($1, $2, 'MEMBERSHIP_UPSERT', $3::JSONB)`,
+          [
+            companyId,
+            input.founderSittoAccountId,
+            JSON.stringify({
+              companyCode: company.companyCode,
+              companyName: company.legalName,
+              roleCode: 'OWNER_ADMIN',
+              membershipStatus: 'ACTIVE',
+              isPrimaryOwner: true,
+              sessionEpoch: 1,
+              landingRoute: '/erp',
+            }),
+          ]
+        );
+      }
 
       // Seed de catálogo mínimo de objetos de permiso
       await client.query(
@@ -659,11 +821,33 @@ export class Mod01AdministrationPgService {
          ON CONFLICT (perm_obj_id) DO NOTHING`
       );
 
+      if (input.idempotencyKey?.trim()) {
+        await client.query(
+          `INSERT INTO adm_idempotency_keys (company_id, idempotency_key, endpoint, response_status, response_body)
+           VALUES ($1, $2, 'POST /api/v1/admin/companies', 201, $3::JSONB)
+           ON CONFLICT (company_id, idempotency_key, endpoint) DO NOTHING`,
+          [
+            companyId,
+            input.idempotencyKey.trim().slice(0, 120),
+            JSON.stringify({ companyId, companyCode: company.companyCode }),
+          ]
+        );
+      }
+
       await client.query('COMMIT');
       await this.syncCompanyToMod02BestEffort({
         companyCode: company.companyCode,
         legalName: company.legalName,
         taxId: company.taxId,
+        isTaxReady: company.isTaxReady,
+        mainBranchCode: mainBranch.branchCode,
+        mainBranchName: mainBranch.name,
+        founder: {
+          userCode: adminUser.userCode,
+          fullName: adminUser.fullName,
+          sittoAccountId: input.founderSittoAccountId ?? null,
+          sittoHandle: input.founderHandle ?? null,
+        },
         syncToMod02: input.syncToMod02,
       });
       return { company, settings, mainBranch, adminUser, defaultPeriodIndId };
@@ -746,17 +930,24 @@ export class Mod01AdministrationPgService {
       }
       const cur = mapCompanyRow(curRes.rows[0]);
 
-      let nextTaxId = patch.taxId !== undefined ? patch.taxId.trim() : cur.taxId;
+      let nextTaxId: string | null =
+        patch.taxId !== undefined ? (patch.taxId.trim() || null) : cur.taxId;
+      let nextIsTaxReady = Boolean(cur.isTaxReady);
       if (cur.countryCode === 'PY' && patch.taxId !== undefined) {
-        const rucCheck = validateParaguayRuc(nextTaxId);
-        if (!rucCheck.valid) {
-          throw new Mod01ApiError(
-            422,
-            'ADM_INVALID_PARAGUAY_RUC',
-            rucCheck.error ?? 'RUC paraguayo inválido según algoritmo Módulo 11.'
-          );
+        if (nextTaxId) {
+          const rucCheck = validateParaguayRuc(nextTaxId);
+          if (!rucCheck.valid) {
+            throw new Mod01ApiError(
+              422,
+              'ADM_INVALID_PARAGUAY_RUC',
+              rucCheck.error ?? 'RUC paraguayo inválido según algoritmo Módulo 11.'
+            );
+          }
+          nextTaxId = rucCheck.formatted;
+          nextIsTaxReady = true;
+        } else {
+          nextIsTaxReady = false;
         }
-        nextTaxId = rucCheck.formatted;
       }
 
       const nextEntityType = patch.legalEntityType ?? cur.legalEntityType;
@@ -817,6 +1008,7 @@ export class Mod01AdministrationPgService {
              is_withholding_agent_ire = $28,
              is_sifen_obligated = $29,
              is_rg90_obligated = $30,
+             is_tax_ready = $32,
              updated_at = NOW(),
              updated_by = $31,
              version = version + 1
@@ -870,6 +1062,7 @@ export class Mod01AdministrationPgService {
           patch.isSifenObligated !== undefined ? patch.isSifenObligated : cur.isSifenObligated,
           patch.isRg90Obligated !== undefined ? patch.isRg90Obligated : cur.isRg90Obligated,
           ctx.userId,
+          nextIsTaxReady,
         ]
       );
       return mapCompanyRow(upd.rows[0]);
@@ -879,6 +1072,7 @@ export class Mod01AdministrationPgService {
       companyCode: updated.companyCode,
       legalName: updated.legalName,
       taxId: updated.taxId,
+      isTaxReady: updated.isTaxReady,
       syncToMod02: patch.syncToMod02,
     });
     return updated;
@@ -972,6 +1166,21 @@ export class Mod01AdministrationPgService {
     }
 
     return this.withCompanyTx(ctx, async (client) => {
+      // RUC paraguayo válido obligatorio antes de registrar cualquier timbrado DNIT
+      const compRes = await client.query<{ tax_id: string | null; country_code: string }>(
+        `SELECT tax_id, country_code FROM adm_companies WHERE company_id = $1 LIMIT 1`,
+        [ctx.companyId]
+      );
+      const compTaxId = compRes.rows[0]?.tax_id ? String(compRes.rows[0].tax_id).trim() : '';
+      const compCountry = String(compRes.rows[0]?.country_code ?? 'PY').toUpperCase();
+      if (!compTaxId || (compCountry === 'PY' && !validateParaguayRuc(compTaxId).valid)) {
+        throw new Mod01ApiError(
+          422,
+          'ADM_RUC_REQUIRED_FOR_TIMBRADO',
+          'Para registrar un timbrado DNIT debés completar primero un RUC paraguayo válido (Módulo 11) en los datos de la empresa.'
+        );
+      }
+
       try {
         const res = await client.query(
           `INSERT INTO adm_py_timbrados (
@@ -1934,6 +2143,10 @@ export class Mod01AdministrationPgService {
       email: string;
       isSuperuser?: boolean;
       licenseType?: LicenseType;
+      roleCode?: import('./erp-rbac-domain').ErpRoleCode;
+      dataScope?: import('./erp-rbac-domain').ErpDataScope;
+      allowedBranchIds?: number[];
+      allowedPosRegisters?: string[];
       departmentId?: number | null;
       managerUserId?: number | null;
       defaultBranchId?: number | null;
@@ -1943,22 +2156,33 @@ export class Mod01AdministrationPgService {
       maxCashAmtLc?: string;
     }
   ): Promise<Mod01UserDto> {
+    const resolvedRole =
+      input.roleCode ?? (input.isSuperuser ? 'OWNER_ADMIN' : 'SALES_REP');
+    const resolvedScope =
+      input.dataScope ?? (resolvedRole === 'OWNER_ADMIN' || resolvedRole === 'GENERAL_MANAGER' || resolvedRole === 'EXTERNAL_ACCOUNTANT' ? 'COMPANY' : resolvedRole === 'SALES_REP' ? 'OWN' : 'BRANCH');
+    const resolvedIsSuper = input.isSuperuser ?? resolvedRole === 'OWNER_ADMIN';
     return this.withCompanyTx(ctx, async (client) => {
       const res = await client.query(
         `INSERT INTO adm_users (
            company_id, user_code, full_name, email, is_superuser, license_type,
+           role_code, is_primary_owner, data_scope, allowed_branch_ids, allowed_pos_registers,
+           session_epoch, membership_status,
            department_id, manager_user_id, default_branch_id,
            max_discount_sales_pct, max_discount_purch_pct, max_cash_amt_lc,
            created_by, updated_by
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13)
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, FALSE, $8, $9, $10, 1, 'ACTIVE', $11, $12, $13, $14, $15, $16, $17, $17)
          RETURNING *`,
         [
           ctx.companyId,
           input.userCode.trim(),
           input.fullName.trim(),
           input.email.trim().toLowerCase(),
-          input.isSuperuser ?? false,
+          resolvedIsSuper,
           input.licenseType ?? 'PROFESSIONAL',
+          resolvedRole,
+          resolvedScope,
+          input.allowedBranchIds ?? [],
+          (input.allowedPosRegisters ?? []).map((r) => r.trim().toUpperCase()).filter(Boolean),
           input.departmentId ?? null,
           input.managerUserId ?? null,
           input.defaultBranchId ?? null,
@@ -2026,15 +2250,23 @@ export class Mod01AdministrationPgService {
         }
       }
 
-      const upd = await client.query(
-        `UPDATE adm_users
-         SET is_superuser = $3, is_active = $4, is_locked = $5,
-             updated_at = NOW(), updated_by = $6, version = version + 1
-         WHERE company_id = $1 AND user_id = $2
-         RETURNING *`,
-        [ctx.companyId, targetUserId, nextSuper, nextActive, nextLocked, ctx.userId]
-      );
-      return mapUserRow(upd.rows[0]);
+      try {
+        const upd = await client.query(
+          `UPDATE adm_users
+           SET is_superuser = $3, is_active = $4, is_locked = $5,
+               updated_at = NOW(), updated_by = $6, version = version + 1
+           WHERE company_id = $1 AND user_id = $2
+           RETURNING *`,
+          [ctx.companyId, targetUserId, nextSuper, nextActive, nextLocked, ctx.userId]
+        );
+        return mapUserRow(upd.rows[0]);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        if (msg.includes('LAST_OWNER_GUARD')) {
+          throw new Mod01ApiError(409, 'LAST_OWNER_GUARD', msg);
+        }
+        throw err;
+      }
     });
   }
 

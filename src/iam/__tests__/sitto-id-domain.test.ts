@@ -130,7 +130,7 @@ describe('Sitto ID Domain, Crypto AES-256-GCM y SSR /id + /acceso', () => {
     expect(vis.showKycBadgeInDirectory).toBe(true);
   });
 
-  it('renderiza SSR /id y /acceso cumpliendo INV-02 (con Google OAuth2, sin Microsoft/Atlassian ni datos falsos)', () => {
+  it('renderiza SSR /id y /acceso cumpliendo INV-02/INV-05 (sin botones sociales Google/Microsoft/Atlassian ni datos falsos)', () => {
     useSittoOpsStore.getState().resetearDemo();
 
     const htmlId = renderToString(React.createElement(SittoIdPage)).replace(
@@ -138,8 +138,9 @@ describe('Sitto ID Domain, Crypto AES-256-GCM y SSR /id + /acceso', () => {
       ''
     );
     expect(htmlId).toContain('Centro de Identidad Única Sitto ID');
-    expect(htmlId).toContain('Iniciar sesión con Sitto ID');
-    expect(htmlId).toContain('Crear cuenta Sitto ID');
+    expect(htmlId).toContain('Iniciar sesión');
+    expect(htmlId).toContain('Crear cuenta');
+    expect(htmlId).not.toContain('Continuar con Google');
     expect(htmlId).not.toContain('Continuar con Microsoft');
     expect(htmlId).not.toContain('Continuar con Atlassian');
     expect(htmlId).not.toContain('SITTO2026');
@@ -150,7 +151,39 @@ describe('Sitto ID Domain, Crypto AES-256-GCM y SSR /id + /acceso', () => {
     );
     expect(htmlAcceso).toContain('Ingresá con tu cuenta personal de Sitto');
     expect(htmlAcceso).toContain('¿Olvidaste tu contraseña?');
-    expect(htmlAcceso).toContain('Continuar con Google');
+    expect(htmlAcceso).not.toContain('Continuar con Google');
+  });
+
+  it('separa canCreateErpCompany y canAccessErp para usuarios FREE invitados en resolveProductEntitlements', () => {
+    const invitedFree = resolveProductEntitlements({
+      personal: {
+        planCode: 'FREE',
+        status: 'ACTIVE',
+        erpAccessEnabled: false,
+        workspacesAccessEnabled: true,
+      },
+      organizations: [],
+      linkedErpOrgIds: [],
+      activeErpCompanyIds: [101],
+    });
+    expect(invitedFree.canCreateErpCompany).toBe(false);
+    expect(invitedFree.canAccessErp).toBe(true);
+    expect(invitedFree.erpAccess).toBe(true);
+    expect(invitedFree.erpMembershipsCount).toBe(1);
+
+    const approvedReqFree = resolveProductEntitlements({
+      personal: {
+        planCode: 'FREE',
+        status: 'ACTIVE',
+        erpAccessEnabled: false,
+        workspacesAccessEnabled: true,
+      },
+      organizations: [],
+      linkedErpOrgIds: [],
+      approvedErpAccessRequest: true,
+    });
+    expect(approvedReqFree.canCreateErpCompany).toBe(true);
+    expect(approvedReqFree.canAccessErp).toBe(true);
   });
 
   it('aplica regla FREE -> Workspaces y Plan Pago -> ERP + Workspaces en resolveProductEntitlements', () => {

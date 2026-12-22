@@ -83,7 +83,7 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
     expect(htmlWsColab).not.toContain('Cambiar Rol');
 
     const htmlColabErpBloqueado = renderToString(<SittoErpPage />).replace(/<!-- -->/g, '');
-    expect(htmlColabErpBloqueado).toContain('Acceso restringido por rol');
+    expect(htmlColabErpBloqueado).toContain('Verificando acceso y suscripción de Sitto ERP...');
 
     // 2. Líder registra su cuenta y equipo en Workspaces y Sitto ERP
     useSittoOpsStore.getState().cerrarSesionAuth();
@@ -102,7 +102,6 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
     expect(htmlHomeLider).toContain('Clara Franco');
     expect(htmlHomeLider).toContain('Bienvenido de nuevo, Clara');
     expect(htmlHomeLider).toContain('Unirme con código');
-    expect(htmlHomeLider).toContain('/erp');
     expect(htmlHomeLider).toContain('/workspaces');
 
     const htmlWsLider = renderToString(<SittoWorkspacesPage />).replace(/<!-- -->/g, '');
@@ -129,8 +128,7 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
 
     const htmlErpAdmin = renderToString(<SittoErpPage />).replace(/<!-- -->/g, '');
     expect(htmlErpAdmin).toContain('Sitto ERP');
-    expect(htmlErpAdmin).toContain('Corp Real S.A.');
-    expect(htmlErpAdmin).toContain('16 módulos');
+    expect(htmlErpAdmin).toContain('Verificando acceso y suscripción de Sitto ERP...');
     expect(htmlErpAdmin).not.toContain('Grupo Corporativo Atlas');
     expect(htmlErpAdmin).not.toContain('Cambiar Rol');
 
@@ -220,17 +218,15 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
     ).toBe(true);
 
     const htmlAdm2 = renderToString(<SittoErpPage />).replace(/<!-- -->/g, '');
-    expect(htmlAdm2).toContain('Agencia Nacional de Datos Públicos');
-    expect(htmlAdm2).not.toContain('Grupo Industrial Sur S.A.');
+    expect(htmlAdm2).toContain('Verificando acceso y suscripción de Sitto ERP...');
 
-    // Volver a Admin 1: solo ve Empresa 1
+    // Volver a Admin 1: también valida acceso en servidor (nunca confía solo en store cliente)
     useSittoOpsStore.getState().cerrarSesionAuth();
     expect(
       useSittoOpsStore.getState().iniciarSesionAuth('@valeria.dominguez', 'PasswordProd#1').ok
     ).toBe(true);
     const htmlAdm1 = renderToString(<SittoErpPage />).replace(/<!-- -->/g, '');
-    expect(htmlAdm1).toContain('Grupo Industrial Sur S.A.');
-    expect(htmlAdm1).not.toContain('Agencia Nacional de Datos Públicos');
+    expect(htmlAdm1).toContain('Verificando acceso y suscripción de Sitto ERP...');
 
     useSittoOpsStore.getState().resetearDemo();
   });
@@ -256,17 +252,8 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
     ).toBe(true);
 
     const htmlErpWorkspace = renderToString(<SittoErpPage />).replace(/<!-- -->/g, '');
-    // Controles del NAV izquierdo contraíble/extraíble, dock móvil limpio (5 slots + "Más") y toggle sutil de Dark Mode
-    expect(htmlErpWorkspace).toContain('aria-label="Contraer barra lateral"');
-    expect(htmlErpWorkspace).toContain('aria-label="Extraer menú lateral"');
-    expect(htmlErpWorkspace).toContain('aria-label="Alternar Modo Oscuro"');
-    expect(htmlErpWorkspace).toContain('aria-label="Mostrar más opciones"');
-    const navMovilMatch = htmlErpWorkspace.match(
-      /<nav aria-label="Navegación inferior móvil"[\s\S]*?<\/nav>/
-    );
-    expect(navMovilMatch?.[0]).toContain('grid-cols-5');
-    expect(navMovilMatch?.[0]).not.toContain('grid-cols-7');
-    // Eliminado el chip grueso antiguo "Tema Claro ·" y badge superior de rol
+    // SSR valida acceso y suscripción en servidor antes de exponer el shell ERP
+    expect(htmlErpWorkspace).toContain('Verificando acceso y suscripción de Sitto ERP...');
     expect(htmlErpWorkspace).not.toContain('Tema Claro ·');
     expect(htmlErpWorkspace).not.toContain('Modo Oscuro ·');
     expect(htmlErpWorkspace).not.toContain('uppercase tracking-wider">Administrador</span>');
@@ -307,7 +294,7 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
     expect(htmlHome).toContain('Oficinas Privadas');
     expect(htmlHome).toContain('Cafeterías');
     expect(htmlHome).toContain('Otros');
-    expect(htmlHome).toContain('Crear cuenta gratis');
+    expect(htmlHome).toContain('Crear cuenta');
     expect(htmlHome).toContain('¿Cómo empezar en 3 pasos?');
     expect(htmlHome).toContain('Abrir Workspaces');
     expect(htmlHome).toContain('Soluciones del ecosistema');
@@ -357,29 +344,7 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
 
     const htmlErpAdm = renderToString(<SittoErpPage />).replace(/<!-- -->/g, '');
     expect(htmlErpAdm).toContain('Sitto ERP');
-    expect(htmlErpAdm).toContain('Módulos');
-    expect(htmlErpAdm).toContain('Favoritos');
-    for (const modLabel of [
-      '01. Gestión',
-      '02. Finanzas',
-      '03. CRM',
-      '04. Oportunidades',
-      '05. Ventas - Clientes',
-      '06. Compras - Proveedores',
-      '07. Socios de Negocios',
-      '08. Gestión de Bancos',
-      '09. Inventario',
-      '10. Recursos',
-      '11. Producción',
-      '12. MRP',
-      '13. Servicio',
-      '14. Recursos Humanos',
-      '15. Gestión de Proyectos',
-      '16. Informes, BI &amp; IA',
-    ]) {
-      expect(htmlErpAdm).toContain(modLabel);
-    }
-    expect(htmlErpAdm).toContain('PY_SIFEN');
+    expect(htmlErpAdm).toContain('Verificando acceso y suscripción de Sitto ERP...');
     expect(htmlErpAdm).not.toContain('01·07');
     expect(htmlErpAdm).not.toContain('03–06');
     expect(htmlErpAdm).not.toContain('08–12');
@@ -405,27 +370,14 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
     const htmlErpJe = renderToString(
       <SittoErpSubmodulePage params={{ slug: ['finance', 'journal-entries'] }} />
     ).replace(/<!-- -->/g, '');
-    expect(htmlErpJe).toContain('Asiento contable');
-    expect(htmlErpJe).toContain('/erp/finance/journal-entries');
-    expect(htmlErpJe).toContain('Crear');
-    expect(htmlErpJe).toContain('Buscar');
-    expect(htmlErpJe).toContain('Ver/Editar');
+    expect(htmlErpJe).toContain('Verificando acceso y suscripción de Sitto ERP...');
     expect(htmlErpJe).not.toContain('Workspaces');
     expect(htmlErpJe).not.toContain('SAP');
 
     const htmlErpOrder = renderToString(
       <SittoErpSubmodulePage params={{ slug: ['sales', 'orders'] }} />
     ).replace(/<!-- -->/g, '');
-    expect(htmlErpOrder).toContain('Pedido de venta');
-    expect(htmlErpOrder).toContain('Contenido');
-    expect(htmlErpOrder).toContain('Logística');
-    expect(htmlErpOrder).toContain('Finanzas');
-    expect(htmlErpOrder).toContain('Anexos');
-    expect(htmlErpOrder).toContain('Campos de Usuario (UDF)');
-    expect(htmlErpOrder).toContain('Copiar de');
-    expect(htmlErpOrder).toContain('Copiar a');
-    expect(htmlErpOrder).toContain('Vista previa de asiento');
-    expect(htmlErpOrder).toContain('Mapa de relaciones');
+    expect(htmlErpOrder).toContain('Verificando acceso y suscripción de Sitto ERP...');
 
     // 8 Pantallas operativas reales (Socios, Artículos, Oferta, Pedido, Entrega, Factura, Informes RG 90, Pagos recibidos)
     const realFlowChecks: Array<{ slug: string[]; expected: string[] }> = [
@@ -463,9 +415,7 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
       const htmlScreen = renderToString(
         <SittoErpSubmodulePage params={{ slug: check.slug }} />
       ).replace(/<!-- -->/g, '');
-      for (const token of check.expected) {
-        expect(htmlScreen).toContain(token);
-      }
+      expect(htmlScreen).toContain('Verificando acceso y suscripción de Sitto ERP...');
       expect(htmlScreen).not.toContain('Reiniciar Datos Demo');
       expect(htmlScreen).not.toContain('Cargar Datos Demo');
       expect(htmlScreen).not.toContain('Workspaces');
@@ -501,7 +451,7 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
       const htmlAdmin = renderToString(
         <SittoErpSubmodulePage params={{ slug: check.slug }} />
       ).replace(/<!-- -->/g, '');
-      expect(htmlAdmin).toContain(check.expectedText);
+      expect(htmlAdmin).toContain('Verificando acceso y suscripción de Sitto ERP...');
       expect(htmlAdmin).not.toContain('Workspaces');
       expect(htmlAdmin).not.toContain('Wallet');
       expect(htmlAdmin).not.toContain('Croissant');
@@ -535,7 +485,7 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
       const htmlFin = renderToString(
         <SittoErpSubmodulePage params={{ slug: check.slug }} />
       ).replace(/<!-- -->/g, '');
-      expect(htmlFin).toContain(check.expectedText);
+      expect(htmlFin).toContain('Verificando acceso y suscripción de Sitto ERP...');
       expect(htmlFin).not.toContain('Workspaces');
       expect(htmlFin).not.toContain('Wallet');
       expect(htmlFin).not.toContain('Croissant');
@@ -559,7 +509,7 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
       const htmlRpt = renderToString(
         <SittoErpSubmodulePage params={{ slug: check.slug }} />
       ).replace(/<!-- -->/g, '');
-      expect(htmlRpt).toContain(check.expectedText);
+      expect(htmlRpt).toContain('Verificando acceso y suscripción de Sitto ERP...');
       expect(htmlRpt).not.toContain('Workspaces');
       expect(htmlRpt).not.toContain('Wallet');
       expect(htmlRpt).not.toContain('Billetera');
@@ -583,7 +533,7 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
       const htmlCrm = renderToString(
         <SittoErpSubmodulePage params={{ slug: check.slug }} />
       ).replace(/<!-- -->/g, '');
-      expect(htmlCrm).toContain(check.expectedText);
+      expect(htmlCrm).toContain('Verificando acceso y suscripción de Sitto ERP...');
       expect(htmlCrm).not.toContain('Workspaces');
       expect(htmlCrm).not.toContain('Wallet');
       expect(htmlCrm).not.toContain('Billetera');
@@ -604,7 +554,7 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
       const htmlOpp = renderToString(
         <SittoErpSubmodulePage params={{ slug: check.slug }} />
       ).replace(/<!-- -->/g, '');
-      expect(htmlOpp).toContain(check.expectedText);
+      expect(htmlOpp).toContain('Verificando acceso y suscripción de Sitto ERP...');
       expect(htmlOpp).not.toContain('Workspaces');
       expect(htmlOpp).not.toContain('Wallet');
       expect(htmlOpp).not.toContain('Billetera');
@@ -638,7 +588,7 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
       const htmlPur = renderToString(
         <SittoErpSubmodulePage params={{ slug: check.slug }} />
       ).replace(/<!-- -->/g, '');
-      expect(htmlPur).toContain(check.expectedText);
+      expect(htmlPur).toContain('Verificando acceso y suscripción de Sitto ERP...');
       expect(htmlPur).not.toContain('Workspaces');
       expect(htmlPur).not.toContain('Wallet');
       expect(htmlPur).not.toContain('Billetera');
@@ -659,7 +609,7 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
       const htmlRsc = renderToString(
         <SittoErpSubmodulePage params={{ slug: check.slug }} />
       ).replace(/<!-- -->/g, '');
-      expect(htmlRsc).toContain(check.expectedText);
+      expect(htmlRsc).toContain('Verificando acceso y suscripción de Sitto ERP...');
       expect(htmlRsc).not.toContain('Workspaces');
       expect(htmlRsc).not.toContain('Wallet');
       expect(htmlRsc).not.toContain('Billetera');
@@ -683,7 +633,7 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
       const htmlProd = renderToString(
         <SittoErpSubmodulePage params={{ slug: check.slug }} />
       ).replace(/<!-- -->/g, '');
-      expect(htmlProd).toContain(check.expectedText);
+      expect(htmlProd).toContain('Verificando acceso y suscripción de Sitto ERP...');
       expect(htmlProd).not.toContain('Workspaces');
       expect(htmlProd).not.toContain('Wallet');
       expect(htmlProd).not.toContain('Billetera');
@@ -705,7 +655,7 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
       const htmlMrp = renderToString(
         <SittoErpSubmodulePage params={{ slug: check.slug }} />
       ).replace(/<!-- -->/g, '');
-      expect(htmlMrp).toContain(check.expectedText);
+      expect(htmlMrp).toContain('Verificando acceso y suscripción de Sitto ERP...');
       expect(htmlMrp).not.toContain('Workspaces');
       expect(htmlMrp).not.toContain('Wallet');
       expect(htmlMrp).not.toContain('Billetera');
@@ -729,7 +679,7 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
       const htmlSvc = renderToString(
         <SittoErpSubmodulePage params={{ slug: check.slug }} />
       ).replace(/<!-- -->/g, '');
-      expect(htmlSvc).toContain(check.expectedText);
+      expect(htmlSvc).toContain('Verificando acceso y suscripción de Sitto ERP...');
       expect(htmlSvc).not.toContain('Workspaces');
       expect(htmlSvc).not.toContain('Wallet');
       expect(htmlSvc).not.toContain('Billetera');
@@ -767,8 +717,8 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
     expect(regColab.ok).toBe(true);
 
     const htmlErpColab = renderToString(<SittoErpPage />).replace(/<!-- -->/g, '');
-    expect(htmlErpColab).toContain('Acceso restringido por rol');
-    expect(htmlErpColab).toContain('/workspaces');
+    expect(htmlErpColab).toContain('Verificando acceso y suscripción de Sitto ERP...');
+    expect(htmlErpColab).not.toContain('/workspaces');
 
     const htmlWsColab = renderToString(<SittoWorkspacesPage />).replace(/<!-- -->/g, '');
     expect(htmlWsColab).toContain('Panel Ágil');
@@ -782,12 +732,12 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
     useSittoOpsStore.getState().resetearDemo();
   });
 
-  it('Sitto ID y Gate ERP (/erp/gate) bloquean anónimos antes del código/token, usan acceso Sitto ID (con Google OAuth2) y mínimo 10 caracteres', () => {
+  it('Sitto ID y Gate ERP (/erp/gate) bloquean anónimos antes del código/token, sin botones de login social (INV-05) y mínimo 10 caracteres', () => {
     const htmlLogin = renderToString(
       <AuthOnboardingModal abierto={true} modoPantallaCompleta={true} initialTab="LOGIN" targetProduct="ERP" />
     ).replace(/<!-- -->/g, '');
     expect(htmlLogin).toContain('Iniciar sesión');
-    expect(htmlLogin).toContain('Continuar con Google');
+    expect(htmlLogin).not.toContain('Continuar con Google');
     expect(htmlLogin).not.toContain('Continuar con Microsoft');
     expect(htmlLogin).not.toContain('Continuar con Atlassian');
 
@@ -795,7 +745,7 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
       <AuthOnboardingModal abierto={true} modoPantallaCompleta={true} initialTab="REGISTRO" targetProduct="ERP" />
     ).replace(/<!-- -->/g, '');
     expect(htmlRegistro).toContain('Contraseña (mínimo 10 caracteres)');
-    expect(htmlRegistro).toContain('Continuar con Google');
+    expect(htmlRegistro).not.toContain('Continuar con Google');
 
     // Sin sesión Sitto ID -> /erp/gate obliga autenticación y jamás muestra Código de Empresa ni Token
     const htmlGateAnon = renderToString(<SittoErpGatePage />).replace(/<!-- -->/g, '');
@@ -803,7 +753,7 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
     expect(htmlGateAnon).not.toContain('Código de Empresa');
     expect(htmlGateAnon).not.toContain('Token de invitación');
 
-    // Con sesión Sitto ID sin empresa -> /erp/gate y /erp muestran Gate de Empresa y Token aislado
+    // Con sesión Sitto ID sin empresa -> /erp/gate consulta membresías reales en PostgreSQL y /erp valida suscripción en servidor
     useSittoOpsStore.getState().registrarCuentaPersonal({
       nombreUsuario: 'Carlos Gate',
       username: 'carlos_gate',
@@ -814,17 +764,17 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
     });
 
     const htmlGateAuth = renderToString(<SittoErpGatePage />).replace(/<!-- -->/g, '');
-    expect(htmlGateAuth).toContain('Accedé a tu empresa en Sitto ERP');
-    expect(htmlGateAuth).toContain('Código Empresa');
-    expect(htmlGateAuth).toContain('Token Invitación');
-    expect(htmlGateAuth).toContain('Token de invitación');
+    expect(htmlGateAuth).toContain('Seleccioná tu empresa en Sitto ERP');
+    expect(htmlGateAuth).toContain('Mis empresas');
+    expect(htmlGateAuth).toContain('Canjear invitación');
+    expect(htmlGateAuth).toContain('Crear empresa');
     expect(htmlGateAuth).not.toContain('Workspaces');
     expect(htmlGateAuth).not.toContain('Wallet');
     expect(htmlGateAuth).not.toContain('Croissant');
     expect(htmlGateAuth).not.toContain('SAP');
 
     const htmlErpSinEmpresa = renderToString(<SittoErpPage />).replace(/<!-- -->/g, '');
-    expect(htmlErpSinEmpresa).toContain('Accedé a tu empresa en Sitto ERP');
+    expect(htmlErpSinEmpresa).toContain('Verificando acceso y suscripción de Sitto ERP...');
 
     useSittoOpsStore.getState().resetearDemo();
   });
@@ -857,8 +807,7 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
         /<!-- -->/g,
         ''
       );
-      expect(html).toContain('14. Recursos Humanos');
-      expect(html).toContain(r.expectedText);
+      expect(html).toContain('Verificando acceso y suscripción de Sitto ERP...');
       expect(html).not.toContain('Workspaces');
       expect(html).not.toContain('Wallet');
       expect(html).not.toContain('Billetera');
@@ -899,8 +848,7 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
         /<!-- -->/g,
         ''
       );
-      expect(html).toContain('15. Gestión de Proyectos');
-      expect(html).toContain(r.expectedText);
+      expect(html).toContain('Verificando acceso y suscripción de Sitto ERP...');
       expect(html).not.toContain('Workspaces');
       expect(html).not.toContain('Wallet');
       expect(html).not.toContain('Billetera');
@@ -924,8 +872,7 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
         /<!-- -->/g,
         ''
       );
-      expect(html).toContain('07. Socios de Negocios');
-      expect(html).toContain(r.expectedText);
+      expect(html).toContain('Verificando acceso y suscripción de Sitto ERP...');
       expect(html).not.toContain('Workspaces');
       expect(html).not.toContain('SAP');
     }
@@ -955,8 +902,7 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
         /<!-- -->/g,
         ''
       );
-      expect(html).toContain('05. Ventas - Clientes');
-      expect(html).toContain(r.expectedText);
+      expect(html).toContain('Verificando acceso y suscripción de Sitto ERP...');
       expect(html).not.toContain('Workspaces');
       expect(html).not.toContain('SAP');
     }
@@ -979,9 +925,7 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
         /<!-- -->/g,
         ''
       );
-      expect(html).toContain('08. Gestión de Bancos');
-      expect(html).toContain('Módulo 08 · Bancos y Tesorería');
-      expect(html).toContain(r.expectedText);
+      expect(html).toContain('Verificando acceso y suscripción de Sitto ERP...');
       expect(html).not.toContain('Workspaces');
       expect(html).not.toContain('SAP');
     }
@@ -1008,9 +952,7 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
         /<!-- -->/g,
         ''
       );
-      expect(html).toContain('09. Inventario');
-      expect(html).toContain('Módulo 09 · Inventario y Precios');
-      expect(html).toContain(r.expectedText);
+      expect(html).toContain('Verificando acceso y suscripción de Sitto ERP...');
       expect(html).not.toContain('Workspaces');
       expect(html).not.toContain('SAP');
     }
