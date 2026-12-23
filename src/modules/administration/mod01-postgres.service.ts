@@ -692,8 +692,8 @@ export class Mod01AdministrationPgService {
 
       await client.query(
         `INSERT INTO adm_company_auth_policies (
-           company_id, allowed_auth_methods, require_mfa_in_erp, erp_session_max_hours
-         ) VALUES ($1, ARRAY['PASSWORD'], FALSE, 12)
+           company_id, allowed_auth_methods, require_mfa_in_erp, erp_session_max_hours, updated_by
+         ) VALUES ($1, ARRAY['PASSWORD'], FALSE, 12, 0)
          ON CONFLICT (company_id) DO NOTHING`,
         [companyId]
       );
