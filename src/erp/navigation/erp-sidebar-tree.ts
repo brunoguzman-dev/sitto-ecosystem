@@ -1323,7 +1323,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-14-org-chart',
         moduleCode: '14',
-        label: 'Organigrama y Equipos',
+        label: 'Organigrama y Áreas',
         path: '/erp/hr/org-chart',
         targetSprint: 'S14',
         screenCategory: 'REPORT_BI',

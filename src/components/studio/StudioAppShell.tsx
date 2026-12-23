@@ -31,7 +31,6 @@ import {
   SittoSolutionMark,
   type SittoMarkId,
 } from '@/components/brand/SittoSolutionMarks';
-import { SelectorContextoDinamico } from '@/components/common/SelectorContextoDinamico';
 import { CommandPaletteSitto } from '@/components/common/CommandPaletteSitto';
 import { ConfirmLogoutModal } from '@/components/common/ConfirmLogoutModal';
 import { SittoUserAvatar } from '@/components/common/SittoUserAvatar';
@@ -1205,12 +1204,6 @@ export function StudioAppShell({
             )}
 
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-              {product === 'ERP' && sesionAuthActiva && (
-                <div className="hidden xl:block">
-                  <SelectorContextoDinamico compact />
-                </div>
-              )}
-
               <button
                 type="button"
                 onClick={() => setTemaVisual(esOscuro ? 'CLARO' : 'OSCURO')}

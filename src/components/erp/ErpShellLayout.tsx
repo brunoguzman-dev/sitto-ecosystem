@@ -7,7 +7,6 @@ import {
   BarChart3,
   BookOpen,
   Boxes,
-  Calculator,
   Contact,
   Cpu,
   FileSpreadsheet,
@@ -58,7 +57,6 @@ import {
   type ErpIconKey,
   type ErpSidebarNode,
 } from '@/erp/navigation/erp-sidebar-tree';
-import { resolverCapacidadesUsuarioEnContexto } from '@/lib/ops-logic';
 import {
   asegurarRehidratacionSitto,
   useSittoOpsStore,
@@ -115,18 +113,7 @@ export function ErpShellLayout({
   breadcrumbCurrent,
   children,
 }: ErpShellLayoutProps) {
-  const {
-    sesionAuthActiva,
-    cuentasRegistradas,
-    empresas,
-    equipos,
-    empresaLideres,
-    empresaMiembros,
-    equipoLideres,
-    equipoMiembros,
-    equipoActivoId,
-    politicaModalidad,
-  } = useSittoOpsStore();
+  const { sesionAuthActiva } = useSittoOpsStore();
 
   const [modalAuthAbierto, setModalAuthAbierto] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -307,20 +294,6 @@ export function ErpShellLayout({
             href: '/erp/accounting/tax-close',
             active: cleanPathname.startsWith('/erp/accounting/tax-close'),
             icon: <FileSpreadsheet className="w-4 h-4" />,
-          },
-          {
-            id: 'erp-quick-admin',
-            label: 'Gestión y Sociedad',
-            href: '/erp/admin',
-            active: cleanPathname.startsWith('/erp/admin'),
-            icon: <Settings className="w-4 h-4" />,
-          },
-          {
-            id: 'erp-quick-finance',
-            label: 'Finanzas y Contabilidad',
-            href: '/erp/finance',
-            active: cleanPathname.startsWith('/erp/finance'),
-            icon: <Calculator className="w-4 h-4" />,
           },
           {
             id: 'erp-quick-guides',

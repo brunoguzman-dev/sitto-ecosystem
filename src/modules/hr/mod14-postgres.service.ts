@@ -2294,11 +2294,12 @@ export class Mod14HrPgService {
         const obChk = await client.query(`SELECT to_regclass('public.demo_outbox_events') AS tbl`);
         if (obChk.rows[0]?.tbl) {
           await client.query(
-            `INSERT INTO demo_outbox_events (company_id, event_type, aggregate_id, payload)
-             VALUES ($1, 'EmployeeAbsenceApproved', $2, $3::JSONB)`,
+            `INSERT INTO demo_outbox_events (
+               company_id, flow_id, topic, target_role, kanban_column, payload_json, status
+             ) VALUES ($1, $2, 'hr.absence.approved', 'RRHH', 'APROBADO', $3::JSONB, 'DELIVERED')`,
             [
               ctx.companyId,
-              `HR-ABS-${absenceId}`,
+              absenceId,
               JSON.stringify({ employeeId: empId, absenceId, fromDate, toDate, impactWarnings }),
             ]
           );

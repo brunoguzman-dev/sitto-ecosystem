@@ -117,6 +117,10 @@ export class Mod05SalesPgService {
           );
           CREATE INDEX IF NOT EXISTS idx_sls_pos_cash_mov_session
             ON sls_pos_cash_movements(company_id, session_id);
+          DO $$ BEGIN
+            GRANT USAGE, SELECT ON SEQUENCE sls_pos_cash_movements_movement_id_seq TO erp_app_user;
+          EXCEPTION WHEN undefined_object THEN NULL;
+          END $$;
         `);
       })().catch((err) => {
         mod05SchemaInitPromise = null;
@@ -1892,7 +1896,7 @@ export class Mod05SalesPgService {
         const poIns = await client.query(
           `INSERT INTO pur_orders (
              company_id, doc_num, bp_id, bp_code, bp_name, doc_status,
-             posting_date, due_date, remarks, created_by
+             posting_date, delivery_date, remarks, created_by
            ) VALUES ($1, $2, $3, $4, $5, 'OPEN', CURRENT_DATE, CURRENT_DATE, $6, $7)
            RETURNING doc_entry`,
           [

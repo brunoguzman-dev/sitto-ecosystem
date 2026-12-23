@@ -124,7 +124,7 @@ export function Mod14Notice({
 const MOD14_NAV_ITEMS = [
   { href: '/erp/hr', label: 'Centro RRHH y Definiciones', icon: UserCog },
   { href: '/erp/hr/employees', label: 'Empleados', icon: Users },
-  { href: '/erp/hr/org-chart', label: 'Organigrama y Equipos', icon: Network },
+  { href: '/erp/hr/org-chart', label: 'Organigrama y Áreas', icon: Network },
   { href: '/erp/hr/absences', label: 'Ausencias y Vacaciones', icon: CalendarOff },
   { href: '/erp/hr/timesheets', label: 'Hoja de Horas', icon: Clock3 },
   { href: '/erp/hr/payroll-bridge', label: 'Puente de Nómina', icon: Banknote },
