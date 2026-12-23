@@ -1,15 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isUnauthenticatedAccessAllowed } from '@/lib/demo-mode';
-import {
-  createErpSession,
-  getActiveErpSessionForAccount,
-  processIamSyncOutboxBatch,
-} from '@/modules/administration/erp-governance-pg.service';
-import {
-  buildErpSessionCookieOptions,
-  resolveErpCookieIdentity,
-  SITTO_ERP_SESSION_COOKIE,
-} from '@/modules/administration/erp-session-auth';
+import { processIamSyncOutboxBatch } from '@/modules/administration/erp-governance-pg.service';
+import { resolveErpCookieIdentity } from '@/modules/administration/erp-session-auth';
 import {
   assertMod01Authenticated,
   getMod01Service,
@@ -52,6 +44,12 @@ export async function POST(req: NextRequest) {
 
     if (!cookieIdentity) {
       await assertMod01Authenticated(req);
+    } else if (!cookieIdentity.session.account.hasPassword) {
+      throw new Mod01ApiError(
+        403,
+        'IAM_PASSWORD_REQUIRED',
+        'Definí primero una contraseña en tu cuenta Centro ID antes de crear una empresa.'
+      );
     } else if (!cookieIdentity.canCreateErpCompany) {
       throw new Mod01ApiError(
         403,
@@ -75,61 +73,32 @@ export async function POST(req: NextRequest) {
       ...body,
       founderSittoAccountId: cookieIdentity?.sittoAccountId ?? body.founderSittoAccountId ?? null,
       founderHandle: cookieIdentity?.session.account.handle ?? body.founderHandle ?? null,
-      adminUserCode:
-        body.adminUserCode ??
-        (cookieIdentity ? cookieIdentity.session.account.handle.slice(0, 40) : undefined),
+      adminUserCode: cookieIdentity
+        ? cookieIdentity.session.account.handle.slice(0, 40)
+        : body.adminUserCode,
       adminFullName:
         body.adminFullName ??
         (cookieIdentity ? cookieIdentity.session.account.fullName : undefined),
       adminEmail:
         body.adminEmail ??
         (cookieIdentity ? cookieIdentity.session.account.email : undefined),
+      // El creador define su Credencial ERP obligatoriamente en su primer ingreso por el Gate
+      adminErpPassword: cookieIdentity ? null : body.adminErpPassword,
       idempotencyKey,
     });
 
     if (cookieIdentity && created?.company?.companyId && created?.adminUser?.userId) {
       await processIamSyncOutboxBatch(20).catch(() => undefined);
-      const activeOther = await getActiveErpSessionForAccount(
-        cookieIdentity.sittoAccountId
-      ).catch(() => null);
-      if (activeOther && activeOther.companyId !== created.company.companyId) {
-        return NextResponse.json(
-          {
-            ...created,
-            activeSessionConflict: true,
-            landingRoute: '/erp/gate',
-            message: `Empresa creada. Ya tenés una sesión abierta en ${activeOther.legalName} (${activeOther.companyCode}); cerrala desde el Portal ERP para ingresar a la nueva sociedad.`,
-          },
-          { status: 201, headers: { 'Cache-Control': 'no-store' } }
-        );
-      }
-
-      const erpSession = await createErpSession({
-        companyId: created.company.companyId,
-        userId: created.adminUser.userId,
-        sittoAccountId: cookieIdentity.sittoAccountId,
-        branchId: created.mainBranch.branchId,
-        mfaVerified: Boolean(cookieIdentity.session.account.mfaEnabled),
-        ipAddress: req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null,
-        userAgent: req.headers.get('user-agent') ?? null,
-      });
-
-      const res = NextResponse.json(
+      return NextResponse.json(
         {
           ...created,
-          activeSessionConflict: false,
-          landingRoute: erpSession.landingRoute,
-          roleCode: erpSession.roleCode,
-          sessionEpoch: erpSession.sessionEpoch,
+          requiresFirstLoginSetup: true,
+          companyCode: created.company.companyCode,
+          landingRoute: '/erp/gate',
+          message: `Empresa ${created.company.companyCode} creada. Ingresá en el Portal ERP con tu contraseña de Centro ID para definir tu Credencial ERP en tu primer acceso.`,
         },
         { status: 201, headers: { 'Cache-Control': 'no-store' } }
       );
-      res.cookies.set(
-        SITTO_ERP_SESSION_COOKIE,
-        erpSession.plainToken,
-        buildErpSessionCookieOptions()
-      );
-      return res;
     }
 
     return NextResponse.json(created, { status: 201 });

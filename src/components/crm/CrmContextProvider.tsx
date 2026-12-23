@@ -8,10 +8,7 @@ import {
   findImportedOpportunityByAttribution,
   type ConnectInquiryBridgeItem,
 } from '@/modules/bridges/ecosystem-bridges-domain';
-import {
-  buildLocalConnectBridgeInquiries,
-  buildLocalCrmDemoData,
-} from '@/modules/crm/crm-local-demo';
+import { buildLocalConnectBridgeInquiries } from '@/modules/crm/crm-local-demo';
 import {
   classifyActivityTrafficLight,
   type CrmBusinessPartnerSummaryDto,
@@ -74,8 +71,6 @@ export function useCrmContext(): CrmContextValue {
   return ctx;
 }
 
-const IS_DEV = process.env.NODE_ENV !== 'production';
-
 export function CrmContextProvider({ children }: { children: React.ReactNode }) {
   const [overview, setOverview] = useState<CrmOverviewPayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -95,17 +90,12 @@ export function CrmContextProvider({ children }: { children: React.ReactNode }) 
       setOverview(data);
       setIsLocalFallback(false);
     } catch (err) {
-      if (IS_DEV) {
-        setOverview((prev) => prev ?? buildLocalCrmDemoData());
-        setIsLocalFallback(true);
-        setError(null);
-      } else {
-        setError(
-          err instanceof Error
-            ? err.message
-            : 'No pudimos cargar tu espacio CRM. Verificá tu sesión e intentá de nuevo.'
-        );
-      }
+      setIsLocalFallback(false);
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'No pudimos cargar tu espacio CRM. Verificá tu sesión empresarial en el Portal ERP.'
+      );
     } finally {
       setLoading(false);
     }

@@ -58,6 +58,7 @@ export interface IamAccountDto {
   zonaPreferida: ZonaDto;
   horarioHabitual: string;
   mfaEnabled?: boolean;
+  hasPassword?: boolean;
   lastLoginAt?: string | null;
   accountSegment?: SittoAccountSegment;
   accountProfiling?: SittoAccountProfiling;
@@ -430,6 +431,33 @@ export function parseStoredPasswordDigest(raw: string | null): IamPasswordDigest
   return null;
 }
 
+/**
+ * Verifica la contraseña global de Centro ID para un account UUID.
+ * Se usa en el primer ingreso del creador de empresa en el Gate.
+ */
+export async function verifyAccountPasswordById(
+  sittoAccountId: string,
+  plainPassword: string
+): Promise<{ hasPassword: boolean; valid: boolean }> {
+  const iamPool = getIamPgPool();
+  const res = await iamPool.query<{ password_hash: string | null }>(
+    `SELECT password_hash
+       FROM iam_accounts
+      WHERE sitto_account_id = $1 AND status = 'ACTIVE'
+      LIMIT 1`,
+    [sittoAccountId]
+  );
+  if (res.rows.length === 0) {
+    return { hasPassword: false, valid: false };
+  }
+  const digest = parseStoredPasswordDigest(res.rows[0].password_hash);
+  if (!digest) {
+    return { hasPassword: false, valid: false };
+  }
+  const valid = await verifyIamPassword(plainPassword, digest);
+  return { hasPassword: true, valid };
+}
+
 export async function ensureIamOrgSchema(): Promise<void> {
   if (!schemaEnsurePromise) {
     schemaEnsurePromise = (async () => {
@@ -799,113 +827,10 @@ export async function syncAndLoadAccountOrgs(sittoAccountId: string, fallbackPro
 }> {
   const iamPool = getIamPgPool();
 
-  // 1. Leer adm_companies y membresías del usuario desde sitto_erp_db si está habilitado
-  if (isErpDbSyncAvailable()) {
-    const erpPool = getErpGatePgPool();
-    let erpClient: PoolClient | null = null;
-    try {
-      erpClient = await erpPool.connect();
-      await erpClient.query('BEGIN');
-      const allCompRes = await erpClient.query<{
-        company_id: number;
-        company_code: string;
-        legal_name: string;
-        tax_id: string | null;
-        status: string;
-      }>(
-        `SELECT company_id, company_code, legal_name, tax_id, status
-         FROM adm_companies
-         WHERE status = 'ACTIVE'
-         ORDER BY company_id ASC`
-      );
-
-      for (const comp of allCompRes.rows) {
-        await erpClient.query(`SELECT set_config('app.current_company_id', $1, true)`, [
-          String(comp.company_id),
-        ]);
-        const memRes = await erpClient.query<{
-          sitto_account_id: string;
-          is_superuser: boolean;
-          is_active: boolean;
-        }>(
-          `SELECT sitto_account_id, is_superuser, is_active
-           FROM adm_users
-           WHERE company_id = $1 AND sitto_account_id IS NOT NULL`,
-          [comp.company_id]
-        );
-
-        const belongs = memRes.rows.some((m) => String(m.sitto_account_id) === sittoAccountId);
-        if (!belongs) continue;
-
-        // Garantizar existencia de iam_organizations y membresía para esta compañía
-        const orgId = generateUuidV7();
-        const orgUpsert = await iamPool.query<{ org_id: string }>(
-          `INSERT INTO iam_organizations (org_id, org_slug, legal_name, tax_id, erp_company_id, status)
-           VALUES ($1, $2, $3, $4, $5, 'ACTIVE')
-           ON CONFLICT (org_slug) DO UPDATE
-           SET legal_name = EXCLUDED.legal_name,
-               tax_id = COALESCE(EXCLUDED.tax_id, iam_organizations.tax_id),
-               erp_company_id = EXCLUDED.erp_company_id,
-               updated_at = NOW()
-           RETURNING org_id`,
-          [orgId, comp.company_code, comp.legal_name, comp.tax_id, comp.company_id]
-        );
-        const resolvedOrgId = String(orgUpsert.rows[0].org_id);
-
-        const memberUuids = memRes.rows.map((m) => String(m.sitto_account_id));
-        const profMapRes = await iamPool.query<{
-          sitto_account_id: string;
-          rol_operativo: string | null;
-          area: string | null;
-          equipo_nombre: string | null;
-          especialidad: string | null;
-        }>(
-          `SELECT a.sitto_account_id, p.rol_operativo, p.area, p.equipo_nombre, p.especialidad
-           FROM iam_accounts a
-           LEFT JOIN iam_account_profiles p ON p.sitto_account_id = a.sitto_account_id
-           WHERE a.sitto_account_id = ANY($1::uuid[]) AND a.status = 'ACTIVE'`,
-          [memberUuids]
-        );
-        const profMap = new Map(profMapRes.rows.map((r) => [String(r.sitto_account_id), r]));
-
-        for (const m of memRes.rows) {
-          const uid = String(m.sitto_account_id);
-          if (!profMap.has(uid)) continue;
-          const prof = profMap.get(uid);
-          const inferredRole: CompanyRoleDto = m.is_superuser
-            ? 'ADMIN_CORP'
-            : normalizeCompanyRole(prof?.rol_operativo);
-          await iamPool.query(
-            `INSERT INTO iam_organization_members (
-               org_id, sitto_account_id, company_role, job_title, department, team_name, status
-             ) VALUES ($1, $2, $3, $4, $5, $6, $7)
-             ON CONFLICT (org_id, sitto_account_id) DO NOTHING`,
-            [
-              resolvedOrgId,
-              uid,
-              inferredRole,
-              prof?.especialidad ?? 'Integrante operativo',
-              prof?.area ?? 'Operaciones',
-              prof?.equipo_nombre ?? 'Equipo Principal',
-              m.is_active ? 'ACTIVE' : 'SUSPENDED',
-            ]
-          );
-        }
-      }
-      await erpClient.query('COMMIT');
-    } catch {
-      if (erpClient) {
-        await erpClient.query('ROLLBACK').catch(() => {});
-      }
-    } finally {
-      erpClient?.release();
-    }
-  }
-
-  // 2. Leer compañías y compañeros reales desde iam_organizations + iam_organization_members
+  // Frontera limpia Centro ID <-> ERP: Centro ID lee exclusivamente organizaciones nativas de Workspace
+  // en sitto_iam_db sin conectarse a adm_companies ni exponer identificadores de empresas ERP.
   const orgRes = await iamPool.query<{
     org_id: string;
-    erp_company_id: number | null;
     org_slug: string;
     legal_name: string;
     tax_id: string | null;
@@ -919,7 +844,7 @@ export async function syncAndLoadAccountOrgs(sittoAccountId: string, fallbackPro
     team_name: string;
     member_status: string;
   }>(
-    `SELECT o.org_id, o.erp_company_id, o.org_slug, o.legal_name, o.tax_id, o.sector_py,
+    `SELECT o.org_id, o.org_slug, o.legal_name, o.tax_id, o.sector_py,
             o.organization_size, o.timezone_iana, o.logo_url, o.brand_color,
             COALESCE((
               SELECT COUNT(*)::int FROM iam_organization_members mc
@@ -937,7 +862,7 @@ export async function syncAndLoadAccountOrgs(sittoAccountId: string, fallbackPro
 
   const companies: IamCompanySummaryDto[] = orgRes.rows.map((r) => ({
     orgId: String(r.org_id),
-    companyId: r.erp_company_id != null ? Number(r.erp_company_id) : undefined,
+    companyId: undefined,
     companyCode: String(r.org_slug),
     legalName: String(r.legal_name),
     taxId: r.tax_id,
@@ -1261,6 +1186,7 @@ export async function dbLoginWithCredentials(params: {
     email: String(acc.primary_email),
     ...profile,
     mfaEnabled: Boolean(acc.mfa_enabled),
+    hasPassword: Boolean(acc.password_hash && String(acc.password_hash).trim().length > 0),
     lastLoginAt: new Date().toISOString(),
   };
 
@@ -1330,6 +1256,7 @@ export async function dbAuthenticateWithGoogleOAuth(params: {
   let fullName = cleanName;
   let primaryEmail = cleanEmail;
   let mfaEnabled = false;
+  let hasPassword = false;
   let isNewAccount = false;
 
   // 1. Buscar identidad federada Google existente
@@ -1340,10 +1267,11 @@ export async function dbAuthenticateWithGoogleOAuth(params: {
     primary_email: string;
     status: string;
     mfa_enabled: boolean;
+    password_hash: string | null;
     avatar_url: string | null;
   }>(
     `SELECT a.sitto_account_id, a.handle, a.full_name, a.primary_email,
-            a.status, a.mfa_enabled, a.avatar_url
+            a.status, a.mfa_enabled, a.password_hash, a.avatar_url
      FROM iam_federated_identities f
      JOIN iam_accounts a ON a.sitto_account_id = f.sitto_account_id
      WHERE f.provider = 'GOOGLE'
@@ -1367,6 +1295,7 @@ export async function dbAuthenticateWithGoogleOAuth(params: {
     fullName = String(row.full_name);
     primaryEmail = String(row.primary_email);
     mfaEnabled = Boolean(row.mfa_enabled);
+    hasPassword = Boolean(row.password_hash && String(row.password_hash).trim().length > 0);
 
     await iamPool.query(
       `UPDATE iam_federated_identities
@@ -1402,8 +1331,9 @@ export async function dbAuthenticateWithGoogleOAuth(params: {
       primary_email: string;
       status: string;
       mfa_enabled: boolean;
+      password_hash: string | null;
     }>(
-      `SELECT sitto_account_id, handle, full_name, primary_email, status, mfa_enabled
+      `SELECT sitto_account_id, handle, full_name, primary_email, status, mfa_enabled, password_hash
        FROM iam_accounts
        WHERE LOWER(primary_email) = LOWER($1)
        LIMIT 1`,
@@ -1425,6 +1355,7 @@ export async function dbAuthenticateWithGoogleOAuth(params: {
       fullName = String(existing.full_name);
       primaryEmail = String(existing.primary_email);
       mfaEnabled = Boolean(existing.mfa_enabled);
+      hasPassword = Boolean(existing.password_hash && String(existing.password_hash).trim().length > 0);
 
       await iamPool.query(
         `INSERT INTO iam_federated_identities (
@@ -1540,6 +1471,7 @@ export async function dbAuthenticateWithGoogleOAuth(params: {
     email: primaryEmail,
     ...profile,
     mfaEnabled,
+    hasPassword,
     lastLoginAt: new Date().toISOString(),
   };
 
@@ -2026,6 +1958,7 @@ export async function dbRegisterAccount(params: {
     zonaPreferida: zona,
     horarioHabitual: horario,
     mfaEnabled: false,
+    hasPassword: true,
     lastLoginAt: new Date().toISOString(),
   };
 
@@ -2079,10 +2012,11 @@ export async function resolveDbSessionFromRequest(req: NextRequest): Promise<{
     primary_email: string;
     status: string;
     mfa_enabled: boolean;
+    password_hash: string | null;
     last_login_at: Date | null;
   }>(
     `SELECT s.session_id, s.expires_at, a.sitto_account_id, a.handle, a.full_name, a.primary_email,
-            a.status, a.mfa_enabled, a.last_login_at
+            a.status, a.mfa_enabled, a.password_hash, a.last_login_at
      FROM iam_sessions s
      JOIN iam_accounts a ON a.sitto_account_id = s.sitto_account_id
      WHERE s.token_hash_sha256 = $1
@@ -2124,6 +2058,7 @@ export async function resolveDbSessionFromRequest(req: NextRequest): Promise<{
     email: String(row.primary_email),
     ...profile,
     mfaEnabled: Boolean(row.mfa_enabled),
+    hasPassword: Boolean(row.password_hash && String(row.password_hash).trim().length > 0),
     lastLoginAt: row.last_login_at ? new Date(row.last_login_at).toISOString() : null,
   };
 
@@ -2205,10 +2140,11 @@ export async function refreshDbSessionFromToken(params: {
     full_name: string;
     primary_email: string;
     mfa_enabled: boolean;
+    password_hash: string | null;
     last_login_at: Date | null;
   }>(
     `SELECT s.session_id, a.sitto_account_id, a.handle, a.full_name, a.primary_email,
-            a.mfa_enabled, a.last_login_at
+            a.mfa_enabled, a.password_hash, a.last_login_at
      FROM iam_sessions s
      JOIN iam_accounts a ON a.sitto_account_id = s.sitto_account_id
      WHERE s.refresh_token_hash_sha256 = $1
@@ -2283,6 +2219,7 @@ export async function refreshDbSessionFromToken(params: {
     email: String(row.primary_email),
     ...profile,
     mfaEnabled: Boolean(row.mfa_enabled),
+    hasPassword: Boolean(row.password_hash && String(row.password_hash).trim().length > 0),
     lastLoginAt: row.last_login_at ? new Date(row.last_login_at).toISOString() : null,
   };
 
@@ -3654,12 +3591,13 @@ export async function getAccountWorkspaceContext(params: {
     full_name: string;
     primary_email: string;
     mfa_enabled: boolean;
+    password_hash: string | null;
     last_login_at: Date | null;
     active_org_id: string | null;
     account_preferences_json: Record<string, unknown> | null;
   }>(
     `SELECT a.sitto_account_id, a.handle, a.full_name, a.primary_email,
-            a.mfa_enabled, a.last_login_at,
+            a.mfa_enabled, a.password_hash, a.last_login_at,
             p.active_org_id, p.account_preferences_json
      FROM iam_accounts a
      LEFT JOIN iam_account_profiles p ON p.sitto_account_id = a.sitto_account_id
@@ -3681,6 +3619,7 @@ export async function getAccountWorkspaceContext(params: {
     email: String(accRow.primary_email),
     ...profile,
     mfaEnabled: Boolean(accRow.mfa_enabled),
+    hasPassword: Boolean(accRow.password_hash && String(accRow.password_hash).trim().length > 0),
     lastLoginAt: accRow.last_login_at ? new Date(accRow.last_login_at).toISOString() : null,
   };
 

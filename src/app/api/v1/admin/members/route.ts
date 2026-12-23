@@ -51,6 +51,7 @@ export async function POST(req: NextRequest) {
       dataScope?: ErpDataScope;
       allowedBranchIds?: number[];
       allowedPosRegisters?: string[];
+      mustRotateOnFirstLogin?: boolean;
     };
     if (!body.sittoHandle?.trim() || !body.erpPassword?.trim()) {
       throw new Mod01ApiError(
@@ -68,6 +69,7 @@ export async function POST(req: NextRequest) {
       dataScope: body.dataScope,
       allowedBranchIds: body.allowedBranchIds,
       allowedPosRegisters: body.allowedPosRegisters,
+      mustRotateOnFirstLogin: Boolean(body.mustRotateOnFirstLogin),
     });
     await processIamSyncOutboxBatch(10).catch(() => undefined);
     return NextResponse.json(
@@ -94,6 +96,7 @@ export async function PATCH(req: NextRequest) {
       membershipStatus?: ErpMembershipStatus;
       isActive?: boolean;
       overrides?: ErpPermissionOverride[];
+      mustRotateOnFirstLogin?: boolean;
     };
     const targetUserId = Number(body.targetUserId);
     if (!Number.isInteger(targetUserId) || targetUserId <= 0) {
@@ -111,6 +114,7 @@ export async function PATCH(req: NextRequest) {
       membershipStatus: body.membershipStatus,
       isActive: body.isActive,
       overrides: body.overrides,
+      mustRotateOnFirstLogin: body.mustRotateOnFirstLogin,
     });
     return NextResponse.json(
       { ok: true, member },

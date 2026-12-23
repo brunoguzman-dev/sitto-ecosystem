@@ -33,6 +33,7 @@ import {
   loadAccountProfile,
   parseStoredPasswordDigest,
   syncAndLoadAccountOrgs,
+  validateStrongPassword,
   writeSecurityAuditLog,
   type CompanyRoleDto,
   type IamAccountDto,
@@ -379,6 +380,7 @@ export async function getSittoIdOverview(params: {
     locale: string;
     timezone_iana: string;
     mfa_enabled: boolean;
+    password_hash: string | null;
     status: string;
     status_reason: string;
     status_changed_at: Date | null;
@@ -392,7 +394,7 @@ export async function getSittoIdOverview(params: {
   }>(
     `SELECT sitto_account_id, handle, full_name, primary_email,
             is_email_verified, email_verified_at, avatar_url, locale, timezone_iana,
-            mfa_enabled, status, status_reason, status_changed_at, platform_role,
+            mfa_enabled, password_hash, status, status_reason, status_changed_at, platform_role,
             kyc_status, kyc_level, account_tier, last_login_at, created_at,
             handle_changed_at
      FROM iam_accounts
@@ -625,6 +627,7 @@ export async function getSittoIdOverview(params: {
     horarioHabitual: resolvedHorario,
     avatarUrl: resolvedAvatarUrl,
     mfaEnabled: Boolean(acc.mfa_enabled),
+    hasPassword: Boolean(acc.password_hash && String(acc.password_hash).trim().length > 0),
     lastLoginAt: toIsoSafe(acc.last_login_at),
     status: normalizeAccountStatus(acc.status),
     statusReason: String(acc.status_reason ?? ''),
@@ -1705,7 +1708,7 @@ export async function changeMyPassword(params: {
   currentSessionId?: string;
   clientIp: string | null;
   userAgent: string;
-}): Promise<{ revokedOtherSessions: number }> {
+}): Promise<{ revokedOtherSessions: number; initialSetup: boolean }> {
   await ensureIamOrgSchema();
   if (!params.newPassword || params.newPassword.length < 10) {
     throw new IamPgServiceError(
@@ -1716,22 +1719,35 @@ export async function changeMyPassword(params: {
   }
 
   const iamPool = getIamPgPool();
-  const accRes = await iamPool.query<{ password_hash: string | null }>(
-    `SELECT password_hash FROM iam_accounts WHERE sitto_account_id = $1 AND status = 'ACTIVE' LIMIT 1`,
+  const accRes = await iamPool.query<{
+    handle: string;
+    primary_email: string;
+    password_hash: string | null;
+  }>(
+    `SELECT handle, primary_email, password_hash
+       FROM iam_accounts
+      WHERE sitto_account_id = $1 AND status = 'ACTIVE'
+      LIMIT 1`,
     [params.sittoAccountId]
   );
   if (accRes.rows.length === 0) {
     throw new IamPgServiceError(404, 'IAM_ACCOUNT_NOT_FOUND', 'Cuenta no encontrada.');
   }
 
-  const digest = parseStoredPasswordDigest(accRes.rows[0].password_hash);
-  const pwdOk = digest ? await verifyIamPassword(params.currentPassword ?? '', digest) : false;
-  if (!pwdOk) {
-    throw new IamPgServiceError(
-      401,
-      'IAM_INVALID_PASSWORD',
-      'La contraseña actual ingresada es incorrecta.'
-    );
+  const accRow = accRes.rows[0];
+  validateStrongPassword(params.newPassword, accRow.handle, accRow.primary_email);
+
+  const digest = parseStoredPasswordDigest(accRow.password_hash);
+  const initialSetup = !digest;
+  if (!initialSetup && digest) {
+    const pwdOk = await verifyIamPassword(params.currentPassword ?? '', digest);
+    if (!pwdOk) {
+      throw new IamPgServiceError(
+        401,
+        'IAM_INVALID_PASSWORD',
+        'La contraseña actual ingresada es incorrecta.'
+      );
+    }
   }
 
   const nextDigest = await hashIamPassword(params.newPassword);
@@ -1770,10 +1786,10 @@ export async function changeMyPassword(params: {
     eventType: 'PASSWORD_CHANGED',
     clientIp: params.clientIp,
     userAgent: params.userAgent,
-    metadata: { revokedOtherSessions },
+    metadata: { initialSetup, revokedOtherSessions },
   });
 
-  return { revokedOtherSessions };
+  return { revokedOtherSessions, initialSetup };
 }
 
 export async function requestPasswordRecovery(params: {

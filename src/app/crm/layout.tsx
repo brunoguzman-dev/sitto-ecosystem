@@ -1,8 +1,7 @@
 import React from 'react';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { CrmContextProvider } from '@/components/crm/CrmContextProvider';
-import { CrmShellLayout } from '@/components/crm/CrmShellLayout';
+import { CrmGateGuard } from '@/components/crm/CrmGateGuard';
 import { resolveCrmMetadata } from '@/lib/sitto-metadata';
 import { isSittoCrmRouteAccessible } from '@/lib/sitto-public-flags';
 
@@ -13,9 +12,5 @@ export default function CrmLayout({ children }: { children: React.ReactNode }) {
     notFound();
   }
 
-  return (
-    <CrmContextProvider>
-      <CrmShellLayout>{children}</CrmShellLayout>
-    </CrmContextProvider>
-  );
+  return <CrmGateGuard>{children}</CrmGateGuard>;
 }

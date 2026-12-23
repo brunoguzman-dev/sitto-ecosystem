@@ -130,8 +130,9 @@ export async function GET(req: NextRequest) {
       authResult.isNewAccount ||
       !authResult.account.accountSegment ||
       authResult.account.accountSegment === 'UNSPECIFIED';
+    const needsPasswordSetup = !authResult.account.hasPassword;
     const destUrl = new URL(
-      `${nextPath}${sep}oauth=google${needsSegment ? '&onboarding=segment' : ''}`,
+      `${nextPath}${sep}oauth=google${needsSegment ? '&onboarding=segment' : ''}${needsPasswordSetup ? '&setupPassword=1' : ''}`,
       origin
     );
 

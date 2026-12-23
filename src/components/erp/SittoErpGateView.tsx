@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
+  ArrowLeft,
   ArrowRight,
   Building2,
   CheckCircle2,
@@ -30,23 +31,7 @@ import {
 } from '@/lib/sitto-http-client';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
 
-type TabGateErp = 'PORTAL' | 'TOKEN' | 'NUEVA';
-
-interface GateCompanySummary {
-  companyId: number;
-  companyCode: string;
-  legalName: string;
-  taxId: string | null;
-  isTaxReady: boolean;
-  userId: number;
-  userCode: string;
-  roleCode: string;
-  isPrimaryOwner: boolean;
-  dataScope: string;
-  landingRoute: string;
-  sessionEpoch: number;
-  hasErpCredentials?: boolean;
-}
+type TabGateErp = 'PORTAL' | 'NUEVA';
 
 interface GateActiveSession {
   erpSessionId: string;
@@ -71,6 +56,7 @@ interface GateStatePayload {
     fullName: string;
     email: string;
     mfaEnabled: boolean;
+    hasPassword?: boolean;
   } | null;
   entitlements: {
     effectivePlanCode?: string;
@@ -84,20 +70,16 @@ interface GateStatePayload {
     erpMembershipsCount: number;
     erpBlockedReason: string | null;
   } | null;
-  companies: GateCompanySummary[];
+  companies: Array<unknown>;
   activeSession: GateActiveSession | null;
   latestRequest: ErpAccessRequestDto | null;
 }
 
-interface InvitePreview {
-  inviteId: string;
-  companyName: string;
+interface SetupPendingState {
   companyCode: string;
-  presetRoleCode: string;
-  presetDataScope: string;
-  presetPosRegisters: string[];
-  privacyDisclosureNotice: string;
-  expiresAt: string;
+  legalName: string;
+  setupMode: 'CREATOR_FIRST_LOGIN' | 'ROTATE_ASSIGNED_CREDENTIAL';
+  initialCredential: string;
 }
 
 export function slugifyErpCompanyCode(raw: string): string {
@@ -125,8 +107,10 @@ const INPUT_CLS =
 
 export function SittoErpGateView({
   onEnteredErp,
+  defaultDestination,
 }: {
   onEnteredErp?: () => void;
+  defaultDestination?: '/erp' | '/crm';
 }) {
   const { sesionAuthActiva, temaVisual, setTemaVisual } = useSittoOpsStore();
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
@@ -138,25 +122,28 @@ export function SittoErpGateView({
   const [gateNotice, setGateNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // Credenciales del portal curado 1 a 1
+  // Contraseña inicial Centro ID si la cuenta OAuth aún no definió una
+  const [centerNewPassword, setCenterNewPassword] = useState('');
+  const [centerConfirmPassword, setCenterConfirmPassword] = useState('');
+
+  // Paso 1: Portal 1 a 1 (solo Código de Empresa + Credencial)
   const [portalCompanyCode, setPortalCompanyCode] = useState('');
-  const [portalUserCode, setPortalUserCode] = useState('');
   const [portalPassword, setPortalPassword] = useState('');
   const [showPortalPassword, setShowPortalPassword] = useState(false);
 
-  // Canje de invitación (privacidad + clave ERP)
-  const [inviteToken, setInviteToken] = useState('');
-  const [invitePreview, setInvitePreview] = useState<InvitePreview | null>(null);
-  const [acceptPrivacy, setAcceptPrivacy] = useState(false);
-  const [inviteErpPassword, setInviteErpPassword] = useState('');
+  // Paso 2: Registro obligatorio de Credencial ERP en primer ingreso
+  const [setupPending, setSetupPending] = useState<SetupPendingState | null>(null);
+  const [newErpCred, setNewErpCred] = useState('');
+  const [confirmErpCred, setConfirmErpCred] = useState('');
+  const [showSetupCred, setShowSetupCred] = useState(false);
 
-  // Creación atómica de sociedad (con credencial inicial fundadora)
+  // Creación atómica de sociedad (únicamente datos societarios)
   const [newLegalName, setNewLegalName] = useState('');
   const [newCompanyCode, setNewCompanyCode] = useState('');
   const [newTaxId, setNewTaxId] = useState('');
-  const [newTaxRegime, setNewTaxRegime] = useState<'IRE_GENERAL' | 'IRE_SIMPLE' | 'RESIMPLE'>('IRE_GENERAL');
-  const [newAdminUserCode, setNewAdminUserCode] = useState('');
-  const [newAdminErpPassword, setNewAdminErpPassword] = useState('');
+  const [newTaxRegime, setNewTaxRegime] = useState<'IRE_GENERAL' | 'IRE_SIMPLE' | 'RESIMPLE'>(
+    'IRE_GENERAL'
+  );
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -174,34 +161,18 @@ export function SittoErpGateView({
     setLoading(true);
     setGateError(null);
     try {
-      const data = await sittoErpFetch<GateStatePayload>(
-        '/api/v1/erp/gate/my-companies'
-      );
+      const data = await sittoErpFetch<GateStatePayload>('/api/v1/erp/gate/my-companies');
       setGateData(data);
-      if (data.account?.handle && !newAdminUserCode) {
-        setNewAdminUserCode(data.account.handle.slice(0, 40));
-      }
-      if (data.companies.length > 0 && !portalCompanyCode) {
-        setPortalCompanyCode(data.companies[0].companyCode);
-        setPortalUserCode(data.companies[0].userCode);
-      }
-      if (data.activeSession || data.companies.length > 0) {
-        setTab('PORTAL');
-      } else if (data.entitlements?.canCreateErpCompany) {
-        setTab('NUEVA');
-      } else {
-        setTab('TOKEN');
-      }
     } catch (err) {
       setGateError(
         err instanceof Error
           ? err.message
-          : 'No se pudo consultar el estado de acceso ERP en el servidor.'
+          : 'No se pudo consultar el estado de acceso en el servidor.'
       );
     } finally {
       setLoading(false);
     }
-  }, [newAdminUserCode, portalCompanyCode]);
+  }, []);
 
   useEffect(() => {
     if (sesionAuthActiva) {
@@ -211,18 +182,61 @@ export function SittoErpGateView({
     }
   }, [sesionAuthActiva, loadGateState]);
 
+  const navigateAfterEntry = (companyId: number, landingRoute?: string) => {
+    setActiveErpCompanyId(companyId);
+    if (onEnteredErp) {
+      onEnteredErp();
+    } else if (typeof window !== 'undefined') {
+      window.location.assign(defaultDestination ?? landingRoute ?? '/erp');
+    }
+  };
+
+  const handleSetCenterPassword = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    setGateError(null);
+    setGateNotice(null);
+    if (centerNewPassword.length < 10) {
+      setGateError('Tu contraseña de Centro ID debe tener al menos 10 caracteres.');
+      return;
+    }
+    if (centerNewPassword !== centerConfirmPassword) {
+      setGateError('Las contraseñas ingresadas no coinciden.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await sittoErpFetch<{ ok: boolean }>('/api/v1/iam/id/security/password', {
+        method: 'POST',
+        body: JSON.stringify({
+          currentPassword: '',
+          newPassword: centerNewPassword,
+          revokeOtherSessions: false,
+        }),
+      });
+      setCenterNewPassword('');
+      setCenterConfirmPassword('');
+      setGateNotice('Contraseña de Centro ID configurada. Ya podés operar en el Portal ERP.');
+      await loadGateState();
+    } catch (err) {
+      setGateError(
+        err instanceof Error ? err.message : 'No se pudo registrar tu contraseña de Centro ID.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handlePortalLogin = async (ev: React.FormEvent) => {
     ev.preventDefault();
     const cleanCode = portalCompanyCode.trim().toUpperCase();
-    const cleanUser = portalUserCode.trim();
-    const cleanPassword = portalPassword.trim();
+    const cleanCredential = portalPassword.trim();
 
     if (!cleanCode) {
-      setGateError('Ingresá el código de empresa.');
+      setGateError('Ingresá el Código de Empresa.');
       return;
     }
-    if (!cleanPassword) {
-      setGateError('Ingresá tu clave de acceso ERP asignada por administración.');
+    if (!cleanCredential) {
+      setGateError('Ingresá tu credencial de acceso.');
       return;
     }
 
@@ -230,30 +244,97 @@ export function SittoErpGateView({
     setGateError(null);
     setGateNotice(null);
     try {
+      const res = await sittoErpFetch<
+        | {
+            ok: boolean;
+            requireCredentialSetup: true;
+            setupMode: 'CREATOR_FIRST_LOGIN' | 'ROTATE_ASSIGNED_CREDENTIAL';
+            companyCode: string;
+            legalName: string;
+          }
+        | {
+            ok: boolean;
+            requireCredentialSetup?: false;
+            companyId: number;
+            landingRoute: string;
+          }
+      >('/api/v1/erp/gate/enter-company', {
+        method: 'POST',
+        body: JSON.stringify({
+          companyCode: cleanCode,
+          credential: cleanCredential,
+        }),
+      });
+
+      if ('requireCredentialSetup' in res && res.requireCredentialSetup) {
+        setSetupPending({
+          companyCode: res.companyCode,
+          legalName: res.legalName,
+          setupMode: res.setupMode,
+          initialCredential: cleanCredential,
+        });
+        setPortalPassword('');
+        setNewErpCred('');
+        setConfirmErpCred('');
+        return;
+      }
+
+      if ('companyId' in res && res.companyId) {
+        setPortalPassword('');
+        navigateAfterEntry(res.companyId, res.landingRoute);
+      }
+    } catch (err) {
+      setGateError(
+        err instanceof Error ? err.message : 'No se pudo iniciar sesión en esta empresa.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCompleteCredentialSetup = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    if (!setupPending) return;
+    setGateError(null);
+    setGateNotice(null);
+
+    const nextCred = newErpCred.trim();
+    if (nextCred.length < 8) {
+      setGateError('Tu Credencial ERP debe tener al menos 8 caracteres.');
+      return;
+    }
+    if (nextCred !== confirmErpCred.trim()) {
+      setGateError('Las credenciales ERP ingresadas no coinciden.');
+      return;
+    }
+    if (nextCred === setupPending.initialCredential) {
+      setGateError(
+        'Tu Credencial ERP debe ser distinta a tu contraseña de Centro ID o clave inicial.'
+      );
+      return;
+    }
+
+    setBusy(true);
+    try {
       const res = await sittoErpFetch<{
         ok: boolean;
         companyId: number;
         landingRoute: string;
-      }>('/api/v1/erp/gate/enter-company', {
+      }>('/api/v1/erp/gate/setup-credential', {
         method: 'POST',
         body: JSON.stringify({
-          companyCode: cleanCode,
-          userCode: cleanUser || undefined,
-          erpPassword: cleanPassword,
+          companyCode: setupPending.companyCode,
+          currentCredential: setupPending.initialCredential,
+          newErpPassword: nextCred,
         }),
       });
-      setPortalPassword('');
-      setActiveErpCompanyId(res.companyId);
-      if (onEnteredErp) {
-        onEnteredErp();
-      } else if (typeof window !== 'undefined') {
-        window.location.assign(res.landingRoute || '/erp');
-      }
+      setSetupPending(null);
+      setNewErpCred('');
+      setConfirmErpCred('');
+      navigateAfterEntry(res.companyId, res.landingRoute);
     } catch (err) {
       setGateError(
-        err instanceof Error
-          ? err.message
-          : 'No se pudo iniciar la sesión en esta empresa.'
+        err instanceof Error ? err.message : 'No se pudo registrar tu Credencial ERP.'
       );
     } finally {
       setBusy(false);
@@ -269,7 +350,9 @@ export function SittoErpGateView({
         method: 'POST',
       });
       clearActiveErpCompanyId();
-      setGateNotice('Sesión empresarial cerrada. Ya podés ingresar a otra empresa con sus credenciales.');
+      setGateNotice(
+        'Sesión empresarial cerrada. Ya podés ingresar a otra empresa con sus credenciales.'
+      );
       await loadGateState();
     } catch (err) {
       setGateError(
@@ -280,7 +363,7 @@ export function SittoErpGateView({
     }
   };
 
-  const handleContinueActiveSession = () => {
+  const handleContinueActiveSession = (destOverride?: string) => {
     const active = gateData?.activeSession;
     if (!active) return;
     if (!active.fromCurrentBrowser) {
@@ -289,94 +372,7 @@ export function SittoErpGateView({
       );
       return;
     }
-    setActiveErpCompanyId(active.companyId);
-    if (onEnteredErp) {
-      onEnteredErp();
-    } else if (typeof window !== 'undefined') {
-      window.location.assign(active.landingRoute || '/erp');
-    }
-  };
-
-  const handlePreviewInvite = async (ev: React.FormEvent) => {
-    ev.preventDefault();
-    const clean = inviteToken.trim();
-    if (!clean) {
-      setGateError('Pegá el token de invitación que te envió tu empresa.');
-      return;
-    }
-    setBusy(true);
-    setGateError(null);
-    setInvitePreview(null);
-    setAcceptPrivacy(false);
-    try {
-      const res = await sittoErpFetch<{ ok: boolean; preview: InvitePreview }>(
-        `/api/v1/erp/gate/redeem-invite?token=${encodeURIComponent(clean)}`
-      );
-      setInvitePreview(res.preview);
-    } catch (err) {
-      setGateError(
-        err instanceof Error ? err.message : 'Token de invitación inválido o vencido.'
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleRedeemInvite = async () => {
-    if (!invitePreview) return;
-    if (!acceptPrivacy) {
-      setGateError(
-        'Aceptá explícitamente compartir tu handle, nombre y correo operativo con la empresa para continuar.'
-      );
-      return;
-    }
-    if (inviteErpPassword.trim().length < 8) {
-      setGateError(
-        'Definí una clave de acceso ERP de al menos 8 caracteres para ingresar desde el Portal.'
-      );
-      return;
-    }
-    setBusy(true);
-    setGateError(null);
-    setGateNotice(null);
-    try {
-      const res = await sittoErpFetch<{
-        ok: boolean;
-        companyId: number;
-        landingRoute: string;
-        activeSessionConflict?: boolean;
-        message?: string;
-      }>('/api/v1/erp/gate/redeem-invite', {
-        method: 'POST',
-        body: JSON.stringify({
-          token: inviteToken.trim(),
-          acceptPrivacyConsent: true,
-          erpPassword: inviteErpPassword.trim(),
-        }),
-      });
-      setInviteErpPassword('');
-      if (res.activeSessionConflict) {
-        setGateNotice(
-          res.message ??
-            'Invitación canjeada. Cerrá tu sesión actual para ingresar a la nueva empresa.'
-        );
-        await loadGateState();
-        setTab('PORTAL');
-        return;
-      }
-      setActiveErpCompanyId(res.companyId);
-      if (onEnteredErp) {
-        onEnteredErp();
-      } else if (typeof window !== 'undefined') {
-        window.location.assign(res.landingRoute || '/erp');
-      }
-    } catch (err) {
-      setGateError(
-        err instanceof Error ? err.message : 'No se pudo canjear la invitación.'
-      );
-    } finally {
-      setBusy(false);
-    }
+    navigateAfterEntry(active.companyId, destOverride ?? active.landingRoute);
   };
 
   const handleCreateCompany = async (ev: React.FormEvent) => {
@@ -390,21 +386,15 @@ export function SittoErpGateView({
       setGateError('Definí un código identificador válido para la empresa.');
       return;
     }
-    if (newAdminErpPassword.trim().length < 8) {
-      setGateError(
-        'Definí una clave de acceso ERP de al menos 8 caracteres para tu usuario administrador.'
-      );
-      return;
-    }
 
     setBusy(true);
     setGateError(null);
     setGateNotice(null);
     try {
       const res = await sittoErpFetch<{
-        company: { companyId: number };
-        landingRoute?: string;
-        activeSessionConflict?: boolean;
+        company: { companyId: number; companyCode: string };
+        requiresFirstLoginSetup?: boolean;
+        companyCode?: string;
         message?: string;
       }>('/api/v1/admin/companies', {
         method: 'POST',
@@ -416,26 +406,21 @@ export function SittoErpGateView({
           countryCode: 'PY',
           localCurrency: 'PYG',
           systemCurrency: 'USD',
-          adminUserCode: newAdminUserCode.trim() || undefined,
-          adminErpPassword: newAdminErpPassword.trim(),
         }),
       });
-      setNewAdminErpPassword('');
-      if (res.activeSessionConflict) {
-        setGateNotice(
-          res.message ??
-            'Empresa creada. Cerrá tu sesión actual para ingresar a la nueva sociedad desde el Portal ERP.'
-        );
-        await loadGateState();
-        setTab('PORTAL');
-        return;
-      }
-      setActiveErpCompanyId(res.company.companyId);
-      if (onEnteredErp) {
-        onEnteredErp();
-      } else if (typeof window !== 'undefined') {
-        window.location.assign(res.landingRoute || '/erp');
-      }
+      const createdCode = (res.companyCode ?? res.company?.companyCode ?? cleanCode).toUpperCase();
+      setNewLegalName('');
+      setNewCompanyCode('');
+      setNewTaxId('');
+      setPortalCompanyCode(createdCode);
+      setPortalPassword('');
+      setSetupPending(null);
+      setTab('PORTAL');
+      setGateNotice(
+        res.message ??
+          `Sociedad ${createdCode} creada. Ingresá en el Portal con tu contraseña de Centro ID para definir tu Credencial ERP.`
+      );
+      await loadGateState();
     } catch (err) {
       setGateError(
         err instanceof Error ? err.message : 'No se pudo crear la sociedad ERP.'
@@ -468,16 +453,10 @@ export function SittoErpGateView({
       Math.max(0, maxCompanies - ownedCompanies)
   );
   const planCode = String(gateData?.entitlements?.effectivePlanCode ?? 'FREE');
-  const companies = gateData?.companies ?? [];
   const activeSession = gateData?.activeSession ?? null;
+  const accountHasPassword = gateData?.account?.hasPassword !== false;
 
-  if (
-    !loading &&
-    gateData?.account &&
-    gateData?.entitlements &&
-    !gateData.entitlements.canAccessErp &&
-    tab !== 'TOKEN'
-  ) {
+  if (!loading && gateData?.account && gateData?.entitlements && !gateData.entitlements.canAccessErp) {
     const reqEntitlements: SittoProductEntitlementsDto = {
       effectivePlanCode: 'FREE',
       effectivePlanStatus: 'ACTIVE',
@@ -494,16 +473,6 @@ export function SittoErpGateView({
     };
     return (
       <div className="min-h-dvh studio-canvas flex flex-col">
-        <div className="max-w-3xl w-full mx-auto px-4 pt-6 flex justify-end">
-          <button
-            type="button"
-            onClick={() => setTab('TOKEN')}
-            className="min-h-[40px] px-4 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[13px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-2"
-          >
-            <KeyRound className="w-4 h-4 text-[#6E8B14]" aria-hidden="true" />
-            <span>Tengo una invitación</span>
-          </button>
-        </div>
         <ErpAccessRequestView
           account={gateData.account}
           entitlements={reqEntitlements}
@@ -514,10 +483,12 @@ export function SittoErpGateView({
     );
   }
 
+  const showCreateTab = loading || !gateData || canCreate;
+
   return (
     <div className="min-h-dvh studio-canvas flex flex-col">
       <header className="w-full border-b border-[var(--studio-border)] bg-[var(--studio-surface)]">
-        <div className="max-w-4xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
+        <div className="max-w-3xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <Link href="/overview" aria-label="Volver a Overview" className="shrink-0">
               <SittoLogo variant="color" className="h-5 w-auto" />
@@ -545,7 +516,7 @@ export function SittoErpGateView({
             <button
               type="button"
               onClick={() => setLogoutConfirmOpen(true)}
-              aria-label="Cerrar sesión Sitto ID"
+              aria-label="Cerrar sesión Centro ID"
               className="min-h-[40px] px-3 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--studio-ink)]"
             >
               <LogOut className="w-4 h-4" />
@@ -555,61 +526,65 @@ export function SittoErpGateView({
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-4xl mx-auto px-4 py-8 sm:py-10 space-y-6">
+      <main className="flex-1 w-full max-w-3xl mx-auto px-4 py-8 sm:py-10 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div className="space-y-1.5">
             <h1 className="text-[24px] sm:text-[28px] font-bold tracking-[-0.03em] text-[var(--studio-ink)]">
               Portal de Acceso Sitto ERP
             </h1>
-            <p className="text-[13.5px] text-[var(--studio-body)] max-w-2xl leading-relaxed">
-              Acceso aislado 1 a 1: cada sesión Sitto ID opera en una sola empresa a la vez con las credenciales asignadas por su administración.
+            <p className="text-[13.5px] text-[var(--studio-body)] max-w-xl leading-relaxed">
+              Acceso aislado 1 a 1 para Sitto ERP y CRM Comercial. Autenticá tu identidad con el Código de Empresa y tu Credencial ERP.
             </p>
           </div>
           {canCreate && (
             <div className="shrink-0 px-3 py-1.5 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[12px] text-[var(--studio-body)] tabular-nums">
               Plan <strong className="text-[var(--studio-ink)]">{planCode}</strong> ·{' '}
-              <strong className="text-[var(--studio-ink)]">{ownedCompanies}/{maxCompanies}</strong> empresas
+              <strong className="text-[var(--studio-ink)]">
+                {ownedCompanies}/{maxCompanies}
+              </strong>{' '}
+              empresas
             </div>
           )}
         </div>
 
-        <div
-          role="tablist"
-          aria-label="Opciones de ingreso ERP"
-          className="flex flex-wrap gap-1 border-b border-[var(--studio-border)]"
-        >
-          {(
-            [
-              { id: 'PORTAL', label: 'Ingresar a empresa', icon: Lock },
-              { id: 'TOKEN', label: 'Canjear invitación', icon: KeyRound },
-              { id: 'NUEVA', label: 'Crear empresa', icon: Plus },
-            ] as const
-          ).map((item) => {
-            const Icon = item.icon;
-            const active = tab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => {
-                  setTab(item.id);
-                  setGateError(null);
-                  setGateNotice(null);
-                }}
-                className={`min-h-[42px] px-4 -mb-px border-b-2 text-[13px] font-semibold inline-flex items-center gap-2 transition-colors ${
-                  active
-                    ? 'border-[#6E8B14] text-[var(--studio-ink)]'
-                    : 'border-transparent text-[var(--studio-muted)] hover:text-[var(--studio-ink)]'
-                }`}
-              >
-                <Icon className="w-4 h-4" aria-hidden="true" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
+        {showCreateTab && accountHasPassword && (
+          <div
+            role="tablist"
+            aria-label="Opciones de ingreso ERP"
+            className="flex flex-wrap gap-1 border-b border-[var(--studio-border)]"
+          >
+            {(
+              [
+                { id: 'PORTAL', label: 'Ingresar a empresa', icon: Lock },
+                { id: 'NUEVA', label: 'Crear empresa', icon: Plus },
+              ] as const
+            ).map((item) => {
+              const Icon = item.icon;
+              const active = tab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => {
+                    setTab(item.id);
+                    setGateError(null);
+                    setGateNotice(null);
+                  }}
+                  className={`min-h-[42px] px-4 -mb-px border-b-2 text-[13px] font-semibold inline-flex items-center gap-2 transition-colors ${
+                    active
+                      ? 'border-[#6E8B14] text-[var(--studio-ink)]'
+                      : 'border-transparent text-[var(--studio-muted)] hover:text-[var(--studio-ink)]'
+                  }`}
+                >
+                  <Icon className="w-4 h-4" aria-hidden="true" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {gateError && (
           <div
@@ -633,8 +608,62 @@ export function SittoErpGateView({
 
         {loading ? (
           <div className="rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-8 text-center text-[13px] text-[var(--studio-muted)]">
-            Verificando sesión empresarial y credenciales en PostgreSQL...
+            Verificando sesión y permisos en Centro ID...
           </div>
+        ) : !accountHasPassword ? (
+          <form
+            onSubmit={handleSetCenterPassword}
+            className="rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-6 space-y-4 max-w-lg"
+          >
+            <div className="flex items-start gap-3">
+              <KeyRound className="w-5 h-5 text-[#6E8B14] shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="space-y-1">
+                <h2 className="text-[17px] font-bold text-[var(--studio-ink)]">
+                  Definí tu contraseña de Centro ID
+                </h2>
+                <p className="text-[12.5px] text-[var(--studio-body)] leading-relaxed">
+                  Tu cuenta @{gateData?.account?.handle} se inició con federación externa y todavía no tiene una contraseña propia. Es obligatoria para ingresar a Sitto ERP y CRM.
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <label className="block space-y-1.5 text-[12.5px] font-semibold text-[var(--studio-ink)]">
+                <span>Contraseña de Centro ID (mínimo 10 caracteres)</span>
+                <input
+                  type="password"
+                  required
+                  minLength={10}
+                  value={centerNewPassword}
+                  onChange={(e) => setCenterNewPassword(e.target.value)}
+                  placeholder="Mínimo 10 caracteres"
+                  className={INPUT_CLS}
+                />
+              </label>
+
+              <label className="block space-y-1.5 text-[12.5px] font-semibold text-[var(--studio-ink)]">
+                <span>Confirmar contraseña</span>
+                <input
+                  type="password"
+                  required
+                  minLength={10}
+                  value={centerConfirmPassword}
+                  onChange={(e) => setCenterConfirmPassword(e.target.value)}
+                  placeholder="Repetí tu contraseña"
+                  className={INPUT_CLS}
+                />
+              </label>
+            </div>
+
+            <button
+              type="submit"
+              disabled={busy}
+              className="min-h-[42px] px-5 rounded-[10px] bg-[#6E8B14] hover:bg-[#5B7310] text-white text-[13px] font-semibold inline-flex items-center gap-2 transition-colors disabled:opacity-60"
+            >
+              <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+              <span>{busy ? 'Guardando...' : 'Guardar contraseña y continuar'}</span>
+            </button>
+          </form>
         ) : tab === 'PORTAL' ? (
           activeSession ? (
             <div className="rounded-[16px] border border-[#6E8B14]/50 bg-[var(--studio-surface)] p-6 space-y-5">
@@ -642,13 +671,14 @@ export function SittoErpGateView({
                 <div className="space-y-1">
                   <div className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[#495F08] dark:text-[#CBE766]">
                     <span className="h-2 w-2 rounded-full bg-[#6E8B14]" aria-hidden="true" />
-                    Sesión 1 a 1 activa
+                    Sesión empresarial 1 a 1 activa
                   </div>
                   <h2 className="text-[20px] font-bold text-[var(--studio-ink)]">
                     {activeSession.legalName || activeSession.companyCode}
                   </h2>
                   <p className="text-[12.5px] font-mono text-[var(--studio-muted)]">
-                    {activeSession.companyCode} · usuario {activeSession.userCode} · {ROLE_LABELS[activeSession.roleCode] ?? activeSession.roleCode}
+                    {activeSession.companyCode} · @{gateData?.account?.handle ?? activeSession.userCode} ·{' '}
+                    {ROLE_LABELS[activeSession.roleCode] ?? activeSession.roleCode}
                   </p>
                 </div>
                 <span className="px-2.5 py-1 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] font-mono text-[11.5px] font-semibold text-[var(--studio-ink)] shrink-0">
@@ -657,20 +687,32 @@ export function SittoErpGateView({
               </div>
 
               <p className="text-[13px] text-[var(--studio-body)] leading-relaxed border-t border-[var(--studio-border)] pt-4">
-                Por seguridad, tu Sitto ID solo puede mantener abierta una empresa por sesión. Para ingresar a otra sociedad, primero cerrá la sesión actual e iniciá con las credenciales asignadas a la nueva empresa.
+                Tu sesión actual está vinculada exclusivamente a esta empresa. Para operar en otra sociedad, primero cerrá esta sesión e ingresá con el Código de Empresa correspondiente.
               </p>
 
-              <div className="flex flex-col sm:flex-row gap-2.5">
+              <div className="flex flex-col sm:flex-row flex-wrap gap-2.5">
                 {activeSession.fromCurrentBrowser && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={handleContinueActiveSession}
-                    className="min-h-[42px] px-5 rounded-[10px] bg-[#6E8B14] hover:bg-[#5B7310] text-white text-[13px] font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
-                  >
-                    <span>Continuar en {activeSession.companyCode}</span>
-                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleContinueActiveSession()}
+                      className="min-h-[42px] px-5 rounded-[10px] bg-[#6E8B14] hover:bg-[#5B7310] text-white text-[13px] font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+                    >
+                      <span>
+                        {defaultDestination === '/crm'
+                          ? `Continuar en CRM (${activeSession.companyCode})`
+                          : `Continuar en ${activeSession.companyCode}`}
+                      </span>
+                      <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                    <Link
+                      href={defaultDestination === '/crm' ? '/erp' : '/crm'}
+                      className="min-h-[42px] px-4 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14] text-[13px] font-semibold text-[var(--studio-ink)] inline-flex items-center justify-center gap-1.5"
+                    >
+                      <span>{defaultDestination === '/crm' ? 'Abrir ERP' : 'Abrir CRM'}</span>
+                    </Link>
+                  </>
                 )}
                 <button
                   type="button"
@@ -683,225 +725,173 @@ export function SittoErpGateView({
                 </button>
               </div>
             </div>
-          ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              <form
-                onSubmit={handlePortalLogin}
-                className="lg:col-span-7 rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-6 space-y-4"
-              >
+          ) : setupPending ? (
+            <form
+              onSubmit={handleCompleteCredentialSetup}
+              className="rounded-[16px] border border-[#6E8B14]/45 bg-[var(--studio-surface)] p-6 space-y-4 max-w-lg"
+            >
+              <div className="flex items-start justify-between gap-3">
                 <div className="space-y-1">
-                  <h2 className="text-[17px] font-bold text-[var(--studio-ink)]">
-                    Credenciales de empresa
+                  <div className="inline-flex items-center gap-1.5 text-[11.5px] font-mono text-[#495F08] dark:text-[#CBE766]">
+                    <Building2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{setupPending.companyCode}</span>
+                  </div>
+                  <h2 className="text-[18px] font-bold text-[var(--studio-ink)]">
+                    Registrá tu Credencial ERP
                   </h2>
-                  <p className="text-[12.5px] text-[var(--studio-muted)]">
-                    Ingresá con el usuario y clave ERP asignados por el administrador de la sociedad vinculados a @{gateData?.account?.handle}.
-                  </p>
-                </div>
-
-                <div className="space-y-3.5">
-                  <label className="block space-y-1.5 text-[12.5px] font-semibold text-[var(--studio-ink)]">
-                    <span>Código de empresa</span>
-                    <input
-                      type="text"
-                      required
-                      value={portalCompanyCode}
-                      onChange={(e) => setPortalCompanyCode(e.target.value.toUpperCase())}
-                      placeholder="EJ. SITTO-PY"
-                      className={`${INPUT_CLS} font-mono`}
-                    />
-                  </label>
-
-                  <label className="block space-y-1.5 text-[12.5px] font-semibold text-[var(--studio-ink)]">
-                    <span>Usuario ERP</span>
-                    <input
-                      type="text"
-                      value={portalUserCode}
-                      onChange={(e) => setPortalUserCode(e.target.value)}
-                      placeholder="Usuario asignado por administración"
-                      className={`${INPUT_CLS} font-mono`}
-                    />
-                  </label>
-
-                  <label className="block space-y-1.5 text-[12.5px] font-semibold text-[var(--studio-ink)]">
-                    <span>Clave de acceso ERP</span>
-                    <div className="relative">
-                      <input
-                        type={showPortalPassword ? 'text' : 'password'}
-                        required
-                        value={portalPassword}
-                        onChange={(e) => setPortalPassword(e.target.value)}
-                        placeholder="Mínimo 8 caracteres"
-                        autoComplete="current-password"
-                        className={`${INPUT_CLS} pr-11`}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPortalPassword((prev) => !prev)}
-                        aria-label={showPortalPassword ? 'Ocultar clave' : 'Mostrar clave'}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[34px] min-w-[34px] inline-flex items-center justify-center text-[var(--studio-muted)] hover:text-[var(--studio-ink)]"
-                      >
-                        {showPortalPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
-                  </label>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="min-h-[42px] w-full px-5 rounded-[10px] bg-[#6E8B14] hover:bg-[#5B7310] text-white text-[13px] font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
-                >
-                  <Lock className="w-4 h-4" aria-hidden="true" />
-                  <span>{busy ? 'Validando credenciales...' : 'Ingresar al ERP'}</span>
-                </button>
-              </form>
-
-              <aside className="lg:col-span-5 rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-3">
-                <div className="flex items-center gap-2">
-                  <Building2 className="w-4 h-4 text-[#6E8B14]" aria-hidden="true" />
-                  <h2 className="text-[14px] font-bold text-[var(--studio-ink)]">
-                    Empresas vinculadas ({companies.length})
-                  </h2>
-                </div>
-                {companies.length === 0 ? (
                   <p className="text-[12.5px] text-[var(--studio-body)] leading-relaxed">
-                    Todavía no tenés sociedades vinculadas a tu Sitto ID. Canjeá una invitación o creá tu empresa si tu plan lo permite.
+                    {setupPending.setupMode === 'CREATOR_FIRST_LOGIN'
+                      ? `Identidad verificada para ${setupPending.legalName}. Definí ahora la Credencial ERP dedicada que usarás en tus próximos ingresos.`
+                      : `Tu administración en ${setupPending.legalName} requiere que definas tu Credencial ERP personal en este primer ingreso.`}
                   </p>
-                ) : (
-                  <div className="space-y-2">
-                    {companies.map((c) => {
-                      const selected =
-                        portalCompanyCode.trim().toUpperCase() === c.companyCode.toUpperCase();
-                      return (
-                        <button
-                          key={c.companyId}
-                          type="button"
-                          onClick={() => {
-                            setPortalCompanyCode(c.companyCode);
-                            setPortalUserCode(c.userCode);
-                            setGateError(null);
-                          }}
-                          className={`w-full text-left p-3 rounded-[10px] border transition-colors ${
-                            selected
-                              ? 'border-[#6E8B14] bg-[var(--studio-elevated)]'
-                              : 'border-[var(--studio-border)] hover:border-[#6E8B14]/60 bg-[var(--studio-canvas)]'
-                          }`}
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <span className="text-[13px] font-semibold text-[var(--studio-ink)]">
-                              {c.legalName}
-                            </span>
-                            <span className="font-mono text-[11px] text-[var(--studio-muted)] shrink-0">
-                              {c.companyCode}
-                            </span>
-                          </div>
-                          <div className="mt-1 flex items-center justify-between gap-2 text-[11.5px] text-[var(--studio-muted)]">
-                            <span className="font-mono">{c.userCode}</span>
-                            <span>{ROLE_LABELS[c.roleCode] ?? c.roleCode}</span>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </aside>
-            </div>
-          )
-        ) : tab === 'TOKEN' ? (
-          <div className="rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-6 space-y-5">
-            <form onSubmit={handlePreviewInvite} className="space-y-3">
-              <label className="block space-y-1.5">
-                <span className="text-[12.5px] font-semibold text-[var(--studio-ink)]">
-                  Token de invitación
-                </span>
-                <div className="flex flex-col sm:flex-row gap-2.5">
-                  <input
-                    type="text"
-                    value={inviteToken}
-                    onChange={(e) => {
-                      setInviteToken(e.target.value);
-                      setInvitePreview(null);
-                      setAcceptPrivacy(false);
-                    }}
-                    placeholder="inv_..."
-                    className={`${INPUT_CLS} flex-1 font-mono`}
-                  />
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="min-h-[42px] px-4 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14] text-[13px] font-semibold text-[var(--studio-ink)] disabled:opacity-60"
-                  >
-                    {busy ? 'Validando...' : 'Revisar invitación'}
-                  </button>
                 </div>
-              </label>
-            </form>
+              </div>
 
-            {invitePreview && (
-              <div className="rounded-[12px] border border-[#6E8B14]/40 bg-[var(--studio-elevated)] p-5 space-y-4">
-                <div className="flex items-start gap-3">
-                  <ShieldCheck className="w-5 h-5 text-[#6E8B14] shrink-0 mt-0.5" aria-hidden="true" />
-                  <div className="space-y-1">
-                    <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-                      {invitePreview.companyName} ({invitePreview.companyCode})
-                    </h2>
-                    <p className="text-[12.5px] text-[var(--studio-body)]">
-                      Rol asignado: <strong>{ROLE_LABELS[invitePreview.presetRoleCode] ?? invitePreview.presetRoleCode}</strong> · Alcance: <strong>{invitePreview.presetDataScope}</strong>
-                      {invitePreview.presetPosRegisters.length > 0 && (
-                        <> · Cajas: <span className="font-mono">{invitePreview.presetPosRegisters.join(', ')}</span></>
-                      )}
-                    </p>
+              <div className="space-y-3">
+                <label className="block space-y-1.5 text-[12.5px] font-semibold text-[var(--studio-ink)]">
+                  <span>Nueva Credencial ERP (mínimo 8 caracteres)</span>
+                  <div className="relative">
+                    <input
+                      type={showSetupCred ? 'text' : 'password'}
+                      required
+                      minLength={8}
+                      value={newErpCred}
+                      onChange={(e) => setNewErpCred(e.target.value)}
+                      placeholder="Distinta a tu contraseña de Centro ID"
+                      autoComplete="new-password"
+                      className={`${INPUT_CLS} pr-11`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowSetupCred((prev) => !prev)}
+                      aria-label={showSetupCred ? 'Ocultar credencial' : 'Mostrar credencial'}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[34px] min-w-[34px] inline-flex items-center justify-center text-[var(--studio-muted)] hover:text-[var(--studio-ink)]"
+                    >
+                      {showSetupCred ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
                   </div>
-                </div>
-
-                <p className="text-[12.5px] text-[var(--studio-body)] leading-relaxed border-t border-[var(--studio-border)] pt-3">
-                  {invitePreview.privacyDisclosureNotice}
-                </p>
+                </label>
 
                 <label className="block space-y-1.5 text-[12.5px] font-semibold text-[var(--studio-ink)]">
-                  <span>Definí tu clave de acceso ERP para esta empresa</span>
+                  <span>Confirmar Credencial ERP</span>
                   <input
-                    type="password"
-                    minLength={8}
+                    type={showSetupCred ? 'text' : 'password'}
                     required
-                    value={inviteErpPassword}
-                    onChange={(e) => setInviteErpPassword(e.target.value)}
-                    placeholder="Mínimo 8 caracteres"
+                    minLength={8}
+                    value={confirmErpCred}
+                    onChange={(e) => setConfirmErpCred(e.target.value)}
+                    placeholder="Repetí tu nueva Credencial ERP"
+                    autoComplete="new-password"
                     className={INPUT_CLS}
                   />
                 </label>
+              </div>
 
-                <label className="flex items-start gap-2.5 text-[12.5px] text-[var(--studio-ink)] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={acceptPrivacy}
-                    onChange={(e) => setAcceptPrivacy(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 accent-[#6E8B14]"
-                  />
-                  <span>
-                    Acepto compartir mi handle, nombre y correo operativo con esta empresa para operar en Sitto ERP.
-                  </span>
-                </label>
-
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                 <button
                   type="button"
-                  disabled={busy || !acceptPrivacy || inviteErpPassword.trim().length < 8}
-                  onClick={() => void handleRedeemInvite()}
-                  className="min-h-[42px] px-5 rounded-[10px] bg-[#6E8B14] hover:bg-[#5B7310] text-white text-[13px] font-semibold inline-flex items-center gap-2 transition-colors disabled:opacity-50"
+                  disabled={busy}
+                  onClick={() => {
+                    setSetupPending(null);
+                    setNewErpCred('');
+                    setConfirmErpCred('');
+                    setGateError(null);
+                  }}
+                  className="min-h-[40px] px-3.5 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[12.5px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5"
                 >
-                  <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-                  <span>Aceptar y configurar acceso</span>
+                  <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Volver</span>
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="min-h-[42px] px-5 rounded-[10px] bg-[#6E8B14] hover:bg-[#5B7310] text-white text-[13px] font-semibold inline-flex items-center gap-2 transition-colors disabled:opacity-60"
+                >
+                  <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                  <span>{busy ? 'Guardando credencial...' : 'Guardar e ingresar'}</span>
                 </button>
               </div>
-            )}
-          </div>
+            </form>
+          ) : (
+            <form
+              onSubmit={handlePortalLogin}
+              className="rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-6 space-y-4 max-w-lg"
+            >
+              <div className="space-y-1">
+                <h2 className="text-[17px] font-bold text-[var(--studio-ink)]">
+                  Ingreso por Código de Empresa
+                </h2>
+                <p className="text-[12.5px] text-[var(--studio-muted)] leading-relaxed">
+                  Tu identidad de Centro ID se valida automáticamente. Escribí el Código de Empresa y la credencial asignada.
+                </p>
+              </div>
+
+              <div className="space-y-3.5">
+                <div className="rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3.5 py-2.5 flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-semibold text-[var(--studio-muted)]">
+                    Usuario (Centro ID)
+                  </span>
+                  <span className="font-mono text-[13px] font-semibold text-[var(--studio-ink)]">
+                    @{gateData?.account?.handle ?? sesionAuthActiva.username}
+                  </span>
+                </div>
+
+                <label className="block space-y-1.5 text-[12.5px] font-semibold text-[var(--studio-ink)]">
+                  <span>Código de Empresa</span>
+                  <input
+                    type="text"
+                    required
+                    value={portalCompanyCode}
+                    onChange={(e) => setPortalCompanyCode(e.target.value.toUpperCase())}
+                    placeholder="EJ. SITTO-GRAN-ASUNCION"
+                    className={`${INPUT_CLS} font-mono`}
+                  />
+                </label>
+
+                <label className="block space-y-1.5 text-[12.5px] font-semibold text-[var(--studio-ink)]">
+                  <span>Credencial de acceso</span>
+                  <div className="relative">
+                    <input
+                      type={showPortalPassword ? 'text' : 'password'}
+                      required
+                      value={portalPassword}
+                      onChange={(e) => setPortalPassword(e.target.value)}
+                      placeholder="Credencial ERP o contraseña Centro ID en 1.º ingreso"
+                      autoComplete="current-password"
+                      className={`${INPUT_CLS} pr-11`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPortalPassword((prev) => !prev)}
+                      aria-label={showPortalPassword ? 'Ocultar clave' : 'Mostrar clave'}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[34px] min-w-[34px] inline-flex items-center justify-center text-[var(--studio-muted)] hover:text-[var(--studio-ink)]"
+                    >
+                      {showPortalPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                  <span className="block text-[11.5px] font-normal text-[var(--studio-muted)]">
+                    Si creaste la empresa y es tu primer ingreso, usá tu contraseña de Centro ID para configurar tu Credencial ERP.
+                  </span>
+                </label>
+              </div>
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="min-h-[42px] w-full px-5 rounded-[10px] bg-[#6E8B14] hover:bg-[#5B7310] text-white text-[13px] font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+              >
+                <Lock className="w-4 h-4" aria-hidden="true" />
+                <span>{busy ? 'Validando acceso...' : 'Ingresar a empresa'}</span>
+              </button>
+            </form>
+          )
         ) : !canCreate ? (
           <div className="rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-6 space-y-3">
             <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
               Plan requerido para crear empresas propias
             </h2>
             <p className="text-[13px] text-[var(--studio-body)] leading-relaxed">
-              Con tu cuenta gratuita podés operar como miembro invitado usando un token o credenciales asignadas. Límites por plan: <strong>Pro</strong> hasta 1 empresa; <strong>Core</strong> y <strong>Enterprise</strong> hasta 2 empresas (ampliable según demanda y precio a convenir).
+              Tu cuenta puede operar como miembro invitado ingresando el Código de Empresa y las credenciales asignadas por su administración. Límites por plan: <strong>Pro</strong> hasta 1 empresa; <strong>Core</strong> y <strong>Enterprise</strong> hasta 2 empresas.
             </p>
             <Link
               href="/overview"
@@ -917,7 +907,9 @@ export function SittoErpGateView({
               Límite de empresas alcanzado ({ownedCompanies}/{maxCompanies})
             </h2>
             <p className="text-[13px] text-[var(--studio-body)] leading-relaxed">
-              Tu plan <strong>{planCode}</strong> incluye hasta <strong>{maxCompanies}</strong> {maxCompanies === 1 ? 'empresa' : 'empresas'} (Pro: hasta 1; Core y Enterprise: hasta 2). Si necesitás registrar sociedades adicionales, escribinos a <span className="font-mono">sittoadministracion@gmail.com</span> para acordar un cupo a medida.
+              Tu plan <strong>{planCode}</strong> incluye hasta <strong>{maxCompanies}</strong>{' '}
+              {maxCompanies === 1 ? 'empresa' : 'empresas'}. Si necesitás registrar sociedades adicionales, escribinos a{' '}
+              <span className="font-mono">sittoadministracion@gmail.com</span>.
             </p>
           </div>
         ) : (
@@ -944,7 +936,9 @@ export function SittoErpGateView({
                   onChange={(e) => {
                     setNewLegalName(e.target.value);
                     if (!newCompanyCode) {
-                      setNewCompanyCode(slugifyErpCompanyCode(e.target.value).toUpperCase().slice(0, 30));
+                      setNewCompanyCode(
+                        slugifyErpCompanyCode(e.target.value).toUpperCase().slice(0, 30)
+                      );
                     }
                   }}
                   placeholder="Comercial Guaraní S.A."
@@ -953,13 +947,13 @@ export function SittoErpGateView({
               </label>
 
               <label className="space-y-1.5 text-[12.5px] font-semibold text-[var(--studio-ink)]">
-                <span>Código de empresa</span>
+                <span>Código de Empresa</span>
                 <input
                   type="text"
                   required
                   value={newCompanyCode}
                   onChange={(e) => setNewCompanyCode(e.target.value.toUpperCase())}
-                  placeholder="GUARANI-PY"
+                  placeholder="SITTO-GRAN-ASUNCION"
                   className={`${INPUT_CLS} font-mono`}
                 />
               </label>
@@ -980,7 +974,9 @@ export function SittoErpGateView({
                 <select
                   value={newTaxRegime}
                   onChange={(e) =>
-                    setNewTaxRegime(e.target.value as 'IRE_GENERAL' | 'IRE_SIMPLE' | 'RESIMPLE')
+                    setNewTaxRegime(
+                      e.target.value as 'IRE_GENERAL' | 'IRE_SIMPLE' | 'RESIMPLE'
+                    )
                   }
                   className={INPUT_CLS}
                 >
@@ -989,36 +985,10 @@ export function SittoErpGateView({
                   <option value="RESIMPLE">RESIMPLE</option>
                 </select>
               </label>
-
-              <label className="space-y-1.5 text-[12.5px] font-semibold text-[var(--studio-ink)]">
-                <span>Usuario ERP administrador</span>
-                <input
-                  type="text"
-                  required
-                  value={newAdminUserCode}
-                  onChange={(e) => setNewAdminUserCode(e.target.value)}
-                  placeholder="Ej. admin.guarani"
-                  className={`${INPUT_CLS} font-mono`}
-                />
-              </label>
-
-              <label className="space-y-1.5 text-[12.5px] font-semibold text-[var(--studio-ink)]">
-                <span>Clave de acceso ERP (mín. 8 caracteres)</span>
-                <input
-                  type="password"
-                  required
-                  minLength={8}
-                  value={newAdminErpPassword}
-                  onChange={(e) => setNewAdminErpPassword(e.target.value)}
-                  placeholder="Definí una clave única para esta empresa"
-                  autoComplete="new-password"
-                  className={INPUT_CLS}
-                />
-              </label>
             </div>
 
             <p className="text-[12px] text-[var(--studio-body)] leading-relaxed">
-              En una sola transacción se crean la sociedad, sucursal <span className="font-mono">001</span>, configuración fiscal base (<span className="font-mono">PYG/USD</span>), cliente real <span className="font-mono">CF-0001</span> (Consumidor Final / Innominado) y tu acceso fundador <strong>OWNER_ADMIN</strong> con credencial propia.
+              En una sola transacción se crean la sociedad, sucursal <span className="font-mono">001</span>, configuración fiscal base (<span className="font-mono">PYG/USD</span>), cliente real <span className="font-mono">CF-0001</span> y tu membresía fundadora <strong>OWNER_ADMIN</strong> asociada a @{gateData?.account?.handle ?? sesionAuthActiva.username}. Luego realizarás tu primer ingreso en el Portal para definir tu Credencial ERP.
             </p>
 
             <button
@@ -1027,7 +997,7 @@ export function SittoErpGateView({
               className="min-h-[42px] px-5 rounded-[10px] bg-[#6E8B14] hover:bg-[#5B7310] text-white text-[13px] font-semibold inline-flex items-center gap-2 transition-colors disabled:opacity-60"
             >
               <Plus className="w-4 h-4" aria-hidden="true" />
-              <span>{busy ? 'Creando sociedad...' : 'Crear sociedad e ingresar'}</span>
+              <span>{busy ? 'Creando sociedad...' : 'Crear empresa'}</span>
             </button>
           </form>
         )}

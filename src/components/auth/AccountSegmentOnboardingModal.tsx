@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Building2, User, X } from 'lucide-react';
+import { Building2, KeyRound, User, X } from 'lucide-react';
 import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import {
   SITTO_CITIES_PY,
@@ -29,6 +29,10 @@ const INDIVIDUAL_GOALS = [
 
 export function AccountSegmentOnboardingModal() {
   const [open, setOpen] = useState(false);
+  const [step, setStep] = useState<'PASSWORD' | 'SEGMENT'>('SEGMENT');
+  const [needsSegmentAfterPassword, setNeedsSegmentAfterPassword] = useState(false);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [segment, setSegment] = useState<'COMPANY' | 'INDIVIDUAL'>('COMPANY');
   const [companyName, setCompanyName] = useState('');
   const [industry, setIndustry] = useState<string>(SITTO_COMPANY_SECTORS[0]);
@@ -42,18 +46,27 @@ export function AccountSegmentOnboardingModal() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
-    if (params.get('onboarding') !== 'segment') return;
-    if (window.sessionStorage.getItem(DISMISS_KEY) === '1') return;
+    const wantsSegment = params.get('onboarding') === 'segment';
+    const wantsPassword = params.get('setupPassword') === '1' || params.get('oauth') === 'google';
+    if (!wantsSegment && !wantsPassword) return;
+    if (window.sessionStorage.getItem(DISMISS_KEY) === '1' && params.get('setupPassword') !== '1') return;
 
     let cancelled = false;
     void fetch('/api/v1/iam/session?silent=1', { cache: 'no-store' })
       .then((r) => r.json())
-      .then((d: { authenticated?: boolean; account?: { accountSegment?: SittoAccountSegment } }) => {
+      .then((d: {
+        authenticated?: boolean;
+        account?: { accountSegment?: SittoAccountSegment; hasPassword?: boolean };
+      }) => {
         if (cancelled) return;
         const seg = d?.account?.accountSegment;
-        if (d?.authenticated && (!seg || seg === 'UNSPECIFIED')) {
-          setOpen(true);
-        }
+        const needsSeg = Boolean(d?.authenticated && (!seg || seg === 'UNSPECIFIED'));
+        const needsPwd = Boolean(d?.authenticated && d?.account?.hasPassword === false);
+        if (!needsSeg && !needsPwd) return;
+
+        setNeedsSegmentAfterPassword(needsSeg);
+        setStep(needsPwd ? 'PASSWORD' : 'SEGMENT');
+        setOpen(true);
       })
       .catch(() => {});
     return () => {
@@ -65,6 +78,7 @@ export function AccountSegmentOnboardingModal() {
     if (typeof window === 'undefined') return;
     const url = new URL(window.location.href);
     url.searchParams.delete('onboarding');
+    url.searchParams.delete('setupPassword');
     url.searchParams.delete('oauth');
     window.history.replaceState(null, '', url.pathname + (url.search ? url.search : ''));
   };
@@ -75,6 +89,54 @@ export function AccountSegmentOnboardingModal() {
     }
     setOpen(false);
     clearUrlFlag();
+  };
+
+  const handleSavePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    setError(null);
+    if (newPassword.length < 10) {
+      setError('Tu contraseña de Centro ID debe tener al menos 10 caracteres.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setError('Las contraseñas ingresadas no coinciden.');
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const res = await fetch('/api/v1/iam/id/security/password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          currentPassword: '',
+          newPassword,
+          revokeOtherSessions: false,
+        }),
+      });
+      if (!res.ok) {
+        const j = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(j.error ?? 'No pudimos guardar tu contraseña de Centro ID.');
+      }
+      emitSittoToast({
+        nivel: 'success',
+        titulo: 'Contraseña de Centro ID creada',
+        mensaje: 'Tu cuenta quedó protegida y habilitada para acceder al Portal ERP y CRM.',
+      });
+      setNewPassword('');
+      setConfirmPassword('');
+      if (needsSegmentAfterPassword) {
+        setStep('SEGMENT');
+      } else {
+        setOpen(false);
+        clearUrlFlag();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No pudimos guardar tu contraseña.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -145,11 +207,20 @@ export function AccountSegmentOnboardingModal() {
       <div className="sitto-modal-in w-full max-w-md rounded-2xl border border-[var(--studio-border)] bg-[var(--studio-surface)] shadow-xl p-5 space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 id="segment-onboarding-title" className="sitto-h2 text-[var(--studio-ink)]">
-              Contanos cómo vas a usar Sitto
+            <h2 id="segment-onboarding-title" className="sitto-h2 text-[var(--studio-ink)] flex items-center gap-2">
+              {step === 'PASSWORD' && (
+                <KeyRound className="w-4 h-4 text-[#6E8B14] shrink-0" aria-hidden="true" />
+              )}
+              <span>
+                {step === 'PASSWORD'
+                  ? 'Creá tu contraseña de Centro ID'
+                  : 'Contanos cómo vas a usar Sitto'}
+              </span>
             </h2>
             <p className="text-xs text-[var(--studio-body)] mt-1">
-              Un paso rápido para personalizar tu experiencia.
+              {step === 'PASSWORD'
+                ? 'Iniciaste sesión con Google. Definí una contraseña para proteger tu cuenta y habilitar el ingreso al Portal ERP y CRM.'
+                : 'Un paso rápido para personalizar tu experiencia.'}
             </p>
           </div>
           <button
@@ -162,6 +233,71 @@ export function AccountSegmentOnboardingModal() {
           </button>
         </div>
 
+        {step === 'PASSWORD' ? (
+          <form onSubmit={handleSavePassword} className="space-y-3.5">
+            <div>
+              <label htmlFor="oauth-setup-pwd" className={labelCls}>
+                Contraseña de Centro ID (mínimo 10 caracteres)
+              </label>
+              <input
+                id="oauth-setup-pwd"
+                type="password"
+                required
+                minLength={10}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Mínimo 10 caracteres"
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label htmlFor="oauth-setup-pwd-confirm" className={labelCls}>
+                Confirmar contraseña
+              </label>
+              <input
+                id="oauth-setup-pwd-confirm"
+                type="password"
+                required
+                minLength={10}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Repetí tu contraseña"
+                className={inputCls}
+              />
+            </div>
+
+            {error && (
+              <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">
+                {error}
+              </p>
+            )}
+
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  if (needsSegmentAfterPassword) {
+                    setStep('SEGMENT');
+                  } else {
+                    handleDismiss();
+                  }
+                }}
+                disabled={busy}
+                className="text-xs font-semibold text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer py-2"
+              >
+                Completar más tarde
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="min-h-[40px] px-4 rounded-[10px] bg-[#6E8B14] hover:bg-[#5B7410] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+              >
+                {busy ? 'Guardando...' : 'Guardar contraseña'}
+              </button>
+            </div>
+          </form>
+        ) : (
         <form onSubmit={handleSave} className="space-y-3.5">
           <div className="grid grid-cols-2 gap-2">
             {(
@@ -324,6 +460,7 @@ export function AccountSegmentOnboardingModal() {
             </button>
           </div>
         </form>
+        )}
       </div>
     </div>
   );

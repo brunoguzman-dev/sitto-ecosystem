@@ -94,6 +94,7 @@ export async function GET(req: NextRequest) {
           fullName: identity.session.account.fullName,
           email: identity.session.account.email,
           mfaEnabled: Boolean(identity.session.account.mfaEnabled),
+          hasPassword: Boolean(identity.session.account.hasPassword),
         },
         entitlements: {
           effectivePlanCode: identity.effectivePlanCode,
@@ -107,7 +108,8 @@ export async function GET(req: NextRequest) {
           erpMembershipsCount: identity.authorizedCompanies.length,
           erpBlockedReason: identity.erpBlockedReason,
         },
-        companies: identity.authorizedCompanies,
+        // Nunca exponemos la lista de empresas en el Gate (cero enumeración de tenants)
+        companies: [],
         activeSession,
         latestRequest,
       },

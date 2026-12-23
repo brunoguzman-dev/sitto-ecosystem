@@ -7,7 +7,7 @@
 import crypto from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { generateUuidV7 } from '@/iam/crypto';
-import { getIamPgPool } from '@/iam/iam-postgres.service';
+import { getIamPgPool, verifyAccountPasswordById } from '@/iam/iam-postgres.service';
 import { getMod02Pool } from '@/modules/finance/mod02-db';
 import { getMod01Pool, type Mod01Context } from './mod01-postgres.service';
 import { Mod01ApiError } from './mod01-shared';
@@ -135,6 +135,7 @@ export interface ErpCompanyMemberDto {
   sessionEpoch: number;
   privacyConsentAcceptedAt: string | null;
   hasErpCredentials: boolean;
+  mustRotateErpCredential?: boolean;
   erpCredentialUpdatedAt: string | null;
   overrides: ErpPermissionOverride[];
   landingRoute: string;
@@ -575,6 +576,382 @@ export async function createErpSession(params: {
       expiresAt: expiresAt.toISOString(),
     };
   });
+}
+
+export interface ErpGateEntryCreatedSession {
+  erpSessionId: string;
+  companyId: number;
+  companyCode: string;
+  legalName: string;
+  userId: number;
+  roleCode: ErpRoleCode;
+  dataScope: ErpDataScope;
+  landingRoute: string;
+  sessionEpoch: number;
+  expiresAt: string;
+  plainToken: string;
+}
+
+export type ErpGateEntryResult =
+  | {
+      kind: 'SETUP_REQUIRED';
+      setupMode: 'CREATOR_FIRST_LOGIN' | 'ROTATE_ASSIGNED_CREDENTIAL';
+      companyId: number;
+      companyCode: string;
+      legalName: string;
+    }
+  | {
+      kind: 'AUTHENTICATED';
+      session: ErpGateEntryCreatedSession;
+    };
+
+/**
+ * Autentica el ingreso 1 a 1 en el Gate validando estrictamente:
+ * - Código de empresa obligatorio (cero enumeración previa)
+ * - Membresía activa en esa empresa (bloqueo inmediato ante despidos/desvinculaciones)
+ * - Primer ingreso del creador (valida contraseña de Centro ID antes de pedir Credencial ERP)
+ * - Primer ingreso con rotación obligatoria de colaborador
+ * - Ingreso estándar con Credencial ERP dedicada
+ */
+export async function authenticateGateCompanyEntry(params: {
+  sittoAccountId: string;
+  sittoHandle: string;
+  companyCode: string;
+  credential: string;
+  branchId?: number | null;
+  posRegister?: string | null;
+  mfaVerified?: boolean;
+  ipAddress?: string | null;
+  userAgent?: string | null;
+}): Promise<ErpGateEntryResult> {
+  const cleanCompanyCode = params.companyCode.trim();
+  const credential = params.credential.trim();
+  if (!cleanCompanyCode || !credential) {
+    throw new Mod01ApiError(
+      422,
+      'ERP_GATE_FIELDS_REQUIRED',
+      'Ingresá el Código de Empresa y tu credencial de acceso.'
+    );
+  }
+
+  const pool = getMod01Pool();
+  const lookup = await pool.query<{
+    company_id: number;
+    company_code: string;
+    legal_name: string;
+    company_status: string;
+    user_id: number | null;
+    default_branch_id: number | null;
+    is_primary_owner: boolean | null;
+    is_active: boolean | null;
+    is_locked: boolean | null;
+    membership_status: string | null;
+    erp_credential_hash: string | null;
+    erp_credential_salt: string | null;
+    must_rotate_erp_credential: boolean | null;
+  }>(
+    `SELECT c.company_id, c.company_code, c.legal_name, c.status AS company_status,
+            u.user_id, u.default_branch_id, u.is_primary_owner,
+            u.is_active, u.is_locked, u.membership_status,
+            u.erp_credential_hash, u.erp_credential_salt, u.must_rotate_erp_credential
+       FROM adm_companies c
+       LEFT JOIN adm_users u
+         ON u.company_id = c.company_id
+        AND u.sitto_account_id = $2
+      WHERE UPPER(c.company_code) = UPPER($1)
+      LIMIT 1`,
+    [cleanCompanyCode, params.sittoAccountId]
+  );
+
+  const row = lookup.rows[0];
+  if (
+    !row ||
+    row.company_status !== 'ACTIVE' ||
+    !row.user_id ||
+    !row.is_active ||
+    row.is_locked ||
+    String(row.membership_status) !== 'ACTIVE'
+  ) {
+    throw new Mod01ApiError(
+      403,
+      'ERP_ACCESS_DENIED',
+      'Acceso denegado: verificá el Código de Empresa y que tu usuario tenga membresía activa.'
+    );
+  }
+
+  const companyId = Number(row.company_id);
+  const userId = Number(row.user_id);
+
+  // Respetar aislamiento estricto 1 a 1 antes de autenticar credenciales o abrir setup
+  const activeOther = await getActiveErpSessionForAccount(params.sittoAccountId);
+  if (activeOther && activeOther.companyId !== companyId) {
+    throw new Mod01ApiError(
+      409,
+      'ERP_ACTIVE_SESSION_CONFLICT',
+      `Ya tenés una sesión activa en "${activeOther.legalName}" (${activeOther.companyCode}). Cerrá esa sesión antes de ingresar a otra empresa.`
+    );
+  }
+
+  const isCreator = Boolean(row.is_primary_owner);
+  const hasErpCreds = Boolean(row.erp_credential_hash && row.erp_credential_salt);
+
+  // Caso 1: Primer ingreso del creador (todavía sin credencial ERP propia) -> valida contraseña Centro ID
+  if (isCreator && !hasErpCreds) {
+    const iamPwd = await verifyAccountPasswordById(params.sittoAccountId, credential);
+    if (!iamPwd.hasPassword) {
+      throw new Mod01ApiError(
+        403,
+        'IAM_PASSWORD_REQUIRED',
+        'Definí primero una contraseña en tu cuenta Centro ID antes de ingresar al Portal ERP.'
+      );
+    }
+    if (!iamPwd.valid) {
+      throw new Mod01ApiError(
+        401,
+        'ERP_CREATOR_FIRST_LOGIN_INVALID',
+        'Para tu primer ingreso como creador de la empresa, ingresá tu contraseña actual de Centro ID.'
+      );
+    }
+    return {
+      kind: 'SETUP_REQUIRED',
+      setupMode: 'CREATOR_FIRST_LOGIN',
+      companyId,
+      companyCode: String(row.company_code),
+      legalName: String(row.legal_name),
+    };
+  }
+
+  // Caso 2: Colaborador sin credencial asignada por administración
+  if (!hasErpCreds) {
+    throw new Mod01ApiError(
+      403,
+      'ERP_CREDENTIALS_NOT_ASSIGNED',
+      'El administrador de la empresa aún no asignó tu credencial de acceso ERP.'
+    );
+  }
+
+  const credValid = await verifyErpCompanyPassword(
+    credential,
+    String(row.erp_credential_hash),
+    String(row.erp_credential_salt)
+  );
+  if (!credValid) {
+    throw new Mod01ApiError(
+      401,
+      'ERP_INVALID_CREDENTIALS',
+      'El Código de Empresa o la credencial ERP son incorrectos.'
+    );
+  }
+
+  // Caso 3: Colaborador (o miembro reseteado) con rotación obligatoria en primer ingreso
+  if (Boolean(row.must_rotate_erp_credential)) {
+    return {
+      kind: 'SETUP_REQUIRED',
+      setupMode: 'ROTATE_ASSIGNED_CREDENTIAL',
+      companyId,
+      companyCode: String(row.company_code),
+      legalName: String(row.legal_name),
+    };
+  }
+
+  // Caso 4: Ingreso estándar -> crear sesión empresarial 1 a 1
+  const created = await createErpSession({
+    companyId,
+    userId,
+    sittoAccountId: params.sittoAccountId,
+    branchId:
+      params.branchId ??
+      (row.default_branch_id !== null && row.default_branch_id !== undefined
+        ? Number(row.default_branch_id)
+        : null),
+    posRegister: params.posRegister ?? null,
+    mfaVerified: Boolean(params.mfaVerified),
+    verifyCompanyCredentials: false,
+    ipAddress: params.ipAddress ?? null,
+    userAgent: params.userAgent ?? null,
+  });
+
+  return {
+    kind: 'AUTHENTICATED',
+    session: {
+      ...created,
+      companyCode: String(row.company_code),
+      legalName: String(row.legal_name),
+    },
+  };
+}
+
+/**
+ * Completa el registro obligatorio de Credencial ERP en el primer ingreso del creador
+ * o en el primer ingreso con cambio forzado de un colaborador.
+ */
+export async function completeGateFirstLoginCredentialSetup(params: {
+  sittoAccountId: string;
+  sittoHandle: string;
+  companyCode: string;
+  currentCredential: string;
+  newErpPassword: string;
+  branchId?: number | null;
+  posRegister?: string | null;
+  mfaVerified?: boolean;
+  ipAddress?: string | null;
+  userAgent?: string | null;
+}): Promise<ErpGateEntryCreatedSession> {
+  const cleanCompanyCode = params.companyCode.trim();
+  const currentCredential = params.currentCredential.trim();
+  const newErpPassword = params.newErpPassword.trim();
+  if (!cleanCompanyCode || !currentCredential || !newErpPassword) {
+    throw new Mod01ApiError(
+      422,
+      'ERP_GATE_FIELDS_REQUIRED',
+      'Completá el Código de Empresa, la credencial previa y tu nueva Credencial ERP.'
+    );
+  }
+  if (newErpPassword === currentCredential) {
+    throw new Mod01ApiError(
+      422,
+      'ERP_CREDENTIAL_MUST_DIFFER',
+      'Tu Credencial ERP debe ser distinta a tu contraseña de Centro ID o clave inicial.'
+    );
+  }
+
+  const newDigest = await hashErpCompanyPassword(newErpPassword);
+  const pool = getMod01Pool();
+
+  const lookup = await pool.query<{
+    company_id: number;
+    company_code: string;
+    legal_name: string;
+    company_status: string;
+    user_id: number | null;
+    default_branch_id: number | null;
+    is_primary_owner: boolean | null;
+    is_active: boolean | null;
+    is_locked: boolean | null;
+    membership_status: string | null;
+    erp_credential_hash: string | null;
+    erp_credential_salt: string | null;
+    must_rotate_erp_credential: boolean | null;
+  }>(
+    `SELECT c.company_id, c.company_code, c.legal_name, c.status AS company_status,
+            u.user_id, u.default_branch_id, u.is_primary_owner,
+            u.is_active, u.is_locked, u.membership_status,
+            u.erp_credential_hash, u.erp_credential_salt, u.must_rotate_erp_credential
+       FROM adm_companies c
+       LEFT JOIN adm_users u
+         ON u.company_id = c.company_id
+        AND u.sitto_account_id = $2
+      WHERE UPPER(c.company_code) = UPPER($1)
+      LIMIT 1`,
+    [cleanCompanyCode, params.sittoAccountId]
+  );
+
+  const row = lookup.rows[0];
+  if (
+    !row ||
+    row.company_status !== 'ACTIVE' ||
+    !row.user_id ||
+    !row.is_active ||
+    row.is_locked ||
+    String(row.membership_status) !== 'ACTIVE'
+  ) {
+    throw new Mod01ApiError(
+      403,
+      'ERP_ACCESS_DENIED',
+      'Acceso denegado: verificá el Código de Empresa y tu membresía activa.'
+    );
+  }
+
+  const companyId = Number(row.company_id);
+  const userId = Number(row.user_id);
+
+  const activeOther = await getActiveErpSessionForAccount(params.sittoAccountId);
+  if (activeOther && activeOther.companyId !== companyId) {
+    throw new Mod01ApiError(
+      409,
+      'ERP_ACTIVE_SESSION_CONFLICT',
+      `Ya tenés una sesión activa en "${activeOther.legalName}" (${activeOther.companyCode}). Cerrala antes de continuar.`
+    );
+  }
+
+  const isCreator = Boolean(row.is_primary_owner);
+  const hasErpCreds = Boolean(row.erp_credential_hash && row.erp_credential_salt);
+
+  if (isCreator && !hasErpCreds) {
+    const iamPwd = await verifyAccountPasswordById(params.sittoAccountId, currentCredential);
+    if (!iamPwd.hasPassword) {
+      throw new Mod01ApiError(
+        403,
+        'IAM_PASSWORD_REQUIRED',
+        'Definí primero una contraseña en tu cuenta Centro ID.'
+      );
+    }
+    if (!iamPwd.valid) {
+      throw new Mod01ApiError(
+        401,
+        'ERP_CREATOR_FIRST_LOGIN_INVALID',
+        'Tu contraseña actual de Centro ID no coincide.'
+      );
+    }
+  } else if (hasErpCreds && Boolean(row.must_rotate_erp_credential)) {
+    const valid = await verifyErpCompanyPassword(
+      currentCredential,
+      String(row.erp_credential_hash),
+      String(row.erp_credential_salt)
+    );
+    if (!valid) {
+      throw new Mod01ApiError(
+        401,
+        'ERP_INVALID_CREDENTIALS',
+        'La credencial inicial asignada no coincide.'
+      );
+    }
+  } else {
+    throw new Mod01ApiError(
+      400,
+      'ERP_SETUP_NOT_REQUIRED',
+      'Tu usuario ya posee una Credencial ERP definida. Ingresá normalmente desde el Portal.'
+    );
+  }
+
+  const cleanHandle = params.sittoHandle.trim().replace(/^@+/, '').toLowerCase();
+  await withTenantRlsTx(pool, companyId, userId, async (client) => {
+    await client.query(
+      `UPDATE adm_users
+          SET user_code = COALESCE(NULLIF($4, ''), user_code),
+              sitto_handle_cached = COALESCE(NULLIF($4, ''), sitto_handle_cached),
+              erp_credential_hash = $3,
+              erp_credential_salt = $5,
+              erp_credential_updated_at = NOW(),
+              must_rotate_erp_credential = FALSE,
+              updated_at = NOW(),
+              updated_by = $2
+        WHERE company_id = $1 AND user_id = $2`,
+      [companyId, userId, newDigest.hashHex, cleanHandle.slice(0, 40), newDigest.saltHex]
+    );
+  });
+
+  const created = await createErpSession({
+    companyId,
+    userId,
+    sittoAccountId: params.sittoAccountId,
+    branchId:
+      params.branchId ??
+      (row.default_branch_id !== null && row.default_branch_id !== undefined
+        ? Number(row.default_branch_id)
+        : null),
+    posRegister: params.posRegister ?? null,
+    mfaVerified: Boolean(params.mfaVerified),
+    verifyCompanyCredentials: false,
+    ipAddress: params.ipAddress ?? null,
+    userAgent: params.userAgent ?? null,
+  });
+
+  return {
+    ...created,
+    companyCode: String(row.company_code),
+    legalName: String(row.legal_name),
+  };
 }
 
 export async function validateErpSessionByToken(params: {
@@ -1182,6 +1559,7 @@ export async function listCompanyMembers(ctx: Mod01Context): Promise<ErpCompanyM
               data_scope, default_branch_id, allowed_branch_ids, allowed_pos_registers,
               membership_status, is_active, session_epoch, privacy_consent_accepted_at,
               (erp_credential_hash IS NOT NULL AND erp_credential_salt IS NOT NULL) AS has_erp_credentials,
+              must_rotate_erp_credential,
               erp_credential_updated_at
          FROM adm_users
         WHERE company_id = $1
@@ -1218,6 +1596,7 @@ export async function listCompanyMembers(ctx: Mod01Context): Promise<ErpCompanyM
           ? new Date(String(r.privacy_consent_accepted_at)).toISOString()
           : null,
         hasErpCredentials: Boolean(r.has_erp_credentials),
+        mustRotateErpCredential: Boolean(r.must_rotate_erp_credential),
         erpCredentialUpdatedAt: r.erp_credential_updated_at
           ? new Date(String(r.erp_credential_updated_at)).toISOString()
           : null,
@@ -1240,6 +1619,7 @@ export async function provisionCompanyMemberWithCredentials(
     dataScope?: ErpDataScope;
     allowedBranchIds?: number[];
     allowedPosRegisters?: string[];
+    mustRotateOnFirstLogin?: boolean;
   }
 ): Promise<ErpCompanyMemberDto> {
   if (!hasErpPermission(actor.effectivePermissions, 'ADM.USERS.MANAGE')) {
@@ -1340,6 +1720,7 @@ export async function provisionCompanyMemberWithCredentials(
          default_branch_id, allowed_branch_ids, allowed_pos_registers,
          session_epoch, membership_status, linked_at,
          erp_credential_hash, erp_credential_salt, erp_credential_updated_at,
+         must_rotate_erp_credential,
          created_by, updated_by
        ) VALUES (
          $1, $2, $3, $4, $5, TRUE,
@@ -1348,6 +1729,7 @@ export async function provisionCompanyMemberWithCredentials(
          $10, $11, $12,
          1, 'ACTIVE', NOW(),
          $13, $14, NOW(),
+         $16,
          $15, $15
        ) RETURNING *`,
       [
@@ -1366,6 +1748,7 @@ export async function provisionCompanyMemberWithCredentials(
         credDigest.hashHex,
         credDigest.saltHex,
         ctx.userId,
+        Boolean(input.mustRotateOnFirstLogin),
       ]
     );
     const r = ins.rows[0];
@@ -1410,6 +1793,7 @@ export async function provisionCompanyMemberWithCredentials(
         sessionEpoch: 1,
         privacyConsentAcceptedAt: null,
         hasErpCredentials: true,
+        mustRotateErpCredential: Boolean(input.mustRotateOnFirstLogin),
         erpCredentialUpdatedAt: new Date().toISOString(),
         overrides: [],
         landingRoute: resolveErpLandingRoute(roleCode),
@@ -1448,6 +1832,7 @@ export async function updateMemberGovernance(
     overrides?: ErpPermissionOverride[];
     userCode?: string;
     newErpPassword?: string;
+    mustRotateOnFirstLogin?: boolean;
   }
 ): Promise<ErpCompanyMemberDto> {
   if (!hasErpPermission(actor.effectivePermissions, 'ADM.USERS.MANAGE')) {
@@ -1514,6 +1899,11 @@ export async function updateMemberGovernance(
       );
     }
 
+    const nextMustRotate =
+      rotatedCred && input.mustRotateOnFirstLogin !== undefined
+        ? Boolean(input.mustRotateOnFirstLogin)
+        : Boolean(cur.must_rotate_erp_credential);
+
     await client.query(
       `UPDATE adm_users
           SET user_code = $11,
@@ -1528,6 +1918,7 @@ export async function updateMemberGovernance(
               erp_credential_hash = COALESCE($12::TEXT, erp_credential_hash),
               erp_credential_salt = COALESCE($13::TEXT, erp_credential_salt),
               erp_credential_updated_at = CASE WHEN $12::TEXT IS NOT NULL THEN NOW() ELSE erp_credential_updated_at END,
+              must_rotate_erp_credential = $14,
               updated_at = NOW(),
               updated_by = $10,
               version = version + 1
@@ -1546,6 +1937,7 @@ export async function updateMemberGovernance(
         nextUserCode,
         rotatedCred?.hashHex ?? null,
         rotatedCred?.saltHex ?? null,
+        nextMustRotate,
       ]
     );
 
@@ -1637,6 +2029,7 @@ export async function updateMemberGovernance(
           ? new Date(String(cur.privacy_consent_accepted_at)).toISOString()
           : null,
         hasErpCredentials: Boolean(rotatedCred || (cur.erp_credential_hash && cur.erp_credential_salt)),
+        mustRotateErpCredential: nextMustRotate,
         erpCredentialUpdatedAt: rotatedCred
           ? new Date().toISOString()
           : cur.erp_credential_updated_at

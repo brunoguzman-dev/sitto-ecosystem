@@ -88,6 +88,8 @@ export function SittoIdSecurityPanel({
 }) {
   const { account, sessions, recentSecurityEvents } = overview;
 
+  const hasPassword = account.hasPassword !== false;
+
   const [feedback, setFeedback] = useState<{ tipo: 'ok' | 'err'; texto: string } | null>(
     null
   );
@@ -533,26 +535,38 @@ export function SittoIdSecurityPanel({
           >
             <h2 className="text-[16px] font-bold text-[var(--studio-ink)] flex items-center gap-2">
               <KeyRound className="w-4 h-4 text-[#6E8B14]" aria-hidden="true" />
-              <span>Cambiar contraseña (mínimo 10 caracteres)</span>
+              <span>
+                {hasPassword
+                  ? 'Cambiar contraseña (mínimo 10 caracteres)'
+                  : 'Crear contraseña de Centro ID (mínimo 10 caracteres)'}
+              </span>
             </h2>
 
-            <div>
-              <label htmlFor="id-pwd-curr" className={FIELD_LABEL_CLS}>
-                Contraseña actual
-              </label>
-              <input
-                id="id-pwd-curr"
-                type="password"
-                required
-                value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
-                className={FIELD_INPUT_CLS}
-              />
-            </div>
+            {!hasPassword && (
+              <p className="rounded-[10px] border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[12px] text-[var(--studio-ink)] leading-relaxed">
+                Iniciaste sesión con Google y todavía no definiste una contraseña en Sitto ID. Es obligatoria para ingresar al Portal ERP y CRM.
+              </p>
+            )}
+
+            {hasPassword && (
+              <div>
+                <label htmlFor="id-pwd-curr" className={FIELD_LABEL_CLS}>
+                  Contraseña actual
+                </label>
+                <input
+                  id="id-pwd-curr"
+                  type="password"
+                  required
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  className={FIELD_INPUT_CLS}
+                />
+              </div>
+            )}
 
             <div>
               <label htmlFor="id-pwd-next" className={FIELD_LABEL_CLS}>
-                Nueva contraseña segura
+                {hasPassword ? 'Nueva contraseña segura' : 'Definir contraseña segura'}
               </label>
               <input
                 id="id-pwd-next"
@@ -580,7 +594,11 @@ export function SittoIdSecurityPanel({
               disabled={pwdBusy}
               className="min-h-[40px] px-4 py-2 rounded-[10px] bg-[#243016] hover:bg-[#1B2410] border border-[#364720] text-[#EBF1DC] text-[12.5px] font-semibold cursor-pointer disabled:opacity-60"
             >
-              {pwdBusy ? 'Actualizando...' : 'Actualizar contraseña'}
+              {pwdBusy
+                ? 'Guardando...'
+                : hasPassword
+                  ? 'Actualizar contraseña'
+                  : 'Crear contraseña'}
             </button>
           </form>
 

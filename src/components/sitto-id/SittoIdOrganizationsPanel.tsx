@@ -218,7 +218,7 @@ export function SittoIdOrganizationsPanel({
           Organizaciones, Equipos y Membresías
         </h1>
         <p className="text-[13px] text-[var(--studio-muted)]">
-          Visualizá todas las empresas asociadas a @{account.handle}, gestioná invitaciones y administrá roles corporativos.
+          Visualizá tus organizaciones de Workspace asociadas a @{account.handle}, gestioná invitaciones y administrá equipos. El acceso a empresas de ERP/CRM se autentica de forma independiente desde el Portal ERP.
         </p>
       </div>
 
@@ -278,13 +278,8 @@ export function SittoIdOrganizationsPanel({
                     <td className="py-3 pl-3">
                       <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold">
                         <span className="px-2 py-0.5 rounded-[5px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[var(--studio-ink)]">
-                          Workspaces
+                          Workspace
                         </span>
-                        {org.companyId && (
-                          <span className="px-2 py-0.5 rounded-[5px] border border-[#364720] bg-[#243016] text-[#EBF1DC]">
-                            ERP Gate #{org.companyId}
-                          </span>
-                        )}
                       </div>
                     </td>
                   </tr>

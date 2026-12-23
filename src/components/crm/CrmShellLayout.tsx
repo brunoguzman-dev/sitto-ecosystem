@@ -39,7 +39,13 @@ const ROUTE_BREADCRUMBS: Record<string, string> = {
   '/crm/settings': 'Ajustes CRM',
 };
 
-export function CrmShellLayout({ children }: { children: React.ReactNode }) {
+export function CrmShellLayout({
+  children,
+  activeCompany,
+}: {
+  children: React.ReactNode;
+  activeCompany?: { companyId: number; companyCode: string; legalName: string } | null;
+}) {
   const pathname = (usePathname() || '/crm').replace(/\/+$/, '') || '/crm';
   const {
     leadsCount,
@@ -183,6 +189,20 @@ export function CrmShellLayout({ children }: { children: React.ReactNode }) {
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Nuevo</span>
           </button>
+
+          {activeCompany?.companyCode && (
+            <span className="hidden lg:inline-flex items-center min-h-[34px] px-2.5 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] font-mono text-[11px] font-semibold text-[var(--studio-ink)]">
+              {activeCompany.companyCode}
+            </span>
+          )}
+
+          <Link
+            href="/erp/gate"
+            className="inline-flex items-center min-h-[34px] px-2.5 py-1 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[11.5px] font-semibold text-[var(--studio-body)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
+          >
+            <span className="hidden sm:inline">Portal ERP</span>
+            <span className="sm:hidden">Portal</span>
+          </Link>
 
           {guideOpen && (
             <div

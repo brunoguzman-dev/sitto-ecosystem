@@ -749,6 +749,7 @@ export class Mod01AdministrationPgService {
            role_code, is_primary_owner, data_scope,
            allowed_branch_ids, session_epoch, membership_status, linked_at,
            erp_credential_hash, erp_credential_salt, erp_credential_updated_at,
+           must_rotate_erp_credential,
            created_by, updated_by
          ) VALUES (
            $1, $2, $3, $4, TRUE,
@@ -757,6 +758,7 @@ export class Mod01AdministrationPgService {
            'OWNER_ADMIN', TRUE, 'COMPANY',
            ARRAY[$5]::BIGINT[], 1, 'ACTIVE', CASE WHEN $6::UUID IS NOT NULL THEN NOW() ELSE NULL END,
            $8, $9, CASE WHEN $8::TEXT IS NOT NULL THEN NOW() ELSE NULL END,
+           ($8::TEXT IS NULL),
            0, 0
          )
          RETURNING *`,
