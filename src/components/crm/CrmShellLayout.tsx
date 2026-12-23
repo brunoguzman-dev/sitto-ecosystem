@@ -230,18 +230,25 @@ export function CrmShellLayout({
               </ol>
               <div className="pt-2 border-t border-[var(--studio-border)] flex flex-col gap-1.5">
                 <Link
-                  href="/docs/guides/equipo-comercial-crm"
+                  href="/docs/guides/sitto-crm"
                   onClick={() => setGuideOpen(false)}
                   className="text-[12px] font-semibold text-[#495F08] dark:text-[#B4D927] hover:underline"
                 >
-                  Leer guía completa de CRM (.md)
+                  Documentación completa de CRM (.md)
+                </Link>
+                <Link
+                  href="/docs/guides/equipo-comercial-crm"
+                  onClick={() => setGuideOpen(false)}
+                  className="text-[12px] font-medium text-[var(--studio-ink)] hover:underline"
+                >
+                  Guía rápida para Equipo Comercial
                 </Link>
                 <Link
                   href="/docs/guides"
                   onClick={() => setGuideOpen(false)}
                   className="text-[12px] font-medium text-[var(--studio-muted)] hover:text-[var(--studio-ink)] hover:underline"
                 >
-                  Centro de Guías por rol
+                  Todas las guías y documentos
                 </Link>
               </div>
             </div>
@@ -280,8 +287,8 @@ export function CrmShellLayout({
             title="Primeros pasos en Sitto CRM"
             subtitle="Empezá a capturar prospectos sin fricción y seguí cada oportunidad."
             steps={CRM_ONBOARDING_STEPS}
-            guideHref="/docs/guides/equipo-comercial-crm"
-            guideLabel="Leer guía de CRM (.md)"
+            guideHref="/docs/guides/sitto-crm"
+            guideLabel="Documentación de CRM (.md)"
           />
         )}
         {children}

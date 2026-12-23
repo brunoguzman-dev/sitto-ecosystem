@@ -49,6 +49,12 @@ export function HomeNavbar({
                 {item.label}
               </a>
             ))}
+            <Link
+              href="/docs/guides"
+              className="px-3 py-1.5 rounded-lg text-[13px] font-medium text-[var(--studio-body)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] transition-colors whitespace-nowrap"
+            >
+              Documentación
+            </Link>
           </nav>
         </div>
 
@@ -110,6 +116,13 @@ export function HomeNavbar({
               {item.label}
             </a>
           ))}
+          <Link
+            href="/docs/guides"
+            onClick={() => setMobileMenuOpen(false)}
+            className="flex items-center min-h-[44px] px-3 py-2 rounded-lg text-sm font-medium text-[var(--studio-body)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)]"
+          >
+            Documentación y guías
+          </Link>
           {!isAuthenticated && (
             <div className="pt-2 border-t border-[var(--studio-border)] flex items-center gap-2">
               <Link

@@ -4,6 +4,30 @@ export type ErpExperienceMode = 'CORE_MIPYME' | 'AVANZADO';
 
 export const ERP_EXPERIENCE_MODE_STORAGE_KEY = 'sitto:erp:experience-mode';
 
+const ERP_MODULE_DOC_ANCHORS: Readonly<Record<string, string>> = {
+  '01': 'modulo-01-gestion-y-administracion-de-empresas-erpadmin',
+  '02': 'modulo-02-finanzas-y-contabilidad-erpfinance',
+  '03': 'modulo-03-crm-comercial-interno-erpcrm',
+  '04': 'modulo-04-oportunidades-erpopportunities',
+  '05': 'modulo-05-ventas-clientes-y-caja-pdv-erpsales-y-erppos',
+  '06': 'modulo-06-compras-y-proveedores-erppurchasing',
+  '07': 'modulo-07-socios-de-negocios-erpbusiness-partners',
+  '08': 'modulo-08-gestion-de-bancos-erpbanking',
+  '09': 'modulo-09-inventario-y-logistica-erpinventory',
+  '10': 'modulo-10-recursos-erpresources',
+  '11': 'modulo-11-produccion-erpproduction',
+  '12': 'modulo-12-mrp-planificacion-de-materiales-erpmrp',
+  '13': 'modulo-13-servicio-y-postventa-erpservice',
+  '14': 'modulo-14-recursos-humanos-erphr',
+  '15': 'modulo-15-gestion-de-proyectos-erpprojects',
+  '16': 'modulo-16-informes-bi-ia-erpreports',
+};
+
+export function getErpModuleDocHref(moduleCode?: string): string {
+  const anchor = moduleCode ? ERP_MODULE_DOC_ANCHORS[moduleCode] : undefined;
+  return anchor ? `/docs/guides/sitto-erp#${anchor}` : '/docs/guides/sitto-erp';
+}
+
 export const CORE_MIPYME_MODULE_CODES = [
   '01', // Gestión
   '02', // Finanzas
@@ -58,10 +82,10 @@ export const ERP_ONBOARDING_STEPS: readonly OnboardingStepItem[] = [
   },
   {
     id: 'erp-read-guide',
-    title: 'Consultá la guía para Dueños de MiPyME',
-    description: 'Resumen práctico para operar en modo Core MiPyME o Avanzado.',
-    href: '/docs/guides/dueno-mipyme',
-    ctaLabel: 'Leer guía',
+    title: 'Consultá la documentación completa de los 16 módulos',
+    description: 'Uso detallado de cada módulo ERP, límites por plan y acceso Gate 1 a 1.',
+    href: '/docs/guides/sitto-erp',
+    ctaLabel: 'Manual ERP (.md)',
   },
 ] as const;
 
@@ -69,7 +93,7 @@ export const CRM_ONBOARDING_STEPS: readonly OnboardingStepItem[] = [
   {
     id: 'crm-quick-lead',
     title: 'Registrá un prospecto sin RUC',
-    description: 'Capturá nombre y teléfono en segundos desde cualquier pantalla.',
+    description: 'Capturá nombre y teléfono o correo en segundos desde cualquier pantalla.',
     href: '/crm/leads',
     ctaLabel: 'Ver Prospectos',
   },
@@ -89,9 +113,9 @@ export const CRM_ONBOARDING_STEPS: readonly OnboardingStepItem[] = [
   },
   {
     id: 'crm-read-guide',
-    title: 'Leé la guía rápida de CRM',
-    description: 'Buenas prácticas móviles, calificaciones y puente hacia Sitto ERP.',
-    href: '/docs/guides/equipo-comercial-crm',
-    ctaLabel: 'Leer guía',
+    title: 'Leé la documentación de Sitto CRM',
+    description: 'Submódulos, segmentación Empresa/Usuario, Mobile First y puente hacia ERP.',
+    href: '/docs/guides/sitto-crm',
+    ctaLabel: 'Manual CRM (.md)',
   },
 ] as const;

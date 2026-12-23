@@ -261,13 +261,21 @@ export function ModuleBentoShowcase() {
                   Registrá llamadas, reuniones y tareas con semáforo de vencimiento y calificá contactos cuando ya están listos para facturar.
                 </p>
               </div>
-              <Link
-                href="/crm"
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#495F08] dark:text-[#B4D927] hover:underline"
-              >
-                <span>Abrir CRM</span>
-                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-              </Link>
+              <div className="flex flex-wrap items-center gap-4">
+                <Link
+                  href="/crm"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#495F08] dark:text-[#B4D927] hover:underline"
+                >
+                  <span>Abrir CRM</span>
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </Link>
+                <Link
+                  href="/docs/guides/sitto-crm"
+                  className="inline-flex items-center text-xs font-medium text-[var(--studio-muted)] hover:text-[var(--studio-ink)] hover:underline"
+                >
+                  Documentación CRM
+                </Link>
+              </div>
             </div>
             <div className="sm:col-span-6 min-h-[200px] bg-[var(--studio-elevated)] overflow-hidden">
               {/* eslint-disable-next-line @next/next/no-img-element */}

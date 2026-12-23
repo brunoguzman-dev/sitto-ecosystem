@@ -60,7 +60,7 @@ export default function SittoGuideDetailPage({ params }: GuidePageProps) {
             </Link>
             <Link
               href={guide.relatedHref}
-              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-[8px] bg-[#6E8B14] text-white text-[12.5px] font-semibold hover:bg-[#5E7810] transition-colors"
+              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-[8px] bg-[#6E8B14] hover:bg-[#5E7810] dark:bg-[#B4D927] dark:hover:bg-[#a3c71f] text-white dark:text-zinc-950 text-[12.5px] font-semibold transition-colors"
             >
               <span>{guide.relatedLabel}</span>
               <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -90,6 +90,26 @@ export default function SittoGuideDetailPage({ params }: GuidePageProps) {
                 </span>
               </div>
             </div>
+
+            {guide.headings.length > 0 && (
+              <details className="lg:hidden rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-4 py-3">
+                <summary className="text-[12.5px] font-semibold text-[var(--studio-ink)] cursor-pointer select-none">
+                  Índice de contenido ({guide.headings.length})
+                </summary>
+                <ul className="mt-2.5 pt-2.5 border-t border-[var(--studio-border)] space-y-1.5 text-[12.5px]">
+                  {guide.headings.map((h) => (
+                    <li key={`mob-${h.id}`} className={h.level === 3 ? 'pl-3' : ''}>
+                      <a
+                        href={`#${h.id}`}
+                        className="text-[var(--studio-muted)] hover:text-[var(--studio-ink)] transition-colors block py-0.5"
+                      >
+                        {h.text}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
 
             <SittoMarkdownRenderer blocks={guide.blocks} />
 

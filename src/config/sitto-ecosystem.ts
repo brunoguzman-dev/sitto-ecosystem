@@ -287,7 +287,7 @@ export const SITTO_PUBLIC_FAQ_CATEGORIES: readonly SittoFaqCategory[] = [
         id: 'faq-eco-what',
         question: '¿Qué es Sitto Ecosystems?',
         answer:
-          'Sitto Ecosystems reúne soluciones pensadas para el día a día de MiPymes y equipos en Paraguay: Workspace para organizar proyectos, Connect para encontrar servicios profesionales y espacios privados verificados, y próximamente Sitto ERP, todo conectado mediante Centro ID.',
+          'Sitto Ecosystems reúne soluciones pensadas para el día a día de MiPymes y equipos en Paraguay: Workspace para organizar proyectos, Connect para servicios profesionales y espacios verificados, CRM para seguimiento comercial y Sitto ERP para gestión empresarial completa de 16 módulos, todo conectado mediante Centro ID.',
       },
       {
         id: 'faq-eco-connection',
@@ -347,13 +347,13 @@ export const SITTO_PUBLIC_FAQ_CATEGORIES: readonly SittoFaqCategory[] = [
         id: 'faq-con-public',
         question: '¿Puedo explorar Connect sin crear una cuenta?',
         answer:
-          'Sí. El catálogo de Connect, el mapa interactivo, los filtros por ciudad, rubro o tarifa máxima y las fichas detalladas son de acceso libre. Necesitás tu cuenta de Centro ID únicamente al momento de contactar por WhatsApp o correo y confirmar atenciones.',
+          'Sí. El catálogo de Connect, el mapa interactivo, los filtros por ciudad, rubro o tarifa máxima y las fichas detalladas son de acceso libre. Necesitás tu cuenta de Centro ID únicamente al momento de contactar al aliado y confirmar atenciones.',
       },
       {
         id: 'faq-con-contact',
         question: '¿Cómo se coordina y paga un servicio o espacio en Connect?',
         answer:
-          'Connect te pone en contacto directo por WhatsApp o correo con el aliado que elegiste. La coordinación de fechas, alcance y pago se acuerda directamente entre ustedes, sin intermediarios ocultos.',
+          'Connect facilita el contacto directo con el aliado que elegiste a través de sus canales habilitados. La coordinación de fechas, alcance y pago se acuerda directamente entre ustedes, sin intermediarios ocultos.',
       },
       {
         id: 'faq-con-double-confirm',
@@ -383,7 +383,7 @@ export const SITTO_PUBLIC_FAQ_CATEGORIES: readonly SittoFaqCategory[] = [
         id: 'faq-id-privacy',
         question: '¿Qué información de mi perfil ven otras personas?',
         answer:
-          'Vos elegís qué datos mostrar en directorios de equipo o proyectos (como biografía, rol o correo de contacto). Tus datos de contacto no se exponen públicamente a desconocidos en el catálogo abierto.',
+          'Por defecto, únicamente se muestran tu usuario, nombre visible, foto de perfil, biografía y rol. Datos privados como correo electrónico, teléfono, zona y horario permanecen ocultos hasta que decidas habilitarlos manualmente en Centro ID.',
       },
       {
         id: 'faq-id-sessions',
@@ -411,9 +411,9 @@ export const SITTO_PUBLIC_FAQ_CATEGORIES: readonly SittoFaqCategory[] = [
       },
       {
         id: 'faq-sec-erp',
-        question: '¿Cuándo estará disponible Sitto ERP y qué pasará con mis datos actuales?',
+        question: '¿Cómo funciona el acceso a Sitto ERP y CRM?',
         answer:
-          'Sitto ERP se encuentra en planificación estratégica para integrar facturación, comprobantes y operación comercial. Cuando se habilite, conservarás tu misma cuenta en Centro ID, tus equipos y tus proyectos de Workspace sin migraciones traumáticas.',
+          'El acceso empresarial opera mediante el Portal Gate con regla 1 a 1: Centro ID aporta tu usuario, y vos ingresás con el Código de Empresa y tu credencial dedicada a una sola empresa por sesión. Podés crear hasta 1 empresa en Pro o hasta 2 en Core y Enterprise, y operar los 16 módulos desde celular o escritorio.',
       },
     ],
   },
@@ -443,9 +443,9 @@ export const SITTO_OVERVIEW_FAQ_ITEMS: readonly SittoFaqItem[] = [
   },
   {
     id: 'ov-faq-4',
-    question: '¿Mi cuenta actual servirá para Sitto ERP?',
+    question: '¿Cómo ingreso a Sitto ERP y CRM con mi cuenta actual?',
     answer:
-      'Sí. Tu cuenta de Centro ID sirve para toda la plataforma y se integrará directamente cuando Sitto ERP sea habilitado.',
+      'Tu cuenta de Centro ID provee tu usuario directamente al Portal Gate: ahí ingresás con el Código de Empresa y la credencial asignada bajo una sesión aislada 1 a 1.',
   },
 ] as const;
 

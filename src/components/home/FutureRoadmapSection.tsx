@@ -21,17 +21,17 @@ export function FutureRoadmapSection() {
               {erpModule.name}: control comercial, financiero y fiscal
             </h2>
             <p className="sitto-body text-[var(--studio-body)]">
-              Administrá ventas, compras, inventario, caja PDV, contabilidad bimoneda en guaraníes y dólares, y portal para contador externo con permisos por rol, sucursal y caja asignada.
+              Administrá los 16 módulos integrados (modo Core MiPyME de 7 esenciales o Avanzado): finanzas bimoneda, inventario y logística, compras y proveedores, ventas, caja PDV, RRHH, producción y cierre tributario RG 90.
             </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="rounded-xl border border-[var(--studio-border)] bg-[var(--studio-canvas)] p-3.5">
               <p className="text-xs font-semibold text-[var(--studio-ink)]">
-                Sociedad y roles en un paso
+                Límites claros y sesión 1 a 1
               </p>
               <p className="text-xs text-[var(--studio-muted)] mt-1">
-                Creá tu empresa con RUC opcional en borrador e invitá vendedores, cajeros o contadores sin exponer datos privados.
+                Creá hasta 1 empresa en Pro o hasta 2 en Core y Enterprise. Ingreso aislado mediante Código de Empresa y credencial dedicada en el Portal Gate.
               </p>
             </div>
 
@@ -40,7 +40,7 @@ export function FutureRoadmapSection() {
                 Integrado con CRM y Centro ID
               </p>
               <p className="text-xs text-[var(--studio-muted)] mt-1">
-                Compartí clientes, prospectos y acceso único con revocación inmediata de sesiones por usuario.
+                Centro ID aporta tu usuario manteniendo correo y teléfono ocultos por defecto, con control inmediato de sesiones activas.
               </p>
             </div>
           </div>
@@ -57,7 +57,13 @@ export function FutureRoadmapSection() {
               href="/erp/gate"
               className="sitto-motion-btn inline-flex min-h-[42px] items-center justify-center rounded-xl border border-[var(--studio-border-strong)] bg-[var(--studio-canvas)] hover:bg-[var(--studio-elevated)] px-5 py-2 text-xs sm:text-sm font-semibold text-[var(--studio-ink)]"
             >
-              Ingresar con invitación
+              Ingresar en Portal Gate
+            </Link>
+            <Link
+              href="/docs/guides/sitto-erp"
+              className="inline-flex min-h-[42px] items-center px-2 text-xs sm:text-sm font-semibold text-[#495F08] dark:text-[#B4D927] hover:underline"
+            >
+              Documentación ERP (16 módulos)
             </Link>
           </div>
         </div>

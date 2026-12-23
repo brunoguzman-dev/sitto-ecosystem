@@ -533,7 +533,13 @@ export function SittoErpGateView({
               Portal de Acceso Sitto ERP
             </h1>
             <p className="text-[13.5px] text-[var(--studio-body)] max-w-xl leading-relaxed">
-              Acceso aislado 1 a 1 para Sitto ERP y CRM Comercial. Autenticá tu identidad con el Código de Empresa y tu Credencial ERP.
+              Acceso aislado 1 a 1 para Sitto ERP y CRM Comercial. Autenticá tu identidad con el Código de Empresa y tu Credencial ERP.{' '}
+              <Link
+                href="/docs/guides/acceso-gate-y-privacidad"
+                className="font-semibold text-[#495F08] dark:text-[#B4D927] hover:underline whitespace-nowrap"
+              >
+                Cómo funciona
+              </Link>
             </p>
           </div>
           {canCreate && (

@@ -385,6 +385,11 @@ export function HomeFaqAndFooter({
                 </a>
               </li>
               <li>
+                <Link href="/docs/guides" className="hover:text-[var(--studio-ink)]">
+                  Documentación y guías
+                </Link>
+              </li>
+              <li>
                 <button
                   type="button"
                   onClick={() => setFeedbackModal({ open: true, type: 'BUG' })}

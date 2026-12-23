@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowRight,
+  BookOpen,
   Boxes,
   Calculator,
   FolderTree,
@@ -13,6 +14,7 @@ import {
   ShoppingBag,
 } from 'lucide-react';
 import { PlaneToolbarHeader } from '@/components/studio/PlaneOperatePrimitives';
+import { getErpModuleDocHref } from '@/erp/navigation/erp-experience-mode';
 import {
   ERP_16_MODULES_TREE,
   type ErpSidebarNode,
@@ -63,13 +65,22 @@ export function ErpRootDashboard() {
         activeViewMode={catalogViewMode}
         onViewModeChange={setCatalogViewMode}
         extraActions={
-          <Link
-            href="/erp/sales/invoices"
-            className="min-h-[34px] px-3 py-1.5 rounded-[8px] bg-[#6E8B14] hover:bg-[#5B7410] text-white text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Nueva factura</span>
-          </Link>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/docs/guides/sitto-erp"
+              className="min-h-[34px] px-3 py-1.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 transition-colors"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-[#495F08] dark:text-[#B4D927]" aria-hidden="true" />
+              <span>Manual 16 Módulos</span>
+            </Link>
+            <Link
+              href="/erp/sales/invoices"
+              className="min-h-[34px] px-3 py-1.5 rounded-[8px] bg-[#6E8B14] hover:bg-[#5B7410] text-white text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Nueva factura</span>
+            </Link>
+          </div>
         }
       />
 
@@ -177,12 +188,22 @@ export function ErpRootDashboard() {
                     <span>Ver pantallas</span>
                     <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                   </Link>
-                  <Link
-                    href={firstLeaf}
-                    className="px-2.5 py-1 rounded-[6px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14] text-[11px] font-semibold text-[var(--studio-ink)] transition-colors"
-                  >
-                    Abrir
-                  </Link>
+                  <div className="flex items-center gap-1.5">
+                    <Link
+                      href={getErpModuleDocHref(mod.moduleCode)}
+                      aria-label={`Guía de uso de ${mod.label}`}
+                      className="px-2 py-1 rounded-[6px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] hover:border-[#6E8B14] text-[11px] font-medium text-[var(--studio-muted)] hover:text-[var(--studio-ink)] inline-flex items-center gap-1 transition-colors"
+                    >
+                      <BookOpen className="w-3 h-3" aria-hidden="true" />
+                      <span>Guía</span>
+                    </Link>
+                    <Link
+                      href={firstLeaf}
+                      className="px-2.5 py-1 rounded-[6px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14] text-[11px] font-semibold text-[var(--studio-ink)] transition-colors"
+                    >
+                      Abrir
+                    </Link>
+                  </div>
                 </div>
               </div>
             );
@@ -221,6 +242,14 @@ export function ErpRootDashboard() {
                   <span className="text-[11px] font-[family-name:var(--font-sitto-mono)] tabular-nums text-[var(--studio-muted)]">
                     {leaves.length} rutas
                   </span>
+                  <Link
+                    href={getErpModuleDocHref(mod.moduleCode)}
+                    aria-label={`Guía de uso de ${mod.label}`}
+                    className="px-2 py-1 rounded-[6px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] hover:border-[#6E8B14] text-[11px] font-medium text-[var(--studio-muted)] hover:text-[var(--studio-ink)] inline-flex items-center gap-1 transition-colors"
+                  >
+                    <BookOpen className="w-3 h-3" aria-hidden="true" />
+                    <span>Guía</span>
+                  </Link>
                   <Link
                     href={firstLeaf}
                     className="px-2.5 py-1 rounded-[6px] border border-[var(--studio-border)] bg-[var(--studio-rail)] hover:border-[#6E8B14] text-[11px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1 transition-colors"

@@ -1,8 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+export type SittoGuideCategory = 'PUBLIC_DOCS' | 'ROLE_GUIDE';
+
 export interface SittoGuideMeta {
   slug: string;
+  category: SittoGuideCategory;
   title: string;
   roleLabel: string;
   summary: string;
@@ -36,7 +39,44 @@ const GUIDES_DIR = path.join(process.cwd(), 'docs', 'guides');
 
 export const SITTO_GUIDES_CATALOG: readonly SittoGuideMeta[] = [
   {
+    slug: 'acceso-gate-y-privacidad',
+    category: 'PUBLIC_DOCS',
+    title: 'Arquitectura de Acceso (Gate), Centro ID y Privacidad',
+    roleLabel: 'Acceso y Privacidad',
+    summary:
+      'Cómo Centro ID provee tu @usuario, validación con Código de Empresa + Credencial ERP, regla de sesión 1 a 1 y privacidad por defecto.',
+    readingMinutes: 4,
+    relatedHref: '/erp/gate',
+    relatedLabel: 'Ir al Portal Gate',
+    filename: 'acceso-gate-y-privacidad.md',
+  },
+  {
+    slug: 'sitto-erp',
+    category: 'PUBLIC_DOCS',
+    title: 'Documentación Completa de Sitto ERP',
+    roleLabel: 'Sitto ERP (16 módulos)',
+    summary:
+      'Guía completa de uso de los 16 módulos del ERP (Gestión, Finanzas, Ventas/PDV, Compras, Socios, Bancos, Inventario, Producción, MRP, Servicio, RRHH, Proyectos y BI), límites por plan y Mobile First.',
+    readingMinutes: 12,
+    relatedHref: '/erp',
+    relatedLabel: 'Abrir Sitto ERP',
+    filename: 'sitto-erp.md',
+  },
+  {
+    slug: 'sitto-crm',
+    category: 'PUBLIC_DOCS',
+    title: 'Documentación Completa de Sitto CRM',
+    roleLabel: 'Sitto CRM',
+    summary:
+      'Gestión de Contactos y Cuentas, Embudo de Ventas/Pipeline, Agenda y Seguimiento, segmentación Empresa/Usuario y navegación Mobile First.',
+    readingMinutes: 5,
+    relatedHref: '/crm',
+    relatedLabel: 'Abrir Sitto CRM',
+    filename: 'sitto-crm.md',
+  },
+  {
     slug: 'dueno-mipyme',
+    category: 'ROLE_GUIDE',
     title: 'Dueños y Administradores de MiPyME',
     roleLabel: 'Dueño / Admin',
     summary:
@@ -48,6 +88,7 @@ export const SITTO_GUIDES_CATALOG: readonly SittoGuideMeta[] = [
   },
   {
     slug: 'equipo-comercial-crm',
+    category: 'ROLE_GUIDE',
     title: 'Vendedores y Jefes Comerciales (CRM)',
     roleLabel: 'Equipo Comercial',
     summary:
@@ -59,6 +100,7 @@ export const SITTO_GUIDES_CATALOG: readonly SittoGuideMeta[] = [
   },
   {
     slug: 'caja-pdv-cajeros',
+    category: 'ROLE_GUIDE',
     title: 'Operación de Caja PDV para Cajeros',
     roleLabel: 'Cajero PDV',
     summary:
@@ -70,6 +112,7 @@ export const SITTO_GUIDES_CATALOG: readonly SittoGuideMeta[] = [
   },
   {
     slug: 'contador-externo-rg90',
+    category: 'ROLE_GUIDE',
     title: 'Contadores Externos y Cierre RG 90',
     roleLabel: 'Contador Externo',
     summary:

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { ChevronDown } from 'lucide-react';
 import { SittoBetaFeedbackModal, type BetaFeedbackType } from '@/components/common/SittoBetaFeedbackModal';
 import { ConnectAllyOnboardingModal } from '@/components/connect/ConnectAllyOnboardingModal';
@@ -125,6 +126,14 @@ export function OverviewSupportStrip({ handle }: { handle: string }) {
                 </div>
               );
             })}
+          </div>
+          <div className="pt-1">
+            <Link
+              href="/docs/guides"
+              className="inline-flex items-center text-xs font-semibold text-[#495F08] dark:text-[#B4D927] hover:underline"
+            >
+              Ver documentación pública: Portal Gate, Sitto ERP (16 módulos) y CRM
+            </Link>
           </div>
         </div>
       </section>

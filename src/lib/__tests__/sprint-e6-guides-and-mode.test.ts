@@ -17,9 +17,18 @@ import {
 } from '@/erp/navigation/erp-experience-mode';
 
 describe('Sprint E6 — Guías Markdown y Selector Core MiPyME vs Avanzado', () => {
-  it('lista y lee correctamente las 4 guías operativas .md por rol', () => {
+  it('lista y lee correctamente la documentación pública y guías operativas .md', () => {
     const guides = listSittoGuides();
-    expect(guides.length).toBe(4);
+    expect(guides.length).toBe(7);
+
+    const publicDocs = guides.filter((g) => g.category === 'PUBLIC_DOCS');
+    const roleGuides = guides.filter((g) => g.category === 'ROLE_GUIDE');
+    expect(publicDocs.map((g) => g.slug)).toEqual([
+      'acceso-gate-y-privacidad',
+      'sitto-erp',
+      'sitto-crm',
+    ]);
+    expect(roleGuides.length).toBe(4);
 
     for (const meta of guides) {
       const doc = getSittoGuideBySlug(meta.slug);
@@ -27,7 +36,33 @@ describe('Sprint E6 — Guías Markdown y Selector Core MiPyME vs Avanzado', () 
       expect(doc!.markdown.trim().length).toBeGreaterThan(200);
       expect(doc!.blocks.length).toBeGreaterThan(3);
       expect(doc!.headings.length).toBeGreaterThan(0);
+      expect(doc!.markdown.toLowerCase()).not.toContain('whatsapp');
     }
+
+    const erpDoc = getSittoGuideBySlug('sitto-erp')!;
+    expect(erpDoc.markdown).toContain('1 empresa');
+    expect(erpDoc.markdown).toContain('2 empresas');
+    expect(erpDoc.markdown).toContain('Módulo 01');
+    expect(erpDoc.markdown).toContain('Módulo 02');
+    expect(erpDoc.markdown).toContain('Módulo 05');
+    expect(erpDoc.markdown).toContain('Módulo 06');
+    expect(erpDoc.markdown).toContain('Módulo 07');
+    expect(erpDoc.markdown).toContain('Módulo 08');
+    expect(erpDoc.markdown).toContain('Módulo 09');
+    expect(erpDoc.markdown).toContain('Módulo 16');
+
+    const crmDoc = getSittoGuideBySlug('sitto-crm')!;
+    expect(crmDoc.markdown).toContain('Gestión de Contactos y Cuentas');
+    expect(crmDoc.markdown).toContain('Embudo de Ventas / Pipeline');
+    expect(crmDoc.markdown).toContain('Atención, Agenda y Seguimiento');
+    expect(crmDoc.markdown).toContain('Segmentación Empresa / Usuario');
+
+    const gateDoc = getSittoGuideBySlug('acceso-gate-y-privacidad')!;
+    expect(gateDoc.markdown).toContain('Centro ID');
+    expect(gateDoc.markdown).toContain('Código de Empresa');
+    expect(gateDoc.markdown).toContain('1 a 1');
+    expect(gateDoc.markdown).toContain('Privacidad por defecto');
+    expect(gateDoc.markdown).toContain('Mobile First');
   });
 
   it('bloquea path traversal y slugs desconocidos en getSittoGuideBySlug', () => {

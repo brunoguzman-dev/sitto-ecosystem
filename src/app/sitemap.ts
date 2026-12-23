@@ -1,4 +1,5 @@
 import type { MetadataRoute } from 'next';
+import { listSittoGuides } from '@/lib/sitto-guides';
 import { resolveSittoBaseUrl } from '@/lib/sitto-metadata';
 import { ensureConnectPgSchema, getConnectPgPool } from '@/modules/connect/connect-pg';
 
@@ -7,6 +8,20 @@ export const dynamic = 'force-dynamic';
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = resolveSittoBaseUrl().origin;
   const now = new Date();
+  const guideEntries: MetadataRoute.Sitemap = [
+    {
+      url: `${baseUrl}/docs/guides`,
+      lastModified: now,
+      changeFrequency: 'weekly',
+      priority: 0.8,
+    },
+    ...listSittoGuides().map((guide) => ({
+      url: `${baseUrl}/docs/guides/${encodeURIComponent(guide.slug)}`,
+      lastModified: now,
+      changeFrequency: 'monthly' as const,
+      priority: 0.7,
+    })),
+  ];
 
   const staticEntries: MetadataRoute.Sitemap = [
     {
@@ -21,6 +36,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: 'daily',
       priority: 0.9,
     },
+    ...guideEntries,
     {
       url: `${baseUrl}/acceso`,
       lastModified: now,

@@ -38,6 +38,7 @@ import {
   ERP_EXPERIENCE_MODE_STORAGE_KEY,
   ERP_ONBOARDING_STEPS,
   filterErpModulesByMode,
+  getErpModuleDocHref,
   type ErpExperienceMode,
 } from '@/erp/navigation/erp-experience-mode';
 import { SittoErpComingSoonView } from '@/components/erp/SittoErpComingSoonView';
@@ -53,6 +54,7 @@ import {
 } from '@/components/studio/StudioAppShell';
 import {
   ERP_16_MODULES_TREE,
+  findErpRouteNode,
   nodeContainsPath,
   type ErpIconKey,
   type ErpSidebarNode,
@@ -558,18 +560,25 @@ export function ErpShellLayout({
           </button>
         </div>
 
-        {(cleanPathname === '/erp' || onboardingOpen) && (
-          <InAppOnboardingCard
-            scope="erp"
-            title="Primeros pasos en Sitto ERP"
-            subtitle="Activá lo esencial de tu MiPyME en minutos. Podés ocultar esta guía cuando quieras."
-            steps={ERP_ONBOARDING_STEPS}
-            guideHref="/docs/guides/dueno-mipyme"
-            guideLabel="Leer guía para Dueños (.md)"
-            forceOpen={onboardingOpen}
-            onDismiss={() => setOnboardingOpen(false)}
-          />
-        )}
+        {(cleanPathname === '/erp' || onboardingOpen) && (() => {
+          const activeMod = findErpRouteNode(cleanPathname)?.module;
+          return (
+            <InAppOnboardingCard
+              scope="erp"
+              title="Primeros pasos en Sitto ERP"
+              subtitle="Activá lo esencial de tu MiPyME en minutos. Podés ocultar esta guía cuando quieras."
+              steps={ERP_ONBOARDING_STEPS}
+              guideHref={getErpModuleDocHref(activeMod?.moduleCode)}
+              guideLabel={
+                activeMod
+                  ? `Guía de ${activeMod.label} (.md)`
+                  : 'Documentación de 16 módulos (.md)'
+              }
+              forceOpen={onboardingOpen}
+              onDismiss={() => setOnboardingOpen(false)}
+            />
+          );
+        })()}
 
         {children}
       </div>
