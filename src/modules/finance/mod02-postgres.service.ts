@@ -267,13 +267,13 @@ export class Mod02FinancePgService {
       const parentId = a.parentCode ? idByCode.get(a.parentCode) ?? null : null;
       const ins = await client.query(
         `INSERT INTO fin_chart_of_accounts (
-           company_id, account_code, format_code, name, drawer_code, account_type,
+           company_id, account_code, format_code, name, account_name, drawer_code, account_type,
            parent_account_id, level_num, is_postable, currency_code,
            is_control_account, control_bp_type, is_cash_account, is_budget_relevant,
            is_reval_currency, is_tax_account, is_fixed_asset_account,
            created_by, updated_by
          ) VALUES (
-           $1, $2, $3, $4, $5, $6,
+           $1, $2, $3, $4, $4, $5, $6,
            $7, $8, $9, $10,
            $11, $12, $13, $14,
            $15, $16, $17,
@@ -281,6 +281,7 @@ export class Mod02FinancePgService {
          )
          ON CONFLICT (company_id, account_code) DO UPDATE SET
            name = EXCLUDED.name,
+           account_name = EXCLUDED.account_name,
            drawer_code = EXCLUDED.drawer_code,
            account_type = EXCLUDED.account_type,
            is_cash_account = EXCLUDED.is_cash_account,

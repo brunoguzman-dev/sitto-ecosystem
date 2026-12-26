@@ -137,10 +137,10 @@ export class Mod09InventoryPgService {
       for (const acc of requiredAccounts) {
         await client.query(
           `INSERT INTO fin_chart_of_accounts (
-             company_id, account_code, format_code, name, drawer_code, account_type,
+             company_id, account_code, format_code, name, account_name, drawer_code, account_type,
              parent_account_id, level_num, is_postable, currency_code,
              created_by, updated_by
-           ) VALUES ($1, $2::erp_code, $2::VARCHAR, $3, $4, $5, $6, 2, TRUE, 'ALL', $7, $7)
+           ) VALUES ($1, $2::erp_code, $2::VARCHAR, $3, $3, $4, $5, $6, 2, TRUE, 'ALL', $7, $7)
            ON CONFLICT (company_id, account_code) DO NOTHING`,
           [ctx.companyId, acc.code, acc.name, acc.drawer, acc.type, acc.parentId, ctx.userId]
         );
@@ -1311,20 +1311,20 @@ export class Mod09InventoryPgService {
     priceRaw: string
   ): Promise<void> {
     let plRes = await client.query(
-      `SELECT price_list_id, currency_code FROM prc_price_lists WHERE company_id = $1 ORDER BY list_num ASC LIMIT 1`,
+      `SELECT price_list_id, primary_currency FROM prc_price_lists WHERE company_id = $1 ORDER BY list_num ASC LIMIT 1`,
       [companyId]
     );
     if (!plRes.rows.length) {
       plRes = await client.query(
-        `INSERT INTO prc_price_lists (company_id, list_num, list_name, currency_code)
+        `INSERT INTO prc_price_lists (company_id, list_num, name, primary_currency)
          VALUES ($1, 1, 'Lista General', 'PYG')
-         ON CONFLICT (company_id, list_num) DO UPDATE SET list_name = EXCLUDED.list_name
-         RETURNING price_list_id, currency_code`,
+         ON CONFLICT (company_id, list_num) DO UPDATE SET name = prc_price_lists.name
+         RETURNING price_list_id, primary_currency`,
         [companyId]
       );
     }
     const plId = Number(plRes.rows[0].price_list_id);
-    const curCode = String(plRes.rows[0].currency_code ?? 'PYG');
+    const curCode = String(plRes.rows[0].primary_currency ?? 'PYG');
     const cleanPrice = ErpDecimal.from(priceRaw, 2).toFixed(2);
     await client.query(
       `INSERT INTO prc_item_prices (company_id, price_list_id, item_id, uom_id, currency_code, price, is_manual_override)
@@ -1373,7 +1373,7 @@ export class Mod09InventoryPgService {
           [ctx.companyId, itemId]
         ),
         client.query(
-          `SELECT ip.*, pl.list_name, u.uom_code
+          `SELECT ip.*, pl.name AS list_name, u.uom_code
              FROM prc_item_prices ip
              JOIN prc_price_lists pl ON pl.company_id = ip.company_id AND pl.price_list_id = ip.price_list_id
              JOIN inv_uoms u ON u.uom_id = ip.uom_id

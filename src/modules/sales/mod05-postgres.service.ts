@@ -101,29 +101,38 @@ export class Mod05SalesPgService {
           const ddl = fs.readFileSync(sqlPath, 'utf8');
           await this.pool.query(ddl);
         }
-        await this.pool.query(`
-          ALTER TABLE sls_quotations ADD COLUMN IF NOT EXISTS source_opportunity_id BIGINT;
-          ALTER TABLE sls_orders ADD COLUMN IF NOT EXISTS source_opportunity_id BIGINT;
-          ALTER TABLE sls_invoices ADD COLUMN IF NOT EXISTS source_opportunity_id BIGINT;
-          CREATE TABLE IF NOT EXISTS sls_pos_cash_movements (
-            movement_id BIGSERIAL PRIMARY KEY,
-            company_id BIGINT NOT NULL,
-            session_id BIGINT NOT NULL,
-            movement_type VARCHAR(16) NOT NULL CHECK (movement_type IN ('CASH_IN','CASH_OUT')),
-            amount_lc NUMERIC(18,2) NOT NULL CHECK (amount_lc > 0),
-            reason TEXT NOT NULL,
-            journal_entry_id BIGINT,
-            created_by BIGINT NOT NULL,
-            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-          );
-          ALTER TABLE sls_pos_cash_movements ADD COLUMN IF NOT EXISTS journal_entry_id BIGINT;
-          CREATE INDEX IF NOT EXISTS idx_sls_pos_cash_mov_session
-            ON sls_pos_cash_movements(company_id, session_id);
-          DO $$ BEGIN
-            GRANT USAGE, SELECT ON SEQUENCE sls_pos_cash_movements_movement_id_seq TO erp_app_user;
-          EXCEPTION WHEN undefined_object THEN NULL;
-          END $$;
-        `);
+        const colChk = await this.pool.query(
+          `SELECT 1 FROM information_schema.columns
+           WHERE table_schema = 'public'
+             AND table_name = 'sls_pos_cash_movements'
+             AND column_name = 'journal_entry_id'
+           LIMIT 1`
+        );
+        if (colChk.rows.length === 0) {
+          await this.pool.query(`
+            ALTER TABLE sls_quotations ADD COLUMN IF NOT EXISTS source_opportunity_id BIGINT;
+            ALTER TABLE sls_orders ADD COLUMN IF NOT EXISTS source_opportunity_id BIGINT;
+            ALTER TABLE sls_invoices ADD COLUMN IF NOT EXISTS source_opportunity_id BIGINT;
+            CREATE TABLE IF NOT EXISTS sls_pos_cash_movements (
+              movement_id BIGSERIAL PRIMARY KEY,
+              company_id BIGINT NOT NULL,
+              session_id BIGINT NOT NULL,
+              movement_type VARCHAR(16) NOT NULL CHECK (movement_type IN ('CASH_IN','CASH_OUT')),
+              amount_lc NUMERIC(18,2) NOT NULL CHECK (amount_lc > 0),
+              reason TEXT NOT NULL,
+              journal_entry_id BIGINT,
+              created_by BIGINT NOT NULL,
+              created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+            ALTER TABLE sls_pos_cash_movements ADD COLUMN IF NOT EXISTS journal_entry_id BIGINT;
+            CREATE INDEX IF NOT EXISTS idx_sls_pos_cash_mov_session
+              ON sls_pos_cash_movements(company_id, session_id);
+            DO $$ BEGIN
+              GRANT USAGE, SELECT ON SEQUENCE sls_pos_cash_movements_movement_id_seq TO erp_app_user;
+            EXCEPTION WHEN undefined_object THEN NULL;
+            END $$;
+          `);
+        }
       })().catch((err) => {
         mod05SchemaInitPromise = null;
         throw err;
@@ -164,10 +173,10 @@ export class Mod05SalesPgService {
       for (const acc of requiredAccounts) {
         await client.query(
           `INSERT INTO fin_chart_of_accounts (
-             company_id, account_code, format_code, name, drawer_code, account_type,
+             company_id, account_code, format_code, name, account_name, drawer_code, account_type,
              parent_account_id, level_num, is_postable, currency_code,
              created_by, updated_by
-           ) VALUES ($1, $2::erp_code, $2::VARCHAR, $3, $4, $5, $6, 2, TRUE, 'ALL', $7, $7)
+           ) VALUES ($1, $2::erp_code, $2::VARCHAR, $3, $3, $4, $5, $6, 2, TRUE, 'ALL', $7, $7)
            ON CONFLICT (company_id, account_code) DO NOTHING`,
           [ctx.companyId, acc.code, acc.name, acc.drawer, acc.type, pMap.get(acc.parentCode) ?? null, ctx.userId]
         );
