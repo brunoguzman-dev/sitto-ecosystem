@@ -118,6 +118,11 @@ CREATE TABLE IF NOT EXISTS inv_items (
     properties_flags        SMALLINT[] NOT NULL DEFAULT '{}',
     is_active               BOOLEAN NOT NULL DEFAULT TRUE,
     is_frozen               BOOLEAN NOT NULL DEFAULT FALSE,
+    image_url               TEXT,
+    media_gallery_json      JSONB NOT NULL DEFAULT '[]'::JSONB,
+    description             TEXT,
+    brand                   VARCHAR(100),
+    model                   VARCHAR(100),
     remarks                 TEXT,
     udf_values              JSONB NOT NULL DEFAULT '{}'::JSONB,
 

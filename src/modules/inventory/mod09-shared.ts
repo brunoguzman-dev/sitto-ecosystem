@@ -63,17 +63,26 @@ export interface InvItemGroupDto {
   glAccountsJson: Record<string, string>;
 }
 
+export interface InvItemMediaEntry {
+  id: string;
+  url: string;
+  caption?: string;
+  isPrimary?: boolean;
+}
+
 export interface InvItemDto {
   itemId: number;
   itemCode: string;
   itemName: string;
   itemType: 'ITEMS' | 'LABOR' | 'TRAVEL' | 'FIXED_ASSET';
   itemGroupId: number;
+  groupName?: string;
   uomGroupId: number;
   defaultBarcode: string | null;
   ncmCode: string | null;
   sifenUomCode: string;
   defaultTaxCode: string;
+  taxRatePct?: number;
   countryOfOrigin: string;
   valuationMethod: InvValuationMethod;
   trackingMethod: InvTrackingMethod;
@@ -86,11 +95,79 @@ export interface InvItemDto {
   isPurchaseItem: boolean;
   isActive: boolean;
   isFrozen: boolean;
+  imageUrl: string | null;
+  mediaGallery: InvItemMediaEntry[];
+  description: string | null;
+  brand: string | null;
+  model: string | null;
+  salesPriceLc?: string;
   totalInStockQty: string;
   totalCommittedQty: string;
   totalOrderedQty: string;
   avgCostLc: string;
   stockValueLc: string;
+}
+
+export interface InvItemDetailPayload {
+  item: InvItemDto;
+  warehouseStock: Array<{
+    warehouseId: number;
+    warehouseCode: string;
+    warehouseName: string;
+    inStockQty: string;
+    committedQty: string;
+    orderedQty: string;
+    avgUnitCostLc: string;
+    standardCostLc: string;
+    stockValueLc: string;
+    minStockQty: string;
+    maxStockQty: string;
+    reorderPointQty: string;
+    isLocked: boolean;
+  }>;
+  prices: Array<{
+    priceListId: number;
+    listName: string;
+    uomCode: string;
+    price: string;
+    currencyCode: string;
+    isManualOverride: boolean;
+  }>;
+  barcodes: Array<{
+    barcodeId: number;
+    barcode: string;
+    uomCode: string;
+    isDefaultForUom: boolean;
+  }>;
+  batches: Array<{
+    batchId: number;
+    batchNumber: string;
+    status: string;
+    expirationDate: string | null;
+    onHandQty: string;
+  }>;
+  serials: Array<{
+    serialId: number;
+    serialNumber: string;
+    status: string;
+    admissionDate: string;
+    unitCostLc: string;
+  }>;
+  recentAuditLog: Array<{
+    transSeq: number;
+    postingDate: string;
+    objType: number;
+    docEntry: number;
+    docNum: number;
+    warehouseCode: string;
+    inQty: string;
+    outQty: string;
+    unitCostLc: string;
+    transValueLc: string;
+    qtyAfter: string;
+    valueAfterLc: string;
+    jeId: number | null;
+  }>;
 }
 
 export interface InvWarehouseDto {

@@ -757,3 +757,52 @@ html.sitto-dark .sitto-glass-surface {
 .sitto-dark .sitto-connect-map .maplibregl-ctrl-icon {
   filter: invert(1);
 }
+
+/* ============================================================================
+   SITTO ERP — HOJAS LEGALES IMPRIMIBLES (A4 / OFICIO LEGAL)
+   ============================================================================ */
+.sitto-print-sheet {
+  background: #ffffff;
+  color: #090a0c;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.sitto-print-a4 {
+  max-width: 210mm;
+  min-height: 297mm;
+}
+
+.sitto-print-oficio {
+  max-width: 216mm;
+  min-height: 330mm;
+}
+
+@media print {
+  .sitto-no-print {
+    display: none !important;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  .sitto-print-sheet,
+  .sitto-print-sheet * {
+    visibility: visible !important;
+  }
+
+  .sitto-print-sheet {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-height: auto !important;
+    margin: 0 !important;
+    padding: 12mm !important;
+    background: #ffffff !important;
+    color: #090a0c !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+}

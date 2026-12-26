@@ -20,6 +20,7 @@ import {
   JournalPreviewModal,
   type JournalPreviewData,
 } from './JournalPreviewModal';
+import { getErpDocumentTypeLabel } from '@/erp/navigation/erp-document-labels';
 
 export type MarketingDocumentTabKey =
   | 'CONTENT'
@@ -158,7 +159,7 @@ export function MarketingDocumentLayout({
               {header.title}
             </h2>
             <p className="text-[12px] font-[family-name:var(--font-sitto-mono)] tabular-nums text-[var(--studio-muted)]">
-              ObjType #{header.objType} · Serie {header.seriesLabel}
+              {getErpDocumentTypeLabel(header.objType)} · Serie {header.seriesLabel}
             </p>
           </div>
           <span className="px-2.5 py-1 rounded-[6px] border border-[var(--studio-border)] bg-[var(--studio-rail)] font-[family-name:var(--font-sitto-mono)] tabular-nums text-[12px] font-bold text-[var(--studio-ink)]">
@@ -354,7 +355,7 @@ export function MarketingDocumentLayout({
           {activeTab === 'UDF' && (
             <div className="rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-rail)] p-4 text-[12.5px] text-[var(--studio-body)]">
               {udfEntries.length === 0 ? (
-                <span>No hay campos definidos por usuario (U_*) registrados para este ObjType.</span>
+                <span>No hay campos adicionales configurados para este documento.</span>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {udfEntries.map((udf) => (

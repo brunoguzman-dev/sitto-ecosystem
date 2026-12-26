@@ -7,8 +7,11 @@ import {
   ArrowRight,
   Banknote,
   CreditCard,
+  LayoutGrid,
+  List,
   Minus,
   Moon,
+  Package,
   Plus,
   Printer,
   QrCode,
@@ -20,16 +23,19 @@ import {
 } from 'lucide-react';
 import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import { ErpAccessRequestView } from '@/components/erp/ErpAccessRequestView';
+import { ErpPrintableDocumentModal } from '@/components/erp/core';
 import type { SittoProductEntitlementsDto } from '@/iam/sitto-id-domain';
 import type { ErpAccessRequestDto } from '@/iam/erp-access-requests-pg.service';
 import { sittoErpFetch } from '@/lib/sitto-http-client';
-import type { SlsPosSessionDto } from '@/modules/sales/mod05-shared';
+import type { Mod01CompanyDto } from '@/modules/administration/mod01-shared';
+import type { SalesDocHeaderSummaryDto, SlsPosSessionDto } from '@/modules/sales/mod05-shared';
 import {
   buildPosThermalTicket80mmText,
   computeMixedPaymentSettlement,
   computePosCartTotals,
   computePosCashReport,
   type PosCartLine,
+  type PosCartTotals,
   type PosCashMovementDto,
   type PosCashMovementType,
 } from '@/modules/sales/pos-agile-domain';
@@ -40,6 +46,8 @@ interface PosCatalogProduct {
   code: string;
   barcode: string;
   name: string;
+  brand?: string | null;
+  imageUrl?: string | null;
   category: string;
   unitPriceGrossPyg: number;
   vatRate: 0 | 5 | 10;
@@ -76,9 +84,21 @@ export function ErpPosTerminalPage() {
   const isDark = temaVisual === 'OSCURO';
 
   const [session, setSession] = useState<SlsPosSessionDto | null>(null);
+  const [company, setCompany] = useState<Mod01CompanyDto | null>(null);
   const [movements, setMovements] = useState<PosCashMovementDto[]>([]);
   const [products, setProducts] = useState<PosCatalogProduct[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [catalogView, setCatalogView] = useState<'GRID' | 'LIST'>('GRID');
+  const [printA4Open, setPrintA4Open] = useState(false);
+  const [lastSaleDoc, setLastSaleDoc] = useState<{
+    invoice: SalesDocHeaderSummaryDto;
+    receiptNumber: string;
+    voucherNumber: string;
+    lines: PosCartLine[];
+    totals: PosCartTotals;
+    customerLabel: string;
+    customerDoc: string | null;
+  } | null>(null);
   const [accessState, setAccessState] = useState<{
     checked: boolean;
     account: { handle: string; fullName: string; email: string } | null;
@@ -153,33 +173,54 @@ export function ErpPosTerminalPage() {
     }
 
     try {
-      const [sessRes, itemsRes] = await Promise.all([
+      const [sessRes, itemsRes, settingsRes] = await Promise.all([
         sittoErpFetch<{ sessions: SlsPosSessionDto[] }>('/api/v1/sales/pos-sessions'),
         sittoErpFetch<{
           items?: Array<{
             itemId: number;
             itemCode: string;
+            itemName?: string | null;
+            name?: string | null;
+            defaultBarcode?: string | null;
             barcode?: string | null;
-            name: string;
+            brand?: string | null;
+            imageUrl?: string | null;
             groupName?: string | null;
             salesPriceLc?: string | number | null;
             taxRatePct?: number | null;
+            defaultTaxCode?: string | null;
+            totalInStockQty?: string | number | null;
             onHandQty?: string | number | null;
           }>;
         }>('/api/v1/inventory/items').catch(() => ({ items: [] })),
+        sittoErpFetch<{ company?: Mod01CompanyDto | null }>('/api/v1/admin/company-settings').catch(
+          () => ({ company: null })
+        ),
       ]);
 
+      setCompany(settingsRes.company ?? null);
+
       const mappedProducts: PosCatalogProduct[] = (itemsRes.items ?? []).map((it) => {
-        const rate = Number(it.taxRatePct ?? 10);
+        const taxCode = String(it.defaultTaxCode ?? '').toUpperCase();
+        const derivedRate =
+          it.taxRatePct !== null && it.taxRatePct !== undefined
+            ? Number(it.taxRatePct)
+            : taxCode === 'IVA5'
+              ? 5
+              : taxCode === 'EXENTA' || taxCode === 'EXENTO'
+                ? 0
+                : 10;
         return {
           itemId: String(it.itemId),
           code: String(it.itemCode),
-          barcode: String(it.barcode ?? it.itemCode),
-          name: String(it.name),
+          barcode: String(it.defaultBarcode ?? it.barcode ?? it.itemCode),
+          name: String(it.itemName ?? it.name ?? it.itemCode),
+          brand: it.brand ?? null,
+          imageUrl: it.imageUrl ?? null,
           category: String(it.groupName || 'General'),
           unitPriceGrossPyg: Math.max(0, Math.round(Number(it.salesPriceLc ?? 0))),
-          vatRate: rate === 5 ? 5 : rate === 0 ? 0 : 10,
-          stock: Number(it.onHandQty ?? 0),
+          vatRate: derivedRate === 5 ? 5 : derivedRate === 0 ? 0 : 10,
+          stock: Number(it.totalInStockQty ?? it.onHandQty ?? 0),
         };
       });
       setProducts(mappedProducts);
@@ -382,8 +423,15 @@ export function ErpPosTerminalPage() {
     if (!session || !settlement.valid || !settlement.isSettled) return;
     setBusy(true);
     try {
-      const voucher = `001-001-${String(localVoucherSeq).padStart(7, '0')}`;
-      await sittoErpFetch('/api/v1/sales/invoices/with-payment', {
+      const fallbackVoucher = `001-001-${String(localVoucherSeq).padStart(7, '0')}`;
+      const cardAmount = Number(payCard || 0);
+      const res = await sittoErpFetch<{
+        invoice: SalesDocHeaderSummaryDto;
+        paymentTransId: number;
+        reconNum: number;
+        receiptNumber: string;
+        changeGivenLc: string;
+      }>('/api/v1/sales/invoices/with-payment', {
         method: 'POST',
         body: JSON.stringify({
           invoice: {
@@ -407,6 +455,10 @@ export function ErpPosTerminalPage() {
             cashSumDoc: String(settlement.cashAppliedPyg),
             tenderedCashDoc: String(settlement.cashTenderedPyg),
             transferSumDoc: String(Number(paySipap || 0)),
+            creditCards:
+              cardAmount > 0
+                ? [{ accountCode: '1.1.01.002', amountDoc: String(cardAmount) }]
+                : undefined,
             checkSumDoc: String(Number(payCheck || 0)),
             posSessionId: session.sessionId,
           },
@@ -414,28 +466,47 @@ export function ErpPosTerminalPage() {
       });
       await loadPosAccessAndData();
 
+      const voucher = res.invoice?.pyVoucherNumber || `#${res.invoice?.docNum ?? fallbackVoucher}`;
+      const issuerName = company?.legalName || company?.tradeName || 'Sitto ERP';
+      const issuerRuc = company?.taxId || undefined;
+      const snapshotLines = [...cart];
+      const snapshotTotals = { ...totals };
+      const snapshotCustomer = customerLabel;
+      const snapshotDoc = customerDoc.trim() || null;
+
       const txt = buildPosThermalTicket80mmText({
-        companyName: sesionAuthActiva?.organizacionId ?? 'Sitto ERP',
-        companyRuc: customerDoc.trim() || 'En borrador',
+        companyName: issuerName,
+        companyRuc: issuerRuc,
+        timbradoNumber: res.invoice?.timbradoNumber ?? null,
+        receiptNumber: res.receiptNumber,
         registerCode: session.registerCode,
         voucherNumber: voucher,
         issuedAt: new Date(),
-        customerLabel,
-        customerDoc: customerDoc.trim() || null,
-        lines: cart,
-        totals,
+        customerLabel: snapshotCustomer,
+        customerDoc: snapshotDoc,
+        lines: snapshotLines,
+        totals: snapshotTotals,
         settlement,
         sipapQrPyg: Number(paySipap || 0),
-        cardPyg: Number(payCard || 0),
+        cardPyg: cardAmount,
         deferredCheckPyg: Number(payCheck || 0),
       });
       setTicketText(txt);
+      setLastSaleDoc({
+        invoice: res.invoice,
+        receiptNumber: res.receiptNumber,
+        voucherNumber: voucher,
+        lines: snapshotLines,
+        totals: snapshotTotals,
+        customerLabel: snapshotCustomer,
+        customerDoc: snapshotDoc,
+      });
       setLocalVoucherSeq((n) => n + 1);
       setCart([]);
       setModal('TICKET');
       emitSittoToast({
         titulo: 'Venta registrada',
-        mensaje: `Comprobante ${voucher} · ${fmtGs(totals.totalGrossPyg)}`,
+        mensaje: `Comprobante ${voucher} · ${fmtGs(snapshotTotals.totalGrossPyg)}`,
         nivel: 'success',
       });
     } catch (err) {
@@ -722,21 +793,51 @@ export function ErpPosTerminalPage() {
       <main className="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0">
         {/* Catálogo */}
         <section className="lg:col-span-7 xl:col-span-8 p-3 sm:p-4 pb-24 lg:pb-4 space-y-3 overflow-y-auto">
-          <div className="relative">
-            <Search
-              className="w-4 h-4 text-[var(--studio-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-              aria-hidden="true"
-            />
-            <input
-              ref={searchInputRef}
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              onKeyDown={handleSearchKeyDown}
-              placeholder="Lector o buscar por nombre o código de barras (Enter agrega)..."
-              aria-label="Buscar producto o escanear código de barras"
-              className={`${INPUT_CLS} pl-9`}
-            />
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+            <div className="relative flex-1">
+              <Search
+                className="w-4 h-4 text-[var(--studio-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                ref={searchInputRef}
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                onKeyDown={handleSearchKeyDown}
+                placeholder="Lector o buscar por nombre o código de barras (Enter agrega)..."
+                aria-label="Buscar producto o escanear código de barras"
+                className={`${INPUT_CLS} pl-9`}
+              />
+            </div>
+            <div className="inline-flex rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-0.5 self-start sm:self-auto">
+              <button
+                type="button"
+                onClick={() => setCatalogView('GRID')}
+                aria-label="Vista en cuadrícula"
+                className={`inline-flex items-center gap-1 min-h-[38px] px-3 rounded-[7px] text-[12px] font-semibold cursor-pointer ${
+                  catalogView === 'GRID'
+                    ? 'bg-[#6E8B14] text-white'
+                    : 'text-[var(--studio-ink)]'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span>Cuadrícula</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setCatalogView('LIST')}
+                aria-label="Vista en lista"
+                className={`inline-flex items-center gap-1 min-h-[38px] px-3 rounded-[7px] text-[12px] font-semibold cursor-pointer ${
+                  catalogView === 'LIST'
+                    ? 'bg-[#6E8B14] text-white'
+                    : 'text-[var(--studio-ink)]'
+                }`}
+              >
+                <List className="w-3.5 h-3.5" />
+                <span>Lista</span>
+              </button>
+            </div>
           </div>
 
           <div className="flex gap-1.5 overflow-x-auto pb-1">
@@ -756,49 +857,99 @@ export function ErpPosTerminalPage() {
             ))}
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2.5">
-            {filteredProducts.length === 0 ? (
-              <div className="col-span-full rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-6 text-center space-y-2">
-                <p className="text-[13.5px] font-semibold text-[var(--studio-ink)]">
-                  Sin artículos disponibles en el catálogo
-                </p>
-                <p className="text-[12.5px] text-[var(--studio-muted)]">
-                  Cargá tus productos y precios reales desde Inventario para cobrar en mostrador.
-                </p>
-                <Link
-                  href="/erp/inventory/items"
-                  className={`${BTN_SECONDARY} mt-1 inline-flex`}
-                >
-                  Ir a Inventario
-                </Link>
-              </div>
-            ) : null}
-            {filteredProducts.map((prod) => (
-              <button
-                key={prod.itemId}
-                type="button"
-                onClick={() => addProductToCart(prod)}
-                className={`${CARD_CLS} min-h-[108px] p-3 text-left flex flex-col justify-between gap-2 hover:border-[#6E8B14] transition-colors cursor-pointer active:scale-[0.99]`}
+          {filteredProducts.length === 0 ? (
+            <div className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-6 text-center space-y-2">
+              <p className="text-[13.5px] font-semibold text-[var(--studio-ink)]">
+                Sin artículos disponibles en el catálogo
+              </p>
+              <p className="text-[12.5px] text-[var(--studio-muted)]">
+                Cargá tus productos y precios reales desde Inventario para cobrar en mostrador.
+              </p>
+              <Link
+                href="/erp/inventory/items"
+                className={`${BTN_SECONDARY} mt-1 inline-flex`}
               >
-                <div className="space-y-0.5">
-                  <div className="text-[13.5px] font-semibold text-[var(--studio-ink)] leading-snug line-clamp-2">
-                    {prod.name}
+                Ir a Inventario
+              </Link>
+            </div>
+          ) : catalogView === 'GRID' ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2.5">
+              {filteredProducts.map((prod) => (
+                <button
+                  key={prod.itemId}
+                  type="button"
+                  onClick={() => addProductToCart(prod)}
+                  className={`${CARD_CLS} p-2.5 text-left flex flex-col justify-between gap-2 hover:border-[#6E8B14] transition-colors cursor-pointer active:scale-[0.99]`}
+                >
+                  <div className="relative w-full h-24 rounded-[9px] overflow-hidden border border-[var(--studio-border)] bg-[var(--studio-elevated)] flex items-center justify-center">
+                    {prod.imageUrl ? (
+                      <img
+                        src={prod.imageUrl}
+                        alt={prod.name}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <Package className="w-6 h-6 text-[var(--studio-muted)]" />
+                    )}
+                    <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-[6px] bg-black/70 text-white text-[10.5px] font-semibold tabular-nums">
+                      Stock {prod.stock}
+                    </span>
                   </div>
-                  <div className="text-[11px] font-mono text-[var(--studio-muted)]">
-                    {prod.code} · IVA {prod.vatRate}%
+                  <div className="space-y-0.5">
+                    <div className="text-[13px] font-semibold text-[var(--studio-ink)] leading-snug line-clamp-2">
+                      {prod.name}
+                    </div>
+                    <div className="text-[11px] font-mono text-[var(--studio-muted)] truncate">
+                      {prod.code}
+                      {prod.brand ? ` · ${prod.brand}` : ''} · IVA {prod.vatRate}%
+                    </div>
                   </div>
-                </div>
-                <div className="flex items-end justify-between gap-1">
-                  <span className="text-[14.5px] font-bold tabular-nums text-[var(--studio-ink)]">
+                  <div className="flex items-end justify-between gap-1 pt-0.5">
+                    <span className="text-[14.5px] font-bold tabular-nums text-[var(--studio-ink)]">
+                      {fmtGs(prod.unitPriceGrossPyg)}
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {filteredProducts.map((prod) => (
+                <button
+                  key={prod.itemId}
+                  type="button"
+                  onClick={() => addProductToCart(prod)}
+                  className={`${CARD_CLS} w-full p-2.5 text-left flex items-center justify-between gap-3 hover:border-[#6E8B14] transition-colors cursor-pointer`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    {prod.imageUrl ? (
+                      <img
+                        src={prod.imageUrl}
+                        alt={prod.name}
+                        className="w-11 h-11 rounded-[8px] object-cover border border-[var(--studio-border)] shrink-0 bg-[var(--studio-elevated)]"
+                      />
+                    ) : (
+                      <div className="w-11 h-11 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] flex items-center justify-center shrink-0 text-[var(--studio-muted)]">
+                        <Package className="w-4 h-4" />
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <div className="text-[13.5px] font-semibold text-[var(--studio-ink)] truncate">
+                        {prod.name}
+                      </div>
+                      <div className="text-[11px] font-mono text-[var(--studio-muted)] truncate">
+                        {prod.code}
+                        {prod.brand ? ` · ${prod.brand}` : ''} · IVA {prod.vatRate}% · Stock {prod.stock}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="text-[14.5px] font-bold tabular-nums text-[var(--studio-ink)] shrink-0">
                     {fmtGs(prod.unitPriceGrossPyg)}
                   </span>
-                  <span className="text-[11px] tabular-nums text-[var(--studio-muted)]">
-                    Stock {prod.stock}
-                  </span>
-                </div>
-              </button>
-            ))}
-          </div>
+                </button>
+              ))}
+            </div>
+          )}
         </section>
 
         {/* Ticket Desktop */}
@@ -1013,11 +1164,21 @@ export function ErpPosTerminalPage() {
             <pre className="rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] p-3 font-mono text-[11px] leading-relaxed overflow-x-auto whitespace-pre">
               {ticketText}
             </pre>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <button type="button" onClick={() => window.print()} className={`${BTN_SECONDARY} flex-1`}>
                 <Printer className="w-4 h-4" aria-hidden="true" />
-                <span>Imprimir</span>
+                <span>Imprimir 80mm</span>
               </button>
+              {lastSaleDoc && (
+                <button
+                  type="button"
+                  onClick={() => setPrintA4Open(true)}
+                  className={`${BTN_SECONDARY} flex-1`}
+                >
+                  <Printer className="w-4 h-4" aria-hidden="true" />
+                  <span>A4 / Oficio</span>
+                </button>
+              )}
               <button type="button" onClick={() => setModal(null)} className={`${BTN_PRIMARY} flex-1`}>
                 Nueva venta
               </button>
@@ -1151,6 +1312,39 @@ export function ErpPosTerminalPage() {
             )}
           </form>
         </div>
+      )}
+      {lastSaleDoc && (
+        <ErpPrintableDocumentModal
+          open={printA4Open}
+          onClose={() => setPrintA4Open(false)}
+          kind="INVOICE"
+          company={company}
+          documentNumber={lastSaleDoc.voucherNumber}
+          timbradoNumber={lastSaleDoc.invoice?.timbradoNumber ?? null}
+          issueDate={lastSaleDoc.invoice?.postingDate ?? new Date().toISOString().slice(0, 10)}
+          saleCondition={lastSaleDoc.invoice?.pySaleCondition ?? 'CONTADO'}
+          receiptNumber={lastSaleDoc.receiptNumber}
+          currencyCode={lastSaleDoc.invoice?.currencyCode ?? 'PYG'}
+          counterpartyName={lastSaleDoc.customerLabel}
+          counterpartyDoc={lastSaleDoc.customerDoc}
+          lines={lastSaleDoc.lines.map((l) => ({
+            code: l.code,
+            description: l.name,
+            quantity: l.quantity,
+            unitPrice: l.unitPriceGrossPyg,
+            taxCode: l.vatRate === 10 ? 'IVA10' : l.vatRate === 5 ? 'IVA5' : 'EXENTA',
+            lineTotal: Math.round(l.unitPriceGrossPyg * l.quantity),
+          }))}
+          totals={{
+            exentaLc: lastSaleDoc.totals.totalExentaPyg,
+            gravada5Lc: lastSaleDoc.totals.totalGravada5Pyg,
+            gravada10Lc: lastSaleDoc.totals.totalGravada10Pyg,
+            iva5Lc: lastSaleDoc.totals.iva5Pyg,
+            iva10Lc: lastSaleDoc.totals.iva10Pyg,
+            totalLc: lastSaleDoc.totals.totalGrossPyg,
+          }}
+          remarks={lastSaleDoc.invoice?.remarks ?? null}
+        />
       )}
     </div>
   );

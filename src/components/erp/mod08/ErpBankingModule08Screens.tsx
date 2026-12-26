@@ -402,7 +402,7 @@ function Mod08PostgreSqlIncomingPanel({ data, reload }: { data: Mod08OverviewPay
   return (
     <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-4">
       <div className="flex items-center justify-between">
-        <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Motor PostgreSQL Tesorería — Pagos Recibidos (ObjType 24)</h2>
+        <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Tesorería — Pagos Recibidos</h2>
       </div>
       <Mod08Notice error={err} ok={msg} />
       <form onSubmit={submit} className="grid grid-cols-1 md:grid-cols-4 gap-3">
@@ -526,7 +526,7 @@ function Mod08DepositsView({ data, reload }: { data: Mod08OverviewPayload; reloa
       <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
         <div className="flex flex-wrap gap-3 items-end">
           <div>
-            <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Tipo Depósito (ObjType 25)</label>
+            <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Tipo Depósito</label>
             <select
               className={MOD08_INPUT}
               value={depositType}
@@ -695,7 +695,7 @@ function Mod08OutgoingView({ data, reload }: { data: Mod08OverviewPayload; reloa
           <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Medio de Pago</label>
           <select className={MOD08_INPUT} value={payMode} onChange={(e) => setPayMode(e.target.value as 'TRANSFER' | 'CHECK' | 'ENDORSE')}>
             <option value="TRANSFER">Transferencia Bancaria</option>
-            <option value="CHECK">Cheque Propio (ObjType 57)</option>
+            <option value="CHECK">Cheque Propio</option>
             <option value="ENDORSE">Endoso Cheque en Cartera</option>
           </select>
         </div>
@@ -845,7 +845,7 @@ function Mod08ChecksView({ data, reload }: { data: Mod08OverviewPayload; reload:
         </div>
 
         <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)]">
-          <h2 className="text-[14px] font-bold text-[var(--studio-ink)] mb-2">Cheques Emitidos (ObjType 57)</h2>
+          <h2 className="text-[14px] font-bold text-[var(--studio-ink)] mb-2">Cheques Emitidos</h2>
           <table className="w-full text-[12.5px]">
             <thead>
               <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
@@ -1233,7 +1233,7 @@ function Mod08ExternalReconAndBoeView({
   if (mode === 'boe') {
     return (
       <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)]">
-        <h2 className="text-[15px] font-bold text-[var(--studio-ink)] mb-2">Cartera de Letras de Cambio / Efectos (ObjType 182)</h2>
+        <h2 className="text-[15px] font-bold text-[var(--studio-ink)] mb-2">Cartera de Letras de Cambio / Efectos</h2>
         <table className="w-full text-[12.5px]">
           <thead>
             <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">

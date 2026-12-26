@@ -6,9 +6,11 @@ import {
   ArrowRight,
   CalendarPlus,
   Cpu,
+  Eye,
   Plus,
   Save,
   Wrench,
+  X,
 } from 'lucide-react';
 import {
   MOD10_BTN_PRIMARY,
@@ -34,6 +36,7 @@ export function Mod10OverviewHub() {
   const [grpName, setGrpName] = useState('');
   const [grpType, setGrpType] = useState<'MACHINE' | 'LABOR' | 'OTHER'>('MACHINE');
   const [notice, setNotice] = useState<{ error: string | null; ok: string | null }>({ error: null, ok: null });
+  const [selectedResourceId, setSelectedResourceId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -253,6 +256,7 @@ export function Mod10ResourceMasterView() {
   const [assetIdText, setAssetIdText] = useState('');
   const [empIdText, setEmpIdText] = useState('');
   const [notice, setNotice] = useState<{ error: string | null; ok: string | null }>({ error: null, ok: null });
+  const [selectedResourceId, setSelectedResourceId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -492,26 +496,96 @@ export function Mod10ResourceMasterView() {
                 <th className="py-2 pr-3">Descripción</th>
                 <th className="py-2 pr-3">Tipo / Emisión</th>
                 <th className="py-2 pr-3">Sobrecarga / Asig.</th>
-                <th className="py-2 text-right">Costo Estándar / UoM</th>
+                <th className="py-2 pr-3 text-right">Costo Estándar / UoM</th>
+                <th className="py-2 text-right">Ficha</th>
               </tr>
             </thead>
             <tbody>
-              {(overview?.resources ?? []).map((r) => (
-                <tr key={String(r.resource_id)} className="border-b border-[var(--studio-border)]/50">
-                  <td className="py-2 pr-3 font-mono font-bold">
-                    <span className="inline-flex items-center gap-1.5">
-                      <Wrench className="w-3.5 h-3.5 text-[#495F08] dark:text-[#CBE766]" />
-                      {String(r.resource_code)}
-                    </span>
-                  </td>
-                  <td className="py-2 pr-3 font-semibold">{String(r.resource_name)}</td>
-                  <td className="py-2 pr-3">{String(r.resource_type)} · {String(r.issue_method)}</td>
-                  <td className="py-2 pr-3 text-[11.5px]">{String(r.allow_overload_mode)} · {String(r.default_alloc_method)}</td>
-                  <td className="py-2 text-right tabular-nums font-bold">
-                    Gs. {fmtMod10Pyg(String(r.total_std_cost_lc))} / {String(r.uom_text)}
-                  </td>
-                </tr>
-              ))}
+              {(overview?.resources ?? []).map((r) => {
+                const rid = String(r.resource_id);
+                const isSelected = selectedResourceId === rid;
+                return (
+                  <React.Fragment key={rid}>
+                    <tr className="border-b border-[var(--studio-border)]/50">
+                      <td className="py-2 pr-3 font-mono font-bold">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Wrench className="w-3.5 h-3.5 text-[#495F08] dark:text-[#CBE766]" />
+                          {String(r.resource_code)}
+                        </span>
+                      </td>
+                      <td className="py-2 pr-3 font-semibold">{String(r.resource_name)}</td>
+                      <td className="py-2 pr-3">{String(r.resource_type)} · {String(r.issue_method)}</td>
+                      <td className="py-2 pr-3 text-[11.5px]">{String(r.allow_overload_mode)} · {String(r.default_alloc_method)}</td>
+                      <td className="py-2 pr-3 text-right tabular-nums font-bold">
+                        Gs. {fmtMod10Pyg(String(r.total_std_cost_lc))} / {String(r.uom_text)}
+                      </td>
+                      <td className="py-2 text-right">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedResourceId(isSelected ? null : rid)}
+                          className={MOD10_BTN_SECONDARY}
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>{isSelected ? 'Ocultar' : 'Ver ficha'}</span>
+                        </button>
+                      </td>
+                    </tr>
+                    {isSelected && (
+                      <tr className="border-b border-[var(--studio-border)] bg-[var(--studio-surface)]">
+                        <td colSpan={6} className="p-3">
+                          <div className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] p-4 space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-3">
+                                <div className="w-10 h-10 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] flex items-center justify-center">
+                                  <Cpu className="w-5 h-5 text-[#6E8B14]" />
+                                </div>
+                                <div>
+                                  <div className="text-[14px] font-bold text-[var(--studio-ink)]">
+                                    {String(r.resource_name)}
+                                  </div>
+                                  <div className="text-[11.5px] font-mono text-[var(--studio-muted)]">
+                                    {String(r.resource_code)} · {String(r.resource_type)} · UoM {String(r.uom_text)}
+                                  </div>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedResourceId(null)}
+                                className={MOD10_BTN_SECONDARY}
+                                aria-label="Cerrar ficha técnica de recurso"
+                              >
+                                <X className="w-3.5 h-3.5" /> Cerrar
+                              </button>
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-[12px]">
+                              <div className="rounded-[10px] border border-[var(--studio-border)] p-2.5">
+                                <div className="text-[10.5px] text-[var(--studio-muted)] uppercase">Método Emisión</div>
+                                <div className="font-semibold text-[var(--studio-ink)]">{String(r.issue_method)}</div>
+                              </div>
+                              <div className="rounded-[10px] border border-[var(--studio-border)] p-2.5">
+                                <div className="text-[10.5px] text-[var(--studio-muted)] uppercase">Sobrecarga / Asignación</div>
+                                <div className="font-semibold text-[var(--studio-ink)]">{String(r.allow_overload_mode)} · {String(r.default_alloc_method)}</div>
+                              </div>
+                              <div className="rounded-[10px] border border-[var(--studio-border)] p-2.5">
+                                <div className="text-[10.5px] text-[var(--studio-muted)] uppercase">Costo Estándar Total</div>
+                                <div className="font-bold tabular-nums text-[var(--studio-ink)]">
+                                  Gs. {fmtMod10Pyg(String(r.total_std_cost_lc))}
+                                </div>
+                              </div>
+                              <div className="rounded-[10px] border border-[var(--studio-border)] p-2.5">
+                                <div className="text-[10.5px] text-[var(--studio-muted)] uppercase">Capacidad / Estado</div>
+                                <div className="font-semibold text-[var(--studio-ink)] tabular-nums">
+                                  {fmtMod10Num(String(r.daily_capacity_units ?? r.cap_factor_1 ?? 1), 2)} {String(r.uom_text)} / día
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </React.Fragment>
+                );
+              })}
             </tbody>
           </table>
         </div>

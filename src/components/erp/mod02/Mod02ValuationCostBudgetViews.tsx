@@ -653,7 +653,13 @@ export function Mod02ReportTemplatesScreen() {
 
 export function Mod02FinancialReportsScreen() {
   const [reportType, setReportType] = useState<
-    'trial-balance' | 'balance-sheet' | 'profit-loss' | 'general-ledger' | 'cash-flow' | 'diario-legal'
+    | 'trial-balance'
+    | 'balance-sheet'
+    | 'profit-loss'
+    | 'general-ledger'
+    | 'cash-flow'
+    | 'diario-legal'
+    | 'consolidation'
   >('trial-balance');
   const [fromDate, setFromDate] = useState('2026-01-01');
   const [toDate, setToDate] = useState('2026-12-31');
@@ -726,6 +732,7 @@ export function Mod02FinancialReportsScreen() {
               ['cash-flow', 'Flujo de Efectivo (NIC 7)'],
               ['diario-legal', 'Libro Diario Legal'],
               ['general-ledger', 'Libro Mayor'],
+              ['consolidation', 'Consolidación y Trazabilidad'],
             ] as const
           ).map(([key, label]) => (
             <button
@@ -770,45 +777,134 @@ export function Mod02FinancialReportsScreen() {
             <BarChart3 className="w-4 h-4 text-[#556D10]" /> Resultado Financiero ({fromDate} a {toDate})
           </span>
           <span className="font-mono tabular-nums text-[var(--studio-muted)]">
-            {reportType === 'balance-sheet' && summary.assetsTotalLc
-              ? `Activo=${fmtRep(summary.assetsTotalLc)} · Pasivo+PN+Res=${fmtRep(summary.liabilitiesPlusEquityLc)} · Ecuación=${summary.equationBalanced === 'true' ? 'Cuadrada' : 'Revisar'}`
-              : reportType === 'cash-flow' && summary.endingCashLc
-                ? `Inicio=${fmtRep(summary.openingCashLc)} · Oper=${fmtRep(summary.operatingNetLc)} · Inv=${fmtRep(summary.investingNetLc)} · Fin=${fmtRep(summary.financingNetLc)} · Cierre=${fmtRep(summary.endingCashLc)}`
-                : reportType === 'profit-loss' && summary.netIncomeBeforeTaxLc
-                  ? `Ingresos=${fmtRep(summary.grossRevenueLc)} · Resultado=${fmtRep(summary.netIncomeBeforeTaxLc)} · IRE Est. 10%=${fmtRep(summary.estimatedIre10Lc)}`
-                  : summary.totalDebitLc
-                    ? `Debe=${fmtRep(summary.totalDebitLc)} · Haber=${fmtRep(summary.totalCreditLc)} · Resultado=${fmtRep(summary.netResultLc ?? '0')}`
-                    : `Movimientos: ${summary.lineCount ?? 0}`}
+            {reportType === 'consolidation'
+              ? `Operaciones=${summary.totalOperationalCount ?? 0} · Enlazadas=${summary.linkedCount ?? 0} · Sin Asiento=${summary.unlinkedCount ?? 0}`
+              : reportType === 'balance-sheet' && summary.assetsTotalLc
+                ? `Activo=${fmtRep(summary.assetsTotalLc)} · Pasivo+PN+Res=${fmtRep(summary.liabilitiesPlusEquityLc)} · Ecuación=${summary.equationBalanced === 'true' ? 'Cuadrada' : 'Revisar'}`
+                : reportType === 'cash-flow' && summary.endingCashLc
+                  ? `Inicio=${fmtRep(summary.openingCashLc)} · Oper=${fmtRep(summary.operatingNetLc)} · Inv=${fmtRep(summary.investingNetLc)} · Fin=${fmtRep(summary.financingNetLc)} · Cierre=${fmtRep(summary.endingCashLc)}`
+                  : reportType === 'profit-loss' && summary.netIncomeBeforeTaxLc
+                    ? `Ingresos=${fmtRep(summary.grossRevenueLc)} · Resultado=${fmtRep(summary.netIncomeBeforeTaxLc)} · IRE Est. 10%=${fmtRep(summary.estimatedIre10Lc)}`
+                    : summary.totalDebitLc
+                      ? `Debe=${fmtRep(summary.totalDebitLc)} · Haber=${fmtRep(summary.totalCreditLc)} · Resultado=${fmtRep(summary.netResultLc ?? '0')}`
+                      : `Movimientos: ${summary.lineCount ?? 0}`}
           </span>
         </div>
-        <table className="w-full text-left text-[12.5px]">
-          <thead>
-            <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-              <th className="py-2 pr-3">Cuenta</th>
-              <th className="py-2 pr-3">Descripción</th>
-              {reportType === 'trial-balance' && <th className="py-2 pr-3 text-right">Saldo Inicial</th>}
-              <th className="py-2 pr-3 text-right">Debe LC</th>
-              {reportType === 'trial-balance' && <th className="py-2 pr-3 text-right">Haber LC</th>}
-              <th className="py-2 text-right">{reportType === 'trial-balance' ? 'Saldo Cierre' : 'Haber LC / Saldo'}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r, i) => (
-              <tr key={i} className="border-b border-[var(--studio-border)]/50">
-                <td className="py-2 pr-3 font-mono font-bold">{String(r.accountCode ?? r.account_code)}</td>
-                <td className="py-2 pr-3">{String(r.name ?? r.accountName ?? r.account_name ?? r.memo ?? '')}</td>
-                {reportType === 'trial-balance' && (
-                  <td className="py-2 pr-3 font-mono tabular-nums text-right">{fmtRep(r.openingBalanceLc)}</td>
+
+        {reportType === 'consolidation' ? (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-3">
+                <div className="text-[11px] font-semibold text-[var(--studio-muted)]">Partida Doble</div>
+                <div className="text-[15px] font-bold text-[var(--studio-ink)]">
+                  {summary.doubleEntryBalanced === 'true' ? 'Cuadrada (Debe = Haber)' : 'Revisar diferencia'}
+                </div>
+                <div className="text-[11px] font-mono tabular-nums text-[var(--studio-muted)]">
+                  Debe Gs. {fmtRep(summary.totalDebitLc)}
+                </div>
+              </div>
+              <div className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-3">
+                <div className="text-[11px] font-semibold text-[var(--studio-muted)]">Ecuación Patrimonial</div>
+                <div className="text-[15px] font-bold text-[var(--studio-ink)]">
+                  {summary.balanceEquationBalanced === 'true' ? 'Cuadrada (A = P + PN)' : 'Revisar diferencia'}
+                </div>
+                <div className="text-[11px] font-mono tabular-nums text-[var(--studio-muted)]">
+                  Activo Gs. {fmtRep(summary.assetsTotalLc)}
+                </div>
+              </div>
+              <div className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-3">
+                <div className="text-[11px] font-semibold text-[var(--studio-muted)]">Saldo Cuentas de Caja</div>
+                <div className="text-[15px] font-bold tabular-nums text-[var(--studio-ink)]">
+                  Gs. {fmtRep(summary.cashAccountsBalanceLc)}
+                </div>
+                <div className="text-[11px] text-[var(--studio-muted)]">Caja, Bancos, Cheques y Tránsito</div>
+              </div>
+              <div className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-3">
+                <div className="text-[11px] font-semibold text-[var(--studio-muted)]">Trazabilidad PDV y Ventas</div>
+                <div className="text-[15px] font-bold tabular-nums text-[var(--studio-ink)]">
+                  {summary.unlinkedCount === '0' ? '100% enlazada' : `${summary.unlinkedCount ?? 0} sin asiento`}
+                </div>
+                <div className="text-[11px] tabular-nums text-[var(--studio-muted)]">
+                  {summary.linkedCount ?? 0} de {summary.totalOperationalCount ?? 0} operaciones
+                </div>
+              </div>
+            </div>
+
+            <table className="w-full text-left text-[12.5px]">
+              <thead>
+                <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                  <th className="py-2 pr-3">Origen</th>
+                  <th className="py-2 pr-3">Documento</th>
+                  <th className="py-2 pr-3">Fecha</th>
+                  <th className="py-2 pr-3">Asiento GL</th>
+                  <th className="py-2 pr-3 text-right">Monto LC</th>
+                  <th className="py-2 text-right">Estado</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-6 text-center text-[var(--studio-muted)]">
+                      No hay transacciones operativas registradas en el rango seleccionado.
+                    </td>
+                  </tr>
+                ) : (
+                  rows.map((r, i) => (
+                    <tr key={i} className="border-b border-[var(--studio-border)]/50">
+                      <td className="py-2 pr-3 font-semibold text-[var(--studio-ink)]">{String(r.sourceType ?? '')}</td>
+                      <td className="py-2 pr-3 font-mono">{String(r.docRef ?? '')}</td>
+                      <td className="py-2 pr-3 tabular-nums text-[var(--studio-muted)]">{String(r.postingDate ?? '')}</td>
+                      <td className="py-2 pr-3 font-mono tabular-nums">
+                        {r.journalEntryId ? `#${String(r.journalEntryId)}` : '—'}
+                      </td>
+                      <td className="py-2 pr-3 font-mono tabular-nums text-right">Gs. {fmtRep(r.amountLc)}</td>
+                      <td className="py-2 text-right">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-[6px] border text-[11px] font-bold ${
+                            r.status === 'CONSOLIDADO'
+                              ? 'bg-[#ECF4CE] dark:bg-[#B4D927]/15 border-[#C5DE7A] dark:border-[#6E8B14]/45 text-[#243016] dark:text-[#CBE766]'
+                              : 'bg-[#FEF3F2] dark:bg-rose-950/50 border-[#FDA29B] dark:border-rose-500/40 text-[#B42318] dark:text-rose-200'
+                          }`}
+                        >
+                          {String(r.status ?? '')}
+                        </span>
+                      </td>
+                    </tr>
+                  ))
                 )}
-                <td className="py-2 pr-3 font-mono tabular-nums text-right">{fmtRep(r.totalDebitLc ?? r.debit_lc ?? '0')}</td>
-                {reportType === 'trial-balance' && (
-                  <td className="py-2 pr-3 font-mono tabular-nums text-right">{fmtRep(r.totalCreditLc ?? '0')}</td>
-                )}
-                <td className="py-2 font-mono tabular-nums text-right">{fmtRep(r.netLc ?? r.credit_lc ?? '0')}</td>
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <table className="w-full text-left text-[12.5px]">
+            <thead>
+              <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                <th className="py-2 pr-3">Cuenta</th>
+                <th className="py-2 pr-3">Descripción</th>
+                {reportType === 'trial-balance' && <th className="py-2 pr-3 text-right">Saldo Inicial</th>}
+                <th className="py-2 pr-3 text-right">Debe LC</th>
+                {reportType === 'trial-balance' && <th className="py-2 pr-3 text-right">Haber LC</th>}
+                <th className="py-2 text-right">{reportType === 'trial-balance' ? 'Saldo Cierre' : 'Haber LC / Saldo'}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={i} className="border-b border-[var(--studio-border)]/50">
+                  <td className="py-2 pr-3 font-mono font-bold">{String(r.accountCode ?? r.account_code)}</td>
+                  <td className="py-2 pr-3">{String(r.name ?? r.accountName ?? r.account_name ?? r.memo ?? '')}</td>
+                  {reportType === 'trial-balance' && (
+                    <td className="py-2 pr-3 font-mono tabular-nums text-right">{fmtRep(r.openingBalanceLc)}</td>
+                  )}
+                  <td className="py-2 pr-3 font-mono tabular-nums text-right">{fmtRep(r.totalDebitLc ?? r.debit_lc ?? '0')}</td>
+                  {reportType === 'trial-balance' && (
+                    <td className="py-2 pr-3 font-mono tabular-nums text-right">{fmtRep(r.totalCreditLc ?? '0')}</td>
+                  )}
+                  <td className="py-2 font-mono tabular-nums text-right">{fmtRep(r.netLc ?? r.credit_lc ?? '0')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
     </div>
   );

@@ -49,6 +49,7 @@ export interface PosCashMovementDto {
   movementType: PosCashMovementType;
   amountLc: string;
   reason: string;
+  journalEntryId?: number | null;
   createdBy: number;
   createdAt: string;
 }
@@ -267,6 +268,8 @@ function padTicketRow(left: string, right: string, width = 42): string {
 export function buildPosThermalTicket80mmText(params: {
   companyName: string;
   companyRuc?: string;
+  timbradoNumber?: string | null;
+  receiptNumber?: string | null;
   registerCode: string;
   voucherNumber: string;
   issuedAt: Date;
@@ -288,7 +291,9 @@ export function buildPosThermalTicket80mmText(params: {
   const rows: string[] = [
     params.companyName.slice(0, 42),
     ...(params.companyRuc ? [`RUC: ${params.companyRuc}`] : []),
+    ...(params.timbradoNumber ? [`Timbrado: ${params.timbradoNumber}`] : []),
     `${params.registerCode} · ${params.voucherNumber}`,
+    ...(params.receiptNumber ? [`Recibo: ${params.receiptNumber}`] : []),
     `Fecha: ${dateStr}`,
     `Cliente: ${params.customerLabel.slice(0, 32)}`,
     ...(params.customerDoc ? [`Doc.: ${params.customerDoc}`] : []),

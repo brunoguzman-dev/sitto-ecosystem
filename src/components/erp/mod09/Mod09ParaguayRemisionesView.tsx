@@ -1,7 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
-import { CheckCircle2, FileCheck2, RefreshCw, Truck, XCircle } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { CheckCircle2, FileCheck2, Printer, RefreshCw, Truck, XCircle } from 'lucide-react';
+import { ErpPrintableDocumentModal } from '@/components/erp/core';
+import type { Mod01CompanyDto } from '@/modules/administration/mod01-shared';
 import {
   PY_DEPARTMENTS_SIFEN,
   PY_REMISION_REASONS_2026,
@@ -83,6 +85,16 @@ export function Mod09ParaguayRemisionesView({
   const [submitting, setSubmitting] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [company, setCompany] = useState<Mod01CompanyDto | null>(null);
+  const [printRem, setPrintRem] = useState<InvPyRemisionNoteDto | null>(null);
+
+  useEffect(() => {
+    void mod09FetchJson<{ company?: Mod01CompanyDto | null }>('/api/v1/admin/company-settings')
+      .then((res) => {
+        if (res.company) setCompany(res.company);
+      })
+      .catch(() => null);
+  }, []);
 
   const handleSelectWarehouse = (side: 'origin' | 'dest', idStr: string) => {
     const wh = warehouses.find((w) => String(w.warehouseId) === idStr);
@@ -194,7 +206,7 @@ export function Mod09ParaguayRemisionesView({
             Notas de Remisión DNIT y Trazabilidad de Traslado
           </h2>
           <p className="text-[12.5px] text-[var(--studio-muted)]">
-            Guía oficial de traslado de mercaderías (NRE) con departamentos SIFEN (1..18), chofer, chapa y vinculación a Transferencias de Stock (ObjType 67).
+            Guía oficial de traslado de mercaderías (NRE) con departamentos SIFEN, chofer, chapa y vinculación a Transferencias de Stock.
           </p>
         </div>
         <button
@@ -530,6 +542,14 @@ export function Mod09ParaguayRemisionesView({
                   </td>
                   <td className="py-2 text-right">
                     <div className="inline-flex flex-wrap gap-1.5 justify-end">
+                      <button
+                        type="button"
+                        onClick={() => setPrintRem(rem)}
+                        className={MOD09_BTN_SECONDARY}
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        <span>Imprimir</span>
+                      </button>
                       {rem.status === 'EMITIDA' && (
                         <button
                           type="button"
@@ -568,6 +588,38 @@ export function Mod09ParaguayRemisionesView({
           </tbody>
         </table>
       </section>
+      {printRem && (
+        <ErpPrintableDocumentModal
+          open={Boolean(printRem)}
+          onClose={() => setPrintRem(null)}
+          kind="REMISION"
+          company={company}
+          documentNumber={printRem.remisionNumber}
+          timbradoNumber={printRem.timbradoNumber}
+          issueDate={printRem.issueDate}
+          counterpartyName={printRem.recipientName || 'Destinatario de traslado interno'}
+          counterpartyDoc={printRem.recipientTaxId}
+          counterpartyAddress={printRem.destAddress}
+          lines={printRem.lines.map((l) => ({
+            code: l.itemCode,
+            description: l.description,
+            quantity: l.quantity,
+          }))}
+          remisionMeta={{
+            reasonCode: printRem.reasonCode,
+            transferStartDate: printRem.transferStartDate,
+            transferEndDate: printRem.transferEndDate,
+            originAddress: printRem.originAddress,
+            destAddress: printRem.destAddress,
+            driverName: printRem.driverName,
+            driverDocNumber: printRem.driverDocNumber,
+            vehiclePlate: printRem.vehiclePlate,
+            trailerPlate: printRem.trailerPlate,
+            status: printRem.status,
+          }}
+          remarks={printRem.remarks}
+        />
+      )}
     </div>
   );
 }

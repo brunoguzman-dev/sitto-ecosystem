@@ -9,14 +9,18 @@ import {
   CalendarRange,
   CheckCircle2,
   FileKey2,
+  ImagePlus,
   Lock,
   Plus,
   RefreshCw,
   Scale,
   Shield,
+  Trash2,
+  Upload,
   Users,
 } from 'lucide-react';
 import { GoldenArrowLink, JournalPreviewModal, type JournalPreviewData } from '@/components/erp/core';
+import { getErpDocumentTypeLabel } from '@/erp/navigation/erp-document-labels';
 import {
   MOD01_DOCUMENT_TYPES,
   type DataOwnershipPermission,
@@ -499,6 +503,11 @@ export function Mod01CompanyDetailsScreen() {
   const [isWithholdingAgentIre, setIsWithholdingAgentIre] = useState(false);
   const [isSifenObligated, setIsSifenObligated] = useState(false);
   const [isRg90Obligated, setIsRg90Obligated] = useState(true);
+  const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  const [headerImageUrl, setHeaderImageUrl] = useState<string | null>(null);
+  const [documentFooterNote, setDocumentFooterNote] = useState('');
+  const [defaultPaperFormat, setDefaultPaperFormat] = useState<'A4' | 'OFICIO'>('A4');
+  const [brandingBusy, setBrandingBusy] = useState<'logo' | 'header' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
 
@@ -536,6 +545,10 @@ export function Mod01CompanyDetailsScreen() {
       setIsWithholdingAgentIre(Boolean(c.isWithholdingAgentIre));
       setIsSifenObligated(Boolean(c.isSifenObligated));
       setIsRg90Obligated(c.isRg90Obligated !== undefined ? Boolean(c.isRg90Obligated) : true);
+      setLogoUrl(c.logoUrl ?? null);
+      setHeaderImageUrl(c.headerImageUrl ?? null);
+      setDocumentFooterNote(c.documentFooterNote ?? '');
+      setDefaultPaperFormat(c.defaultPaperFormat === 'OFICIO' ? 'OFICIO' : 'A4');
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Error cargando detalles';
       if (msg.includes('No existe una sociedad') || msg.includes('COMPANY_NOT_PROVISIONED')) {
@@ -590,14 +603,67 @@ export function Mod01CompanyDetailsScreen() {
             isWithholdingAgentIre,
             isSifenObligated,
             isRg90Obligated,
+            documentFooterNote: documentFooterNote.trim() || null,
+            defaultPaperFormat,
             syncToMod02: true,
           },
         }),
       });
       setCompany(res.company);
-      setOk('Ficha societaria y perfil tributario Paraguay actualizados en PostgreSQL.');
+      setOk('Ficha societaria, identidad documental y perfil tributario actualizados.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error al actualizar');
+    }
+  };
+
+  const handleUploadBranding = async (slot: 'logo' | 'header', file: File | null) => {
+    if (!file) return;
+    setError(null);
+    setOk(null);
+    setBrandingBusy(slot);
+    try {
+      const form = new FormData();
+      form.append('slot', slot);
+      form.append('file', file);
+      const res = await mod01FetchJson<{
+        company: Mod01CompanyDto;
+        stats?: { savedPercent?: number };
+      }>('/api/v1/admin/company-branding', {
+        method: 'POST',
+        body: form,
+      });
+      setCompany(res.company);
+      setLogoUrl(res.company.logoUrl ?? null);
+      setHeaderImageUrl(res.company.headerImageUrl ?? null);
+      setOk(
+        slot === 'logo'
+          ? 'Logotipo optimizado y guardado para encabezados de facturas y remitos.'
+          : 'Imagen de encabezado corporativo optimizada y guardada.'
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudo subir la imagen corporativa.');
+    } finally {
+      setBrandingBusy(null);
+    }
+  };
+
+  const handleRemoveBranding = async (slot: 'logo' | 'header') => {
+    setError(null);
+    setOk(null);
+    setBrandingBusy(slot);
+    try {
+      const res = await mod01FetchJson<{ company: Mod01CompanyDto }>(
+        `/api/v1/admin/company-branding?slot=${slot}`,
+        { method: 'DELETE' }
+      );
+      setCompany(res.company);
+      setLogoUrl(res.company.logoUrl ?? null);
+      setHeaderImageUrl(res.company.headerImageUrl ?? null);
+      setOk(slot === 'logo' ? 'Logotipo removido.' : 'Imagen de encabezado removida.');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Error quitando imagen corporativa.');
+    } finally {
+      setBrandingBusy(null);
     }
   };
 
@@ -771,6 +837,176 @@ export function Mod01CompanyDetailsScreen() {
 
             <div className="pt-2">
               <button type="submit" className={BTN_PRIMARY}>Guardar ficha societaria</button>
+            </div>
+          </div>
+
+          <div className="studio-card rounded-[14px] p-5 space-y-4">
+            <div className="space-y-1">
+              <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
+                Identidad y documentación visual (A4 / Oficio)
+              </h2>
+              <p className="text-[12.5px] text-[var(--studio-muted)]">
+                El logotipo e imagen corporativa se incrustan automáticamente en facturas, notas de remisión y comprobantes impresos.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] p-3 space-y-2.5">
+                <span className="block text-[12px] font-semibold text-[var(--studio-ink)]">
+                  Logotipo del negocio
+                </span>
+                <div className="h-24 rounded-[8px] border border-dashed border-[var(--studio-border)] bg-[var(--studio-surface)] flex items-center justify-center overflow-hidden p-2">
+                  {logoUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={logoUrl}
+                      alt="Logotipo corporativo"
+                      className="max-h-full max-w-full object-contain"
+                    />
+                  ) : (
+                    <div className="text-center text-[11.5px] text-[var(--studio-muted)] space-y-1">
+                      <ImagePlus className="w-5 h-5 mx-auto opacity-70" aria-hidden="true" />
+                      <span>Sin logotipo</span>
+                    </div>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className={`${BTN_SECONDARY} text-[11.5px]`}>
+                    <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{brandingBusy === 'logo' ? 'Optimizando...' : 'Subir logo'}</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      disabled={brandingBusy !== null}
+                      onChange={(e) => {
+                        const f = e.target.files?.[0] ?? null;
+                        e.target.value = '';
+                        void handleUploadBranding('logo', f);
+                      }}
+                      className="sr-only"
+                    />
+                  </label>
+                  {logoUrl && (
+                    <button
+                      type="button"
+                      disabled={brandingBusy !== null}
+                      onClick={() => void handleRemoveBranding('logo')}
+                      className={`${BTN_SECONDARY} text-[11.5px] text-rose-600 dark:text-rose-400`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Quitar</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] p-3 space-y-2.5">
+                <span className="block text-[12px] font-semibold text-[var(--studio-ink)]">
+                  Imagen de encabezado opcional
+                </span>
+                <div className="h-24 rounded-[8px] border border-dashed border-[var(--studio-border)] bg-[var(--studio-surface)] flex items-center justify-center overflow-hidden p-2">
+                  {headerImageUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={headerImageUrl}
+                      alt="Encabezado corporativo"
+                      className="max-h-full max-w-full object-contain"
+                    />
+                  ) : (
+                    <div className="text-center text-[11.5px] text-[var(--studio-muted)] space-y-1">
+                      <ImagePlus className="w-5 h-5 mx-auto opacity-70" aria-hidden="true" />
+                      <span>Membrete superior</span>
+                    </div>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className={`${BTN_SECONDARY} text-[11.5px]`}>
+                    <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{brandingBusy === 'header' ? 'Optimizando...' : 'Subir membrete'}</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      disabled={brandingBusy !== null}
+                      onChange={(e) => {
+                        const f = e.target.files?.[0] ?? null;
+                        e.target.value = '';
+                        void handleUploadBranding('header', f);
+                      }}
+                      className="sr-only"
+                    />
+                  </label>
+                  {headerImageUrl && (
+                    <button
+                      type="button"
+                      disabled={brandingBusy !== null}
+                      onClick={() => void handleRemoveBranding('header')}
+                      className={`${BTN_SECONDARY} text-[11.5px] text-rose-600 dark:text-rose-400`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Quitar</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="block space-y-1 text-[12px] font-semibold text-[var(--studio-body)]">
+                <span>Formato de hoja predeterminado</span>
+                <select
+                  value={defaultPaperFormat}
+                  onChange={(e) =>
+                    setDefaultPaperFormat(e.target.value === 'OFICIO' ? 'OFICIO' : 'A4')
+                  }
+                  className={INPUT_CLS}
+                >
+                  <option value="A4">A4 (210 × 297 mm)</option>
+                  <option value="OFICIO">Oficio (216 × 330 mm)</option>
+                </select>
+              </label>
+              <label className="block space-y-1 text-[12px] font-semibold text-[var(--studio-body)]">
+                <span>Pie legal / nota comercial</span>
+                <input
+                  value={documentFooterNote}
+                  onChange={(e) => setDocumentFooterNote(e.target.value)}
+                  placeholder="Ej. Gracias por su preferencia — Garantía 6 meses"
+                  className={INPUT_CLS}
+                />
+              </label>
+            </div>
+
+            <div className="rounded-[10px] border border-[var(--studio-border)] bg-white text-zinc-900 p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-[10.5px] font-semibold text-zinc-500">
+                <span>Vista previa de membrete ({defaultPaperFormat})</span>
+                <span className="font-mono">{taxId || 'RUC pendiente'}</span>
+              </div>
+              {headerImageUrl && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={headerImageUrl}
+                  alt="Vista previa encabezado"
+                  className="w-full max-h-14 object-cover rounded"
+                />
+              )}
+              <div className="flex items-center gap-3">
+                {logoUrl && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={logoUrl}
+                    alt="Vista previa logo"
+                    className="h-10 w-10 object-contain shrink-0"
+                  />
+                )}
+                <div className="min-w-0 text-[12px] leading-tight">
+                  <p className="font-bold text-zinc-900 truncate">
+                    {legalName || 'Razón Social de la Empresa'}
+                  </p>
+                  <p className="text-[11px] text-zinc-600 truncate">
+                    {[addressStreet, pyCityName, phone].filter(Boolean).join(' · ') ||
+                      'Domicilio fiscal y teléfono comercial'}
+                  </p>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -1110,7 +1346,7 @@ export function Mod01DocumentNumberingScreen() {
         method: 'POST',
         body: JSON.stringify({ objType, seriesName, prefix, initialNum }),
       });
-      setOk(`Serie '${res.series.seriesName}' creada para ObjType #${res.series.objType}.`);
+      setOk(`Serie '${res.series.seriesName}' creada para ${getErpDocumentTypeLabel(res.series.objType)}.`);
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error creando serie');
@@ -1122,10 +1358,10 @@ export function Mod01DocumentNumberingScreen() {
       <NoticeBanner error={error} ok={ok} />
       <form onSubmit={(e) => { preventSubmitDefault(e); handleCreate(); }} className="studio-card rounded-[14px] p-5 grid grid-cols-1 md:grid-cols-5 gap-3 items-end">
         <label className="space-y-1 text-[12px] font-semibold text-[var(--studio-body)] md:col-span-2">
-          <span>Documento (ObjType)</span>
+          <span>Tipo de documento</span>
           <select value={objType} onChange={(e) => setObjType(Number(e.target.value))} className={INPUT_CLS}>
             {MOD01_DOCUMENT_TYPES.map((d) => (
-              <option key={d.objType} value={d.objType}>#{d.objType} — {d.label}</option>
+              <option key={d.objType} value={d.objType}>{d.label}</option>
             ))}
           </select>
         </label>
@@ -1150,7 +1386,7 @@ export function Mod01DocumentNumberingScreen() {
         <table className="w-full text-left text-[13px]">
           <thead>
             <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-              <th className="py-2 pr-3">ObjType</th>
+              <th className="py-2 pr-3">Tipo de documento</th>
               <th className="py-2 pr-3">Serie</th>
               <th className="py-2 pr-3">Prefijo</th>
               <th className="py-2 pr-3">Inicial</th>
@@ -1161,7 +1397,7 @@ export function Mod01DocumentNumberingScreen() {
           <tbody>
             {series.map((s) => (
               <tr key={s.seriesId} className="border-b border-[var(--studio-border)]/60">
-                <td className="py-2 pr-3 font-mono font-bold text-[var(--studio-ink)]">#{s.objType}</td>
+                <td className="py-2 pr-3 font-medium text-[var(--studio-ink)]">{getErpDocumentTypeLabel(s.objType)}</td>
                 <td className="py-2 pr-3 font-semibold text-[var(--studio-ink)]">{s.seriesName}</td>
                 <td className="py-2 pr-3 font-mono text-[var(--studio-muted)]">{s.prefix || '-'}</td>
                 <td className="py-2 pr-3 font-mono tabular-nums">{s.initialNum}</td>
@@ -1227,7 +1463,7 @@ export function Mod01DocumentSettingsScreen() {
           defaultJournalRemarkTpl: remarkTpl,
         }),
       });
-      setOk(`Parametrizaciones para ObjType #${objType} guardadas.`);
+      setOk(`Parametrizaciones para ${getErpDocumentTypeLabel(objType)} guardadas.`);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error guardando configuración');
     }
@@ -1242,7 +1478,7 @@ export function Mod01DocumentSettingsScreen() {
             <span>Tipo de documento</span>
             <select value={objType} onChange={(e) => setObjType(Number(e.target.value))} className={INPUT_CLS}>
               {MOD01_DOCUMENT_TYPES.map((d) => (
-                <option key={d.objType} value={d.objType}>#{d.objType} — {d.label}</option>
+                <option key={d.objType} value={d.objType}>{d.label}</option>
               ))}
             </select>
           </label>
@@ -1550,7 +1786,7 @@ export function Mod01DataOwnershipScreen() {
           rules: [{ objType: 17, relationship, accessLevel }],
         }),
       });
-      setOk(`Regla ${relationship} = ${accessLevel} aplicada a Pedidos (ObjType 17).`);
+      setOk(`Regla ${relationship} = ${accessLevel} aplicada a Pedidos de Clientes.`);
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error guardando matriz');
@@ -1562,7 +1798,7 @@ export function Mod01DataOwnershipScreen() {
       <NoticeBanner error={error} ok={ok} />
       <div className="studio-card rounded-[14px] p-5 grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
         <label className="space-y-1 text-[12px] font-semibold text-[var(--studio-body)]">
-          <span>Relación jerárquica (ObjType #17)</span>
+          <span>Relación jerárquica (Pedidos de Clientes)</span>
           <select value={relationship} onChange={(e) => setRelationship(e.target.value as typeof relationship)} className={INPUT_CLS}>
             <option value="SELF">SELF — Propietario directo</option>
             <option value="SUBORDINATE">SUBORDINATE — Subordinado</option>
@@ -1585,7 +1821,7 @@ export function Mod01DataOwnershipScreen() {
         <table className="w-full text-left text-[13px]">
           <thead>
             <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-              <th className="py-2 pr-3">ObjType</th>
+              <th className="py-2 pr-3">Documento</th>
               <th className="py-2 pr-3">Relación</th>
               <th className="py-2">Permiso Efectivo</th>
             </tr>
@@ -1593,7 +1829,7 @@ export function Mod01DataOwnershipScreen() {
           <tbody>
             {matrix.map((m, idx) => (
               <tr key={`${m.obj_type}-${m.relationship}-${idx}`} className="border-b border-[var(--studio-border)]/60">
-                <td className="py-2 pr-3 font-mono">#{m.obj_type}</td>
+                <td className="py-2 pr-3 font-medium text-[var(--studio-ink)]">{getErpDocumentTypeLabel(m.obj_type)}</td>
                 <td className="py-2 pr-3 font-bold text-[var(--studio-ink)]">{m.relationship}</td>
                 <td className="py-2 font-mono">{m.access_level}</td>
               </tr>

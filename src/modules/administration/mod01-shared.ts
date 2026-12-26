@@ -287,6 +287,10 @@ export interface Mod01CompanyDto {
   phone: string | null;
   email: string | null;
   website: string | null;
+  logoUrl: string | null;
+  headerImageUrl: string | null;
+  documentFooterNote: string | null;
+  defaultPaperFormat: 'A4' | 'OFICIO';
   legalEntityType: PyLegalEntityType;
   taxRegime: PyTaxRegime;
   economicActivityCode: string | null;

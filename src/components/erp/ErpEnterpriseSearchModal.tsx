@@ -103,7 +103,7 @@ export function ErpEnterpriseSearchModal({
                 onClose();
               }
             }}
-            placeholder="Buscar módulo, documento, ruta (/erp/...) u ObjType..."
+            placeholder="Buscar módulo, documento o pantalla (/erp/...)..."
             className="flex-1 bg-transparent text-[13.5px] text-[var(--studio-ink)] placeholder:text-[var(--studio-muted)] focus:outline-none"
           />
           <button
@@ -152,11 +152,6 @@ export function ErpEnterpriseSearchModal({
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    {entry.objType !== undefined && (
-                      <span className="px-1.5 py-0.5 rounded-[5px] bg-[var(--studio-rail)] border border-[var(--studio-border)] text-[10.5px] font-[family-name:var(--font-sitto-mono)] tabular-nums font-semibold text-[var(--studio-body)]">
-                        #{entry.objType}
-                      </span>
-                    )}
                     <span className="px-1.5 py-0.5 rounded-[5px] bg-[var(--studio-rail)] border border-[var(--studio-border)] text-[10.5px] font-[family-name:var(--font-sitto-mono)] tabular-nums font-bold text-[var(--studio-muted)]">
                       {entry.targetSprint}
                     </span>

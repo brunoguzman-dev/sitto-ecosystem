@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { getErpDocumentTypeLabel } from '@/erp/navigation/erp-document-labels';
 import {
   buildPosThermalTicket80mmText,
   computeMixedPaymentSettlement,
@@ -193,5 +194,48 @@ describe('Sprint E4 — PDV Ágil (ErpDecimal) y Conciliación CSV Paraguay', ()
     expect(match.matchedCount).toBe(1);
     expect(match.unmatchedCount).toBe(1);
     expect(match.results[0].matchReason).toBe('EXACT_REF_AND_AMOUNT');
+  });
+
+  it('mapea etiquetas funcionales de documentos ERP sin códigos técnicos crudos e incluye timbrado/recibo en ticket', () => {
+    expect(getErpDocumentTypeLabel(13)).toBe('Factura de clientes');
+    expect(getErpDocumentTypeLabel('13R')).toBe('Factura de reserva de clientes');
+    expect(getErpDocumentTypeLabel(15)).toBe('Entrega / Remisión');
+    expect(getErpDocumentTypeLabel(23)).toBe('Oferta de venta');
+    expect(getErpDocumentTypeLabel(64)).toBe('Almacenes');
+    expect(getErpDocumentTypeLabel(null)).toBe('Documento ERP');
+    expect(getErpDocumentTypeLabel(13).toLowerCase()).not.toContain('objtype');
+
+    const lines = [
+      {
+        itemId: '2',
+        code: 'PRD-200',
+        name: 'Resma A4 75g',
+        unitPriceGrossPyg: 35000,
+        quantity: 2,
+        vatRate: 10 as const,
+      },
+    ];
+    const totals = computePosCartTotals(lines);
+    const settlement = computeMixedPaymentSettlement(totals.totalGrossPyg, {
+      cardPyg: 70000,
+    });
+    const ticket = buildPosThermalTicket80mmText({
+      companyName: 'Papelera Guaraní S.R.L.',
+      companyRuc: '80055443-1',
+      timbradoNumber: '16987654',
+      receiptNumber: 'REC-00000012',
+      registerCode: 'CAJA-001',
+      voucherNumber: '001-001-0000042',
+      issuedAt: new Date('2026-12-26T15:00:00Z'),
+      customerLabel: 'Juan Pérez',
+      customerDoc: '4123456-7',
+      lines,
+      totals,
+      settlement,
+      cardPyg: 70000,
+    });
+    expect(ticket).toContain('Timbrado: 16987654');
+    expect(ticket).toContain('Recibo: REC-00000012');
+    expect(ticket).toContain('Tarjeta:');
   });
 });

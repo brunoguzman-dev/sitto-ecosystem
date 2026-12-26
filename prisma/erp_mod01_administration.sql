@@ -96,6 +96,11 @@ CREATE TABLE IF NOT EXISTS adm_companies (
     phone                       VARCHAR(50),
     email                       VARCHAR(120),
     website                     VARCHAR(150),
+    logo_url                    TEXT,
+    header_image_url            TEXT,
+    document_footer_note        TEXT,
+    default_paper_format        VARCHAR(12) NOT NULL DEFAULT 'A4'
+                                CHECK (default_paper_format IN ('A4', 'OFICIO')),
     status                      VARCHAR(20) NOT NULL DEFAULT 'ACTIVE'
                                 CHECK (status IN ('INITIALIZING', 'ACTIVE', 'SUSPENDED', 'ARCHIVED')),
     has_posted_transactions     BOOLEAN NOT NULL DEFAULT FALSE,

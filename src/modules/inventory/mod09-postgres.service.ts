@@ -20,7 +20,11 @@ import {
   validateParaguayVoucherNumber,
   validateTimbradoNumber,
 } from '@/lib/paraguay-catalog-2026';
-import type { InvPyRemisionNoteDto } from './mod09-shared';
+import type {
+  InvItemDetailPayload,
+  InvItemMediaEntry,
+  InvPyRemisionNoteDto,
+} from './mod09-shared';
 import {
   Mod09ApiError,
   roundPriceWithMethod,
@@ -356,11 +360,20 @@ export class Mod09InventoryPgService {
       const itemGrpsRes = await client.query(`SELECT * FROM inv_item_groups WHERE company_id = $1 ORDER BY item_group_id`, [ctx.companyId]);
       const itemsRes = await client.query(
         `SELECT i.*,
+                g.name AS group_name,
+                (SELECT ip.price
+                   FROM prc_item_prices ip
+                   JOIN prc_price_lists pl ON pl.company_id = ip.company_id AND pl.price_list_id = ip.price_list_id
+                  WHERE ip.company_id = i.company_id AND ip.item_id = i.item_id
+                  ORDER BY pl.list_num ASC, ip.price_list_id ASC
+                  LIMIT 1) AS sales_price_lc,
                 COALESCE((SELECT SUM(s.in_stock_qty) FROM inv_item_warehouse_stock s WHERE s.company_id = i.company_id AND s.item_id = i.item_id), 0) AS total_in_stock,
                 COALESCE((SELECT SUM(s.committed_qty) FROM inv_item_warehouse_stock s WHERE s.company_id = i.company_id AND s.item_id = i.item_id), 0) AS total_committed,
                 COALESCE((SELECT SUM(s.ordered_qty) FROM inv_item_warehouse_stock s WHERE s.company_id = i.company_id AND s.item_id = i.item_id), 0) AS total_ordered,
                 COALESCE((SELECT SUM(s.stock_value_lc) FROM inv_item_warehouse_stock s WHERE s.company_id = i.company_id AND s.item_id = i.item_id), 0) AS total_val_lc
-         FROM inv_items i WHERE i.company_id = $1 ORDER BY i.item_id DESC LIMIT 100`,
+         FROM inv_items i
+         LEFT JOIN inv_item_groups g ON g.company_id = i.company_id AND g.item_group_id = i.item_group_id
+         WHERE i.company_id = $1 ORDER BY i.item_id DESC LIMIT 100`,
         [ctx.companyId]
       );
       const whRes = await client.query(`SELECT * FROM inv_warehouses WHERE company_id = $1 ORDER BY warehouse_id`, [ctx.companyId]);
@@ -678,20 +691,45 @@ export class Mod09InventoryPgService {
     });
   }
 
+  private parseMediaGallery(raw: unknown, fallbackImageUrl?: string | null): InvItemMediaEntry[] {
+    let entries: InvItemMediaEntry[] = [];
+    if (Array.isArray(raw)) {
+      entries = raw
+        .filter((e): e is Record<string, unknown> => Boolean(e && typeof e === 'object'))
+        .map((e, idx) => ({
+          id: String(e.id ?? `media-${idx + 1}`),
+          url: String(e.url ?? ''),
+          ...(e.caption ? { caption: String(e.caption) } : {}),
+          ...(e.isPrimary !== undefined ? { isPrimary: Boolean(e.isPrimary) } : {}),
+        }))
+        .filter((e) => e.url.trim().length > 0);
+    }
+    if (entries.length === 0 && fallbackImageUrl) {
+      entries = [{ id: 'primary', url: fallbackImageUrl, isPrimary: true }];
+    }
+    return entries;
+  }
+
   private mapItem(r: Record<string, unknown>): InvItemDto {
     const qty = Number(r.total_in_stock ?? 0);
     const val = Number(r.total_val_lc ?? 0);
+    const taxCode = String(r.default_tax_code ?? 'IVA10').toUpperCase();
+    const taxRatePct = taxCode === 'IVA5' ? 5 : taxCode.startsWith('EXENT') ? 0 : 10;
+    const imageUrl = r.image_url ? String(r.image_url) : null;
+    const mediaGallery = this.parseMediaGallery(r.media_gallery_json, imageUrl);
     return {
       itemId: Number(r.item_id),
       itemCode: String(r.item_code),
       itemName: String(r.item_name),
       itemType: String(r.item_type) as InvItemDto['itemType'],
       itemGroupId: Number(r.item_group_id),
+      ...(r.group_name ? { groupName: String(r.group_name) } : {}),
       uomGroupId: Number(r.uom_group_id),
       defaultBarcode: r.default_barcode ? String(r.default_barcode) : null,
       ncmCode: r.ncm_code ? String(r.ncm_code) : null,
       sifenUomCode: String(r.sifen_uom_code ?? '77'),
-      defaultTaxCode: String(r.default_tax_code ?? 'IVA10'),
+      defaultTaxCode: taxCode,
+      taxRatePct,
       countryOfOrigin: String(r.country_of_origin ?? 'PRY').trim(),
       valuationMethod: String(r.valuation_method) as InvValuationMethod,
       trackingMethod: String(r.tracking_method) as InvTrackingMethod,
@@ -704,6 +742,14 @@ export class Mod09InventoryPgService {
       isPurchaseItem: Boolean(r.is_purchase_item),
       isActive: Boolean(r.is_active),
       isFrozen: Boolean(r.is_frozen),
+      imageUrl,
+      mediaGallery,
+      description: r.description ? String(r.description) : null,
+      brand: r.brand ? String(r.brand) : null,
+      model: r.model ? String(r.model) : null,
+      ...(r.sales_price_lc !== undefined && r.sales_price_lc !== null
+        ? { salesPriceLc: String(r.sales_price_lc) }
+        : {}),
       totalInStockQty: String(r.total_in_stock ?? '0'),
       totalCommittedQty: String(r.total_committed ?? '0'),
       totalOrderedQty: String(r.total_ordered ?? '0'),
@@ -957,6 +1003,10 @@ export class Mod09InventoryPgService {
       sifenUomCode?: string;
       defaultTaxCode?: string;
       countryOfOrigin?: string;
+      description?: string | null;
+      brand?: string | null;
+      model?: string | null;
+      salesPriceLc?: string | number | null;
       barcodes?: Array<{ uomId: number; barcode: string; isDefaultForUom?: boolean }>;
       glAccountsJson?: Record<string, string>;
     }
@@ -1032,9 +1082,10 @@ export class Mod09InventoryPgService {
         `INSERT INTO inv_items (
            company_id, item_code, item_name, item_type, item_group_id, uom_group_id, default_barcode,
            ncm_code, sifen_uom_code, default_tax_code, country_of_origin,
+           description, brand, model,
            gl_method, valuation_method, tracking_method, inv_uom_id, sales_uom_id, purch_uom_id,
            gl_accounts_json, created_by, updated_by
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18::JSONB, $19, $19)
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21::JSONB, $22, $22)
          RETURNING *`,
         [
           ctx.companyId,
@@ -1048,6 +1099,9 @@ export class Mod09InventoryPgService {
           resolvedSifenUom,
           defaultTaxCode,
           countryOfOrigin,
+          input.description?.trim() || null,
+          input.brand?.trim() || null,
+          input.model?.trim() || null,
           input.glMethod ?? 'WAREHOUSE',
           input.valuationMethod ?? 'MOVING_AVERAGE',
           input.trackingMethod ?? 'NONE',
@@ -1059,6 +1113,13 @@ export class Mod09InventoryPgService {
         ]
       );
       const itemId = Number(ins.rows[0].item_id);
+
+      if (input.salesPriceLc !== undefined && input.salesPriceLc !== null && String(input.salesPriceLc).trim() !== '') {
+        const parsedPrice = Number(input.salesPriceLc);
+        if (Number.isFinite(parsedPrice) && parsedPrice >= 0) {
+          await this.upsertDefaultSalesPriceInTx(client, ctx.companyId, itemId, salesUomId, String(parsedPrice));
+        }
+      }
 
       if (input.defaultBarcode) {
         await client.query(
@@ -1101,6 +1162,10 @@ export class Mod09InventoryPgService {
       sifenUomCode?: string;
       defaultTaxCode?: string;
       countryOfOrigin?: string;
+      description?: string | null;
+      brand?: string | null;
+      model?: string | null;
+      salesPriceLc?: string | number | null;
       isFrozen?: boolean;
       isActive?: boolean;
     }
@@ -1181,6 +1246,9 @@ export class Mod09InventoryPgService {
              sifen_uom_code = COALESCE($12, sifen_uom_code),
              default_tax_code = COALESCE($13, default_tax_code),
              country_of_origin = COALESCE($14, country_of_origin),
+             description = CASE WHEN $16::BOOLEAN THEN $17 ELSE description END,
+             brand = CASE WHEN $18::BOOLEAN THEN $19 ELSE brand END,
+             model = CASE WHEN $20::BOOLEAN THEN $21 ELSE model END,
              updated_at = NOW(), updated_by = $15, version = version + 1
          WHERE company_id = $1 AND item_id = $2
          RETURNING *`,
@@ -1200,8 +1268,26 @@ export class Mod09InventoryPgService {
           input.defaultTaxCode?.trim().toUpperCase() || null,
           input.countryOfOrigin ? input.countryOfOrigin.trim().toUpperCase().slice(0, 3) : null,
           ctx.userId,
+          input.description !== undefined,
+          input.description?.trim() || null,
+          input.brand !== undefined,
+          input.brand?.trim() || null,
+          input.model !== undefined,
+          input.model?.trim() || null,
         ]
       );
+      if (input.salesPriceLc !== undefined && input.salesPriceLc !== null && String(input.salesPriceLc).trim() !== '') {
+        const parsedPrice = Number(input.salesPriceLc);
+        if (Number.isFinite(parsedPrice) && parsedPrice >= 0) {
+          await this.upsertDefaultSalesPriceInTx(
+            client,
+            ctx.companyId,
+            itemId,
+            Number(upd.rows[0].sales_uom_id),
+            String(parsedPrice)
+          );
+        }
+      }
       const uomMetaRes = await client.query(
         `SELECT uom_code FROM inv_uoms WHERE company_id = $1 AND uom_id = $2 LIMIT 1`,
         [ctx.companyId, Number(upd.rows[0].inv_uom_id)]
@@ -1213,6 +1299,281 @@ export class Mod09InventoryPgService {
         defaultTaxCode: String(upd.rows[0].default_tax_code ?? 'IVA10'),
         isActive: Boolean(upd.rows[0].is_active),
       });
+      return this.mapItem(upd.rows[0]);
+    });
+  }
+
+  private async upsertDefaultSalesPriceInTx(
+    client: PoolClient,
+    companyId: number,
+    itemId: number,
+    uomId: number,
+    priceRaw: string
+  ): Promise<void> {
+    let plRes = await client.query(
+      `SELECT price_list_id, currency_code FROM prc_price_lists WHERE company_id = $1 ORDER BY list_num ASC LIMIT 1`,
+      [companyId]
+    );
+    if (!plRes.rows.length) {
+      plRes = await client.query(
+        `INSERT INTO prc_price_lists (company_id, list_num, list_name, currency_code)
+         VALUES ($1, 1, 'Lista General', 'PYG')
+         ON CONFLICT (company_id, list_num) DO UPDATE SET list_name = EXCLUDED.list_name
+         RETURNING price_list_id, currency_code`,
+        [companyId]
+      );
+    }
+    const plId = Number(plRes.rows[0].price_list_id);
+    const curCode = String(plRes.rows[0].currency_code ?? 'PYG');
+    const cleanPrice = ErpDecimal.from(priceRaw, 2).toFixed(2);
+    await client.query(
+      `INSERT INTO prc_item_prices (company_id, price_list_id, item_id, uom_id, currency_code, price, is_manual_override)
+       VALUES ($1, $2, $3, $4, $5, $6, TRUE)
+       ON CONFLICT (company_id, price_list_id, item_id, uom_id) DO UPDATE SET
+         price = EXCLUDED.price,
+         is_manual_override = TRUE`,
+      [companyId, plId, itemId, uomId, curCode, cleanPrice]
+    );
+  }
+
+  async getItemDetail(ctx: Mod02Context, itemId: number): Promise<InvItemDetailPayload> {
+    await this.ensureSeedData(ctx);
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const itRes = await client.query(
+        `SELECT i.*,
+                g.name AS group_name,
+                (SELECT ip.price
+                   FROM prc_item_prices ip
+                   JOIN prc_price_lists pl ON pl.company_id = ip.company_id AND pl.price_list_id = ip.price_list_id
+                  WHERE ip.company_id = i.company_id AND ip.item_id = i.item_id
+                  ORDER BY pl.list_num ASC, ip.price_list_id ASC
+                  LIMIT 1) AS sales_price_lc,
+                COALESCE((SELECT SUM(s.in_stock_qty) FROM inv_item_warehouse_stock s WHERE s.company_id = i.company_id AND s.item_id = i.item_id), 0) AS total_in_stock,
+                COALESCE((SELECT SUM(s.committed_qty) FROM inv_item_warehouse_stock s WHERE s.company_id = i.company_id AND s.item_id = i.item_id), 0) AS total_committed,
+                COALESCE((SELECT SUM(s.ordered_qty) FROM inv_item_warehouse_stock s WHERE s.company_id = i.company_id AND s.item_id = i.item_id), 0) AS total_ordered,
+                COALESCE((SELECT SUM(s.stock_value_lc) FROM inv_item_warehouse_stock s WHERE s.company_id = i.company_id AND s.item_id = i.item_id), 0) AS total_val_lc
+         FROM inv_items i
+         LEFT JOIN inv_item_groups g ON g.company_id = i.company_id AND g.item_group_id = i.item_group_id
+         WHERE i.company_id = $1 AND i.item_id = $2
+         LIMIT 1`,
+        [ctx.companyId, itemId]
+      );
+      if (!itRes.rows.length) {
+        throw new Mod09ApiError(404, 'INV_NOT_FOUND', `Artículo #${itemId} no encontrado.`);
+      }
+      const item = this.mapItem(itRes.rows[0]);
+
+      const [whRes, prcRes, bcRes, bRes, sRes, audRes] = await Promise.all([
+        client.query(
+          `SELECT s.*, w.warehouse_code, w.name AS warehouse_name
+             FROM inv_item_warehouse_stock s
+             JOIN inv_warehouses w ON w.company_id = s.company_id AND w.warehouse_id = s.warehouse_id
+            WHERE s.company_id = $1 AND s.item_id = $2
+            ORDER BY w.warehouse_code`,
+          [ctx.companyId, itemId]
+        ),
+        client.query(
+          `SELECT ip.*, pl.list_name, u.uom_code
+             FROM prc_item_prices ip
+             JOIN prc_price_lists pl ON pl.company_id = ip.company_id AND pl.price_list_id = ip.price_list_id
+             JOIN inv_uoms u ON u.uom_id = ip.uom_id
+            WHERE ip.company_id = $1 AND ip.item_id = $2
+            ORDER BY pl.list_num ASC`,
+          [ctx.companyId, itemId]
+        ),
+        client.query(
+          `SELECT b.barcode_id, b.barcode, b.is_default_for_uom, u.uom_code
+             FROM inv_item_barcodes b
+             JOIN inv_uoms u ON u.uom_id = b.uom_id
+            WHERE b.company_id = $1 AND b.item_id = $2
+            ORDER BY b.is_default_for_uom DESC, b.barcode_id ASC`,
+          [ctx.companyId, itemId]
+        ),
+        client.query(
+          `SELECT b.batch_id, b.batch_number, b.status, b.expiration_date,
+                  COALESCE((SELECT SUM(bs.on_hand_qty) FROM inv_batch_stock bs WHERE bs.batch_id = b.batch_id), 0) AS on_hand_qty
+             FROM inv_batches b
+            WHERE b.company_id = $1 AND b.item_id = $2
+            ORDER BY b.batch_id DESC LIMIT 20`,
+          [ctx.companyId, itemId]
+        ),
+        client.query(
+          `SELECT serial_id, serial_number, status, admission_date, unit_cost_lc
+             FROM inv_serials
+            WHERE company_id = $1 AND item_id = $2
+            ORDER BY serial_id DESC LIMIT 20`,
+          [ctx.companyId, itemId]
+        ),
+        client.query(
+          `SELECT trans_seq, posting_date, obj_type, doc_entry, doc_num, warehouse_code,
+                  in_qty, out_qty, unit_cost_lc, trans_value_lc, qty_after, value_after_lc, je_id
+             FROM inv_audit_log
+            WHERE company_id = $1 AND item_id = $2
+            ORDER BY trans_seq DESC LIMIT 30`,
+          [ctx.companyId, itemId]
+        ),
+      ]);
+
+      return {
+        item,
+        warehouseStock: whRes.rows.map((r) => ({
+          warehouseId: Number(r.warehouse_id),
+          warehouseCode: String(r.warehouse_code),
+          warehouseName: String(r.warehouse_name),
+          inStockQty: String(r.in_stock_qty ?? '0'),
+          committedQty: String(r.committed_qty ?? '0'),
+          orderedQty: String(r.ordered_qty ?? '0'),
+          avgUnitCostLc: String(r.avg_unit_cost_lc ?? '0'),
+          standardCostLc: String(r.standard_cost_lc ?? '0'),
+          stockValueLc: String(r.stock_value_lc ?? '0'),
+          minStockQty: String(r.min_stock_qty ?? '0'),
+          maxStockQty: String(r.max_stock_qty ?? '0'),
+          reorderPointQty: String(r.reorder_point_qty ?? '0'),
+          isLocked: Boolean(r.is_locked),
+        })),
+        prices: prcRes.rows.map((r) => ({
+          priceListId: Number(r.price_list_id),
+          listName: String(r.list_name),
+          uomCode: String(r.uom_code),
+          price: String(r.price),
+          currencyCode: String(r.currency_code),
+          isManualOverride: Boolean(r.is_manual_override),
+        })),
+        barcodes: bcRes.rows.map((r) => ({
+          barcodeId: Number(r.barcode_id),
+          barcode: String(r.barcode),
+          uomCode: String(r.uom_code),
+          isDefaultForUom: Boolean(r.is_default_for_uom),
+        })),
+        batches: bRes.rows.map((r) => ({
+          batchId: Number(r.batch_id),
+          batchNumber: String(r.batch_number),
+          status: String(r.status),
+          expirationDate: r.expiration_date ? isoDate(r.expiration_date) : null,
+          onHandQty: String(r.on_hand_qty ?? '0'),
+        })),
+        serials: sRes.rows.map((r) => ({
+          serialId: Number(r.serial_id),
+          serialNumber: String(r.serial_number),
+          status: String(r.status),
+          admissionDate: isoDate(r.admission_date),
+          unitCostLc: String(r.unit_cost_lc ?? '0'),
+        })),
+        recentAuditLog: audRes.rows.map((r) => ({
+          transSeq: Number(r.trans_seq),
+          postingDate: isoDate(r.posting_date),
+          objType: Number(r.obj_type),
+          docEntry: Number(r.doc_entry),
+          docNum: Number(r.doc_num),
+          warehouseCode: String(r.warehouse_code ?? ''),
+          inQty: String(r.in_qty ?? '0'),
+          outQty: String(r.out_qty ?? '0'),
+          unitCostLc: String(r.unit_cost_lc ?? '0'),
+          transValueLc: String(r.trans_value_lc ?? '0'),
+          qtyAfter: String(r.qty_after ?? '0'),
+          valueAfterLc: String(r.value_after_lc ?? '0'),
+          jeId: r.je_id !== null && r.je_id !== undefined ? Number(r.je_id) : null,
+        })),
+      };
+    });
+  }
+
+  async addItemMedia(
+    ctx: Mod02Context,
+    itemId: number,
+    input: { dataUrl: string; caption?: string; setAsPrimary?: boolean }
+  ): Promise<InvItemDto> {
+    await this.ensureSeedData(ctx);
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const itRes = await client.query(
+        `SELECT * FROM inv_items WHERE company_id = $1 AND item_id = $2 FOR UPDATE`,
+        [ctx.companyId, itemId]
+      );
+      if (!itRes.rows.length) {
+        throw new Mod09ApiError(404, 'INV_NOT_FOUND', `Artículo #${itemId} no encontrado.`);
+      }
+      const cur = itRes.rows[0];
+      const existing = this.parseMediaGallery(
+        cur.media_gallery_json,
+        cur.image_url ? String(cur.image_url) : null
+      );
+      if (existing.length >= 6) {
+        throw new Mod09ApiError(
+          422,
+          'INV_MEDIA_LIMIT_REACHED',
+          'Se permite un máximo de 6 imágenes por producto.'
+        );
+      }
+
+      const id = `img-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const isPrimary = input.setAsPrimary !== false || existing.length === 0;
+      const nextGallery: InvItemMediaEntry[] = [
+        ...existing.map((e) => ({
+          ...e,
+          isPrimary: isPrimary ? false : e.isPrimary,
+        })),
+        {
+          id,
+          url: input.dataUrl,
+          ...(input.caption ? { caption: input.caption } : {}),
+          isPrimary,
+        },
+      ];
+      const primaryUrl =
+        nextGallery.find((e) => e.isPrimary)?.url ?? nextGallery[0]?.url ?? null;
+
+      const upd = await client.query(
+        `UPDATE inv_items
+            SET image_url = $3,
+                media_gallery_json = $4::JSONB,
+                updated_at = NOW(),
+                updated_by = $5,
+                version = version + 1
+          WHERE company_id = $1 AND item_id = $2
+          RETURNING *`,
+        [ctx.companyId, itemId, primaryUrl, JSON.stringify(nextGallery), ctx.userId]
+      );
+      return this.mapItem(upd.rows[0]);
+    });
+  }
+
+  async removeItemMedia(
+    ctx: Mod02Context,
+    itemId: number,
+    mediaId: string
+  ): Promise<InvItemDto> {
+    await this.ensureSeedData(ctx);
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const itRes = await client.query(
+        `SELECT * FROM inv_items WHERE company_id = $1 AND item_id = $2 FOR UPDATE`,
+        [ctx.companyId, itemId]
+      );
+      if (!itRes.rows.length) {
+        throw new Mod09ApiError(404, 'INV_NOT_FOUND', `Artículo #${itemId} no encontrado.`);
+      }
+      const cur = itRes.rows[0];
+      const existing = this.parseMediaGallery(
+        cur.media_gallery_json,
+        cur.image_url ? String(cur.image_url) : null
+      );
+      const filtered = existing.filter((e) => e.id !== mediaId);
+      if (filtered.length > 0 && !filtered.some((e) => e.isPrimary)) {
+        filtered[0] = { ...filtered[0], isPrimary: true };
+      }
+      const primaryUrl =
+        filtered.find((e) => e.isPrimary)?.url ?? filtered[0]?.url ?? null;
+
+      const upd = await client.query(
+        `UPDATE inv_items
+            SET image_url = $3,
+                media_gallery_json = $4::JSONB,
+                updated_at = NOW(),
+                updated_by = $5,
+                version = version + 1
+          WHERE company_id = $1 AND item_id = $2
+          RETURNING *`,
+        [ctx.companyId, itemId, primaryUrl, JSON.stringify(filtered), ctx.userId]
+      );
       return this.mapItem(upd.rows[0]);
     });
   }

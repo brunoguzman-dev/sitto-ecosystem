@@ -4,13 +4,17 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeftRight,
+  Eye,
+  ImagePlus,
   Lock,
+  Package,
   PlusCircle,
   RefreshCw,
   Search,
   ShieldAlert,
   Unlock,
 } from 'lucide-react';
+import { getErpDocumentTypeLabel } from '@/erp/navigation/erp-document-labels';
 import { ErpModuleHeader } from '@/components/erp/core/ErpModuleHeader';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
 import type {
@@ -38,6 +42,7 @@ import {
   Mod09SubNav,
 } from './mod09-client';
 import { Mod09ParaguayRemisionesView } from './Mod09ParaguayRemisionesView';
+import { Mod09ItemDetailDrawer } from './Mod09ItemDetailDrawer';
 
 interface Mod09OverviewPayload {
   uoms: InvUomDto[];
@@ -214,7 +219,7 @@ function Mod09HubView({ data, reload }: { data: Mod09OverviewPayload; reload: ()
           <div className="text-[22px] font-bold tabular-nums text-[var(--studio-ink)]">
             {data.kpis.openPickLists}
           </div>
-          <div className="text-[11.5px] text-[var(--studio-muted)]">Gestor Pick & Pack (ObjType 156)</div>
+          <div className="text-[11.5px] text-[var(--studio-muted)]">Gestor de Preparación y Empaque</div>
         </div>
         <div className="studio-card rounded-[12px] p-4 border border-[var(--studio-border)] space-y-2">
           <div className="text-[12px] font-semibold text-[var(--studio-muted)]">Accesos Rápidos</div>
@@ -278,12 +283,18 @@ function Mod09HubView({ data, reload }: { data: Mod09OverviewPayload; reload: ()
 function Mod09PgItemPanel({ data, reload }: { data: Mod09OverviewPayload; reload: () => Promise<void> }) {
   const [itemCode, setItemCode] = useState('');
   const [itemName, setItemName] = useState('');
+  const [brand, setBrand] = useState('');
+  const [model, setModel] = useState('');
+  const [description, setDescription] = useState('');
+  const [salesPriceLc, setSalesPriceLc] = useState('');
   const [valMethod, setValMethod] = useState<'MOVING_AVERAGE' | 'FIFO'>('MOVING_AVERAGE');
   const [trkMethod, setTrkMethod] = useState<'NONE' | 'BATCH' | 'SERIAL'>('NONE');
   const [ncmCode, setNcmCode] = useState('');
   const [sifenUomCode, setSifenUomCode] = useState('77');
   const [defaultTaxCode, setDefaultTaxCode] = useState('IVA10');
   const [barcode, setBarcode] = useState('');
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const [activeDetailItemId, setActiveDetailItemId] = useState<number | null>(null);
   const [scanCode, setScanCode] = useState('');
   const [scanResult, setScanResult] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -298,6 +309,10 @@ function Mod09PgItemPanel({ data, reload }: { data: Mod09OverviewPayload; reload
         body: JSON.stringify({
           itemCode,
           itemName,
+          brand: brand.trim() || null,
+          model: model.trim() || null,
+          description: description.trim() || null,
+          salesPriceLc: salesPriceLc.trim() ? Number(salesPriceLc) : null,
           valuationMethod: valMethod,
           trackingMethod: trkMethod,
           ncmCode: ncmCode.trim() || null,
@@ -306,11 +321,25 @@ function Mod09PgItemPanel({ data, reload }: { data: Mod09OverviewPayload; reload
           defaultBarcode: barcode || null,
         }),
       });
-      setMsg(`Artículo ${created.itemCode} creado en PostgreSQL (#${created.itemId}).`);
+      if (pendingFile) {
+        const fd = new FormData();
+        fd.append('file', pendingFile);
+        fd.append('setPrimary', 'true');
+        await mod09FetchJson(`/api/v1/inventory/items/${created.itemId}/media`, {
+          method: 'POST',
+          body: fd,
+        });
+      }
+      setMsg(`Artículo ${created.itemCode} guardado correctamente (#${created.itemId}).`);
       setItemCode('');
       setItemName('');
+      setBrand('');
+      setModel('');
+      setDescription('');
+      setSalesPriceLc('');
       setNcmCode('');
       setBarcode('');
+      setPendingFile(null);
       await reload();
     } catch (error) {
       setErr(error instanceof Error ? error.message : 'Error creando artículo');
@@ -333,11 +362,13 @@ function Mod09PgItemPanel({ data, reload }: { data: Mod09OverviewPayload; reload
 
   return (
     <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-4">
-      <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Motor PostgreSQL Maestro de Artículos (ObjType 4) y Códigos de Barras</h2>
+      <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Maestro de Artículos y Códigos de Barras</h2>
       <Mod09Notice error={err} ok={msg} />
       <form onSubmit={create} className="grid grid-cols-1 md:grid-cols-4 gap-3">
         <input className={MOD09_INPUT} value={itemCode} onChange={(e) => setItemCode(e.target.value)} placeholder="Código Ej. SKU-101" aria-label="Código artículo" required />
-        <input className={MOD09_INPUT} value={itemName} onChange={(e) => setItemName(e.target.value)} placeholder="Descripción artículo" aria-label="Descripción artículo" required />
+        <input className={MOD09_INPUT} value={itemName} onChange={(e) => setItemName(e.target.value)} placeholder="Nombre del artículo" aria-label="Nombre del artículo" required />
+        <input className={MOD09_INPUT} value={brand} onChange={(e) => setBrand(e.target.value)} placeholder="Marca (opcional)" aria-label="Marca" />
+        <input className={MOD09_INPUT} value={model} onChange={(e) => setModel(e.target.value)} placeholder="Modelo (opcional)" aria-label="Modelo" />
         <select className={MOD09_INPUT} value={valMethod} onChange={(e) => setValMethod(e.target.value as 'MOVING_AVERAGE' | 'FIFO')} aria-label="Método de valuación">
           <option value="MOVING_AVERAGE">Promedio Ponderado</option>
           <option value="FIFO">FIFO Capas</option>
@@ -360,10 +391,31 @@ function Mod09PgItemPanel({ data, reload }: { data: Mod09OverviewPayload; reload
           <option value="IVA5">IVA 5%</option>
           <option value="EXENTA">Exenta IVA</option>
         </select>
+        <input type="number" min="0" step="100" className={`${MOD09_INPUT} tabular-nums`} value={salesPriceLc} onChange={(e) => setSalesPriceLc(e.target.value)} placeholder="Precio venta Gs." aria-label="Precio venta en guaraníes" />
+        <input className={MOD09_INPUT} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Especificaciones o descripción breve" aria-label="Descripción técnica" />
         <div className="flex gap-2">
           <input className={MOD09_INPUT} value={barcode} onChange={(e) => setBarcode(e.target.value)} placeholder="EAN/Barcode" aria-label="Código de barras" />
+        </div>
+        <div className="md:col-span-3 flex flex-wrap items-center gap-3">
+          <label className="inline-flex items-center gap-2 min-h-[38px] px-3 py-1.5 rounded-[9px] studio-elevated border border-[var(--studio-border)] text-[12px] font-semibold text-[var(--studio-ink)] cursor-pointer hover:border-[#6E8B14]">
+            <ImagePlus className="w-4 h-4 text-[#6E8B14]" />
+            <span>{pendingFile ? `Foto: ${pendingFile.name}` : 'Adjuntar foto inicial (opcional)'}</span>
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => setPendingFile(e.target.files?.[0] ?? null)}
+            />
+          </label>
+          {pendingFile && (
+            <button type="button" onClick={() => setPendingFile(null)} className="text-[11.5px] text-[var(--studio-muted)] hover:underline cursor-pointer">
+              Quitar foto
+            </button>
+          )}
+        </div>
+        <div className="flex justify-end">
           <button type="submit" className={MOD09_BTN_PRIMARY}>
-            <PlusCircle className="w-4 h-4" /> Guardar
+            <PlusCircle className="w-4 h-4" /> Guardar artículo
           </button>
         </div>
       </form>
@@ -373,7 +425,7 @@ function Mod09PgItemPanel({ data, reload }: { data: Mod09OverviewPayload; reload
           className="px-3 py-1.5 rounded-[8px] bg-[var(--studio-surface)] border border-[var(--studio-border)] text-[13px] w-64"
           value={scanCode}
           onChange={(e) => setScanCode(e.target.value)}
-          placeholder="Buscar /lookup-barcode..."
+          placeholder="Buscar por código de barras..."
         />
         <button type="button" onClick={() => void lookup()} className={MOD09_BTN_SECONDARY}>
           <Search className="w-3.5 h-3.5" /> Validar Barcode
@@ -385,32 +437,74 @@ function Mod09PgItemPanel({ data, reload }: { data: Mod09OverviewPayload; reload
         <table className="w-full text-[12.5px]">
           <thead>
             <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+              <th className="py-2 pr-3">Imagen</th>
               <th className="py-2 pr-3">Código</th>
               <th className="py-2 pr-3">Descripción</th>
               <th className="py-2 pr-3">NCM / SIFEN</th>
               <th className="py-2 pr-3">IVA</th>
               <th className="py-2 pr-3">Valuación</th>
               <th className="py-2 pr-3">Tracking</th>
-              <th className="py-2 text-right">Stock Total</th>
+              <th className="py-2 pr-3 text-right">Precio Venta</th>
+              <th className="py-2 pr-3 text-right">Stock Total</th>
+              <th className="py-2 text-right">Ficha</th>
             </tr>
           </thead>
           <tbody>
-            {data.items.slice(0, 15).map((it) => (
+            {data.items.slice(0, 20).map((it) => (
               <tr key={it.itemId} className="border-b border-[var(--studio-border)]/50">
+                <td className="py-2 pr-3">
+                  {it.imageUrl ? (
+                    <img
+                      src={it.imageUrl}
+                      alt={it.itemName}
+                      className="w-10 h-10 rounded-[8px] object-cover border border-[var(--studio-border)] bg-[var(--studio-surface)]"
+                    />
+                  ) : (
+                    <div className="w-10 h-10 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] flex items-center justify-center text-[var(--studio-muted)]">
+                      <Package className="w-4 h-4" />
+                    </div>
+                  )}
+                </td>
                 <td className="py-2 pr-3 font-mono">{it.itemCode}</td>
-                <td className="py-2 pr-3 font-semibold">{it.itemName}</td>
+                <td className="py-2 pr-3">
+                  <div className="font-semibold text-[var(--studio-ink)]">{it.itemName}</div>
+                  {(it.brand || it.model) && (
+                    <div className="text-[11px] text-[var(--studio-muted)]">
+                      {[it.brand, it.model].filter(Boolean).join(' · ')}
+                    </div>
+                  )}
+                </td>
                 <td className="py-2 pr-3 font-mono text-[11.5px]">
                   {it.ncmCode ?? '-'} · UoM {it.sifenUomCode}
                 </td>
                 <td className="py-2 pr-3">{it.defaultTaxCode}</td>
                 <td className="py-2 pr-3">{it.valuationMethod}</td>
                 <td className="py-2 pr-3">{it.trackingMethod}</td>
-                <td className="py-2 text-right tabular-nums">{fmtMod09Num(it.totalInStockQty, 2)}</td>
+                <td className="py-2 pr-3 text-right tabular-nums">
+                  {it.salesPriceLc ? `Gs. ${fmtMod09Num(it.salesPriceLc, 0)}` : '—'}
+                </td>
+                <td className="py-2 pr-3 text-right tabular-nums">{fmtMod09Num(it.totalInStockQty, 2)}</td>
+                <td className="py-2 text-right">
+                  <button
+                    type="button"
+                    onClick={() => setActiveDetailItemId(it.itemId)}
+                    className={MOD09_BTN_SECONDARY}
+                    aria-label={`Ver ficha técnica de ${it.itemName}`}
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>Ver ficha</span>
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      <Mod09ItemDetailDrawer
+        itemId={activeDetailItemId}
+        onClose={() => setActiveDetailItemId(null)}
+        onUpdated={reload}
+      />
     </section>
   );
 }
@@ -458,7 +552,7 @@ function Mod09WarehousesBinsView({ data, reload }: { data: Mod09OverviewPayload;
     <div className="space-y-4">
       <Mod09Notice error={err} ok={msg} />
       <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
-        <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Almacenes (ObjType 64) y Generador de Ubicaciones 4 Niveles</h2>
+        <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Almacenes y Generador de Ubicaciones 4 Niveles</h2>
         <div className="overflow-x-auto">
           <table className="w-full text-[12.5px]">
             <thead>
@@ -615,7 +709,7 @@ function Mod09BatchesSerialsView({ data, reload }: { data: Mod09OverviewPayload;
               <div key={idx} className="text-[12px] text-[var(--studio-body)] flex gap-3">
                 <span className="tabular-nums">{String(t.postingDate)}</span>
                 <span className="font-bold">{String(t.direction)}</span>
-                <span>ObjType {String(t.objType)} #{String(t.docNum)}</span>
+                <span>{getErpDocumentTypeLabel(Number(t.objType))} #{String(t.docNum)}</span>
                 <span>Almacén {String(t.warehouseCode)}</span>
                 <span className="tabular-nums">Cant: {String(t.quantity)}</span>
               </div>
@@ -1014,7 +1108,7 @@ function Mod09PricingPickReportsView({
     return (
       <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
         <Mod09Notice error={null} ok={msg} />
-        <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Gestor de Pick & Pack (ObjType 156)</h2>
+        <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Gestor de Preparación y Empaque</h2>
         {data.pickLists.map((pk) => (
           <div key={pk.pickEntry} className="p-3 rounded border border-[var(--studio-border)] flex flex-wrap justify-between items-center gap-2">
             <div>
@@ -1033,7 +1127,7 @@ function Mod09PricingPickReportsView({
                 }}
                 className={MOD09_BTN_PRIMARY}
               >
-                Generar Entregas (ObjType 15)
+                Generar Entregas de Mercadería
               </button>
             )}
           </div>

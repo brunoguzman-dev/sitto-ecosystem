@@ -106,6 +106,11 @@ function mapCompanyRow(row: Record<string, unknown>): Mod01CompanyDto {
     phone: row.phone ? String(row.phone) : null,
     email: row.email ? String(row.email) : null,
     website: row.website ? String(row.website) : null,
+    logoUrl: row.logo_url ? String(row.logo_url) : null,
+    headerImageUrl: row.header_image_url ? String(row.header_image_url) : null,
+    documentFooterNote: row.document_footer_note ? String(row.document_footer_note) : null,
+    defaultPaperFormat:
+      String(row.default_paper_format ?? 'A4').toUpperCase() === 'OFICIO' ? 'OFICIO' : 'A4',
     legalEntityType: String(row.legal_entity_type ?? 'SA') as PyLegalEntityType,
     taxRegime: String(row.tax_regime ?? 'IRE_GENERAL') as PyTaxRegime,
     economicActivityCode: row.economic_activity_code ? String(row.economic_activity_code) : null,
@@ -910,6 +915,10 @@ export class Mod01AdministrationPgService {
       phone: string | null;
       email: string | null;
       website: string | null;
+      logoUrl: string | null;
+      headerImageUrl: string | null;
+      documentFooterNote: string | null;
+      defaultPaperFormat: 'A4' | 'OFICIO';
       legalEntityType: PyLegalEntityType;
       taxRegime: PyTaxRegime;
       economicActivityCode: string | null;
@@ -988,6 +997,13 @@ export class Mod01AdministrationPgService {
         nextAccountantRuc = null;
       }
 
+      const nextPaperFormat =
+        patch.defaultPaperFormat !== undefined
+          ? String(patch.defaultPaperFormat).toUpperCase() === 'OFICIO'
+            ? 'OFICIO'
+            : 'A4'
+          : cur.defaultPaperFormat;
+
       const upd = await client.query(
         `UPDATE adm_companies
          SET legal_name = $2,
@@ -1020,6 +1036,8 @@ export class Mod01AdministrationPgService {
              is_sifen_obligated = $29,
              is_rg90_obligated = $30,
              is_tax_ready = $32,
+             document_footer_note = $33,
+             default_paper_format = $34,
              updated_at = NOW(),
              updated_by = $31,
              version = version + 1
@@ -1074,6 +1092,10 @@ export class Mod01AdministrationPgService {
           patch.isRg90Obligated !== undefined ? patch.isRg90Obligated : cur.isRg90Obligated,
           ctx.userId,
           nextIsTaxReady,
+          patch.documentFooterNote !== undefined
+            ? patch.documentFooterNote?.trim() || null
+            : cur.documentFooterNote,
+          nextPaperFormat,
         ]
       );
       return mapCompanyRow(upd.rows[0]);
@@ -1087,6 +1109,43 @@ export class Mod01AdministrationPgService {
       syncToMod02: patch.syncToMod02,
     });
     return updated;
+  }
+
+  async updateCompanyBrandingImage(
+    ctx: Mod01Context,
+    input: { slot: 'logo' | 'header'; imageDataUrl: string | null }
+  ): Promise<Mod01CompanyDto> {
+    if (input.imageDataUrl !== null) {
+      const clean = input.imageDataUrl.trim();
+      const allowed =
+        /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(clean) ||
+        /^https:\/\/.+/i.test(clean);
+      if (!allowed) {
+        throw new Mod01ApiError(
+          422,
+          'ADM_INVALID_BRANDING_IMAGE',
+          'La imagen corporativa debe ser PNG, JPG o WebP válido.'
+        );
+      }
+    }
+
+    return this.withCompanyTx(ctx, async (client) => {
+      const col = input.slot === 'header' ? 'header_image_url' : 'logo_url';
+      const upd = await client.query(
+        `UPDATE adm_companies
+            SET ${col} = $2,
+                updated_at = NOW(),
+                updated_by = $3,
+                version = version + 1
+          WHERE company_id = $1
+          RETURNING *`,
+        [ctx.companyId, input.imageDataUrl, ctx.userId]
+      );
+      if (!upd.rows.length) {
+        throw new Mod01ApiError(404, 'ADM_NOT_FOUND', 'Sociedad no encontrada.');
+      }
+      return mapCompanyRow(upd.rows[0]);
+    });
   }
 
   // --------------------------------------------------------------------------

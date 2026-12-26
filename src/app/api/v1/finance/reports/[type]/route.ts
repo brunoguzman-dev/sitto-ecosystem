@@ -33,6 +33,11 @@ export async function POST(
       return NextResponse.json({ reportType: 'COST_CENTER', rows }, { status: 200 });
     }
 
+    if (norm === 'consolidation') {
+      const data = await service.getConsolidationAudit(ctx, { fromDate, toDate });
+      return NextResponse.json(data, { status: 200 });
+    }
+
     const map: Record<
       string,
       | 'TRIAL_BALANCE'

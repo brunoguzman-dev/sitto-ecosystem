@@ -2,8 +2,10 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Play, PlusCircle, RefreshCw, Wand2 } from 'lucide-react';
+import { Play, PlusCircle, Printer, RefreshCw, Wand2 } from 'lucide-react';
 import { ErpModuleHeader } from '@/components/erp/core/ErpModuleHeader';
+import { ErpPrintableDocumentModal, type PrintableDocumentTotals } from '@/components/erp/core';
+import type { Mod01CompanyDto } from '@/modules/administration/mod01-shared';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
 import {
   Mod05DebitMemosView,
@@ -14,6 +16,7 @@ import type {
   DocGenerationRunDto,
   SalesDocHeaderSummaryDto,
 } from '@/modules/sales/mod05-shared';
+import { getErpDocumentTypeLabel } from '@/erp/navigation/erp-document-labels';
 import {
   fmtMod05Num,
   MOD05_BTN_PRIMARY,
@@ -149,16 +152,28 @@ function GenericSalesDocScreen({
   const [withoutQty, setWithoutQty] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
+  const [company, setCompany] = useState<Mod01CompanyDto | null>(null);
+  const [printDoc, setPrintDoc] = useState<SalesDocHeaderSummaryDto | null>(null);
+  const isPrintableInvoice =
+    defaultPayloadMode === 'INVOICE' || defaultPayloadMode === 'RESERVE_INVOICE';
 
   const load = useCallback(async () => {
     try {
       setErr(null);
-      const r = await mod05FetchJson<{ items: SalesDocHeaderSummaryDto[] }>(endpoint);
+      const [r, compRes] = await Promise.all([
+        mod05FetchJson<{ items: SalesDocHeaderSummaryDto[] }>(endpoint),
+        isPrintableInvoice
+          ? mod05FetchJson<{ company?: Mod01CompanyDto | null }>('/api/v1/admin/company-settings').catch(
+              () => ({ company: null })
+            )
+          : Promise.resolve({ company: null }),
+      ]);
       setItems(r.items ?? []);
+      if (compRes.company) setCompany(compRes.company);
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Error cargando documentos');
     }
-  }, [endpoint]);
+  }, [endpoint, isPrintableInvoice]);
 
   useEffect(() => {
     void load();
@@ -248,6 +263,7 @@ function GenericSalesDocScreen({
               <th className="py-2 pr-3">Fecha</th>
               <th className="py-2 pr-3">Estado</th>
               <th className="py-2 pr-3 text-right">Total LC</th>
+              {isPrintableInvoice && <th className="py-2 text-right">Acciones</th>}
             </tr>
           </thead>
           <tbody>
@@ -258,11 +274,73 @@ function GenericSalesDocScreen({
                 <td className="py-2 pr-3 text-[var(--studio-muted)]">{d.postingDate}</td>
                 <td className="py-2 pr-3 font-semibold text-[var(--studio-ink)]">{d.docStatus}</td>
                 <td className="py-2 pr-3 text-right tabular-nums text-[var(--studio-ink)]">{fmtMod05Num(d.docTotalLc)}</td>
+                {isPrintableInvoice && (
+                  <td className="py-2 text-right">
+                    <button
+                      type="button"
+                      onClick={() => setPrintDoc(d)}
+                      className={MOD05_BTN_SECONDARY}
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>Imprimir</span>
+                    </button>
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      {printDoc && (
+        <ErpPrintableDocumentModal
+          open={Boolean(printDoc)}
+          onClose={() => setPrintDoc(null)}
+          kind="INVOICE"
+          company={company}
+          documentNumber={printDoc.pyVoucherNumber || String(printDoc.docNum)}
+          timbradoNumber={printDoc.timbradoNumber ?? null}
+          issueDate={printDoc.postingDate}
+          saleCondition={printDoc.pySaleCondition ?? 'CONTADO'}
+          receiptNumber={printDoc.receiptNumber ?? null}
+          currencyCode={printDoc.currencyCode}
+          counterpartyName={printDoc.bpName}
+          counterpartyDoc={printDoc.bpTaxId ?? printDoc.bpCode}
+          lines={printDoc.lines.map((l) => ({
+            code: l.itemCode,
+            description: l.description,
+            quantity: l.quantity,
+            unitPrice: l.unitPrice,
+            taxCode: l.taxCode,
+            lineTotal: Number(l.lineTotalDoc) + Number(l.taxAmountDoc),
+          }))}
+          totals={printDoc.lines.reduce<PrintableDocumentTotals>(
+            (acc, l) => {
+              const code = (l.taxCode || 'IVA10').toUpperCase();
+              const gross = Number(l.lineTotalDoc) + Number(l.taxAmountDoc);
+              const tax = Number(l.taxAmountDoc);
+              if (code === 'IVA10') {
+                acc.gravada10Lc += gross;
+                acc.iva10Lc += tax;
+              } else if (code === 'IVA5') {
+                acc.gravada5Lc += gross;
+                acc.iva5Lc += tax;
+              } else {
+                acc.exentaLc += gross;
+              }
+              return acc;
+            },
+            {
+              exentaLc: 0,
+              gravada5Lc: 0,
+              gravada10Lc: 0,
+              iva5Lc: 0,
+              iva10Lc: 0,
+              totalLc: Number(printDoc.docTotalLc),
+            }
+          )}
+          remarks={printDoc.remarks}
+        />
+      )}
     </div>
   );
 }
@@ -477,7 +555,7 @@ function RecurringAndDraftsScreen({ mode }: { mode: 'RECURRING' | 'DRAFTS' }) {
         <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
           {mode === 'RECURRING'
             ? 'Transacciones Periódicas de Ventas'
-            : 'Documentos Preliminares de Ventas (ObjType 112)'}
+            : 'Documentos Preliminares de Ventas'}
         </h2>
         {mode === 'RECURRING' && (
           <button type="button" onClick={() => void executeRecurring()} className={MOD05_BTN_PRIMARY}>
@@ -507,7 +585,11 @@ function RecurringAndDraftsScreen({ mode }: { mode: 'RECURRING' | 'DRAFTS' }) {
                   {String(it.bpCode)} — {String(it.bpName)}
                 </td>
                 <td className="py-2 pr-3 text-[var(--studio-muted)]">
-                  ObjType {String(it.targetObjType)}
+                  {getErpDocumentTypeLabel(
+                    it.targetObjType === null || it.targetObjType === undefined
+                      ? null
+                      : String(it.targetObjType)
+                  )}
                 </td>
                 <td className="py-2 pr-3 text-[var(--studio-muted)]">
                   {String(it.frequency ?? it.status ?? '')}
@@ -685,7 +767,7 @@ export function ErpSalesModule05Screens({
       case '/erp/sales/quotations':
         return (
           <GenericSalesDocScreen
-            title="Ofertas de Venta (ObjType 23)"
+            title="Ofertas de Venta"
             subtitle="Propuestas comerciales preliminares sin compromiso de inventario ni contabilización."
             endpoint="/api/v1/sales/quotations"
             defaultPayloadMode="QUOTATION"
@@ -694,8 +776,8 @@ export function ErpSalesModule05Screens({
       case '/erp/sales/orders':
         return (
           <GenericSalesDocScreen
-            title="Pedidos de Clientes (ObjType 17)"
-            subtitle="Compromiso comercial con verificación de stock disponible (ATP) para despacho."
+            title="Pedidos de Clientes"
+            subtitle="Compromiso comercial con verificación de stock disponible para despacho."
             endpoint="/api/v1/sales/orders"
             defaultPayloadMode="ORDER"
           />
@@ -703,8 +785,8 @@ export function ErpSalesModule05Screens({
       case '/erp/sales/deliveries':
         return (
           <GenericSalesDocScreen
-            title="Entregas / Remisiones (ObjType 15)"
-            subtitle="Salida física de almacén con contabilización de costo de mercaderías (GSNI)."
+            title="Entregas / Remisiones"
+            subtitle="Salida física de almacén con contabilización automática de costo de mercaderías."
             endpoint="/api/v1/sales/deliveries"
             defaultPayloadMode="DELIVERY"
           />
@@ -712,8 +794,8 @@ export function ErpSalesModule05Screens({
       case '/erp/sales/return-requests':
         return (
           <GenericSalesDocScreen
-            title="Solicitudes de Devolución (RMA — ObjType 234000031)"
-            subtitle="Autorizaciones previas de devolución de clientes sin afectación de stock ni mayor."
+            title="Solicitudes de Devolución"
+            subtitle="Autorizaciones previas de devolución de clientes sin afectación de stock ni libro mayor."
             endpoint="/api/v1/sales/return-requests"
             defaultPayloadMode="RETURN_REQUEST"
           />
@@ -721,8 +803,8 @@ export function ErpSalesModule05Screens({
       case '/erp/sales/returns':
         return (
           <GenericSalesDocScreen
-            title="Devoluciones de Venta (ObjType 16)"
-            subtitle="Reingreso físico al almacén con reversión COGS / GSNI y reapertura opcional del pedido."
+            title="Devoluciones de Venta"
+            subtitle="Reingreso físico al almacén con reversión de costo de ventas y reapertura opcional del pedido."
             endpoint="/api/v1/sales/returns"
             defaultPayloadMode="RETURN"
           />
@@ -730,7 +812,7 @@ export function ErpSalesModule05Screens({
       case '/erp/sales/down-payment-requests':
         return (
           <GenericSalesDocScreen
-            title="Solicitudes de Anticipo de Clientes (ObjType 203)"
+            title="Solicitudes de Anticipo de Clientes"
             subtitle="Emisión sin impacto contable inicial; se habilita para compensar tras cobro en Bancos."
             endpoint="/api/v1/sales/down-payments"
             defaultPayloadMode="DP_REQUEST"
@@ -739,7 +821,7 @@ export function ErpSalesModule05Screens({
       case '/erp/sales/down-payment-invoices':
         return (
           <GenericSalesDocScreen
-            title="Facturas de Anticipo de Clientes (ObjType 203)"
+            title="Facturas de Anticipo de Clientes"
             subtitle="Contabilización inmediata contra Cuenta Puente de Anticipos y compensación en Factura Final."
             endpoint="/api/v1/sales/down-payments"
             defaultPayloadMode="DP_INVOICE"
@@ -748,8 +830,8 @@ export function ErpSalesModule05Screens({
       case '/erp/sales/invoices':
         return (
           <GenericSalesDocScreen
-            title="Facturas de Deudores (ObjType 13)"
-            subtitle="Contabilización de CxC, Ingreso, IVA Débito Fiscal y numeración timbrada."
+            title="Facturas de Clientes"
+            subtitle="Contabilización de cuentas por cobrar, ingresos, IVA Débito Fiscal y numeración timbrada."
             endpoint="/api/v1/sales/invoices?pg=1"
             defaultPayloadMode="INVOICE"
           />
@@ -763,8 +845,8 @@ export function ErpSalesModule05Screens({
       case '/erp/sales/reserve-invoices':
         return (
           <GenericSalesDocScreen
-            title="Facturas de Reserva de Clientes (ObjType 13R)"
-            subtitle="Reconoce CxC, Ingreso e IVA manteniendo el despacho de inventario diferido."
+            title="Facturas de Reserva de Clientes"
+            subtitle="Reconoce cuentas por cobrar, ingreso e IVA manteniendo el despacho de inventario diferido."
             endpoint="/api/v1/sales/invoices?pg=1"
             defaultPayloadMode="RESERVE_INVOICE"
           />
@@ -772,8 +854,8 @@ export function ErpSalesModule05Screens({
       case '/erp/sales/credit-memos':
         return (
           <GenericSalesDocScreen
-            title="Notas de Crédito de Clientes (ObjType 14)"
-            subtitle="Soporta ajuste financiero puro (Sin Stock) o devolución con reingreso y reconciliación automática."
+            title="Notas de Crédito de Clientes"
+            subtitle="Soporta ajuste financiero puro o devolución con reingreso y reconciliación automática."
             endpoint="/api/v1/sales/credit-memos"
             defaultPayloadMode="CREDIT_MEMO"
           />

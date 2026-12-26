@@ -24,3 +24,10 @@ export {
   type MarketingDocumentRelationView,
   type MarketingDocumentTabKey,
 } from './MarketingDocumentLayout';
+export {
+  ErpPrintableDocumentModal,
+  type ErpPrintableDocumentModalProps,
+  type PrintableDocumentLine,
+  type PrintableDocumentTotals,
+  type PrintableRemisionMeta,
+} from './ErpPrintableDocumentModal';

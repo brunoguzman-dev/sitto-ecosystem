@@ -580,3 +580,57 @@ CREATE TRIGGER trg_compat_adm_invite_redemptions_sync
   BEFORE INSERT ON adm_company_invite_redemptions
   FOR EACH ROW
   EXECUTE FUNCTION trg_compat_adm_invite_redemptions_sync();
+
+-- 8. Identidad visual corporativa (Mod01), Multimedia Productos/Recursos (Mod09/Mod10) y Trazabilidad PDV (Mod05/Mod02)
+ALTER TABLE IF EXISTS adm_companies
+  ADD COLUMN IF NOT EXISTS logo_url TEXT,
+  ADD COLUMN IF NOT EXISTS header_image_url TEXT,
+  ADD COLUMN IF NOT EXISTS document_footer_note TEXT,
+  ADD COLUMN IF NOT EXISTS default_paper_format VARCHAR(12) NOT NULL DEFAULT 'A4';
+
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.tables
+     WHERE table_schema = 'public' AND table_name = 'adm_companies'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid = 'public.adm_companies'::regclass
+       AND conname = 'chk_adm_companies_paper_format'
+  ) THEN
+    ALTER TABLE adm_companies
+      ADD CONSTRAINT chk_adm_companies_paper_format
+      CHECK (default_paper_format IN ('A4', 'OFICIO'));
+  END IF;
+END $$;
+
+ALTER TABLE IF EXISTS inv_items
+  ADD COLUMN IF NOT EXISTS image_url TEXT,
+  ADD COLUMN IF NOT EXISTS media_gallery_json JSONB NOT NULL DEFAULT '[]'::JSONB,
+  ADD COLUMN IF NOT EXISTS description TEXT,
+  ADD COLUMN IF NOT EXISTS brand VARCHAR(100),
+  ADD COLUMN IF NOT EXISTS model VARCHAR(100);
+
+ALTER TABLE IF EXISTS res_resources
+  ADD COLUMN IF NOT EXISTS image_url TEXT;
+
+ALTER TABLE IF EXISTS sls_pos_cash_movements
+  ADD COLUMN IF NOT EXISTS journal_entry_id BIGINT;
+
+-- Consolidación contable: asegurar cuentas de caja/efectivo y clasificación REVENUE/EXPENSE en sociedades existentes
+UPDATE fin_chart_of_accounts
+   SET is_cash_account = TRUE,
+       is_cash_flow_relevant = TRUE
+ WHERE account_code LIKE '1.1.01.%'
+   AND level_num >= 2
+   AND (is_cash_account = FALSE OR is_cash_flow_relevant = FALSE);
+
+UPDATE fin_chart_of_accounts
+   SET account_type = 'REVENUE'
+ WHERE account_code LIKE '4.%'
+   AND account_type <> 'REVENUE';
+
+UPDATE fin_chart_of_accounts
+   SET account_type = 'EXPENSE'
+ WHERE (account_code LIKE '5.%' OR account_code LIKE '6.%' OR account_code LIKE '7.%')
+   AND account_type <> 'EXPENSE';

@@ -106,8 +106,8 @@ function Mod06DownPaymentsSharedView({ dpType }: { dpType: 'REQUEST' | 'INVOICE'
       <div>
         <h2 className="text-[18px] font-bold text-[var(--studio-ink)]">
           {dpType === 'REQUEST'
-            ? 'Solicitudes de Anticipo a Proveedores (ObjType 204)'
-            : 'Facturas de Anticipo a Proveedores (ObjType 204)'}
+            ? 'Solicitudes de Anticipo a Proveedores'
+            : 'Facturas de Anticipo a Proveedores'}
         </h2>
         <p className="text-[12.5px] text-[var(--studio-muted)]">
           {dpType === 'REQUEST'
@@ -397,13 +397,13 @@ function Mod06ApInvoicesSharedView({ isReserveMode }: { isReserveMode: boolean }
         <div>
           <h2 className="text-[18px] font-bold text-[var(--studio-ink)]">
             {isReserveMode
-              ? 'Facturas de Reserva de Proveedores (ObjType 18R)'
-              : 'Facturas de Proveedores / A/P Invoice (ObjType 18)'}
+              ? 'Facturas de Reserva de Proveedores'
+              : 'Facturas de Proveedores'}
           </h2>
           <p className="text-[12.5px] text-[var(--studio-muted)]">
             {isReserveMode
-              ? 'Registra la obligación CxP y debita Dotación (2.1.09.001) sin mover inventario físico hasta que arribe la GRPO.'
-              : 'Control anti-duplicado de comprobante, diferencia Precio/TC, retenciones IVA/IRE, anticipos y capitalización automática de Activos Fijos.'}
+              ? 'Registra la obligación de cuentas por pagar sin mover inventario físico hasta que arribe la recepción.'
+              : 'Control anti-duplicado de comprobante, diferencia precio/tipo de cambio, retenciones IVA/IRE, anticipos y capitalización de activos fijos.'}
           </p>
         </div>
         {isReserveMode && (
@@ -721,7 +721,7 @@ export function Mod06ApCreditMemosView() {
     <div className="space-y-5">
       <div>
         <h2 className="text-[18px] font-bold text-[var(--studio-ink)]">
-          Notas de Crédito de Proveedores (ObjType 19)
+          Notas de Crédito de Proveedores
         </h2>
         <p className="text-[12.5px] text-[var(--studio-muted)]">
           Soporta devoluciones con salida de inventario o descuentos financieros / rebates sin contabilización de cantidad (ajuste de costo promedio).

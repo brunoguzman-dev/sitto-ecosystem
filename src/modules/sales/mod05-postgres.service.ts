@@ -112,9 +112,11 @@ export class Mod05SalesPgService {
             movement_type VARCHAR(16) NOT NULL CHECK (movement_type IN ('CASH_IN','CASH_OUT')),
             amount_lc NUMERIC(18,2) NOT NULL CHECK (amount_lc > 0),
             reason TEXT NOT NULL,
+            journal_entry_id BIGINT,
             created_by BIGINT NOT NULL,
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
           );
+          ALTER TABLE sls_pos_cash_movements ADD COLUMN IF NOT EXISTS journal_entry_id BIGINT;
           CREATE INDEX IF NOT EXISTS idx_sls_pos_cash_mov_session
             ON sls_pos_cash_movements(company_id, session_id);
           DO $$ BEGIN
@@ -3999,14 +4001,14 @@ export class Mod05SalesPgService {
       if (cardLc.gt(0)) {
         pmtJeLines.push({
           accountCode:
-            input.payment.creditCards?.[0]?.accountCode?.trim() || '1.1.01.001',
+            input.payment.creditCards?.[0]?.accountCode?.trim() || '1.1.01.002',
           debitLC: cardLc.toFixed(settings.decimalsAmounts),
           lineMemo: 'Cobro tarjeta POS',
         });
       }
       if (checkLc.gt(0)) {
         pmtJeLines.push({
-          accountCode: '1.1.01.001',
+          accountCode: '1.1.01.003',
           debitLC: checkLc.toFixed(settings.decimalsAmounts),
           lineMemo: 'Cobro cheque recibido POS',
         });
@@ -6286,7 +6288,7 @@ export class Mod05SalesPgService {
     await this.ensureCompanySalesBootstrapped(ctx);
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
       const res = await client.query(
-        `SELECT movement_id, session_id, movement_type, amount_lc, reason, created_by, created_at
+        `SELECT movement_id, session_id, movement_type, amount_lc, reason, journal_entry_id, created_by, created_at
            FROM sls_pos_cash_movements
           WHERE company_id = $1 AND session_id = $2
           ORDER BY movement_id DESC`,
@@ -6298,6 +6300,7 @@ export class Mod05SalesPgService {
         movementType: String(r.movement_type) as PosCashMovementType,
         amountLc: String(r.amount_lc),
         reason: String(r.reason),
+        journalEntryId: r.journal_entry_id != null ? Number(r.journal_entry_id) : null,
         createdBy: Number(r.created_by),
         createdAt:
           r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
@@ -6348,12 +6351,49 @@ export class Mod05SalesPgService {
         );
       }
 
+      const transitAcct = await client.query(
+        `SELECT 1 FROM fin_chart_of_accounts WHERE company_id = $1 AND account_code = '1.1.01.004' LIMIT 1`,
+        [ctx.companyId]
+      );
+      if (!transitAcct.rows.length) {
+        await this.finance.seedStandard8DrawerAccountsInTx(client, ctx);
+      }
+
+      const today = new Date().toISOString().slice(0, 10);
+      const registerCode = String(sRes.rows[0].register_code ?? `CAJA-${sessionId}`);
+      const isCashOut = input.movementType === 'CASH_OUT';
+      const movementLabel = isCashOut ? 'Sangría' : 'Ingreso cambio';
+      const je = await this.finance.postJournalEntryInTx(
+        client,
+        ctx,
+        {
+          transType: 30,
+          postingDate: today,
+          dueDate: today,
+          taxDate: today,
+          memo: `PDV ${registerCode} · ${movementLabel}: ${reason}`,
+          lines: [
+            {
+              accountCode: isCashOut ? '1.1.01.004' : '1.1.01.001',
+              debitLC: amount.toFixed(2),
+              lineMemo: `${movementLabel} caja PDV (${reason})`,
+            },
+            {
+              accountCode: isCashOut ? '1.1.01.001' : '1.1.01.004',
+              creditLC: amount.toFixed(2),
+              lineMemo: `${movementLabel} caja PDV (${reason})`,
+            },
+          ],
+        },
+        { bypassBudgetCheck: true, sourceObjType: 30, sourceDocEntry: sessionId }
+      );
+
       const ins = await client.query(
         `INSERT INTO sls_pos_cash_movements (
-           company_id, session_id, movement_type, amount_lc, reason, created_by
-         ) VALUES ($1, $2, $3, $4, $5, $6)
-         RETURNING movement_id, session_id, movement_type, amount_lc, reason, created_by, created_at`,
-        [ctx.companyId, sessionId, input.movementType, amount.toFixed(2), reason, ctx.userId]
+           company_id, session_id, movement_type, amount_lc, reason, journal_entry_id, created_by
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+         RETURNING movement_id, session_id, movement_type, amount_lc, reason, journal_entry_id, created_by, created_at`,
+        [ctx.companyId, sessionId, input.movementType, amount.toFixed(2), reason, je.transId, ctx.userId]
       );
 
       const delta =
@@ -6374,6 +6414,7 @@ export class Mod05SalesPgService {
           movementType: String(r.movement_type) as PosCashMovementType,
           amountLc: String(r.amount_lc),
           reason: String(r.reason),
+          journalEntryId: r.journal_entry_id != null ? Number(r.journal_entry_id) : null,
           createdBy: Number(r.created_by),
           createdAt:
             r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
@@ -6402,7 +6443,7 @@ export class Mod05SalesPgService {
       }
       const session = this.mapPosSessionRow(sRes.rows[0]);
       const mRes = await client.query(
-        `SELECT movement_id, session_id, movement_type, amount_lc, reason, created_by, created_at
+        `SELECT movement_id, session_id, movement_type, amount_lc, reason, journal_entry_id, created_by, created_at
            FROM sls_pos_cash_movements
           WHERE company_id = $1 AND session_id = $2
           ORDER BY movement_id DESC`,
@@ -6414,6 +6455,7 @@ export class Mod05SalesPgService {
         movementType: String(r.movement_type) as PosCashMovementType,
         amountLc: String(r.amount_lc),
         reason: String(r.reason),
+        journalEntryId: r.journal_entry_id != null ? Number(r.journal_entry_id) : null,
         createdBy: Number(r.created_by),
         createdAt:
           r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),

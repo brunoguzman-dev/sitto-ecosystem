@@ -205,6 +205,7 @@ export class Mod02FinancePgService {
       { code: '1.1.01.001', name: 'Caja y Bancos PYG', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.0.00.000', level: 2, isCash: true },
       { code: '1.1.01.002', name: 'Banco USD Cuenta Corriente', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.0.00.000', level: 2, currency: 'ALL', isCash: true, isReval: true },
       { code: '1.1.01.003', name: 'Cheques a Depositar / Valores en Cartera', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.0.00.000', level: 2, isCash: true, isReval: false },
+      { code: '1.1.01.004', name: 'Tesorería / Caja en Tránsito PDV', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.0.00.000', level: 2, isCash: true, isReval: false },
       { code: '1.1.02.001', name: 'Clientes Nacionales Control', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.0.00.000', level: 2, currency: 'ALL', isControl: true, controlBpType: 'CUSTOMER', isReval: true },
       { code: '1.1.04.001', name: 'Mercaderías / Inventario General', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.0.00.000', level: 2, isReval: false },
       { code: '1.1.09.001', name: 'Compensación Multi-Sucursal', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.0.00.000', level: 2 },
@@ -280,6 +281,9 @@ export class Mod02FinancePgService {
          )
          ON CONFLICT (company_id, account_code) DO UPDATE SET
            name = EXCLUDED.name,
+           drawer_code = EXCLUDED.drawer_code,
+           account_type = EXCLUDED.account_type,
+           is_cash_account = EXCLUDED.is_cash_account,
            is_budget_relevant = EXCLUDED.is_budget_relevant
          RETURNING account_id`,
         [
@@ -3640,6 +3644,235 @@ export class Mod02FinancePgService {
         toDate: input.toDate,
         rows,
         summary: aggSummary,
+      };
+    });
+  }
+
+  async getConsolidationAudit(
+    ctx: Mod02Context,
+    input: { fromDate: string; toDate: string }
+  ): Promise<{
+    reportType: 'CONSOLIDATION_AUDIT';
+    fromDate: string;
+    toDate: string;
+    rows: Array<{
+      sourceType: string;
+      docRef: string;
+      postingDate: string;
+      amountLc: string;
+      journalEntryId: number | null;
+      status: 'CONSOLIDADO' | 'SIN_ASIENTO';
+    }>;
+    summary: Record<string, string>;
+  }> {
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const jeBalRes = await client.query(
+        `SELECT
+           COALESCE(SUM(jel.debit_lc), 0)::NUMERIC(19,4) AS total_debit_lc,
+           COALESCE(SUM(jel.credit_lc), 0)::NUMERIC(19,4) AS total_credit_lc
+         FROM fin_journal_entry_lines jel
+         JOIN fin_journal_entries je ON je.trans_id = jel.trans_id AND je.company_id = jel.company_id
+         WHERE jel.company_id = $1
+           AND je.posting_date BETWEEN $2::DATE AND $3::DATE`,
+        [ctx.companyId, input.fromDate, input.toDate]
+      );
+      const totalDebit = ErpDecimal.from(String(jeBalRes.rows[0]?.total_debit_lc ?? '0'), 4);
+      const totalCredit = ErpDecimal.from(String(jeBalRes.rows[0]?.total_credit_lc ?? '0'), 4);
+      const doubleEntryBalanced = totalDebit.eq(totalCredit);
+
+      const bsRes = await client.query(
+        `SELECT
+           COALESCE(SUM(CASE WHEN coa.drawer_code = 'ASSETS' THEN jel.debit_lc - jel.credit_lc ELSE 0 END), 0)::NUMERIC(19,4) AS assets_lc,
+           COALESCE(SUM(CASE WHEN coa.drawer_code IN ('LIABILITIES','EQUITY') THEN jel.credit_lc - jel.debit_lc ELSE 0 END), 0)::NUMERIC(19,4) AS liab_eq_lc,
+           COALESCE(SUM(CASE WHEN coa.drawer_code IN ('REVENUES','COST_OF_SALES','EXPENSES','FINANCING','OTHER_REV_EXP') THEN jel.credit_lc - jel.debit_lc ELSE 0 END), 0)::NUMERIC(19,4) AS pnl_lc
+         FROM fin_journal_entry_lines jel
+         JOIN fin_journal_entries je ON je.trans_id = jel.trans_id AND je.company_id = jel.company_id
+         JOIN fin_chart_of_accounts coa ON coa.account_id = jel.account_id AND coa.company_id = jel.company_id
+         WHERE jel.company_id = $1
+           AND je.posting_date <= $2::DATE`,
+        [ctx.companyId, input.toDate]
+      );
+      const assetsLc = ErpDecimal.from(String(bsRes.rows[0]?.assets_lc ?? '0'), 4);
+      const liabEqPlusPnl = ErpDecimal.from(String(bsRes.rows[0]?.liab_eq_lc ?? '0'), 4).add(
+        ErpDecimal.from(String(bsRes.rows[0]?.pnl_lc ?? '0'), 4)
+      );
+      const balanceEquationBalanced = assetsLc.eq(liabEqPlusPnl);
+
+      const cashRes = await client.query(
+        `SELECT COALESCE(SUM(jel.debit_lc - jel.credit_lc), 0)::NUMERIC(19,4) AS cash_gl_lc
+           FROM fin_journal_entry_lines jel
+           JOIN fin_journal_entries je ON je.trans_id = jel.trans_id AND je.company_id = jel.company_id
+           JOIN fin_chart_of_accounts coa ON coa.account_id = jel.account_id AND coa.company_id = jel.company_id
+          WHERE jel.company_id = $1
+            AND coa.is_cash_account = TRUE
+            AND je.posting_date <= $2::DATE`,
+        [ctx.companyId, input.toDate]
+      );
+      const cashAccountsBalanceLc = ErpDecimal.from(String(cashRes.rows[0]?.cash_gl_lc ?? '0'), 4);
+
+      const tblChk = await client.query(
+        `SELECT
+           to_regclass('public.sls_invoices') IS NOT NULL AS has_invoices,
+           to_regclass('public.sls_official_receipts') IS NOT NULL AS has_receipts,
+           to_regclass('public.sls_pos_cash_movements') IS NOT NULL AS has_pos_movs`
+      );
+      const hasInvoices = Boolean(tblChk.rows[0]?.has_invoices);
+      const hasReceipts = Boolean(tblChk.rows[0]?.has_receipts);
+      const hasPosMovs = Boolean(tblChk.rows[0]?.has_pos_movs);
+
+      let totalOperationalCount = 0;
+      let linkedCount = 0;
+      let unlinkedCount = 0;
+      const rows: Array<{
+        sourceType: string;
+        docRef: string;
+        postingDate: string;
+        amountLc: string;
+        journalEntryId: number | null;
+        status: 'CONSOLIDADO' | 'SIN_ASIENTO';
+      }> = [];
+
+      if (hasInvoices) {
+        const invCnt = await client.query(
+          `SELECT COUNT(*)::INT AS total_cnt,
+                  COUNT(*) FILTER (
+                    WHERE journal_entry_id IS NOT NULL
+                      AND (COALESCE(is_pos_invoice_payment, FALSE) = FALSE OR payment_je_id IS NOT NULL)
+                  )::INT AS linked_cnt
+             FROM sls_invoices
+            WHERE company_id = $1
+              AND posting_date BETWEEN $2::DATE AND $3::DATE
+              AND doc_status <> 'CANCELLED'`,
+          [ctx.companyId, input.fromDate, input.toDate]
+        );
+        const t = Number(invCnt.rows[0]?.total_cnt ?? 0);
+        const l = Number(invCnt.rows[0]?.linked_cnt ?? 0);
+        totalOperationalCount += t;
+        linkedCount += l;
+        unlinkedCount += Math.max(0, t - l);
+
+        const invList = await client.query(
+          `SELECT COALESCE(py_voucher_number, '#' || doc_num::TEXT) AS doc_ref,
+                  posting_date::TEXT AS posting_date,
+                  doc_total_lc::NUMERIC(19,2) AS amount_lc,
+                  journal_entry_id,
+                  payment_je_id,
+                  COALESCE(is_pos_invoice_payment, FALSE) AS is_pos
+             FROM sls_invoices
+            WHERE company_id = $1
+              AND posting_date BETWEEN $2::DATE AND $3::DATE
+              AND doc_status <> 'CANCELLED'
+            ORDER BY doc_entry DESC
+            LIMIT 12`,
+          [ctx.companyId, input.fromDate, input.toDate]
+        );
+        for (const r of invList.rows) {
+          const ok = r.journal_entry_id != null && (!r.is_pos || r.payment_je_id != null);
+          rows.push({
+            sourceType: r.is_pos ? 'Venta PDV' : 'Factura Venta',
+            docRef: String(r.doc_ref),
+            postingDate: String(r.posting_date),
+            amountLc: String(r.amount_lc),
+            journalEntryId: r.journal_entry_id != null ? Number(r.journal_entry_id) : null,
+            status: ok ? 'CONSOLIDADO' : 'SIN_ASIENTO',
+          });
+        }
+      }
+
+      if (hasReceipts) {
+        const recCnt = await client.query(
+          `SELECT COUNT(*)::INT AS total_cnt,
+                  COUNT(*) FILTER (WHERE journal_entry_id IS NOT NULL)::INT AS linked_cnt
+             FROM sls_official_receipts
+            WHERE company_id = $1
+              AND receipt_date BETWEEN $2::DATE AND $3::DATE
+              AND status <> 'CANCELLED'`,
+          [ctx.companyId, input.fromDate, input.toDate]
+        );
+        const t = Number(recCnt.rows[0]?.total_cnt ?? 0);
+        const l = Number(recCnt.rows[0]?.linked_cnt ?? 0);
+        totalOperationalCount += t;
+        linkedCount += l;
+        unlinkedCount += Math.max(0, t - l);
+
+        const recList = await client.query(
+          `SELECT receipt_number, receipt_date::TEXT AS posting_date,
+                  total_collected_lc::NUMERIC(19,2) AS amount_lc, journal_entry_id
+             FROM sls_official_receipts
+            WHERE company_id = $1
+              AND receipt_date BETWEEN $2::DATE AND $3::DATE
+              AND status <> 'CANCELLED'
+            ORDER BY receipt_id DESC
+            LIMIT 8`,
+          [ctx.companyId, input.fromDate, input.toDate]
+        );
+        for (const r of recList.rows) {
+          rows.push({
+            sourceType: 'Recibo Cobro PDV',
+            docRef: String(r.receipt_number),
+            postingDate: String(r.posting_date),
+            amountLc: String(r.amount_lc),
+            journalEntryId: r.journal_entry_id != null ? Number(r.journal_entry_id) : null,
+            status: r.journal_entry_id != null ? 'CONSOLIDADO' : 'SIN_ASIENTO',
+          });
+        }
+      }
+
+      if (hasPosMovs) {
+        const movCnt = await client.query(
+          `SELECT COUNT(*)::INT AS total_cnt,
+                  COUNT(*) FILTER (WHERE journal_entry_id IS NOT NULL)::INT AS linked_cnt
+             FROM sls_pos_cash_movements
+            WHERE company_id = $1
+              AND created_at::DATE BETWEEN $2::DATE AND $3::DATE`,
+          [ctx.companyId, input.fromDate, input.toDate]
+        );
+        const t = Number(movCnt.rows[0]?.total_cnt ?? 0);
+        const l = Number(movCnt.rows[0]?.linked_cnt ?? 0);
+        totalOperationalCount += t;
+        linkedCount += l;
+        unlinkedCount += Math.max(0, t - l);
+
+        const movList = await client.query(
+          `SELECT movement_id, movement_type, created_at::DATE::TEXT AS posting_date,
+                  amount_lc::NUMERIC(19,2) AS amount_lc, journal_entry_id
+             FROM sls_pos_cash_movements
+            WHERE company_id = $1
+              AND created_at::DATE BETWEEN $2::DATE AND $3::DATE
+            ORDER BY movement_id DESC
+            LIMIT 8`,
+          [ctx.companyId, input.fromDate, input.toDate]
+        );
+        for (const r of movList.rows) {
+          rows.push({
+            sourceType: r.movement_type === 'CASH_OUT' ? 'Sangría PDV' : 'Ingreso Caja PDV',
+            docRef: `MOV-${r.movement_id}`,
+            postingDate: String(r.posting_date),
+            amountLc: String(r.amount_lc),
+            journalEntryId: r.journal_entry_id != null ? Number(r.journal_entry_id) : null,
+            status: r.journal_entry_id != null ? 'CONSOLIDADO' : 'SIN_ASIENTO',
+          });
+        }
+      }
+
+      rows.sort((a, b) => b.postingDate.localeCompare(a.postingDate));
+      return {
+        reportType: 'CONSOLIDATION_AUDIT',
+        fromDate: input.fromDate,
+        toDate: input.toDate,
+        rows: rows.slice(0, 25),
+        summary: {
+          totalDebitLc: totalDebit.toFixed(4),
+          totalCreditLc: totalCredit.toFixed(4),
+          doubleEntryBalanced: String(doubleEntryBalanced),
+          assetsTotalLc: assetsLc.toFixed(4),
+          liabilitiesPlusEquityLc: liabEqPlusPnl.toFixed(4),
+          balanceEquationBalanced: String(balanceEquationBalanced),
+          cashAccountsBalanceLc: cashAccountsBalanceLc.toFixed(4),
+          totalOperationalCount: String(totalOperationalCount),
+          linkedCount: String(linkedCount),
+          unlinkedCount: String(unlinkedCount),
+        },
       };
     });
   }

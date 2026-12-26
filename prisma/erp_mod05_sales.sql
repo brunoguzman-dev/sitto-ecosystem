@@ -850,6 +850,20 @@ CREATE TABLE IF NOT EXISTS sls_official_receipts (
     UNIQUE (company_id, receipt_number)
 );
 
+CREATE TABLE IF NOT EXISTS sls_pos_cash_movements (
+    movement_id             BIGSERIAL PRIMARY KEY,
+    company_id              BIGINT NOT NULL,
+    session_id              BIGINT NOT NULL,
+    movement_type           VARCHAR(16) NOT NULL CHECK (movement_type IN ('CASH_IN', 'CASH_OUT')),
+    amount_lc               NUMERIC(18,2) NOT NULL CHECK (amount_lc > 0),
+    reason                  TEXT NOT NULL,
+    journal_entry_id        BIGINT,
+    created_by              BIGINT NOT NULL DEFAULT 0,
+    created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_sls_pos_cash_mov_session
+    ON sls_pos_cash_movements(company_id, session_id);
+
 -- ----------------------------------------------------------------------------
 -- 10. Row-Level Security (FORCE RLS) y Permisos de Roles
 -- ----------------------------------------------------------------------------
@@ -885,6 +899,7 @@ DECLARE
     'sls_inventory_audit_log',
     'sls_document_relations',
     'sls_pos_sessions',
+    'sls_pos_cash_movements',
     'sls_official_receipts'
   ];
 BEGIN
