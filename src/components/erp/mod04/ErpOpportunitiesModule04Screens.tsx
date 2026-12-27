@@ -1,55 +1,49 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { ArrowUpRight } from 'lucide-react';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
 import { ErpModuleHeader } from '@/components/erp/core/ErpModuleHeader';
-import { Mod04SubNav } from './mod04-client';
-import {
-  Mod04OpportunitiesOverviewHub,
-  Mod04OpportunityManageScreen,
-} from './Mod04ManageAndHubViews';
-import {
-  Mod04OpportunitiesReportsScreen,
-  Mod04PipelineFunnelScreen,
-} from './Mod04PipelineAndReportsViews';
+import { MOD04_BTN_PRIMARY, MOD04_BTN_SECONDARY } from './mod04-client';
 
 export function ErpOpportunitiesModule04Screens({
-  pathname,
   resolved,
 }: {
   pathname: string;
   resolved: ErpResolvedRoute;
 }) {
-  let content: React.ReactNode;
+  const router = useRouter();
 
-  switch (pathname) {
-    case '/erp/opportunities':
-      content = <Mod04OpportunitiesOverviewHub />;
-      break;
-    case '/erp/opportunities/manage':
-      content = <Mod04OpportunityManageScreen />;
-      break;
-    case '/erp/opportunities/pipeline':
-      content = <Mod04PipelineFunnelScreen />;
-      break;
-    case '/erp/opportunities/reports':
-      content = <Mod04OpportunitiesReportsScreen />;
-      break;
-    default:
-      content = <Mod04OpportunitiesOverviewHub />;
-      break;
-  }
+  useEffect(() => {
+    router.replace('/crm');
+  }, [router]);
 
   return (
     <div className="space-y-4">
       <ErpModuleHeader
         title={resolved.submodule.label}
-        subtitle="Seguimiento de oportunidades, embudo comercial y trazabilidad."
-      >
-        <Mod04SubNav pathname={pathname} />
-      </ErpModuleHeader>
+        subtitle="Gestión comercial unificada en Sitto CRM."
+      />
 
-      {content}
+      <div className="studio-card rounded-[14px] p-6 border border-[var(--studio-border)] space-y-3 max-w-xl">
+        <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
+          Redirigiendo al CRM Comercial (/crm)
+        </h2>
+        <p className="text-[13px] text-[var(--studio-body)]">
+          Las oportunidades, pipeline comercial y prospectos operan directamente desde el espacio dedicado de Sitto CRM para evitar duplicidad entre módulos.
+        </p>
+        <div className="flex flex-wrap gap-2 pt-1">
+          <Link href="/crm" className={MOD04_BTN_PRIMARY}>
+            <span>Ir a CRM Comercial</span>
+            <ArrowUpRight className="w-4 h-4" />
+          </Link>
+          <Link href="/erp/crm/campaigns" className={MOD04_BTN_SECONDARY}>
+            <span>Ir a Campañas de Marketing</span>
+          </Link>
+        </div>
+      </div>
     </div>
   );
 }

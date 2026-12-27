@@ -35,19 +35,33 @@ import {
 
 export function Mod02OverviewHub() {
   const [counts, setCounts] = useState({ accounts: 0, entries: 0, batches: 0 });
+  const [cockpit, setCockpit] = useState<{
+    cashAndBanksLc: number;
+    monthIvaDebitLc: number;
+    monthIvaCreditLc: number;
+    monthIvaBalanceLc: number;
+    openReceivablesLc: number;
+    openReceivablesCount: number;
+    openPayablesLc: number;
+    openPayablesCount: number;
+    openPeriodsCount: number;
+    fiscalMode: string;
+  } | null>(null);
 
   useEffect(() => {
     Promise.all([
       mod02FetchJson<{ accounts: Mod02AccountDto[] }>('/api/v1/finance/chart-of-accounts'),
       mod02FetchJson<{ entries: unknown[] }>('/api/v1/finance/journal-entries'),
       mod02FetchJson<{ batches: unknown[] }>('/api/v1/finance/journal-vouchers'),
+      mod02FetchJson<NonNullable<typeof cockpit>>('/api/v1/finance/cockpit').catch(() => null),
     ])
-      .then(([c, j, v]) => {
+      .then(([c, j, v, cp]) => {
         setCounts({
           accounts: c.accounts.length,
           entries: j.entries.length,
           batches: v.batches.length,
         });
+        if (cp) setCockpit(cp);
       })
       .catch(() => undefined);
   }, []);
@@ -74,6 +88,72 @@ export function Mod02OverviewHub() {
 
   return (
     <div className="space-y-5">
+      {cockpit && (
+        <section className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
+                Cockpit Financiero y Fiscal PY
+              </h2>
+              <p className="text-[12px] text-[var(--studio-muted)]">
+                Liquidez consolidada, posición mensual de IVA (RG 90) y saldos abiertos de clientes/proveedores.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <Link href="/erp/finance/journal-entries" className={MOD02_BTN_PRIMARY}>
+                <Plus className="w-3.5 h-3.5" />
+                <span>Nuevo Asiento</span>
+              </Link>
+              <Link href="/erp/finance/tax-paraguay" className={MOD02_BTN_SECONDARY}>
+                <span>Impuestos PY</span>
+              </Link>
+              <Link href="/erp/banking" className={MOD02_BTN_SECONDARY}>
+                <span>Bancos</span>
+              </Link>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="studio-elevated rounded-[11px] p-3.5 border border-[var(--studio-border)] space-y-1">
+              <p className="text-[11.5px] text-[var(--studio-muted)] font-medium">Caja y Bancos</p>
+              <p className="text-[19px] font-bold text-[var(--studio-ink)] tabular-nums">
+                Gs. {cockpit.cashAndBanksLc.toLocaleString('es-PY')}
+              </p>
+              <p className="text-[11px] text-[var(--studio-muted)] tabular-nums">
+                {cockpit.openPeriodsCount} período(s) abierto(s)
+              </p>
+            </div>
+            <div className="studio-elevated rounded-[11px] p-3.5 border border-[var(--studio-border)] space-y-1">
+              <p className="text-[11.5px] text-[var(--studio-muted)] font-medium">IVA del Mes (Débito - Crédito)</p>
+              <p className="text-[19px] font-bold text-[var(--studio-ink)] tabular-nums">
+                Gs. {cockpit.monthIvaBalanceLc.toLocaleString('es-PY')}
+              </p>
+              <p className="text-[11px] text-[var(--studio-muted)] tabular-nums">
+                Déb: {cockpit.monthIvaDebitLc.toLocaleString('es-PY')} · Créd: {cockpit.monthIvaCreditLc.toLocaleString('es-PY')}
+              </p>
+            </div>
+            <div className="studio-elevated rounded-[11px] p-3.5 border border-[var(--studio-border)] space-y-1">
+              <p className="text-[11.5px] text-[var(--studio-muted)] font-medium">Cuentas por Cobrar</p>
+              <p className="text-[19px] font-bold text-[var(--studio-ink)] tabular-nums">
+                Gs. {cockpit.openReceivablesLc.toLocaleString('es-PY')}
+              </p>
+              <p className="text-[11px] text-[var(--studio-muted)] tabular-nums">
+                {cockpit.openReceivablesCount} factura(s) abierta(s)
+              </p>
+            </div>
+            <div className="studio-elevated rounded-[11px] p-3.5 border border-[var(--studio-border)] space-y-1">
+              <p className="text-[11.5px] text-[var(--studio-muted)] font-medium">Cuentas por Pagar</p>
+              <p className="text-[19px] font-bold text-[var(--studio-ink)] tabular-nums">
+                Gs. {cockpit.openPayablesLc.toLocaleString('es-PY')}
+              </p>
+              <p className="text-[11px] text-[var(--studio-muted)] tabular-nums">
+                {cockpit.openPayablesCount} factura(s) · {cockpit.fiscalMode}
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
+
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
         <div className="studio-card rounded-[13px] p-4 space-y-1">
           <p className="text-[12px] text-[var(--studio-muted)] font-medium">Plan de Cuentas (8 Cajones)</p>

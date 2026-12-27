@@ -383,7 +383,7 @@ function Mod06ApInvoicesSharedView({ isReserveMode }: { isReserveMode: boolean }
       );
       setNotice({
         error: null,
-        ok: `Factura #${docEntry} cancelada, GRPO reabierto y anticipos restaurados (Gs. ${fmtPyg(res.restoredDownPaymentLc)}).`,
+        ok: `Factura #${docEntry} cancelada, recepción reabierta y anticipos restaurados (Gs. ${fmtPyg(res.restoredDownPaymentLc)}).`,
       });
       await load();
     } catch (e) {
@@ -408,7 +408,7 @@ function Mod06ApInvoicesSharedView({ isReserveMode }: { isReserveMode: boolean }
         </div>
         {isReserveMode && (
           <Link href="/erp/purchasing/goods-receipts" className={MOD06_BTN_SECONDARY}>
-            <span>Recibir Mercancía de 18R en GRPO</span>
+            <span>Recibir Mercancía de Reserva</span>
           </Link>
         )}
       </div>
@@ -427,7 +427,7 @@ function Mod06ApInvoicesSharedView({ isReserveMode }: { isReserveMode: boolean }
                   : 'studio-elevated text-[var(--studio-ink)] border-[var(--studio-border)]'
               }`}
             >
-              Basada en GRPO Pendiente ({openGrpos.length})
+              Basada en Recepción Pendiente ({openGrpos.length})
             </button>
             <button
               type="button"
@@ -446,11 +446,11 @@ function Mod06ApInvoicesSharedView({ isReserveMode }: { isReserveMode: boolean }
         <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
           {!isReserveMode && sourceMode === 'GRPO' ? (
             <label className="space-y-1 text-[12px] font-semibold md:col-span-2">
-              <span>GRPO Base a Facturar</span>
+              <span>Recepción Base a Facturar</span>
               <select value={selectedGrpoEntry} onChange={(e) => setSelectedGrpoEntry(e.target.value)} className={MOD06_INPUT}>
                 {openGrpos.map((g) => (
                   <option key={String(g.doc_entry)} value={String(g.doc_entry)}>
-                    GRPO-{String(g.doc_num)} — {String(g.bp_name)} (Gs. {fmtPyg(String(g.subtotal_lc))})
+                    REC-{String(g.doc_num)} — {String(g.bp_name)} (Gs. {fmtPyg(String(g.subtotal_lc))})
                   </option>
                 ))}
               </select>
@@ -584,7 +584,7 @@ function Mod06ApInvoicesSharedView({ isReserveMode }: { isReserveMode: boolean }
             </select>
             <button type="submit" className={MOD06_BTN_PRIMARY}>
               <FileCheck2 className="w-4 h-4" />
-              <span>{isReserveMode ? 'Postear 18R' : 'Contabilizar Factura'}</span>
+              <span>{isReserveMode ? 'Contabilizar Reserva' : 'Contabilizar Factura'}</span>
             </button>
           </div>
         </div>
@@ -634,6 +634,16 @@ function Mod06ApInvoicesSharedView({ isReserveMode }: { isReserveMode: boolean }
                 <td className="py-2 text-right">
                   <div className="inline-flex items-center gap-1.5">
                     <Mod06RelationshipMapButton objType={18} docEntry={Number(inv.doc_entry)} />
+                    {String(inv.doc_status) === 'OPEN' &&
+                      String(inv.cancel_status) === 'NONE' &&
+                      Math.max(0, Number(inv.net_payable_lc ?? 0) - Number(inv.paid_to_date_lc ?? 0)) > 0 && (
+                        <Link
+                          href={`/erp/banking/outgoing-payments?invoiceDocEntry=${String(inv.doc_entry)}&amount=${Math.round(Math.max(0, Number(inv.net_payable_lc ?? 0) - Number(inv.paid_to_date_lc ?? 0)))}`}
+                          className={MOD06_BTN_PRIMARY}
+                        >
+                          <span>Pagar</span>
+                        </Link>
+                      )}
                     {String(inv.cancel_status) === 'NONE' && (
                       <button type="button" onClick={() => void cancelInv(Number(inv.doc_entry))} className={MOD06_BTN_DANGER}>
                         <Trash2 className="w-3.5 h-3.5" />

@@ -43,6 +43,9 @@ export function Mod06GoodsReceiptsView() {
   const [exchangeRate, setExchangeRate] = useState('7550');
   const [freightCapLc, setFreightCapLc] = useState('0');
   const [bpRefNum, setBpRefNum] = useState('REM-001-00981');
+  const [warehouseCode, setWarehouseCode] = useState('');
+  const [batchNumber, setBatchNumber] = useState('');
+  const [expirationDate, setExpirationDate] = useState('');
   const [notice, setNotice] = useState<{ error: string | null; ok: string | null }>({ error: null, ok: null });
 
   const load = useCallback(async () => {
@@ -55,9 +58,19 @@ export function Mod06GoodsReceiptsView() {
       ]);
       setOverview(ov);
       setGrpos(gRes.goodsReceipts);
+      if ((ov.warehouses?.length ?? 0) > 0 && !warehouseCode) {
+        setWarehouseCode(ov.warehouses![0].warehouseCode);
+      }
       const openPos = poRes.orders.filter((o) => String(o.doc_status) === 'OPEN');
       setOpenOrders(openPos);
-      if (openPos.length && !selectedPoEntry) {
+      const poFromQuery =
+        typeof window !== 'undefined'
+          ? new URLSearchParams(window.location.search).get('poDocEntry')
+          : null;
+      if (poFromQuery && openPos.some((o) => String(o.doc_entry) === poFromQuery)) {
+        setSourceMode('PO');
+        setSelectedPoEntry(poFromQuery);
+      } else if (openPos.length && !selectedPoEntry) {
         setSelectedPoEntry(String(openPos[0].doc_entry));
       } else if (openPos.length === 0) {
         setSourceMode('DIRECT');
@@ -70,9 +83,9 @@ export function Mod06GoodsReceiptsView() {
       if (ov.vendors.length && !ov.vendors.some((v) => v.bpCode === bpCode)) setBpCode(ov.vendors[0].bpCode);
       if (ov.items.length && !ov.items.some((i) => i.itemCode === itemCode)) setItemCode(ov.items[0].itemCode);
     } catch (e) {
-      setNotice({ error: e instanceof Error ? e.message : 'Error cargando GRPO.', ok: null });
+      setNotice({ error: e instanceof Error ? e.message : 'Error cargando recepciones.', ok: null });
     }
-  }, [bpCode, itemCode, selectedPoEntry, selectedResEntry]);
+  }, [bpCode, itemCode, selectedPoEntry, selectedResEntry, warehouseCode]);
 
   useEffect(() => {
     void load();
@@ -94,10 +107,14 @@ export function Mod06GoodsReceiptsView() {
             itemCode: String(l.item_code),
             quantity: Number(quantity) > 0 && Number((po?.lines as unknown[])?.length ?? 1) === 1 ? quantity : String(l.open_qty),
             unitPriceFc: String(l.unit_price_fc),
+            warehouseCode: warehouseCode || undefined,
+            batchNumber: batchNumber.trim() || undefined,
+            expirationDate: expirationDate.trim() || undefined,
           }));
         payload = {
           bpId: Number(po?.bp_id),
           bpRefNum,
+          warehouseCode: warehouseCode || undefined,
           currencyCode: String(po?.currency_code ?? 'USD'),
           exchangeRate: String(po?.exchange_rate ?? '7550'),
           freightCapLc,
@@ -116,10 +133,14 @@ export function Mod06GoodsReceiptsView() {
             itemCode: String(l.item_code),
             quantity: String(l.open_qty),
             unitPriceFc: String(l.unit_price_fc),
+            warehouseCode: warehouseCode || undefined,
+            batchNumber: batchNumber.trim() || undefined,
+            expirationDate: expirationDate.trim() || undefined,
           }));
         payload = {
           bpId: Number(ri?.bp_id),
           bpRefNum,
+          warehouseCode: warehouseCode || undefined,
           currencyCode: String(ri?.currency_code ?? 'PYG'),
           exchangeRate: String(ri?.exchange_rate ?? '1'),
           baseObjType: 18,
@@ -130,10 +151,20 @@ export function Mod06GoodsReceiptsView() {
         payload = {
           bpCode,
           bpRefNum,
+          warehouseCode: warehouseCode || undefined,
           currencyCode,
           exchangeRate,
           freightCapLc,
-          lines: [{ itemCode, quantity, unitPriceFc }],
+          lines: [
+            {
+              itemCode,
+              quantity,
+              unitPriceFc,
+              warehouseCode: warehouseCode || undefined,
+              batchNumber: batchNumber.trim() || undefined,
+              expirationDate: expirationDate.trim() || undefined,
+            },
+          ],
         };
       }
 
@@ -141,13 +172,15 @@ export function Mod06GoodsReceiptsView() {
         '/api/v1/purchasing/goods-receipts',
         { method: 'POST', body: JSON.stringify(payload) }
       );
+      setBatchNumber('');
+      setExpirationDate('');
       setNotice({
         error: null,
-        ok: `GRPO #${res.docNum} contabilizada (DR Inventario / CR Dotación Gs. ${fmtPyg(res.totalInventoryLc)}, Asiento #${res.journalEntryId ?? '-'}).`,
+        ok: `Recepción #${res.docNum} contabilizada e ingresada al inventario real (Gs. ${fmtPyg(res.totalInventoryLc)}, Asiento #${res.journalEntryId ?? '-'}).`,
       });
       await load();
     } catch (e) {
-      setNotice({ error: e instanceof Error ? e.message : 'Error registrando GRPO.', ok: null });
+      setNotice({ error: e instanceof Error ? e.message : 'Error registrando recepción.', ok: null });
     }
   };
 
@@ -156,12 +189,12 @@ export function Mod06GoodsReceiptsView() {
     try {
       await mod06FetchJson(`/api/v1/purchasing/goods-receipts/${docEntry}/cancel`, {
         method: 'POST',
-        body: JSON.stringify({ reason: 'Cancelación desde UI GRPO' }),
+        body: JSON.stringify({ reason: 'Cancelación desde UI Recepciones' }),
       });
-      setNotice({ error: null, ok: `GRPO #${docEntry} cancelada y asiento revertido.` });
+      setNotice({ error: null, ok: `Recepción #${docEntry} cancelada y asiento revertido.` });
       await load();
     } catch (e) {
-      setNotice({ error: e instanceof Error ? e.message : 'Error cancelando GRPO.', ok: null });
+      setNotice({ error: e instanceof Error ? e.message : 'Error cancelando recepción.', ok: null });
     }
   };
 
@@ -169,10 +202,10 @@ export function Mod06GoodsReceiptsView() {
     <div className="space-y-5">
       <div>
         <h2 className="text-[18px] font-bold text-[var(--studio-ink)]">
-          Entradas de Mercancías OP / GRPO (ObjType 20)
+          Recepciones de Mercancía (Compras)
         </h2>
         <p className="text-[12.5px] text-[var(--studio-muted)]">
-          Registra ingreso físico a depósito (DR Inventario / CR Dotación 2.1.09.001), capitaliza flete o IVA no deducible y bloquea cancelación si ya fue facturada.
+          Registra ingreso físico directo al inventario real y almacenes con control de lote/vencimiento y asiento contable automático.
         </p>
       </div>
 
@@ -181,9 +214,9 @@ export function Mod06GoodsReceiptsView() {
       <form onSubmit={(e) => void submit(e)} className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)] space-y-3">
         <div className="flex flex-wrap gap-2">
           {([
-            { id: 'PO', label: `Desde Pedido Abierto (${openOrders.length})` },
-            { id: 'RESERVE', label: `Desde Factura Reserva 18R (${reserveInvoices.length})` },
-            { id: 'DIRECT', label: 'Recepción Directa sin Pedido' },
+            { id: 'PO', label: `Desde Orden de Compra (${openOrders.length})` },
+            { id: 'RESERVE', label: `Desde Factura de Reserva (${reserveInvoices.length})` },
+            { id: 'DIRECT', label: 'Recepción Directa' },
           ] as const).map((m) => (
             <button
               key={m.id}
@@ -225,7 +258,7 @@ export function Mod06GoodsReceiptsView() {
 
         {sourceMode === 'RESERVE' && (
           <label className="space-y-1 text-[12px] font-semibold block">
-            <span>Factura de Reserva Pendiente de Recepción (18R)</span>
+            <span>Factura de Reserva Pendiente de Recepción</span>
             <select value={selectedResEntry} onChange={(e) => setSelectedResEntry(e.target.value)} className={MOD06_INPUT}>
               {reserveInvoices.length === 0 ? (
                 <option value="">Sin facturas de reserva pendientes</option>
@@ -280,6 +313,37 @@ export function Mod06GoodsReceiptsView() {
           </div>
         )}
 
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <label className="space-y-1 text-[12px] font-semibold">
+            <span>Almacén Destino (Inventario Mod 09)</span>
+            <select value={warehouseCode} onChange={(e) => setWarehouseCode(e.target.value)} className={MOD06_INPUT}>
+              {(overview?.warehouses ?? [{ warehouseCode: 'WH-01', name: 'Almacén Principal' }]).map((wh) => (
+                <option key={wh.warehouseCode} value={wh.warehouseCode}>
+                  {wh.warehouseCode} — {wh.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="space-y-1 text-[12px] font-semibold">
+            <span>Nro. de Lote (opcional)</span>
+            <input
+              value={batchNumber}
+              onChange={(e) => setBatchNumber(e.target.value)}
+              placeholder="Ej. LOT-IMP-01"
+              className={MOD06_INPUT}
+            />
+          </label>
+          <label className="space-y-1 text-[12px] font-semibold">
+            <span>Vencimiento Lote (opcional)</span>
+            <input
+              type="date"
+              value={expirationDate}
+              onChange={(e) => setExpirationDate(e.target.value)}
+              className={MOD06_INPUT}
+            />
+          </label>
+        </div>
+
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
           <label className="space-y-1 text-[12px] font-semibold">
             <span>Nro. Remisión Proveedor</span>
@@ -292,7 +356,7 @@ export function Mod06GoodsReceiptsView() {
           <div className="flex justify-end">
             <button type="submit" className={MOD06_BTN_PRIMARY}>
               <PackageCheck className="w-4 h-4" />
-              <span>Contabilizar GRPO</span>
+              <span>Registrar Recepción</span>
             </button>
           </div>
         </div>
@@ -304,7 +368,7 @@ export function Mod06GoodsReceiptsView() {
           <table className="w-full text-[12px]">
             <thead>
               <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
-                <th className="py-2 pr-3">GRPO #</th>
+                <th className="py-2 pr-3">Recepción #</th>
                 <th className="py-2 pr-3">Proveedor</th>
                 <th className="py-2 pr-3">Estado</th>
                 <th className="py-2 pr-3 text-right">Asiento JE</th>
@@ -315,7 +379,7 @@ export function Mod06GoodsReceiptsView() {
             <tbody>
               {grpos.map((g) => (
                 <tr key={String(g.doc_entry)} className="border-b border-[var(--studio-border)]/50">
-                  <td className="py-2 pr-3 font-mono font-bold">GRPO-{String(g.doc_num)}</td>
+                  <td className="py-2 pr-3 font-mono font-bold">REC-{String(g.doc_num)}</td>
                   <td className="py-2 pr-3 font-semibold">{String(g.bp_name)}</td>
                   <td className="py-2 pr-3">
                     <span className="px-2 py-0.5 rounded-[6px] studio-elevated text-[11px] font-bold">{String(g.doc_status)}</span>
@@ -397,7 +461,7 @@ export function Mod06ReturnRequestsView() {
     <div className="space-y-5">
       <div>
         <h2 className="text-[18px] font-bold text-[var(--studio-ink)]">
-          Solicitudes de Devolución a Proveedor (ObjType 234000032)
+          Solicitudes de Devolución a Proveedor
         </h2>
         <p className="text-[12.5px] text-[var(--studio-muted)]">
           Autoriza la devolución logística sin mover stock físico ni contabilizar hasta confirmar la salida en Devolución de Mercancías.
@@ -541,7 +605,7 @@ export function Mod06GoodsReturnsView() {
     <div className="space-y-5">
       <div>
         <h2 className="text-[18px] font-bold text-[var(--studio-ink)]">
-          Devolución de Mercancías a Proveedor (ObjType 21)
+          Devolución de Mercancías a Proveedor
         </h2>
         <p className="text-[12.5px] text-[var(--studio-muted)]">
           Reversa el stock físico y descarga la cuenta de Dotación (2.1.09.001), permitiendo reabrir automáticamente el saldo del Pedido base (PO).
@@ -551,12 +615,12 @@ export function Mod06GoodsReturnsView() {
       <form onSubmit={(e) => void submit(e)} className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)] space-y-3">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
           <label className="space-y-1 text-[12px] font-semibold md:col-span-2">
-            <span>GRPO Base (Opcional para vínculo directo)</span>
+            <span>Recepción Base (Opcional para vínculo directo)</span>
             <select value={selectedGrpo} onChange={(e) => setSelectedGrpo(e.target.value)} className={MOD06_INPUT}>
               <option value="">Salida manual por Proveedor / Artículo</option>
               {grpos.map((g) => (
                 <option key={String(g.doc_entry)} value={String(g.doc_entry)}>
-                  GRPO-{String(g.doc_num)} — {String(g.bp_name)}
+                  REC-{String(g.doc_num)} — {String(g.bp_name)}
                 </option>
               ))}
             </select>
@@ -728,7 +792,7 @@ export function Mod06LandedCostsView() {
     <div className="space-y-5">
       <div>
         <h2 className="text-[18px] font-bold text-[var(--studio-ink)]">
-          Precios de Entrega / Landed Costs (ObjType 69)
+          Precios de Entrega y Costos de Importación
         </h2>
         <p className="text-[12.5px] text-[var(--studio-muted)]">
           Motor de 5 fases (FOB, Grupo A Pre-Aduana, Base CIF y Arancel, Grupo B Post-Aduana y Prorrateo Inventario vs Stock Vendido) o liquidación de Despacho DNA / SOFIA.
@@ -767,11 +831,11 @@ export function Mod06LandedCostsView() {
       <div className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)] space-y-3">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <label className="space-y-1 text-[12px] font-semibold">
-            <span>GRPO Base de Importación</span>
+            <span>Recepción Base de Importación</span>
             <select value={selectedGrpoEntry} onChange={(e) => setSelectedGrpoEntry(e.target.value)} className={MOD06_INPUT}>
               {grpos.map((g) => (
                 <option key={String(g.doc_entry)} value={String(g.doc_entry)}>
-                  GRPO-{String(g.doc_num)} — {String(g.bp_name)} (Gs. {fmtPyg(String(g.subtotal_lc))})
+                  REC-{String(g.doc_num)} — {String(g.bp_name)} (Gs. {fmtPyg(String(g.subtotal_lc))})
                 </option>
               ))}
             </select>

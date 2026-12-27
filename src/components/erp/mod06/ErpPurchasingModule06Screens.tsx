@@ -1,32 +1,79 @@
 'use client';
 
 import React from 'react';
+import dynamic from 'next/dynamic';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
 import { ErpModuleHeader } from '@/components/erp/core/ErpModuleHeader';
 import { Mod06SubNav } from './mod06-client';
-import {
-  Mod06OverviewHub,
-  Mod06PurchaseOrdersView,
-  Mod06PurchaseQuotationsView,
-  Mod06PurchaseRequestsView,
-  Mod06RfqCompareWizardView,
-} from './Mod06PrePurchaseAndOrderViews';
-import {
-  Mod06GoodsReceiptsView,
-  Mod06GoodsReturnsView,
-  Mod06LandedCostsView,
-  Mod06ReturnRequestsView,
-} from './Mod06LogisticsAndReturnsViews';
-import {
-  Mod06ApCreditMemosView,
-  Mod06ApInvoicesView,
-  Mod06ApReserveInvoicesView,
-  Mod06DownPaymentInvoicesView,
-  Mod06DownPaymentRequestsView,
-  Mod06PurchasingReportsView,
-  Mod06RecurringPurchasingView,
-} from './Mod06ApInvoicesAndReportsViews';
-import { Mod06AutofacturasView } from './Mod06ParaguayPurchasingViews';
+
+const Mod06OverviewHub = dynamic(
+  () => import('./Mod06PrePurchaseAndOrderViews').then((m) => m.Mod06OverviewHub),
+  { ssr: false }
+);
+const Mod06PurchaseRequestsView = dynamic(
+  () => import('./Mod06PrePurchaseAndOrderViews').then((m) => m.Mod06PurchaseRequestsView),
+  { ssr: false }
+);
+const Mod06PurchaseQuotationsView = dynamic(
+  () => import('./Mod06PrePurchaseAndOrderViews').then((m) => m.Mod06PurchaseQuotationsView),
+  { ssr: false }
+);
+const Mod06RfqCompareWizardView = dynamic(
+  () => import('./Mod06PrePurchaseAndOrderViews').then((m) => m.Mod06RfqCompareWizardView),
+  { ssr: false }
+);
+const Mod06PurchaseOrdersView = dynamic(
+  () => import('./Mod06PrePurchaseAndOrderViews').then((m) => m.Mod06PurchaseOrdersView),
+  { ssr: false }
+);
+const Mod06GoodsReceiptsView = dynamic(
+  () => import('./Mod06LogisticsAndReturnsViews').then((m) => m.Mod06GoodsReceiptsView),
+  { ssr: false }
+);
+const Mod06ReturnRequestsView = dynamic(
+  () => import('./Mod06LogisticsAndReturnsViews').then((m) => m.Mod06ReturnRequestsView),
+  { ssr: false }
+);
+const Mod06GoodsReturnsView = dynamic(
+  () => import('./Mod06LogisticsAndReturnsViews').then((m) => m.Mod06GoodsReturnsView),
+  { ssr: false }
+);
+const Mod06LandedCostsView = dynamic(
+  () => import('./Mod06LogisticsAndReturnsViews').then((m) => m.Mod06LandedCostsView),
+  { ssr: false }
+);
+const Mod06DownPaymentRequestsView = dynamic(
+  () => import('./Mod06ApInvoicesAndReportsViews').then((m) => m.Mod06DownPaymentRequestsView),
+  { ssr: false }
+);
+const Mod06DownPaymentInvoicesView = dynamic(
+  () => import('./Mod06ApInvoicesAndReportsViews').then((m) => m.Mod06DownPaymentInvoicesView),
+  { ssr: false }
+);
+const Mod06ApInvoicesView = dynamic(
+  () => import('./Mod06ApInvoicesAndReportsViews').then((m) => m.Mod06ApInvoicesView),
+  { ssr: false }
+);
+const Mod06ApReserveInvoicesView = dynamic(
+  () => import('./Mod06ApInvoicesAndReportsViews').then((m) => m.Mod06ApReserveInvoicesView),
+  { ssr: false }
+);
+const Mod06ApCreditMemosView = dynamic(
+  () => import('./Mod06ApInvoicesAndReportsViews').then((m) => m.Mod06ApCreditMemosView),
+  { ssr: false }
+);
+const Mod06RecurringPurchasingView = dynamic(
+  () => import('./Mod06ApInvoicesAndReportsViews').then((m) => m.Mod06RecurringPurchasingView),
+  { ssr: false }
+);
+const Mod06PurchasingReportsView = dynamic(
+  () => import('./Mod06ApInvoicesAndReportsViews').then((m) => m.Mod06PurchasingReportsView),
+  { ssr: false }
+);
+const Mod06AutofacturasView = dynamic(
+  () => import('./Mod06ParaguayPurchasingViews').then((m) => m.Mod06AutofacturasView),
+  { ssr: false }
+);
 
 export function ErpPurchasingModule06Screens({
   pathname,

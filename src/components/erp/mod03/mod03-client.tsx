@@ -4,10 +4,9 @@ import React, { type FormEvent } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
+  ArrowUpRight,
   BarChart3,
-  CalendarDays,
   CheckCircle2,
-  ClipboardList,
   Compass,
   Megaphone,
   Sparkles,
@@ -58,9 +57,7 @@ export function Mod03Notice({
 }
 
 const MOD03_NAV_ITEMS = [
-  { href: '/erp/crm', label: 'Centro CRM y Catálogos', icon: Compass },
-  { href: '/erp/crm/activities', label: 'Actividades', icon: ClipboardList },
-  { href: '/erp/crm/calendar', label: 'Calendario', icon: CalendarDays },
+  { href: '/erp/crm', label: 'Centro Marketing y CRM', icon: Compass },
   { href: '/erp/crm/campaigns/wizard', label: 'Asistente de Campañas', icon: Sparkles },
   { href: '/erp/crm/campaigns', label: 'Campañas', icon: Megaphone },
   { href: '/erp/crm/target-groups', label: 'Grupos Objetivo', icon: Users },
@@ -71,26 +68,32 @@ export function Mod03SubNav({ pathname }: { pathname: string }) {
   return (
     <nav
       aria-label="Submódulos de CRM"
-      className="flex flex-wrap gap-1.5 border-b border-[var(--studio-border)] pb-3"
+      className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--studio-border)] pb-3"
     >
-      {MOD03_NAV_ITEMS.map((item) => {
-        const Icon = item.icon;
-        const active = pathname === item.href;
-        return (
-          <Link
-            key={item.href}
-            href={item.href}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] text-[12px] font-semibold transition-colors border ${
-              active
-                ? 'studio-pill-active border font-bold'
-                : 'bg-[var(--studio-surface)] text-[var(--studio-body)] hover:text-[var(--studio-ink)] border-[var(--studio-border)] hover:border-[#6E8B14]'
-            }`}
-          >
-            <Icon className="w-3.5 h-3.5 shrink-0" />
-            <span>{item.label}</span>
-          </Link>
-        );
-      })}
+      <div className="flex flex-wrap gap-1.5">
+        {MOD03_NAV_ITEMS.map((item) => {
+          const Icon = item.icon;
+          const active = pathname === item.href;
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] text-[12px] font-semibold transition-colors border ${
+                active
+                  ? 'studio-pill-active border font-bold'
+                  : 'bg-[var(--studio-surface)] text-[var(--studio-body)] hover:text-[var(--studio-ink)] border-[var(--studio-border)] hover:border-[#6E8B14]'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5 shrink-0" />
+              <span>{item.label}</span>
+            </Link>
+          );
+        })}
+      </div>
+      <Link href="/crm" className={MOD03_BTN_PRIMARY}>
+        <span>Abrir CRM Comercial</span>
+        <ArrowUpRight className="w-3.5 h-3.5" />
+      </Link>
     </nav>
   );
 }

@@ -11,6 +11,7 @@ export async function GET(req: NextRequest) {
   try {
     const { ctx } = await resolveMod05RequestContext(req);
     const svc = getMod05Service();
+    await svc.syncMod09Catalog(ctx);
     const [quotations, orders, deliveries, invoices, downPayments, creditMemos, drafts, recurring] =
       await Promise.all([
         svc.listQuotations(ctx),

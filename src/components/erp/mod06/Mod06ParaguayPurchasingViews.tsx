@@ -549,7 +549,7 @@ export function Mod06CustomsClearancePanel({
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
           <label className="space-y-1 text-[12px] font-semibold">
-            <span>GRPO Base de Importación</span>
+            <span>Recepción Base de Importación</span>
             <select
               value={activeGrpo}
               onChange={(e) => setSelectedGrpoEntry(e.target.value)}
@@ -557,7 +557,7 @@ export function Mod06CustomsClearancePanel({
             >
               {grpos.map((g) => (
                 <option key={String(g.doc_entry)} value={String(g.doc_entry)}>
-                  GRPO-{String(g.doc_num)} — {String(g.bp_name)}
+                  REC-{String(g.doc_num)} — {String(g.bp_name)}
                 </option>
               ))}
             </select>

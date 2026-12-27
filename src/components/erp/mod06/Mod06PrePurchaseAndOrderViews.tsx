@@ -108,9 +108,9 @@ export function Mod06OverviewHub() {
           </p>
         </div>
         <div className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)] space-y-1">
-          <p className="text-[12px] text-[var(--studio-muted)] font-medium">Pedidos (22) / GRPO (20)</p>
+          <p className="text-[12px] text-[var(--studio-muted)] font-medium">Órdenes / Recepciones</p>
           <p className="text-[20px] font-bold text-[#556D10] dark:text-[#D9F99D] tabular-nums">
-            {data?.kpis.openPoCount ?? 0} PO / {data?.kpis.openGrpoCount ?? 0} GRPO
+            {data?.kpis.openPoCount ?? 0} OC / {data?.kpis.openGrpoCount ?? 0} Rec.
           </p>
         </div>
         <div className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)] space-y-1">
@@ -332,7 +332,7 @@ export function Mod06PurchaseRequestsView() {
     <div className="space-y-5">
       <div>
         <h2 className="text-[18px] font-bold text-[var(--studio-ink)]">
-          Solicitudes de Compra Internas (ObjType 1470000113)
+          Solicitudes de Compra Internas
         </h2>
         <p className="text-[12.5px] text-[var(--studio-muted)]">
           Documento interno sin exigencia de proveedor obligatorio en cabecera y sin impacto contable hasta la compra.
@@ -539,7 +539,7 @@ export function Mod06PurchaseQuotationsView() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-[18px] font-bold text-[var(--studio-ink)]">
-            Ofertas de Compra / RFQ Proveedores (ObjType 540000006)
+            Cotizaciones de Compra / Proveedores
           </h2>
           <p className="text-[12.5px] text-[var(--studio-muted)]">
             Registra cotizaciones en PYG o USD agrupadas por lote comparativo para evaluación y adjudicación.
@@ -1033,10 +1033,10 @@ export function Mod06PurchaseOrdersView() {
     <div className="space-y-5">
       <div>
         <h2 className="text-[18px] font-bold text-[var(--studio-ink)]">
-          Pedidos de Compra / Purchase Orders (ObjType 22)
+          Órdenes de Compra a Proveedores
         </h2>
         <p className="text-[12.5px] text-[var(--studio-muted)]">
-          Compromete el stock en pedido (qty_ordered), controla tolerancia de sobre-recepción y habilita recepción GRPO.
+          Compromete el stock en pedido, controla tolerancia de sobre-recepción y habilita la recepción de mercancías.
         </p>
       </div>
 
@@ -1100,7 +1100,7 @@ export function Mod06PurchaseOrdersView() {
         <div className="flex items-center justify-between">
           <h3 className="text-[15px] font-bold text-[var(--studio-ink)]">Pedidos de Compra Emitidos</h3>
           <Link href="/erp/purchasing/goods-receipts" className={MOD06_BTN_SECONDARY}>
-            <span>Recibir Mercancía en GRPO</span>
+            <span>Recibir Mercancía</span>
             <ArrowRight className="w-3.5 h-3.5 text-[#495F08] dark:text-[#CBE766]" />
           </Link>
         </div>
@@ -1132,10 +1132,18 @@ export function Mod06PurchaseOrdersView() {
                     <div className="inline-flex items-center gap-1.5">
                       <Mod06RelationshipMapButton objType={22} docEntry={Number(po.doc_entry)} />
                       {String(po.doc_status) === 'OPEN' && (
-                        <button type="button" onClick={() => void cancelPo(Number(po.doc_entry))} className={MOD06_BTN_DANGER}>
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Cancelar</span>
-                        </button>
+                        <>
+                          <Link
+                            href={`/erp/purchasing/goods-receipts?poDocEntry=${String(po.doc_entry)}`}
+                            className={MOD06_BTN_PRIMARY}
+                          >
+                            <span>Recibir</span>
+                          </Link>
+                          <button type="button" onClick={() => void cancelPo(Number(po.doc_entry))} className={MOD06_BTN_DANGER}>
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Cancelar</span>
+                          </button>
+                        </>
                       )}
                     </div>
                   </td>

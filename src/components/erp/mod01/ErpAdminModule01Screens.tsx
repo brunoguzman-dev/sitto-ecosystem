@@ -1,32 +1,87 @@
 'use client';
 
 import React, { useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { FormModeToolbar, type FormMode } from '@/components/erp/core';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
-import {
-  Mod01AuthorizationsScreen,
-  Mod01CompaniesScreen,
-  Mod01CompanyDetailsScreen,
-  Mod01DataOwnershipScreen,
-  Mod01DocumentNumberingScreen,
-  Mod01DocumentSettingsScreen,
-  Mod01GeneralSettingsScreen,
-  Mod01OpeningBalancesScreen,
-  Mod01OverviewHub,
-  Mod01PostingPeriodsScreen,
-  Mod01UsersScreen,
-} from './Mod01InitViews';
-import {
-  Mod01AlertsScreen,
-  Mod01ApprovalsScreen,
-  Mod01CustomizationScreen,
-  Mod01DefinitionsScreen,
-  Mod01ExchangeRatesScreen,
-  Mod01S17RoadmapView,
-  Mod01UtilitiesScreen,
-} from './Mod01OpsViews';
-import { Mod01ParaguayLocalizationScreen } from './Mod01ParaguayLocalizationScreen';
+
+const Mod01OverviewHub = dynamic(
+  () => import('./Mod01InitViews').then((m) => m.Mod01OverviewHub),
+  { ssr: false }
+);
+const Mod01CompaniesScreen = dynamic(
+  () => import('./Mod01InitViews').then((m) => m.Mod01CompaniesScreen),
+  { ssr: false }
+);
+const Mod01CompanyDetailsScreen = dynamic(
+  () => import('./Mod01InitViews').then((m) => m.Mod01CompanyDetailsScreen),
+  { ssr: false }
+);
+const Mod01GeneralSettingsScreen = dynamic(
+  () => import('./Mod01InitViews').then((m) => m.Mod01GeneralSettingsScreen),
+  { ssr: false }
+);
+const Mod01PostingPeriodsScreen = dynamic(
+  () => import('./Mod01InitViews').then((m) => m.Mod01PostingPeriodsScreen),
+  { ssr: false }
+);
+const Mod01DocumentNumberingScreen = dynamic(
+  () => import('./Mod01InitViews').then((m) => m.Mod01DocumentNumberingScreen),
+  { ssr: false }
+);
+const Mod01DocumentSettingsScreen = dynamic(
+  () => import('./Mod01InitViews').then((m) => m.Mod01DocumentSettingsScreen),
+  { ssr: false }
+);
+const Mod01UsersScreen = dynamic(
+  () => import('./Mod01InitViews').then((m) => m.Mod01UsersScreen),
+  { ssr: false }
+);
+const Mod01AuthorizationsScreen = dynamic(
+  () => import('./Mod01InitViews').then((m) => m.Mod01AuthorizationsScreen),
+  { ssr: false }
+);
+const Mod01DataOwnershipScreen = dynamic(
+  () => import('./Mod01InitViews').then((m) => m.Mod01DataOwnershipScreen),
+  { ssr: false }
+);
+const Mod01OpeningBalancesScreen = dynamic(
+  () => import('./Mod01InitViews').then((m) => m.Mod01OpeningBalancesScreen),
+  { ssr: false }
+);
+const Mod01DefinitionsScreen = dynamic(
+  () => import('./Mod01OpsViews').then((m) => m.Mod01DefinitionsScreen),
+  { ssr: false }
+);
+const Mod01ExchangeRatesScreen = dynamic(
+  () => import('./Mod01OpsViews').then((m) => m.Mod01ExchangeRatesScreen),
+  { ssr: false }
+);
+const Mod01ApprovalsScreen = dynamic(
+  () => import('./Mod01OpsViews').then((m) => m.Mod01ApprovalsScreen),
+  { ssr: false }
+);
+const Mod01AlertsScreen = dynamic(
+  () => import('./Mod01OpsViews').then((m) => m.Mod01AlertsScreen),
+  { ssr: false }
+);
+const Mod01CustomizationScreen = dynamic(
+  () => import('./Mod01OpsViews').then((m) => m.Mod01CustomizationScreen),
+  { ssr: false }
+);
+const Mod01UtilitiesScreen = dynamic(
+  () => import('./Mod01OpsViews').then((m) => m.Mod01UtilitiesScreen),
+  { ssr: false }
+);
+const Mod01S17RoadmapView = dynamic(
+  () => import('./Mod01OpsViews').then((m) => m.Mod01S17RoadmapView),
+  { ssr: false }
+);
+const Mod01ParaguayLocalizationScreen = dynamic(
+  () => import('./Mod01ParaguayLocalizationScreen').then((m) => m.Mod01ParaguayLocalizationScreen),
+  { ssr: false }
+);
 
 export interface ErpAdminModule01ScreensProps {
   pathname: string;

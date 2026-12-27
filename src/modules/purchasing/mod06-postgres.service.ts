@@ -22,6 +22,10 @@ import {
 import { Mod02FinancePgService } from '@/modules/finance/mod02-postgres.service';
 import { Mod02FixedAssetsPgService } from '@/modules/finance/mod02-fixed-assets.service';
 import {
+  mirrorStockDeltaToMod09InTx,
+  syncMod09CatalogToOperationalInTx,
+} from '@/modules/inventory/mod09-operational-sync';
+import {
   computeGrpoToInvoiceVariance,
   computeLandedCostsAllocation,
   computeRfqComparisonMatrix,
@@ -1172,6 +1176,11 @@ export class Mod06PurchasingPgService {
     input: {
       companyId: number;
       itemId: number;
+      warehouseCode?: string | null;
+      batchNumber?: string | null;
+      expirationDate?: string | null;
+      userId?: number;
+      remarks?: string | null;
       inQty?: string;
       outQty?: string;
       orderedDelta?: string;
@@ -1260,6 +1269,35 @@ export class Mod06PurchasingPgService {
       );
     }
 
+    const effectiveWarehouseCode = input.warehouseCode?.trim() || 'WH-01';
+    if (!netQChange.isZero()) {
+      await mirrorStockDeltaToMod09InTx(client, {
+        companyId: input.companyId,
+        itemCode: String(row.item_code),
+        warehouseCode: input.warehouseCode ?? null,
+        deltaQty: netQChange.toFixed(6),
+        unitCostLc: effectiveUnitCost.toFixed(6),
+        postingDate: input.postingDate,
+        moveType: netQChange.gt(0) ? 'RECEIPT' : 'DELIVERY',
+        reasonCode:
+          input.objType === 20
+            ? 'PUR_GRPO'
+            : input.objType === 21
+              ? 'PUR_RETURN'
+              : input.objType === 19
+                ? 'PUR_CREDIT_MEMO'
+                : 'PUR_AP_INVOICE',
+        objType: input.objType,
+        docEntry: input.docEntry,
+        docNum: input.docNum,
+        lineNum: input.lineNum,
+        batchNumber: input.batchNumber ?? null,
+        expirationDate: input.expirationDate ?? null,
+        remarks: input.remarks ?? null,
+        userId: input.userId ?? 0,
+      });
+    }
+
     if (!inQ.isZero() || !outQ.isZero() || !valDelta.isZero()) {
       await client.query(
         `INSERT INTO pur_inventory_audit_log (
@@ -1269,7 +1307,7 @@ export class Mod06PurchasingPgService {
            je_id, posting_date
          ) VALUES (
            $1, $2, $3, $4, $5,
-           $6, $7, 'WH-01', $8, $9,
+           $6, $7, $17, $8, $9,
            $10, $11, $12, $13, $14,
            $15, $16::DATE
          )`,
@@ -1290,6 +1328,7 @@ export class Mod06PurchasingPgService {
           newAvg.toFixed(4),
           input.jeId,
           input.postingDate,
+          effectiveWarehouseCode,
         ]
       );
     }
@@ -1373,6 +1412,7 @@ export class Mod06PurchasingPgService {
     whtCodes: Array<Record<string, unknown>>;
     landedCostTypes: Array<Record<string, unknown>>;
     taxCodes: Array<Record<string, unknown>>;
+    warehouses: Array<{ warehouseCode: string; name: string }>;
     counts: Record<string, number>;
     kpis: {
       openPrCount: number;
@@ -1388,6 +1428,7 @@ export class Mod06PurchasingPgService {
   }> {
     await this.ensureCompanyPurchasingBootstrapped(ctx);
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      await syncMod09CatalogToOperationalInTx(client, ctx.companyId);
       const vendorsRes = await client.query(
         `SELECT bp_id, bp_code, bp_name, currency_code, balance_lc
          FROM bp_master WHERE company_id = $1 AND bp_type = 'VENDOR' ORDER BY bp_code ASC`,
@@ -1412,6 +1453,22 @@ export class Mod06PurchasingPgService {
         `SELECT * FROM adm_tax_codes WHERE company_id = $1 ORDER BY tax_code ASC`,
         [ctx.companyId]
       );
+      let warehouses: Array<{ warehouseCode: string; name: string }> = [
+        { warehouseCode: 'WH-01', name: 'Almacén Principal' },
+      ];
+      if (await this.tableExistsInTx(client, 'inv_warehouses')) {
+        const whRes = await client.query(
+          `SELECT warehouse_code, name FROM inv_warehouses
+           WHERE company_id = $1 AND is_active = TRUE ORDER BY warehouse_id ASC LIMIT 100`,
+          [ctx.companyId]
+        );
+        if (whRes.rows.length) {
+          warehouses = whRes.rows.map((w) => ({
+            warehouseCode: String(w.warehouse_code),
+            name: String(w.name),
+          }));
+        }
+      }
       const countsRes = await client.query(
         `SELECT
            (SELECT COUNT(*)::INT FROM pur_requests WHERE company_id = $1 AND doc_status = 'OPEN') AS open_pr,
@@ -1471,6 +1528,7 @@ export class Mod06PurchasingPgService {
         whtCodes: whtRes.rows,
         landedCostTypes: lctRes.rows,
         taxCodes: taxRes.rows,
+        warehouses,
         counts: {
           openPr: Number(c.open_pr ?? 0),
           openRfq: Number(c.open_rfq ?? 0),
@@ -1507,7 +1565,7 @@ export class Mod06PurchasingPgService {
     await this.ensureCompanyPurchasingBootstrapped(ctx);
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
       const hRes = await client.query(
-        `SELECT * FROM pur_requests WHERE company_id = $1 ORDER BY doc_entry DESC`,
+        `SELECT * FROM pur_requests WHERE company_id = $1 ORDER BY doc_entry DESC LIMIT 200`,
         [ctx.companyId]
       );
       const lRes = await client.query(
@@ -1726,11 +1784,11 @@ export class Mod06PurchasingPgService {
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
       const hRes = rfqGroupNum
         ? await client.query(
-            `SELECT * FROM pur_quotations WHERE company_id = $1 AND rfq_group_num = $2 ORDER BY doc_entry DESC`,
+            `SELECT * FROM pur_quotations WHERE company_id = $1 AND rfq_group_num = $2 ORDER BY doc_entry DESC LIMIT 200`,
             [ctx.companyId, rfqGroupNum.trim()]
           )
         : await client.query(
-            `SELECT * FROM pur_quotations WHERE company_id = $1 ORDER BY doc_entry DESC`,
+            `SELECT * FROM pur_quotations WHERE company_id = $1 ORDER BY doc_entry DESC LIMIT 200`,
             [ctx.companyId]
           );
 
@@ -2255,7 +2313,7 @@ export class Mod06PurchasingPgService {
     await this.ensureCompanyPurchasingBootstrapped(ctx);
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
       const hRes = await client.query(
-        `SELECT * FROM pur_orders WHERE company_id = $1 ORDER BY doc_entry DESC`,
+        `SELECT * FROM pur_orders WHERE company_id = $1 ORDER BY doc_entry DESC LIMIT 200`,
         [ctx.companyId]
       );
       const lRes = await client.query(
@@ -2637,7 +2695,7 @@ export class Mod06PurchasingPgService {
     await this.ensureCompanyPurchasingBootstrapped(ctx);
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
       const hRes = await client.query(
-        `SELECT * FROM pur_goods_receipts WHERE company_id = $1 ORDER BY doc_entry DESC`,
+        `SELECT * FROM pur_goods_receipts WHERE company_id = $1 ORDER BY doc_entry DESC LIMIT 200`,
         [ctx.companyId]
       );
       const lRes = await client.query(
@@ -2674,6 +2732,7 @@ export class Mod06PurchasingPgService {
       usePerpetualInventory?: boolean;
       baseObjType?: number | null;
       baseDocEntry?: number | null;
+      warehouseCode?: string | null;
       remarks?: string | null;
       lines: Array<{
         itemId?: number | null;
@@ -2682,6 +2741,9 @@ export class Mod06PurchasingPgService {
         quantity: string | number;
         unitPriceFc?: string | number;
         taxCode?: string;
+        warehouseCode?: string | null;
+        batchNumber?: string | null;
+        expirationDate?: string | null;
         weightTotal?: string | number;
         volumeTotal?: string | number;
         baseObjType?: number | null;
@@ -2702,6 +2764,7 @@ export class Mod06PurchasingPgService {
     }
 
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      await syncMod09CatalogToOperationalInTx(client, ctx.companyId);
       const settings = await getCompanyFinanceSettingsInTx(client, ctx.companyId);
       const dec = settings.decimalsAmounts;
       const vendor = await this.resolveVendorInTx(client, ctx.companyId, {
@@ -2751,6 +2814,9 @@ export class Mod06PurchasingPgService {
         baseLineNum: number | null;
         isFromReserveInvoice: boolean;
         dim1Code: string | null;
+        warehouseCode: string | null;
+        batchNumber: string | null;
+        expirationDate: string | null;
       }> = [];
 
       for (let i = 0; i < input.lines.length; i++) {
@@ -2872,6 +2938,9 @@ export class Mod06PurchasingPgService {
           baseLineNum: bLineNum,
           isFromReserveInvoice,
           dim1Code: l.dim1Code ?? it?.dim1Code ?? null,
+          warehouseCode: l.warehouseCode?.trim() || input.warehouseCode?.trim() || null,
+          batchNumber: l.batchNumber?.trim() || null,
+          expirationDate: l.expirationDate?.trim() || null,
         });
       }
 
@@ -3059,6 +3128,11 @@ export class Mod06PurchasingPgService {
           await this.applyInventoryDeltaInTx(client, {
             companyId: ctx.companyId,
             itemId: pl.itemId,
+            warehouseCode: pl.warehouseCode,
+            batchNumber: pl.batchNumber,
+            expirationDate: pl.expirationDate,
+            userId: ctx.userId,
+            remarks: input.remarks ?? `Recepción compra #${docNum}`,
             inQty: pl.qty.toFixed(6),
             orderedDelta,
             valueDeltaLc: stockVal.toFixed(dec),
@@ -3414,6 +3488,7 @@ export class Mod06PurchasingPgService {
       reopenBasePo?: boolean;
       baseObjType?: number | null;
       baseDocEntry?: number | null;
+      warehouseCode?: string | null;
       remarks?: string | null;
       lines: Array<{
         itemId?: number | null;
@@ -3421,6 +3496,8 @@ export class Mod06PurchasingPgService {
         description?: string;
         quantity: string | number;
         unitCostLc?: string | number;
+        warehouseCode?: string | null;
+        batchNumber?: string | null;
         baseObjType?: number | null;
         baseDocEntry?: number | null;
         baseLineNum?: number | null;
@@ -3429,6 +3506,7 @@ export class Mod06PurchasingPgService {
   ): Promise<{ docEntry: number; docNum: number; totalReturnedLc: string; journalEntryId: number | null }> {
     await this.ensureCompanyPurchasingBootstrapped(ctx);
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      await syncMod09CatalogToOperationalInTx(client, ctx.companyId);
       const settings = await getCompanyFinanceSettingsInTx(client, ctx.companyId);
       const dec = settings.decimalsAmounts;
       const vendor = await this.resolveVendorInTx(client, ctx.companyId, {
@@ -3501,6 +3579,8 @@ export class Mod06PurchasingPgService {
           bLineNum,
           poRefEntry,
           poRefLine,
+          warehouseCode: l.warehouseCode?.trim() || input.warehouseCode?.trim() || null,
+          batchNumber: l.batchNumber?.trim() || null,
         });
       }
 
@@ -3607,6 +3687,10 @@ export class Mod06PurchasingPgService {
           await this.applyInventoryDeltaInTx(client, {
             companyId: ctx.companyId,
             itemId: pl.itemId,
+            warehouseCode: pl.warehouseCode,
+            batchNumber: pl.batchNumber,
+            userId: ctx.userId,
+            remarks: input.remarks ?? `Devolución a proveedor #${docNum}`,
             outQty: pl.qty.toFixed(6),
             orderedDelta,
             valueDeltaLc: pl.invOutVal.negate().toFixed(dec),
@@ -3975,11 +4059,11 @@ export class Mod06PurchasingPgService {
       const hRes =
         isReserveFilter === true || isReserveFilter === false
           ? await client.query(
-              `SELECT * FROM pur_invoices WHERE company_id = $1 AND is_reserve_invoice = $2 ORDER BY doc_entry DESC`,
+              `SELECT * FROM pur_invoices WHERE company_id = $1 AND is_reserve_invoice = $2 ORDER BY doc_entry DESC LIMIT 200`,
               [ctx.companyId, isReserveFilter]
             )
           : await client.query(
-              `SELECT * FROM pur_invoices WHERE company_id = $1 ORDER BY doc_entry DESC`,
+              `SELECT * FROM pur_invoices WHERE company_id = $1 ORDER BY doc_entry DESC LIMIT 200`,
               [ctx.companyId]
             );
       const lRes = await client.query(
@@ -4039,6 +4123,7 @@ export class Mod06PurchasingPgService {
       downPaymentsToDraw?: Array<{ dpDocEntry: number; drawnGrossLc: string | number }>;
       baseObjType?: number | null;
       baseDocEntry?: number | null;
+      warehouseCode?: string | null;
       remarks?: string | null;
       lines: Array<{
         itemId?: number | null;
@@ -4048,6 +4133,9 @@ export class Mod06PurchasingPgService {
         unitPriceFc: string | number;
         taxCode?: string;
         whtLiable?: boolean;
+        warehouseCode?: string | null;
+        batchNumber?: string | null;
+        expirationDate?: string | null;
         expenseAccountCode?: string | null;
         baseObjType?: number | null;
         baseDocEntry?: number | null;
@@ -4157,6 +4245,9 @@ export class Mod06PurchasingPgService {
         orderedDelta: string;
         valueDeltaLc: string;
         lastPurchaseUnitCostLc: string | null;
+        warehouseCode: string | null;
+        batchNumber: string | null;
+        expirationDate: string | null;
       }> = [];
       const fixedAssetLines: Array<{
         lineNum: number;
@@ -4311,6 +4402,9 @@ export class Mod06PurchasingPgService {
                 orderedDelta: '0',
                 valueDeltaLc: lineInvDiff.toFixed(dec),
                 lastPurchaseUnitCostLc: null,
+                warehouseCode: null,
+                batchNumber: null,
+                expirationDate: null,
               });
             }
           }
@@ -4427,6 +4521,9 @@ export class Mod06PurchasingPgService {
             orderedDelta,
             valueDeltaLc: capStock.toFixed(dec),
             lastPurchaseUnitCostLc: uCost.toFixed(4),
+            warehouseCode: l.warehouseCode?.trim() || input.warehouseCode?.trim() || null,
+            batchNumber: l.batchNumber?.trim() || null,
+            expirationDate: l.expirationDate?.trim() || null,
           });
         }
 
@@ -4884,6 +4981,11 @@ export class Mod06PurchasingPgService {
         await this.applyInventoryDeltaInTx(client, {
           companyId: ctx.companyId,
           itemId: sa.itemId,
+          warehouseCode: sa.warehouseCode,
+          batchNumber: sa.batchNumber,
+          expirationDate: sa.expirationDate,
+          userId: ctx.userId,
+          remarks: input.remarks ?? `Factura directa compra #${docNum}`,
           inQty: sa.inQty,
           orderedDelta: sa.orderedDelta,
           valueDeltaLc: sa.valueDeltaLc,
@@ -5198,6 +5300,7 @@ export class Mod06PurchasingPgService {
       reverseWht?: boolean;
       baseObjType?: number | null;
       baseDocEntry?: number | null;
+      warehouseCode?: string | null;
       remarks?: string | null;
       lines: Array<{
         itemId?: number | null;
@@ -5207,6 +5310,8 @@ export class Mod06PurchasingPgService {
         unitPriceFc: string | number;
         taxCode?: string;
         withoutQtyPosting?: boolean;
+        warehouseCode?: string | null;
+        batchNumber?: string | null;
         baseObjType?: number | null;
         baseDocEntry?: number | null;
         baseLineNum?: number | null;
@@ -5268,6 +5373,8 @@ export class Mod06PurchasingPgService {
         itemId: number;
         outQty: string;
         valDelta: string;
+        warehouseCode: string | null;
+        batchNumber: string | null;
       }> = [];
       let faCreditMemoEntry: number | null = null;
 
@@ -5320,6 +5427,8 @@ export class Mod06PurchasingPgService {
             itemId: it.itemId,
             outQty: noQty ? '0' : qty.toFixed(6),
             valDelta: lSubLc.negate().toFixed(dec),
+            warehouseCode: l.warehouseCode?.trim() || input.warehouseCode?.trim() || null,
+            batchNumber: l.batchNumber?.trim() || null,
           });
         } else {
           jeLines.push({
@@ -5455,6 +5564,10 @@ export class Mod06PurchasingPgService {
         await this.applyInventoryDeltaInTx(client, {
           companyId: ctx.companyId,
           itemId: ao.itemId,
+          warehouseCode: ao.warehouseCode,
+          batchNumber: ao.batchNumber,
+          userId: ctx.userId,
+          remarks: input.remarks ?? `Nota de Crédito proveedor #${docNum}`,
           outQty: ao.outQty,
           valueDeltaLc: ao.valDelta,
           objType: 19,

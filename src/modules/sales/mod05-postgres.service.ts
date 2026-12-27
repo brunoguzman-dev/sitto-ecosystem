@@ -22,6 +22,10 @@ import {
 } from '@/modules/finance/mod02-db';
 import { Mod02FinancePgService } from '@/modules/finance/mod02-postgres.service';
 import { Mod09InventoryPgService } from '@/modules/inventory/mod09-postgres.service';
+import {
+  mirrorStockDeltaToMod09InTx,
+  syncMod09CatalogToOperationalInTx,
+} from '@/modules/inventory/mod09-operational-sync';
 import { Mod07BpPgService } from '@/modules/mdm/mod07-postgres.service';
 import {
   computePosCashReport,
@@ -1626,6 +1630,32 @@ export class Mod05SalesPgService {
           }
         }
       }
+    } else if (dOnHand.gt(0)) {
+      await mirrorStockDeltaToMod09InTx(client, {
+        companyId: params.companyId,
+        itemCode: params.itemCode,
+        warehouseCode: params.warehouseCode ?? null,
+        deltaQty: dOnHand.toFixed(6),
+        unitCostLc: unitCost.toFixed(6),
+        postingDate: params.postingDate,
+        moveType: 'RECEIPT',
+        reasonCode:
+          params.objType === 14
+            ? 'SLS_CREDIT_MEMO_RETURN'
+            : params.objType === 16
+              ? 'SLS_GOODS_RETURN'
+              : 'SLS_CANCELLATION_RETURN',
+        objType: params.objType,
+        docEntry: params.docEntry,
+        docNum: params.docNum,
+        lineNum: params.lineNum,
+        batchNumber: params.batchNumber ?? null,
+        userId: params.userId ?? 0,
+        remarks:
+          params.objType === 14
+            ? `Reingreso Nota de Crédito #${params.docNum}`
+            : `Devolución / Reversión Venta #${params.docNum}`,
+      });
     }
 
     if (!dOnHand.isZero()) {
@@ -1823,6 +1853,12 @@ export class Mod05SalesPgService {
             : null,
       })),
     };
+  }
+
+  async syncMod09Catalog(ctx: Mod02Context): Promise<void> {
+    await withMod02CompanyTx(this.pool, ctx, async (client) => {
+      await syncMod09CatalogToOperationalInTx(client, ctx.companyId);
+    });
   }
 
   // --------------------------------------------------------------------------
@@ -3043,7 +3079,11 @@ export class Mod05SalesPgService {
             lineNum: l.lineNum,
             itemId: l.itemId,
             itemCode: l.itemCode,
+            warehouseId: l.warehouseId ?? null,
             warehouseCode: l.warehouseCode,
+            batchId: l.batchId ?? null,
+            batchNumber: l.batchNumber ?? null,
+            userId: ctx.userId,
             deltaOnHand: l.quantity.toFixed(6),
             deltaCommitted: '0',
             postingDate: input.postingDate,
@@ -5241,7 +5281,11 @@ export class Mod05SalesPgService {
             lineNum: l.lineNum,
             itemId: l.itemId,
             itemCode: l.itemCode,
+            warehouseId: l.warehouseId ?? null,
             warehouseCode: l.warehouseCode,
+            batchId: l.batchId ?? null,
+            batchNumber: l.batchNumber ?? null,
+            userId: ctx.userId,
             deltaOnHand: l.quantity.toFixed(6),
             deltaCommitted: '0',
             postingDate: input.postingDate,

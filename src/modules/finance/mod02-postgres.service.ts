@@ -4784,4 +4784,138 @@ export class Mod02FinancePgService {
       };
     });
   }
+
+  async getFinanceCockpit(ctx: Mod02Context): Promise<{
+    companyId: number;
+    cashAndBanksLc: number;
+    monthIvaDebitLc: number;
+    monthIvaCreditLc: number;
+    monthIvaBalanceLc: number;
+    openReceivablesLc: number;
+    openReceivablesCount: number;
+    openPayablesLc: number;
+    openPayablesCount: number;
+    openPeriodsCount: number;
+    fiscalMode: string;
+  }> {
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      await client.query('SET TRANSACTION READ ONLY');
+      const now = new Date();
+      const periodYear = now.getUTCFullYear();
+      const periodMonth = now.getUTCMonth() + 1;
+      const monthStart = `${periodYear}-${String(periodMonth).padStart(2, '0')}-01`;
+
+      const regRes = await client.query(
+        `SELECT
+           to_regclass('public.fin_chart_of_accounts') IS NOT NULL AS has_coa,
+           to_regclass('public.fin_py_rg90_ledger') IS NOT NULL AS has_rg90,
+           to_regclass('public.sls_invoices') IS NOT NULL AS has_sls,
+           to_regclass('public.pur_invoices') IS NOT NULL AS has_pur,
+           to_regclass('public.adm_posting_periods') IS NOT NULL AS has_per`
+      );
+      const t = regRes.rows[0] ?? {};
+
+      let cashAndBanksLc = 0;
+      if (t.has_coa) {
+        const cashRes = await client.query(
+          `SELECT COALESCE(SUM(balance_lc), 0)::NUMERIC(19,0) AS total
+           FROM fin_chart_of_accounts
+           WHERE company_id = $1 AND is_postable = TRUE
+             AND (is_cash_account = TRUE OR account_code LIKE '1.1.01%')`,
+          [ctx.companyId]
+        );
+        cashAndBanksLc = Number(cashRes.rows[0]?.total ?? 0);
+      }
+
+      let monthIvaDebitLc = 0;
+      let monthIvaCreditLc = 0;
+      if (t.has_rg90) {
+        const rgRes = await client.query(
+          `SELECT
+             COALESCE(SUM(CASE WHEN book_type = 'VENTAS' THEN iva_10_lc + iva_5_lc ELSE 0 END), 0)::NUMERIC(19,0) AS iva_deb,
+             COALESCE(SUM(CASE WHEN book_type = 'COMPRAS' THEN iva_10_lc + iva_5_lc ELSE 0 END), 0)::NUMERIC(19,0) AS iva_cred
+           FROM fin_py_rg90_ledger
+           WHERE company_id = $1 AND period_year = $2 AND period_month = $3 AND imputa_iva = TRUE`,
+          [ctx.companyId, periodYear, periodMonth]
+        );
+        monthIvaDebitLc = Number(rgRes.rows[0]?.iva_deb ?? 0);
+        monthIvaCreditLc = Number(rgRes.rows[0]?.iva_cred ?? 0);
+      }
+
+      let openReceivablesLc = 0;
+      let openReceivablesCount = 0;
+      if (t.has_sls) {
+        const arRes = await client.query(
+          `SELECT COUNT(*)::INT AS cnt,
+                  COALESCE(SUM(open_amount_lc), 0)::NUMERIC(19,0) AS open_lc
+           FROM sls_invoices
+           WHERE company_id = $1 AND doc_status = 'OPEN' AND cancel_status = 'NONE'`,
+          [ctx.companyId]
+        );
+        openReceivablesCount = Number(arRes.rows[0]?.cnt ?? 0);
+        openReceivablesLc = Number(arRes.rows[0]?.open_lc ?? 0);
+
+        if (monthIvaDebitLc === 0) {
+          const slsTaxRes = await client.query(
+            `SELECT COALESCE(SUM(tax_total_doc * exchange_rate), 0)::NUMERIC(19,0) AS tax_lc
+             FROM sls_invoices
+             WHERE company_id = $1 AND cancel_status = 'NONE' AND doc_status <> 'CANCELLED'
+               AND posting_date >= $2::DATE`,
+            [ctx.companyId, monthStart]
+          );
+          monthIvaDebitLc = Number(slsTaxRes.rows[0]?.tax_lc ?? 0);
+        }
+      }
+
+      let openPayablesLc = 0;
+      let openPayablesCount = 0;
+      if (t.has_pur) {
+        const apRes = await client.query(
+          `SELECT COUNT(*)::INT AS cnt,
+                  COALESCE(SUM(GREATEST(0, net_payable_lc - paid_to_date_lc)), 0)::NUMERIC(19,0) AS open_lc
+           FROM pur_invoices
+           WHERE company_id = $1 AND doc_status = 'OPEN' AND cancel_status = 'NONE'`,
+          [ctx.companyId]
+        );
+        openPayablesCount = Number(apRes.rows[0]?.cnt ?? 0);
+        openPayablesLc = Number(apRes.rows[0]?.open_lc ?? 0);
+
+        if (monthIvaCreditLc === 0) {
+          const purTaxRes = await client.query(
+            `SELECT COALESCE(SUM(vat_lc), 0)::NUMERIC(19,0) AS vat_lc
+             FROM pur_invoices
+             WHERE company_id = $1 AND cancel_status = 'NONE' AND doc_status <> 'CANCELLED'
+               AND posting_date >= $2::DATE`,
+            [ctx.companyId, monthStart]
+          );
+          monthIvaCreditLc = Number(purTaxRes.rows[0]?.vat_lc ?? 0);
+        }
+      }
+
+      let openPeriodsCount = 0;
+      if (t.has_per) {
+        const perRes = await client.query(
+          `SELECT COUNT(*)::INT AS cnt
+           FROM adm_posting_periods
+           WHERE company_id = $1 AND period_status = 'UNLOCKED'`,
+          [ctx.companyId]
+        );
+        openPeriodsCount = Number(perRes.rows[0]?.cnt ?? 0);
+      }
+
+      return {
+        companyId: ctx.companyId,
+        cashAndBanksLc,
+        monthIvaDebitLc,
+        monthIvaCreditLc,
+        monthIvaBalanceLc: monthIvaDebitLc - monthIvaCreditLc,
+        openReceivablesLc,
+        openReceivablesCount,
+        openPayablesLc,
+        openPayablesCount,
+        openPeriodsCount,
+        fiscalMode: process.env.FISCAL_MODE ?? 'OFFLINE_VALIDATED',
+      };
+    });
+  }
 }

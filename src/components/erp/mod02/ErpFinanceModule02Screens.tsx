@@ -1,32 +1,84 @@
 'use client';
 
 import React, { useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { FileSpreadsheet } from 'lucide-react';
 import { FormModeToolbar, type FormMode } from '@/components/erp/core';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
-import {
-  Mod02ChartOfAccountsScreen,
-  Mod02EditChartOfAccountsScreen,
-  Mod02JournalEntryScreen,
-  Mod02JournalVouchersScreen,
-  Mod02OverviewHub,
-  Mod02PostingTemplatesScreen,
-  Mod02RecurringPostingsScreen,
-  Mod02ReverseTransactionsScreen,
-} from './Mod02CoaAndJournalViews';
-import { Mod02FixedAssetsScreen } from './Mod02FixedAssetsViews';
-import { Mod02ParaguayTaxScreen } from './Mod02ParaguayTaxViews';
-import {
-  Mod02BudgetsScreen,
-  Mod02ConversionDifferencesScreen,
-  Mod02CostAccountingScreen,
-  Mod02FinancialReportsScreen,
-  Mod02FxDifferencesScreen,
-  Mod02PeriodClosingScreen,
-  Mod02ReconciliationsScreen,
-  Mod02ReportTemplatesScreen,
-} from './Mod02ValuationCostBudgetViews';
+
+const Mod02OverviewHub = dynamic(
+  () => import('./Mod02CoaAndJournalViews').then((m) => m.Mod02OverviewHub),
+  { ssr: false }
+);
+const Mod02ChartOfAccountsScreen = dynamic(
+  () => import('./Mod02CoaAndJournalViews').then((m) => m.Mod02ChartOfAccountsScreen),
+  { ssr: false }
+);
+const Mod02EditChartOfAccountsScreen = dynamic(
+  () => import('./Mod02CoaAndJournalViews').then((m) => m.Mod02EditChartOfAccountsScreen),
+  { ssr: false }
+);
+const Mod02JournalEntryScreen = dynamic(
+  () => import('./Mod02CoaAndJournalViews').then((m) => m.Mod02JournalEntryScreen),
+  { ssr: false }
+);
+const Mod02JournalVouchersScreen = dynamic(
+  () => import('./Mod02CoaAndJournalViews').then((m) => m.Mod02JournalVouchersScreen),
+  { ssr: false }
+);
+const Mod02PostingTemplatesScreen = dynamic(
+  () => import('./Mod02CoaAndJournalViews').then((m) => m.Mod02PostingTemplatesScreen),
+  { ssr: false }
+);
+const Mod02RecurringPostingsScreen = dynamic(
+  () => import('./Mod02CoaAndJournalViews').then((m) => m.Mod02RecurringPostingsScreen),
+  { ssr: false }
+);
+const Mod02ReverseTransactionsScreen = dynamic(
+  () => import('./Mod02CoaAndJournalViews').then((m) => m.Mod02ReverseTransactionsScreen),
+  { ssr: false }
+);
+const Mod02FixedAssetsScreen = dynamic(
+  () => import('./Mod02FixedAssetsViews').then((m) => m.Mod02FixedAssetsScreen),
+  { ssr: false }
+);
+const Mod02ParaguayTaxScreen = dynamic(
+  () => import('./Mod02ParaguayTaxViews').then((m) => m.Mod02ParaguayTaxScreen),
+  { ssr: false }
+);
+const Mod02ReconciliationsScreen = dynamic(
+  () => import('./Mod02ValuationCostBudgetViews').then((m) => m.Mod02ReconciliationsScreen),
+  { ssr: false }
+);
+const Mod02FxDifferencesScreen = dynamic(
+  () => import('./Mod02ValuationCostBudgetViews').then((m) => m.Mod02FxDifferencesScreen),
+  { ssr: false }
+);
+const Mod02ConversionDifferencesScreen = dynamic(
+  () => import('./Mod02ValuationCostBudgetViews').then((m) => m.Mod02ConversionDifferencesScreen),
+  { ssr: false }
+);
+const Mod02PeriodClosingScreen = dynamic(
+  () => import('./Mod02ValuationCostBudgetViews').then((m) => m.Mod02PeriodClosingScreen),
+  { ssr: false }
+);
+const Mod02CostAccountingScreen = dynamic(
+  () => import('./Mod02ValuationCostBudgetViews').then((m) => m.Mod02CostAccountingScreen),
+  { ssr: false }
+);
+const Mod02BudgetsScreen = dynamic(
+  () => import('./Mod02ValuationCostBudgetViews').then((m) => m.Mod02BudgetsScreen),
+  { ssr: false }
+);
+const Mod02ReportTemplatesScreen = dynamic(
+  () => import('./Mod02ValuationCostBudgetViews').then((m) => m.Mod02ReportTemplatesScreen),
+  { ssr: false }
+);
+const Mod02FinancialReportsScreen = dynamic(
+  () => import('./Mod02ValuationCostBudgetViews').then((m) => m.Mod02FinancialReportsScreen),
+  { ssr: false }
+);
 
 export interface ErpFinanceModule02ScreensProps {
   pathname: string;

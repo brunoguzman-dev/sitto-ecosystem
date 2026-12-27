@@ -1,21 +1,30 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { Play, PlusCircle, Printer, RefreshCw, Wand2 } from 'lucide-react';
 import { ErpModuleHeader } from '@/components/erp/core/ErpModuleHeader';
 import { ErpPrintableDocumentModal, type PrintableDocumentTotals } from '@/components/erp/core';
 import type { Mod01CompanyDto } from '@/modules/administration/mod01-shared';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
-import {
-  Mod05DebitMemosView,
-  Mod05OfficialReceiptsView,
-  Mod05PosTerminalAndZCloseView,
-} from './Mod05ParaguaySalesViews';
 import type {
   DocGenerationRunDto,
   SalesDocHeaderSummaryDto,
 } from '@/modules/sales/mod05-shared';
+
+const Mod05DebitMemosView = dynamic(
+  () => import('./Mod05ParaguaySalesViews').then((m) => m.Mod05DebitMemosView),
+  { ssr: false }
+);
+const Mod05OfficialReceiptsView = dynamic(
+  () => import('./Mod05ParaguaySalesViews').then((m) => m.Mod05OfficialReceiptsView),
+  { ssr: false }
+);
+const Mod05PosTerminalAndZCloseView = dynamic(
+  () => import('./Mod05ParaguaySalesViews').then((m) => m.Mod05PosTerminalAndZCloseView),
+  { ssr: false }
+);
 import { getErpDocumentTypeLabel } from '@/erp/navigation/erp-document-labels';
 import {
   fmtMod05Num,
@@ -109,13 +118,13 @@ function SalesOverviewHub() {
             Notas de Débito (NDE)
           </Link>
           <Link href="/erp/sales/reserve-invoices" className={MOD05_BTN_SECONDARY}>
-            Factura de Reserva (13R)
+            Factura de Reserva
           </Link>
           <Link href="/erp/sales/doc-generation-wizard" className={MOD05_BTN_SECONDARY}>
             Asistente Masivo Docs
           </Link>
           <Link href="/erp/sales/credit-memos" className={MOD05_BTN_SECONDARY}>
-            Notas de Crédito (14)
+            Notas de Crédito
           </Link>
         </div>
       </div>
@@ -276,14 +285,24 @@ function GenericSalesDocScreen({
                 <td className="py-2 pr-3 text-right tabular-nums text-[var(--studio-ink)]">{fmtMod05Num(d.docTotalLc)}</td>
                 {isPrintableInvoice && (
                   <td className="py-2 text-right">
-                    <button
-                      type="button"
-                      onClick={() => setPrintDoc(d)}
-                      className={MOD05_BTN_SECONDARY}
-                    >
-                      <Printer className="w-3.5 h-3.5" />
-                      <span>Imprimir</span>
-                    </button>
+                    <div className="inline-flex items-center gap-1.5 justify-end">
+                      {d.docStatus === 'OPEN' && Number(d.openAmountLc ?? d.docTotalLc) > 0 && (
+                        <Link
+                          href={`/erp/banking/incoming-payments?invoiceDocEntry=${d.docEntry}&bpCode=${encodeURIComponent(d.bpCode)}&amount=${Math.round(Number(d.openAmountLc ?? d.docTotalLc))}`}
+                          className={MOD05_BTN_PRIMARY}
+                        >
+                          <span>Cobrar</span>
+                        </Link>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setPrintDoc(d)}
+                        className={MOD05_BTN_SECONDARY}
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        <span>Imprimir</span>
+                      </button>
+                    </div>
                   </td>
                 )}
               </tr>

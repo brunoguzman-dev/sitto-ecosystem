@@ -116,6 +116,19 @@ function ParaguayRucBadge({
 
 export function Mod01OverviewHub() {
   const [loaded, setLoaded] = useState(false);
+  const [readiness, setReadiness] = useState<{
+    completedSteps: number;
+    totalSteps: number;
+    progressPct: number;
+    steps: Array<{
+      key: string;
+      label: string;
+      description: string;
+      completed: boolean;
+      href: string;
+      metricLabel: string;
+    }>;
+  } | null>(null);
   const [data, setData] = useState<{
     overview?: {
       company: Mod01CompanyDto | null;
@@ -129,9 +142,13 @@ export function Mod01OverviewHub() {
   } | null>(null);
 
   useEffect(() => {
-    mod01FetchJson<NonNullable<typeof data>>('/api/v1/admin/companies')
-      .then((res) => {
+    Promise.all([
+      mod01FetchJson<NonNullable<typeof data>>('/api/v1/admin/companies'),
+      mod01FetchJson<NonNullable<typeof readiness>>('/api/v1/admin/readiness').catch(() => null),
+    ])
+      .then(([res, rdy]) => {
         setData(res);
+        if (rdy) setReadiness(rdy);
         setLoaded(true);
       })
       .catch(() => setLoaded(true));
@@ -159,6 +176,57 @@ export function Mod01OverviewHub() {
 
   return (
     <div className="space-y-5">
+      {readiness && (
+        <section className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
+                Puesta en marcha MiPyME
+              </h2>
+              <p className="text-[12px] text-[var(--studio-muted)]">
+                Verificación en vivo de los 5 requisitos mínimos para facturar, controlar stock y operar sin fricción.
+              </p>
+            </div>
+            <span className="tabular-nums text-[13px] font-bold text-[#495F08] dark:text-[#CBE766]">
+              {readiness.completedSteps} / {readiness.totalSteps} ({readiness.progressPct}%)
+            </span>
+          </div>
+          <div className="w-full h-1.5 rounded-full bg-[var(--studio-border)] overflow-hidden">
+            <div
+              className="h-full bg-[#6E8B14] transition-all"
+              style={{ width: `${readiness.progressPct}%` }}
+            />
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-5 gap-2.5">
+            {readiness.steps.map((st) => (
+              <Link
+                key={st.key}
+                href={st.href}
+                className={`rounded-[10px] p-3 border transition-colors flex flex-col justify-between gap-1.5 ${
+                  st.completed
+                    ? 'border-[#6E8B14]/45 bg-[#ECF4CE]/35 dark:bg-[#B4D927]/10'
+                    : 'border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14]'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-1.5">
+                  <span className="text-[12.5px] font-bold text-[var(--studio-ink)] leading-snug">
+                    {st.label}
+                  </span>
+                  <CheckCircle2
+                    className={`w-4 h-4 shrink-0 ${
+                      st.completed ? 'text-[#6E8B14]' : 'text-[var(--studio-muted)]/40'
+                    }`}
+                  />
+                </div>
+                <span className="text-[11px] font-mono text-[var(--studio-muted)] tabular-nums">
+                  {st.metricLabel}
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
       <div className="grid grid-cols-1 md:grid-cols-4 gap-3.5">
         <div className="studio-card rounded-[13px] p-4 space-y-1">
           <p className="text-[12px] text-[var(--studio-muted)] font-medium">Sociedad activa</p>

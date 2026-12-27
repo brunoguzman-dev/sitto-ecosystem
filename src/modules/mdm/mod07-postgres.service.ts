@@ -19,6 +19,7 @@ import {
   type Mod02Context,
 } from '@/modules/finance/mod02-db';
 import { Mod02FinancePgService } from '@/modules/finance/mod02-postgres.service';
+import { syncMod09CatalogToOperationalInTx } from '@/modules/inventory/mod09-operational-sync';
 import {
   classifyAgingBucket,
   computeSimpleMoratoryInterestLc,
@@ -1930,6 +1931,7 @@ export class Mod07BpPgService {
   ): Promise<BpCatalogNumberDto[]> {
     await this.ensureSeedData(ctx);
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      await syncMod09CatalogToOperationalInTx(client, ctx.companyId);
       const params: unknown[] = [ctx.companyId];
       let filterSql = '';
       if (bpId) {
@@ -2306,6 +2308,7 @@ export class Mod07BpPgService {
         let itemCode = line.itemCode?.trim() ?? null;
         let desc = line.description ?? null;
         if (itemCode || itemId) {
+          await syncMod09CatalogToOperationalInTx(client, ctx.companyId);
           const itRes = itemId
             ? await client.query(
                 `SELECT item_id, item_code, name FROM demo_items WHERE company_id = $1 AND item_id = $2`,

@@ -87,6 +87,7 @@ export interface Mod06OverviewData {
     rate_pct: string;
     non_deductible_pct: string;
   }>;
+  warehouses?: Array<{ warehouseCode: string; name: string }>;
   counts: Record<string, number>;
   kpis: {
     openPrCount: number;
@@ -150,11 +151,11 @@ export function Mod06Notice({
 
 const MOD06_NAV_ITEMS = [
   { href: '/erp/purchasing', label: 'Centro Compras', icon: Compass },
-  { href: '/erp/purchasing/requests', label: 'Solicitudes (PR)', icon: FilePlus2 },
-  { href: '/erp/purchasing/quotations', label: 'Ofertas (RFQ)', icon: Layers },
-  { href: '/erp/purchasing/quotations/compare', label: 'Comparar RFQ', icon: Scale },
-  { href: '/erp/purchasing/orders', label: 'Pedidos (PO)', icon: ShoppingCart },
-  { href: '/erp/purchasing/goods-receipts', label: 'GRPO (20)', icon: PackageCheck },
+  { href: '/erp/purchasing/requests', label: 'Solicitudes', icon: FilePlus2 },
+  { href: '/erp/purchasing/quotations', label: 'Cotizaciones', icon: Layers },
+  { href: '/erp/purchasing/quotations/compare', label: 'Comparar Ofertas', icon: Scale },
+  { href: '/erp/purchasing/orders', label: 'Órdenes de Compra', icon: ShoppingCart },
+  { href: '/erp/purchasing/goods-receipts', label: 'Recepciones', icon: PackageCheck },
   { href: '/erp/purchasing/return-requests', label: 'Sol. Devolución', icon: Undo2 },
   { href: '/erp/purchasing/goods-returns', label: 'Devoluciones', icon: PackageMinus },
   { href: '/erp/purchasing/down-payment-requests', label: 'Sol. Anticipo', icon: DollarSign },
@@ -163,7 +164,7 @@ const MOD06_NAV_ITEMS = [
   { href: '/erp/purchasing/reserve-invoices', label: 'Fact. Reserva', icon: FileCheck2 },
   { href: '/erp/purchasing/credit-memos', label: 'Notas Crédito', icon: FileMinus2 },
   { href: '/erp/purchasing/autofacturas', label: 'Autofacturas DNIT', icon: FileText },
-  { href: '/erp/purchasing/landed-costs', label: 'Landed Costs', icon: Ship },
+  { href: '/erp/purchasing/landed-costs', label: 'Costos Importación', icon: Ship },
   { href: '/erp/purchasing/recurring', label: 'Periódicas', icon: Repeat },
   { href: '/erp/purchasing/reports', label: 'Informes', icon: BarChart3 },
 ] as const;
@@ -200,7 +201,7 @@ const OBJ_LABELS: Record<number, string> = {
   1470000113: 'Solicitud Compra (PR)',
   540000006: 'Oferta Compra (RFQ)',
   22: 'Pedido Compra (PO)',
-  20: 'Entrada Mercancías (GRPO)',
+  20: 'Entrada de Mercancías',
   234000032: 'Sol. Devolución (RMA)',
   21: 'Devolución Mercancías',
   204: 'Anticipo Proveedor',
