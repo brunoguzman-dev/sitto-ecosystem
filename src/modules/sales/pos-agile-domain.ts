@@ -5,12 +5,22 @@ export type PosVatRate = 0 | 5 | 10;
 export type PosCashMovementType = 'CASH_IN' | 'CASH_OUT';
 
 export interface PosCartLine {
+  lineKey?: string;
   itemId: string;
   code: string;
   name: string;
   unitPriceGrossPyg: number;
+  baseUnitPriceGrossPyg?: number;
   quantity: number;
   vatRate: PosVatRate;
+  uomId?: number | null;
+  uomCode?: string;
+  uomName?: string;
+  uomFactor?: number;
+  batchId?: number | null;
+  batchNumber?: string | null;
+  batchExpirationDate?: string | null;
+  trackingMethod?: 'NONE' | 'BATCH' | 'SERIAL';
 }
 
 export interface PosCartTotals {
@@ -302,9 +312,13 @@ export function buildPosThermalTicket80mmText(params: {
 
   for (const l of params.lines) {
     const subtotal = Math.round(l.unitPriceGrossPyg * l.quantity);
-    rows.push(
-      padTicketRow(`${l.name.slice(0, 20)} x${l.quantity}`, `Gs. ${fmtGsTicket(subtotal)}`)
-    );
+    const uomSuffix = l.uomCode && l.uomCode.trim() ? ` ${l.uomCode.trim()}` : '';
+    const left = `${l.name.slice(0, 18)} x${l.quantity}${uomSuffix}`;
+    rows.push(padTicketRow(left, `Gs. ${fmtGsTicket(subtotal)}`));
+    if (l.batchNumber && l.batchNumber.trim()) {
+      const expSuffix = l.batchExpirationDate ? ` (Vto ${l.batchExpirationDate})` : '';
+      rows.push(`  Lote: ${l.batchNumber.trim()}${expSuffix}`.slice(0, 42));
+    }
   }
 
   rows.push(sep);
@@ -339,4 +353,60 @@ export function buildPosThermalTicket80mmText(params: {
   rows.push(sep);
   rows.push('Gracias por su compra.');
   return rows.join('\n');
+}
+
+function escapeTicketHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function buildPosThermalTicket80mmHtml(
+  ticketText: string,
+  title = 'Ticket PDV 80mm'
+): string {
+  const safeTitle = escapeTicketHtml(title);
+  const safeBody = escapeTicketHtml(ticketText);
+  return `<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>${safeTitle}</title>
+  <style>
+    @page { size: 80mm auto; margin: 2mm; }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 76mm;
+      background: #ffffff;
+      color: #000000;
+      font-family: 'Courier New', Courier, monospace;
+      font-size: 11px;
+      line-height: 1.32;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .ticket-80mm {
+      width: 76mm;
+      padding: 2mm 1mm 6mm;
+      margin: 0 auto;
+    }
+    pre {
+      margin: 0;
+      font-family: inherit;
+      font-size: 11px;
+      line-height: 1.32;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+  </style>
+</head>
+<body>
+  <main class="ticket-80mm"><pre>${safeBody}</pre></main>
+</body>
+</html>`;
 }

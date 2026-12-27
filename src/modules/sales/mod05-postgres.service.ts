@@ -49,7 +49,12 @@ interface ResolvedLineWork {
   itemCode: string | null;
   bpCatalogNo: string | null;
   description: string;
+  warehouseId?: number | null;
   warehouseCode: string;
+  uomCode?: string;
+  uomFactor?: ErpDecimal;
+  batchId?: number | null;
+  batchNumber?: string | null;
   isDropShip: boolean;
   accountCode: string;
   quantity: ErpDecimal;
@@ -763,6 +768,17 @@ export class Mod05SalesPgService {
       let baseDiscount = ErpDecimal.from(String(raw.discountPct ?? '0'), 4);
       let baseTaxCode = raw.taxCode?.trim() || 'IVA10';
       let baseWhse = raw.warehouseCode?.trim() || 'WH-01';
+      let resolvedWarehouseId: number | null = raw.warehouseId ?? null;
+      let resolvedUomCode = raw.uomCode?.trim() || 'UN';
+      let resolvedUomFactor = ErpDecimal.from('1', 6);
+      if (raw.uomFactor !== undefined && raw.uomFactor !== null && String(raw.uomFactor).trim() !== '') {
+        resolvedUomFactor = ErpDecimal.from(String(raw.uomFactor), 6);
+        if (resolvedUomFactor.lte(0)) {
+          throw new Mod05ApiError(422, 'SLS_INVALID_UOM_FACTOR', 'El factor de conversión UOM debe ser mayor a 0.');
+        }
+      }
+      const resolvedBatchId: number | null = raw.batchId ?? null;
+      const resolvedBatchNumber: string | null = raw.batchNumber?.trim() || null;
       let baseQty =
         raw.quantity !== undefined ? ErpDecimal.from(String(raw.quantity), 6) : null;
       let baseAcctCode = raw.accountCode?.trim() || '4.1.01.001';
@@ -835,7 +851,7 @@ export class Mod05SalesPgService {
         baseDesc = baseDesc || cat.description;
       }
 
-      // 3. Cargar ficha del artículo si aplica (con fallback desde inv_items de Mod 09)
+      // 3. Cargar ficha del artículo si aplica (sincronizando desde inv_items de Mod 09 si existe)
       let itemUnitCostLc = ErpDecimal.zero(6);
       if (params.docType === 'ITEM' && (baseItemId || baseItemCode)) {
         let itRes = baseItemId
@@ -847,27 +863,66 @@ export class Mod05SalesPgService {
               `SELECT * FROM demo_items WHERE company_id = $1 AND item_code = $2`,
               [ctx.companyId, baseItemCode]
             );
-        if (!itRes.rows.length && baseItemCode) {
+        const lookupItemCode =
+          baseItemCode ??
+          (itRes.rows[0]?.item_code ? String(itRes.rows[0].item_code) : null);
+        if (lookupItemCode) {
           const tblChk = await client.query(
             `SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'inv_items' LIMIT 1`
           );
           if (tblChk.rows.length) {
             const invRes = await client.query(
-              `SELECT i.item_code, i.item_name, i.default_tax_code, COALESCE(u.uom_code, 'UN') AS uom_code
+              `SELECT i.item_id, i.item_code, i.item_name, i.default_tax_code, i.uom_group_id,
+                      i.standard_cost_lc, COALESCE(u.uom_code, 'UN') AS uom_code
                FROM inv_items i
                LEFT JOIN inv_uoms u ON u.uom_id = i.inv_uom_id
                WHERE i.company_id = $1 AND i.item_code = $2 LIMIT 1`,
-              [ctx.companyId, baseItemCode]
+              [ctx.companyId, lookupItemCode]
             );
             if (invRes.rows.length) {
               const invRow = invRes.rows[0];
+              const invItemId = Number(invRow.item_id);
+              if (resolvedWarehouseId && !raw.warehouseCode) {
+                const wById = await client.query(
+                  `SELECT warehouse_code FROM inv_warehouses WHERE company_id = $1 AND warehouse_id = $2 LIMIT 1`,
+                  [ctx.companyId, resolvedWarehouseId]
+                );
+                if (wById.rows.length) {
+                  baseWhse = String(wById.rows[0].warehouse_code);
+                }
+              } else if (!resolvedWarehouseId && raw.warehouseCode) {
+                const wByCode = await client.query(
+                  `SELECT warehouse_id FROM inv_warehouses WHERE company_id = $1 AND warehouse_code = $2 LIMIT 1`,
+                  [ctx.companyId, raw.warehouseCode.trim()]
+                );
+                if (wByCode.rows.length) {
+                  resolvedWarehouseId = Number(wByCode.rows[0].warehouse_id);
+                }
+              }
+              const wsAgg = await client.query(
+                `SELECT COALESCE(SUM(in_stock_qty), 0) AS total_stock,
+                        COALESCE(MAX(NULLIF(avg_unit_cost_lc, 0)), 0) AS avg_cost,
+                        COUNT(*)::INT AS row_count
+                 FROM inv_item_warehouse_stock
+                 WHERE company_id = $1 AND item_id = $2`,
+                [ctx.companyId, invItemId]
+              );
+              const invTotalStock = ErpDecimal.from(String(wsAgg.rows[0]?.total_stock ?? '0'), 6);
+              const invHasWsRows = Number(wsAgg.rows[0]?.row_count ?? 0) > 0;
+              const invAvgCost = ErpDecimal.from(String(wsAgg.rows[0]?.avg_cost ?? '0'), 6);
+              const invStdCost = ErpDecimal.from(String(invRow.standard_cost_lc ?? '0'), 6);
+              const realCost = invAvgCost.gt(0) ? invAvgCost : invStdCost;
+
               const dTax = String(invRow.default_tax_code ?? 'IVA10').trim().toUpperCase();
               const taxRate = dTax === 'IVA5' ? 5 : dTax === 'EXENTA' ? 0 : 10;
               itRes = await client.query(
                 `INSERT INTO demo_items (
                    company_id, item_code, name, unit_measure, tax_rate_pct, tax_code, qty_on_hand, avg_cost_pyg
-                 ) VALUES ($1, $2, $3, $4, $5, $6, 0, 0)
-                 ON CONFLICT (company_id, item_code) DO UPDATE SET name = EXCLUDED.name
+                 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                 ON CONFLICT (company_id, item_code) DO UPDATE SET
+                   name = EXCLUDED.name,
+                   qty_on_hand = CASE WHEN $9::BOOLEAN THEN EXCLUDED.qty_on_hand ELSE demo_items.qty_on_hand END,
+                   avg_cost_pyg = CASE WHEN EXCLUDED.avg_cost_pyg > 0 THEN EXCLUDED.avg_cost_pyg ELSE demo_items.avg_cost_pyg END
                  RETURNING *`,
                 [
                   ctx.companyId,
@@ -876,8 +931,42 @@ export class Mod05SalesPgService {
                   String(invRow.uom_code).slice(0, 20),
                   taxRate,
                   dTax || 'IVA10',
+                  invTotalStock.toFixed(6),
+                  realCost.toFixed(4),
+                  invHasWsRows,
                 ]
               );
+
+              if (!raw.uomCode) {
+                resolvedUomCode = String(invRow.uom_code || 'UN');
+              }
+              if (
+                (raw.uomFactor === undefined || raw.uomFactor === null || String(raw.uomFactor).trim() === '') &&
+                (raw.uomId || raw.uomCode) &&
+                invRow.uom_group_id
+              ) {
+                const uomLookup = await client.query(
+                  `SELECT ugl.alt_uom_id, u_alt.uom_code AS alt_uom_code,
+                          ugl.alt_qty, ugl.base_qty
+                   FROM inv_uom_group_lines ugl
+                   JOIN inv_uoms u_alt ON u_alt.uom_id = ugl.alt_uom_id
+                   WHERE ugl.company_id = $1 AND ugl.uom_group_id = $2`,
+                  [ctx.companyId, Number(invRow.uom_group_id)]
+                );
+                for (const ur of uomLookup.rows) {
+                  const matchesAlt =
+                    (raw.uomId && ur.alt_uom_id && Number(ur.alt_uom_id) === Number(raw.uomId)) ||
+                    (raw.uomCode && ur.alt_uom_code && String(ur.alt_uom_code).toUpperCase() === raw.uomCode.trim().toUpperCase());
+                  if (matchesAlt && ur.alt_qty && ur.base_qty) {
+                    const altQ = ErpDecimal.from(String(ur.alt_qty), 6);
+                    const baseQ = ErpDecimal.from(String(ur.base_qty), 6);
+                    if (altQ.gt(0) && baseQ.gt(0)) {
+                      resolvedUomFactor = baseQ.div(altQ, 6);
+                      break;
+                    }
+                  }
+                }
+              }
             }
           }
         }
@@ -1063,9 +1152,10 @@ export class Mod05SalesPgService {
         .round(params.decimals);
       const taxDoc = netDoc.mul(taxPct.div('100', 8), 6).round(params.decimals);
       const netLc = netDoc.mul(params.exchangeRate, 4).round(params.decimals);
+      const baseStockQty = qty.mul(resolvedUomFactor, 6);
       const costTotalLc =
         params.docType === 'ITEM' && !isDropShip
-          ? qty.mul(itemUnitCostLc, 4).round(params.decimals)
+          ? baseStockQty.mul(itemUnitCostLc, 4).round(params.decimals)
           : ErpDecimal.zero(4);
 
       const isBomParent = inheritedTreeType === 'SALES_BOM_PARENT';
@@ -1076,7 +1166,12 @@ export class Mod05SalesPgService {
         itemCode: baseItemCode,
         bpCatalogNo: resolvedBpCatNo,
         description: baseDesc,
+        warehouseId: resolvedWarehouseId,
         warehouseCode: baseWhse,
+        uomCode: resolvedUomCode,
+        uomFactor: resolvedUomFactor,
+        batchId: resolvedBatchId,
+        batchNumber: resolvedBatchNumber,
         isDropShip,
         accountCode: baseAcctCode,
         quantity: qty,
@@ -1234,7 +1329,12 @@ export class Mod05SalesPgService {
       lineNum: number;
       itemId: number;
       itemCode: string;
+      warehouseId?: number | null;
       warehouseCode: string;
+      batchId?: number | null;
+      batchNumber?: string | null;
+      uomCode?: string | null;
+      userId?: number;
       deltaOnHand: string; // negativo para salida, positivo para entrada
       deltaCommitted: string;
       postingDate: string;
@@ -1277,6 +1377,236 @@ export class Mod05SalesPgService {
     const qtyMag = dOnHand.abs();
     const transVal = qtyMag.mul(unitCost, 4);
     const valAfter = nextQty.mul(unitCost, 4);
+
+    // Sincronizar salida real en Mod09 (inv_item_warehouse_stock, inv_batch_stock e inv_stock_moves)
+    if (dOnHand.lt(0)) {
+      const tblChk = await client.query(
+        `SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'inv_items' LIMIT 1`
+      );
+      if (tblChk.rows.length) {
+        const invItRes = await client.query(
+          `SELECT item_id, tracking_method, inv_uom_id FROM inv_items
+           WHERE company_id = $1 AND item_code = $2 FOR UPDATE`,
+          [params.companyId, params.itemCode]
+        );
+        if (invItRes.rows.length) {
+          const invItemId = Number(invItRes.rows[0].item_id);
+          const trackingMethod = String(invItRes.rows[0].tracking_method ?? 'NONE');
+          let invWhId: number | null = params.warehouseId ?? null;
+          if (!invWhId && params.warehouseCode) {
+            const wRes = await client.query(
+              `SELECT warehouse_id FROM inv_warehouses WHERE company_id = $1 AND warehouse_code = $2 LIMIT 1`,
+              [params.companyId, params.warehouseCode]
+            );
+            if (wRes.rows.length) invWhId = Number(wRes.rows[0].warehouse_id);
+          }
+          if (!invWhId) {
+            const wStockRes = await client.query(
+              `SELECT warehouse_id FROM inv_item_warehouse_stock
+               WHERE company_id = $1 AND item_id = $2 AND in_stock_qty > 0
+               ORDER BY in_stock_qty DESC, warehouse_id ASC LIMIT 1`,
+              [params.companyId, invItemId]
+            );
+            if (wStockRes.rows.length) {
+              invWhId = Number(wStockRes.rows[0].warehouse_id);
+            } else {
+              const wFirst = await client.query(
+                `SELECT warehouse_id FROM inv_warehouses WHERE company_id = $1 AND is_active = TRUE ORDER BY warehouse_id ASC LIMIT 1`,
+                [params.companyId]
+              );
+              if (wFirst.rows.length) invWhId = Number(wFirst.rows[0].warehouse_id);
+            }
+          }
+
+          const consumedBatches: Array<{ batchNumber: string; qty: ErpDecimal }> = [];
+          if (invWhId) {
+            const wsRowRes = await client.query(
+              `SELECT in_stock_qty, avg_unit_cost_lc FROM inv_item_warehouse_stock
+               WHERE company_id = $1 AND item_id = $2 AND warehouse_id = $3 FOR UPDATE`,
+              [params.companyId, invItemId, invWhId]
+            );
+            if (wsRowRes.rows.length) {
+              const whStockAvail = ErpDecimal.from(String(wsRowRes.rows[0].in_stock_qty ?? '0'), 6);
+              if (whStockAvail.lt(qtyMag)) {
+                throw new Mod05ApiError(
+                  422,
+                  'SLS_NEGATIVE_INVENTORY_BLOCKED',
+                  `Stock insuficiente en el almacén '${params.warehouseCode}' para '${params.itemCode}': disponible ${whStockAvail.toFixed(2)}, requerido ${qtyMag.toFixed(2)}.`
+                );
+              }
+            }
+
+            if (trackingMethod === 'BATCH') {
+              let remainingToDeduct = qtyMag;
+              if (params.batchId || params.batchNumber) {
+                const bRes = await client.query(
+                  `SELECT batch_id, batch_number, unit_cost_lc FROM inv_batches
+                   WHERE company_id = $1 AND item_id = $2
+                     AND (($3::BIGINT IS NOT NULL AND batch_id = $3::BIGINT) OR ($4::TEXT IS NOT NULL AND batch_number = $4::TEXT))
+                   ORDER BY batch_id ASC LIMIT 1`,
+                  [params.companyId, invItemId, params.batchId ?? null, params.batchNumber ?? null]
+                );
+                if (!bRes.rows.length) {
+                  throw new Mod05ApiError(
+                    422,
+                    'SLS_BATCH_NOT_FOUND',
+                    `El lote '${params.batchNumber ?? params.batchId}' no existe para '${params.itemCode}'.`
+                  );
+                }
+                const targetBatchId = Number(bRes.rows[0].batch_id);
+                const targetBatchNum = String(bRes.rows[0].batch_number);
+                const targetBatchCost = ErpDecimal.from(String(bRes.rows[0].unit_cost_lc ?? '0'), 6);
+                const bsRes = await client.query(
+                  `SELECT bin_id, on_hand_qty FROM inv_batch_stock
+                   WHERE company_id = $1 AND batch_id = $2 AND item_id = $3 AND warehouse_id = $4 AND on_hand_qty > 0
+                   ORDER BY bin_id ASC FOR UPDATE`,
+                  [params.companyId, targetBatchId, invItemId, invWhId]
+                );
+                let availBatch = ErpDecimal.zero(6);
+                for (const r of bsRes.rows) {
+                  availBatch = availBatch.add(ErpDecimal.from(String(r.on_hand_qty), 6));
+                }
+                if (availBatch.lt(qtyMag)) {
+                  throw new Mod05ApiError(
+                    422,
+                    'SLS_BATCH_INSUFFICIENT_STOCK',
+                    `Stock insuficiente en el lote '${targetBatchNum}' para '${params.itemCode}': disponible ${availBatch.toFixed(2)}, requerido ${qtyMag.toFixed(2)}.`
+                  );
+                }
+                for (const r of bsRes.rows) {
+                  if (remainingToDeduct.lte(0)) break;
+                  const rowAvail = ErpDecimal.from(String(r.on_hand_qty), 6);
+                  const take = remainingToDeduct.gt(rowAvail) ? rowAvail : remainingToDeduct;
+                  await client.query(
+                    `UPDATE inv_batch_stock SET on_hand_qty = on_hand_qty - $5::NUMERIC
+                     WHERE company_id = $1 AND batch_id = $2 AND item_id = $3 AND warehouse_id = $4 AND bin_id = $6`,
+                    [params.companyId, targetBatchId, invItemId, invWhId, take.toFixed(6), Number(r.bin_id)]
+                  );
+                  remainingToDeduct = remainingToDeduct.sub(take);
+                }
+                await client.query(
+                  `UPDATE inv_batches SET open_value_lc = GREATEST(0::NUMERIC, open_value_lc - $3::NUMERIC)
+                   WHERE company_id = $1 AND batch_id = $2`,
+                  [params.companyId, targetBatchId, qtyMag.mul(targetBatchCost, 4).toFixed(4)]
+                );
+                consumedBatches.push({ batchNumber: targetBatchNum, qty: qtyMag });
+              } else {
+                const fefoRes = await client.query(
+                  `SELECT bs.batch_id, bs.bin_id, bs.on_hand_qty, b.batch_number, b.unit_cost_lc
+                   FROM inv_batch_stock bs
+                   JOIN inv_batches b ON b.company_id = bs.company_id AND b.batch_id = bs.batch_id
+                   WHERE bs.company_id = $1 AND bs.item_id = $2 AND bs.warehouse_id = $3
+                     AND bs.on_hand_qty > 0 AND b.status = 'RELEASED'
+                   ORDER BY b.expiration_date ASC NULLS LAST, b.admission_date ASC, b.batch_id ASC, bs.bin_id ASC
+                   FOR UPDATE OF bs`,
+                  [params.companyId, invItemId, invWhId]
+                );
+                for (const r of fefoRes.rows) {
+                  if (remainingToDeduct.lte(0)) break;
+                  const rowAvail = ErpDecimal.from(String(r.on_hand_qty), 6);
+                  const take = remainingToDeduct.gt(rowAvail) ? rowAvail : remainingToDeduct;
+                  const bId = Number(r.batch_id);
+                  const bNum = String(r.batch_number);
+                  const bCost = ErpDecimal.from(String(r.unit_cost_lc ?? '0'), 6);
+                  await client.query(
+                    `UPDATE inv_batch_stock SET on_hand_qty = on_hand_qty - $5::NUMERIC
+                     WHERE company_id = $1 AND batch_id = $2 AND item_id = $3 AND warehouse_id = $4 AND bin_id = $6`,
+                    [params.companyId, bId, invItemId, invWhId, take.toFixed(6), Number(r.bin_id)]
+                  );
+                  await client.query(
+                    `UPDATE inv_batches SET open_value_lc = GREATEST(0::NUMERIC, open_value_lc - $3::NUMERIC)
+                     WHERE company_id = $1 AND batch_id = $2`,
+                    [params.companyId, bId, take.mul(bCost, 4).toFixed(4)]
+                  );
+                  consumedBatches.push({ batchNumber: bNum, qty: take });
+                  remainingToDeduct = remainingToDeduct.sub(take);
+                }
+                if (remainingToDeduct.gt(0)) {
+                  throw new Mod05ApiError(
+                    422,
+                    'SLS_BATCH_INSUFFICIENT_STOCK',
+                    `Stock insuficiente en lotes liberados para '${params.itemCode}' en almacén '${params.warehouseCode}'. Faltan ${remainingToDeduct.toFixed(2)}.`
+                  );
+                }
+              }
+            }
+
+            if (wsRowRes.rows.length) {
+              await client.query(
+                `UPDATE inv_item_warehouse_stock SET
+                   in_stock_qty = GREATEST(0::NUMERIC, in_stock_qty - $4::NUMERIC),
+                   stock_value_lc = GREATEST(0::NUMERIC, (in_stock_qty - $4::NUMERIC) * avg_unit_cost_lc)
+                 WHERE company_id = $1 AND item_id = $2 AND warehouse_id = $3`,
+                [params.companyId, invItemId, invWhId, qtyMag.toFixed(6)]
+              );
+            }
+
+            const locTblChk = await client.query(
+              `SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'inv_stock_moves' LIMIT 1`
+            );
+            if (locTblChk.rows.length) {
+              const srcLocRes = await client.query(
+                `SELECT location_id FROM inv_locations
+                 WHERE company_id = $1 AND usage_type = 'INTERNAL'
+                 ORDER BY CASE WHEN warehouse_id = $2 THEN 0 ELSE 1 END, location_id ASC LIMIT 1`,
+                [params.companyId, invWhId]
+              );
+              const dstLocRes = await client.query(
+                `SELECT location_id FROM inv_locations
+                 WHERE company_id = $1 AND usage_type = 'CUSTOMER'
+                 ORDER BY location_id ASC LIMIT 1`,
+                [params.companyId]
+              );
+              if (srcLocRes.rows.length && dstLocRes.rows.length) {
+                const srcLocId = Number(srcLocRes.rows[0].location_id);
+                const dstLocId = Number(dstLocRes.rows[0].location_id);
+                const moveUomId = invItRes.rows[0].inv_uom_id ? Number(invItRes.rows[0].inv_uom_id) : null;
+                const moveEntries = consumedBatches.length
+                  ? consumedBatches
+                  : [{ batchNumber: params.batchNumber ?? null, qty: qtyMag }];
+                for (const mv of moveEntries) {
+                  const mvVal = mv.qty.mul(unitCost, 4);
+                  await client.query(
+                    `INSERT INTO inv_stock_moves (
+                       company_id, posting_date, move_type, reason_code, obj_type, doc_entry, doc_num,
+                       doc_ref, line_num, item_id, item_code, source_location_id, dest_location_id,
+                       quantity, uom_id, unit_cost_lc, total_value_lc, batch_number, journal_entry_id,
+                       remarks, created_by
+                     ) VALUES (
+                       $1, $2::DATE, 'DELIVERY', 'POS_SALE', $3, $4, $5,
+                       $6, $7, $8, $9, $10, $11,
+                       $12, $13, $14, $15, $16, $17,
+                       $18, $19
+                     )`,
+                    [
+                      params.companyId,
+                      params.postingDate,
+                      params.objType,
+                      params.docEntry,
+                      params.docNum,
+                      `FAC-${params.docNum}`,
+                      params.lineNum,
+                      invItemId,
+                      params.itemCode,
+                      srcLocId,
+                      dstLocId,
+                      mv.qty.toFixed(6),
+                      moveUomId,
+                      unitCost.toFixed(6),
+                      mvVal.toFixed(4),
+                      mv.batchNumber,
+                      params.jeId,
+                      params.uomCode ? `Venta PDV (${params.uomCode})` : 'Venta PDV',
+                      params.userId ?? 0,
+                    ]
+                  );
+                }
+              }
+            }
+          }
+        }
+      }
+    }
 
     if (!dOnHand.isZero()) {
       await client.query(
@@ -3698,6 +4028,7 @@ export class Mod05SalesPgService {
       const shouldMoveStockNow =
         !isReserve && l.baseObjType !== 15 && l.movesInventory && l.itemId && l.itemCode;
       if (shouldMoveStockNow && l.itemId && l.itemCode) {
+        const baseStockQty = l.quantity.mul(l.uomFactor ?? ErpDecimal.from('1', 6), 6);
         await this.adjustItemStockInTx(client, {
           companyId: ctx.companyId,
           objType: 13,
@@ -3706,9 +4037,14 @@ export class Mod05SalesPgService {
           lineNum: l.lineNum,
           itemId: l.itemId,
           itemCode: l.itemCode,
+          warehouseId: l.warehouseId ?? null,
           warehouseCode: l.warehouseCode,
-          deltaOnHand: `-${l.quantity.toFixed(6)}`,
-          deltaCommitted: l.baseObjType === 17 ? `-${l.quantity.toFixed(6)}` : '0',
+          batchId: l.batchId ?? null,
+          batchNumber: l.batchNumber ?? null,
+          uomCode: l.uomCode ?? null,
+          userId: ctx.userId,
+          deltaOnHand: `-${baseStockQty.toFixed(6)}`,
+          deltaCommitted: l.baseObjType === 17 ? `-${baseStockQty.toFixed(6)}` : '0',
           postingDate: input.postingDate,
           jeId: postedJe.transId,
         });
@@ -3720,16 +4056,16 @@ export class Mod05SalesPgService {
         `INSERT INTO sls_invoice_lines (
            doc_entry, line_num, company_id, line_status, tree_type, item_id, item_code,
            bp_catalog_no, description, warehouse_code, account_code,
-           quantity, open_quantity, open_reserve_deliv_qty, unit_price, discount_pct,
+           quantity, open_quantity, open_reserve_deliv_qty, uom_code, unit_price, discount_pct,
            tax_code, tax_rate_pct, line_total_doc, line_total_lc, tax_amount_doc,
            tax_amount_lc, base_cost_unit_lc, gross_profit_lc,
            base_obj_type, base_doc_entry, base_line_num
          ) VALUES (
            $1, $2, $3, 'OPEN', $4, $5, $6,
            $7, $8, $9, $10,
-           $11, $11, $12, $13, $14,
-           $15, $16, $17, $18, $19,
-           $20, $21, $22, $23, $24, $25
+           $11, $11, $12, $13, $14, $15,
+           $16, $17, $18, $19, $20,
+           $21, $22, $23, $24, $25, $26
          )`,
         [
           docEntry,
@@ -3744,6 +4080,7 @@ export class Mod05SalesPgService {
           l.accountCode,
           l.quantity.toFixed(6),
           isReserve && l.itemId ? l.quantity.toFixed(6) : '0',
+          l.uomCode ?? 'UN',
           l.unitPrice.toFixed(6),
           l.discountPct.toFixed(4),
           l.taxCode,

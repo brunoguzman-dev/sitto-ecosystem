@@ -404,7 +404,20 @@ export class Mod09InventoryPgService {
       const batchRes = await client.query(
         `SELECT b.*, i.item_code, COALESCE((SELECT SUM(bs.on_hand_qty) FROM inv_batch_stock bs WHERE bs.batch_id = b.batch_id), 0) AS on_hand_qty
          FROM inv_batches b JOIN inv_items i ON i.item_id = b.item_id
-         WHERE b.company_id = $1 ORDER BY b.batch_id DESC LIMIT 80`,
+         WHERE b.company_id = $1 ORDER BY b.batch_id DESC LIMIT 200`,
+        [ctx.companyId]
+      );
+      const batchStockRes = await client.query(
+        `SELECT bs.batch_id, bs.item_id, bs.warehouse_id, w.warehouse_code,
+                b.batch_number, b.expiration_date, b.status,
+                SUM(bs.on_hand_qty) AS on_hand_qty
+         FROM inv_batch_stock bs
+         JOIN inv_batches b ON b.company_id = bs.company_id AND b.batch_id = bs.batch_id
+         JOIN inv_warehouses w ON w.company_id = bs.company_id AND w.warehouse_id = bs.warehouse_id
+         WHERE bs.company_id = $1 AND bs.on_hand_qty > 0
+         GROUP BY bs.batch_id, bs.item_id, bs.warehouse_id, w.warehouse_code, b.batch_number, b.expiration_date, b.status
+         ORDER BY b.expiration_date ASC NULLS LAST, bs.batch_id ASC
+         LIMIT 200`,
         [ctx.companyId]
       );
       const serRes = await client.query(
@@ -563,6 +576,16 @@ export class Mod09InventoryPgService {
           expirationDate: r.expiration_date ? isoDate(r.expiration_date) : null,
           unitCostLc: String(r.unit_cost_lc),
           openValueLc: String(r.open_value_lc),
+          onHandQty: String(r.on_hand_qty),
+        })),
+        batchStock: batchStockRes.rows.map((r) => ({
+          batchId: Number(r.batch_id),
+          itemId: Number(r.item_id),
+          warehouseId: Number(r.warehouse_id),
+          warehouseCode: String(r.warehouse_code),
+          batchNumber: String(r.batch_number),
+          expirationDate: r.expiration_date ? isoDate(r.expiration_date) : null,
+          status: String(r.status),
           onHandQty: String(r.on_hand_qty),
         })),
         serials: serRes.rows.map((r) => ({

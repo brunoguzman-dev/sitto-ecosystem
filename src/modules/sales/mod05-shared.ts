@@ -26,9 +26,14 @@ export interface SalesLineInput {
   itemCode?: string;
   bpCatalogNo?: string;
   description?: string;
+  warehouseId?: number | null;
   warehouseCode?: string;
   quantity?: string | number;
+  uomId?: number | null;
   uomCode?: string;
+  uomFactor?: string | number;
+  batchId?: number | null;
+  batchNumber?: string | null;
   unitPrice?: string | number;
   discountPct?: string | number;
   taxCode?: string;
