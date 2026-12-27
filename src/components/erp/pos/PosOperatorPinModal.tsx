@@ -27,7 +27,7 @@ export function PosOperatorPinModal({
   activeOperator: { operatorId: number | null; userId: number; displayName: string; role: string };
   sessionId: number | null;
   canManageOperators: boolean;
-  onOperatorVerified: (op: PosOperatorDto) => void;
+  onOperatorVerified: (op: PosOperatorDto, operatorToken: string | null) => void;
   onOperatorSaved: (op: PosOperatorDto) => void;
 }) {
   const [tab, setTab] = useState<'SWITCH' | 'MANAGE'>('SWITCH');
@@ -59,7 +59,7 @@ export function PosOperatorPinModal({
     }
     setBusy(true);
     try {
-      const res = await sittoErpFetch<{ operator: PosOperatorDto }>(
+      const res = await sittoErpFetch<{ operator: PosOperatorDto; operatorToken?: string | null }>(
         '/api/v1/sales/pos-operators/verify-pin',
         {
           method: 'POST',
@@ -71,7 +71,7 @@ export function PosOperatorPinModal({
         }
       );
       setPinInput('');
-      onOperatorVerified(res.operator);
+      onOperatorVerified(res.operator, res.operatorToken ?? res.operator.operatorToken ?? null);
       onClose();
       emitSittoToast({
         titulo: `Operador activo: ${res.operator.displayName}`,

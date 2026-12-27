@@ -24,12 +24,16 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const { ctx } = await resolveMod05RequestContext(req, { requirePermission: 'POS.SESSION.MANAGE' });
+    const operatorTokenHeader = req.headers.get('x-pos-operator-token');
     const body = (await req.json().catch(() => ({}))) as Parameters<
       Mod05SalesPgService['openPosSession']
     >[1];
-    const session = await getMod05Service().openPosSession(ctx, body);
+    const session = await getMod05Service().openPosSession(ctx, {
+      ...body,
+      operatorToken: body.operatorToken ?? operatorTokenHeader,
+    });
     return NextResponse.json(
-      { session },
+      { session, operatorToken: session.operatorToken ?? null },
       { status: 201, headers: { 'Cache-Control': 'no-store' } }
     );
   } catch (err) {

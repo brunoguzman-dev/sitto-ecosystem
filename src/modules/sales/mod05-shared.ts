@@ -247,18 +247,37 @@ export function buildInstallmentSchedule(params: {
 export interface SlsPosSessionDto {
   sessionId: number;
   registerCode: string;
+  shiftLabel: 'MANANA' | 'TARDE' | 'NOCHE' | 'COMPLETO';
   cashierUserId: number;
+  cashierOperatorId: number | null;
   cashierName: string;
+  previousSessionId: number | null;
+  handoverVarianceLc: string;
   openedAt: string;
   closedAt: string | null;
   openingFloatLc: string;
+  openingDenominations: Record<string, number>;
+  openingPosBatchLc: string;
+  openingTransferLc: string;
   expectedCashLc: string;
   expectedCardLc: string;
   expectedTransferLc: string;
   expectedCheckLc: string;
   expectedWhtLc: string;
   countedCashLc: string | null;
+  closingDenominations: Record<string, number> | null;
+  countedPosTotalLc: string | null;
+  countedTransferTotalLc: string | null;
+  countedCheckTotalLc: string | null;
   cashVarianceLc: string | null;
+  posVarianceLc: string | null;
+  transferVarianceLc: string | null;
+  checkVarianceLc: string | null;
+  closingRetainedFloatLc: string | null;
+  cashToRemitLc: string | null;
+  closedByOperatorId: number | null;
+  closedByName: string | null;
+  blindCloseApplied: boolean;
   salesCount: number;
   totalSalesLc: string;
   zClosureJeId: number | null;
@@ -300,6 +319,10 @@ export interface SlsPosCashMovementDto {
   amountLc: string;
   reason: string;
   journalEntryId?: number | null;
+  cashierOperatorId?: number | null;
+  cashierName?: string | null;
+  authorizedByOperatorId?: number | null;
+  authorizedByName?: string | null;
   createdBy: number;
   createdAt: string;
 }
@@ -329,6 +352,17 @@ export interface PosOperatorDto {
   displayName: string;
   operatorRole: 'CASHIER' | 'ATC_SELLER' | 'SUPERVISOR';
   isActive: boolean;
+  operatorToken?: string;
+}
+
+export interface PosLastClosedRegisterDto {
+  sessionId: number;
+  registerCode: string;
+  closedAt: string | null;
+  retainedFloatLc: string;
+  countedPosTotalLc: string | null;
+  countedTransferTotalLc: string | null;
+  closedByName: string | null;
 }
 
 export interface PosReprintInvoiceSummaryDto {
@@ -389,6 +423,14 @@ export interface PosBootstrapPayload {
   movements: SlsPosCashMovementDto[];
   paymentTotalsByMethod: Record<PosPaymentSplitMethod, string>;
   operators: PosOperatorDto[];
+  lastClosedByRegister: Record<string, PosLastClosedRegisterDto>;
+  security: {
+    canSeeExpectedTotals: boolean;
+    blindCloseForCashier: boolean;
+    hasActiveOperators: boolean;
+    hasActiveSupervisors: boolean;
+    verifiedOperator: PosOperatorDto | null;
+  };
   warehouses: Array<{
     warehouseId: number;
     warehouseCode: string;

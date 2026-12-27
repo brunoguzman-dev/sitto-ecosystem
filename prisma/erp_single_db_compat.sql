@@ -703,3 +703,72 @@ UPDATE fin_chart_of_accounts
    SET account_type = 'EXPENSE'
  WHERE (account_code LIKE '5.%' OR account_code LIKE '6.%' OR account_code LIKE '7.%')
    AND account_type <> 'EXPENSE';
+
+-- Seguridad de sesión PDV, apertura por denominaciones, arqueo ciego y encuadre (v2.1)
+ALTER TABLE IF EXISTS sls_pos_operators
+  ADD COLUMN IF NOT EXISTS failed_pin_attempts INTEGER NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS pin_locked_until TIMESTAMPTZ;
+
+ALTER TABLE IF EXISTS sls_pos_sessions
+  ADD COLUMN IF NOT EXISTS shift_label VARCHAR(20) NOT NULL DEFAULT 'COMPLETO',
+  ADD COLUMN IF NOT EXISTS cashier_operator_id BIGINT,
+  ADD COLUMN IF NOT EXISTS previous_session_id BIGINT,
+  ADD COLUMN IF NOT EXISTS handover_variance_lc erp_amount NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS opening_denominations_json JSONB NOT NULL DEFAULT '{}'::JSONB,
+  ADD COLUMN IF NOT EXISTS opening_pos_batch_lc erp_amount NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS opening_transfer_lc erp_amount NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS closing_denominations_json JSONB,
+  ADD COLUMN IF NOT EXISTS counted_pos_total_lc erp_amount,
+  ADD COLUMN IF NOT EXISTS counted_transfer_total_lc erp_amount,
+  ADD COLUMN IF NOT EXISTS counted_check_total_lc erp_amount,
+  ADD COLUMN IF NOT EXISTS pos_variance_lc erp_amount,
+  ADD COLUMN IF NOT EXISTS transfer_variance_lc erp_amount,
+  ADD COLUMN IF NOT EXISTS check_variance_lc erp_amount,
+  ADD COLUMN IF NOT EXISTS closing_retained_float_lc erp_amount,
+  ADD COLUMN IF NOT EXISTS cash_to_remit_lc erp_amount,
+  ADD COLUMN IF NOT EXISTS closed_by_operator_id BIGINT,
+  ADD COLUMN IF NOT EXISTS closed_by_name VARCHAR(120),
+  ADD COLUMN IF NOT EXISTS blind_close_applied BOOLEAN NOT NULL DEFAULT FALSE;
+
+ALTER TABLE IF EXISTS sls_pos_cash_movements
+  ADD COLUMN IF NOT EXISTS cashier_operator_id BIGINT,
+  ADD COLUMN IF NOT EXISTS cashier_name VARCHAR(120),
+  ADD COLUMN IF NOT EXISTS authorized_by_operator_id BIGINT,
+  ADD COLUMN IF NOT EXISTS authorized_by_name VARCHAR(120);
+
+DO $$
+DECLARE
+  con_name TEXT;
+BEGIN
+  IF to_regclass('public.sls_pos_audit_events') IS NOT NULL THEN
+    FOR con_name IN
+      SELECT c.conname
+      FROM pg_constraint c
+      JOIN pg_class t ON t.oid = c.conrelid
+      WHERE t.relname = 'sls_pos_audit_events'
+        AND c.contype = 'c'
+        AND pg_get_constraintdef(c.oid) ILIKE '%event_type%'
+    LOOP
+      EXECUTE format('ALTER TABLE sls_pos_audit_events DROP CONSTRAINT IF EXISTS %I;', con_name);
+    END LOOP;
+    ALTER TABLE sls_pos_audit_events
+      ADD CONSTRAINT sls_pos_audit_events_event_type_check
+      CHECK (event_type IN (
+        'SALE_ISSUED',
+        'OPERATOR_SWITCH',
+        'REPRINT',
+        'SHIFT_OPEN',
+        'SHIFT_CLOSE',
+        'CASH_MOVEMENT',
+        'PIN_FAILED',
+        'PIN_LOCKED',
+        'BLIND_CLOSE_ATTEMPT',
+        'HANDOVER_VARIANCE',
+        'SUPERVISOR_OVERRIDE'
+      ));
+  END IF;
+END
+$$;
+
+CREATE INDEX IF NOT EXISTS idx_sls_pos_sessions_register_closed
+  ON sls_pos_sessions(company_id, register_code, status, session_id DESC);

@@ -37,10 +37,11 @@ import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import { ErpAccessRequestView } from '@/components/erp/ErpAccessRequestView';
 import type { ErpAccessRequestDto } from '@/iam/erp-access-requests-pg.service';
 import type { SittoProductEntitlementsDto } from '@/iam/sitto-id-domain';
-import { sittoErpFetch } from '@/lib/sitto-http-client';
+import { getActiveErpCompanyId, sittoErpFetch } from '@/lib/sitto-http-client';
 import type { Mod01CompanyDto } from '@/modules/administration/mod01-shared';
 import type {
   PosBootstrapPayload,
+  PosLastClosedRegisterDto,
   PosOperatorDto,
   PosPaymentSplitMethod,
   PosReprintInvoiceSummaryDto,
@@ -51,19 +52,22 @@ import {
   buildPosOfflineQrUrl,
   buildPosThermalTicket80mmText,
   computePosCartTotals,
-  computePosCashReport,
   computePosMultiPaymentSettlement,
   POS_PAYMENT_METHOD_LABELS,
   POS_PAYMENT_METHODS,
   type PosCartLine,
   type PosCartTotals,
   type PosCashMovementDto,
-  type PosCashMovementType,
   type PosPaymentMethodCode,
   type PosPaymentSplitInput,
 } from '@/modules/sales/pos-agile-domain';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
 import { printPosThermalTicket80mm } from './pos-print-80mm';
+
+const PosShiftModals = dynamic(
+  () => import('./PosShiftModals').then((m) => m.PosShiftModals),
+  { ssr: false }
+);
 
 const PosGoodsReceiptModal = dynamic(
   () => import('./PosGoodsReceiptModal').then((m) => m.PosGoodsReceiptModal),
@@ -244,6 +248,19 @@ export function ErpPosTerminalPage() {
     CHECK: '0',
   });
   const [operators, setOperators] = useState<PosOperatorDto[]>([]);
+  const [operatorToken, setOperatorToken] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const cid = getActiveErpCompanyId() ?? 'default';
+    return window.sessionStorage.getItem(`sitto_pos_op_token_${cid}`);
+  });
+  const operatorTokenRef = useRef<string | null>(operatorToken);
+  const [lastClosedByRegister, setLastClosedByRegister] = useState<
+    Record<string, PosLastClosedRegisterDto>
+  >({});
+  const [posSecurity, setPosSecurity] = useState<{
+    canSeeExpectedTotals: boolean;
+    hasActiveSupervisors: boolean;
+  }>({ canSeeExpectedTotals: true, hasActiveSupervisors: false });
   const [activeCashier, setActiveCashier] = useState<{
     operatorId: number | null;
     userId: number;
@@ -256,6 +273,19 @@ export function ErpPosTerminalPage() {
     role: 'CASHIER',
   }));
   const [selectedSellerKey, setSelectedSellerKey] = useState<string>('SAME_AS_CASHIER');
+
+  const persistOperatorToken = useCallback((nextToken: string | null) => {
+    operatorTokenRef.current = nextToken;
+    setOperatorToken(nextToken);
+    if (typeof window === 'undefined') return;
+    const cid = getActiveErpCompanyId() ?? 'default';
+    const key = `sitto_pos_op_token_${cid}`;
+    if (nextToken && nextToken.trim().length > 0) {
+      window.sessionStorage.setItem(key, nextToken.trim());
+    } else {
+      window.sessionStorage.removeItem(key);
+    }
+  }, []);
 
   const [rbacInfo, setRbacInfo] = useState<{
     roleCode: string;
@@ -304,23 +334,13 @@ export function ErpPosTerminalPage() {
   }>({});
   const [localVoucherSeq, setLocalVoucherSeq] = useState(125);
 
-  // Abrir turno
+  // Caja predeterminada para reimpresiones cuando aún no hay turno abierto
   const [openRegister, setOpenRegister] = useState('CAJA-001');
-  const [openCashier, setOpenCashier] = useState(sesionAuthActiva?.nombre ?? 'Cajero Principal');
-  const [openFloat, setOpenFloat] = useState('300000');
 
   // Cobro mixto (7 medios)
   const [paymentSplitsDraft, setPaymentSplitsDraft] = useState<PaymentSplitDraft[]>([
     makeSplitRow('CASH', 0),
   ]);
-
-  // Sangría / Ingreso
-  const [movType, setMovType] = useState<PosCashMovementType>('CASH_OUT');
-  const [movAmount, setMovAmount] = useState('');
-  const [movReason, setMovReason] = useState('');
-
-  // Corte Z
-  const [countedCash, setCountedCash] = useState('');
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const firstPaymentInputRef = useRef<HTMLInputElement>(null);
@@ -346,9 +366,10 @@ export function ErpPosTerminalPage() {
     return ['Todos', ...uniq];
   }, [products]);
 
-  const loadPosAccessAndData = useCallback(async () => {
+  const loadPosAccessAndData = useCallback(async (overrideToken?: string | null) => {
     setLoadError(null);
     setRefreshingCatalog(true);
+    const tokenToSend = overrideToken !== undefined ? overrideToken : operatorTokenRef.current;
     try {
       const [accessRes, bootRes] = await Promise.all([
         fetch('/api/v1/iam/id/erp-access-request', {
@@ -364,7 +385,9 @@ export function ErpPosTerminalPage() {
               allowedPosRegisters: string[] | null;
             };
           }
-        >('/api/v1/sales/pos-bootstrap'),
+        >('/api/v1/sales/pos-bootstrap', {
+          headers: tokenToSend ? { 'x-pos-operator-token': tokenToSend } : undefined,
+        }),
       ]);
 
       if (accessRes && accessRes.ok) {
@@ -410,19 +433,37 @@ export function ErpPosTerminalPage() {
       }
 
       setOperators(bootRes.operators ?? []);
+      setLastClosedByRegister(bootRes.lastClosedByRegister ?? {});
+      if (bootRes.security) {
+        setPosSecurity({
+          canSeeExpectedTotals: Boolean(bootRes.security.canSeeExpectedTotals),
+          hasActiveSupervisors: Boolean(bootRes.security.hasActiveSupervisors),
+        });
+        if (bootRes.security.verifiedOperator) {
+          const vOp = bootRes.security.verifiedOperator;
+          setActiveCashier({
+            operatorId: vOp.operatorId,
+            userId: vOp.userId,
+            displayName: vOp.displayName,
+            role: vOp.operatorRole,
+          });
+        }
+      }
       if (bootRes.openSession) {
         setSession(bootRes.openSession);
         setMovements(bootRes.movements ?? []);
-        setActiveCashier((prev) =>
-          prev.operatorId
-            ? prev
-            : {
-                operatorId: null,
-                userId: bootRes.openSession?.cashierUserId ?? 0,
-                displayName: bootRes.openSession?.cashierName ?? prev.displayName,
-                role: 'CASHIER',
-              }
-        );
+        if (!bootRes.security?.verifiedOperator) {
+          setActiveCashier((prev) =>
+            prev.operatorId
+              ? prev
+              : {
+                  operatorId: bootRes.openSession?.cashierOperatorId ?? null,
+                  userId: bootRes.openSession?.cashierUserId ?? 0,
+                  displayName: bootRes.openSession?.cashierName ?? prev.displayName,
+                  role: 'CASHIER',
+                }
+          );
+        }
       } else {
         setSession(null);
         setMovements([]);
@@ -687,34 +728,6 @@ export function ErpPosTerminalPage() {
     [totals.totalGrossPyg, parsedPaymentSplits]
   );
 
-  const cashSummary = useMemo(() => {
-    if (!session) {
-      return computePosCashReport({
-        openingFloatPyg: 0,
-        cashSalesPyg: 0,
-        sipapQrSalesPyg: 0,
-        cardSalesPyg: 0,
-        checkSalesPyg: 0,
-        movements: [],
-        countedCashPyg: null,
-      });
-    }
-    const netMovs = movements.reduce(
-      (s, m) => s + (m.movementType === 'CASH_IN' ? Number(m.amountLc) : -Number(m.amountLc)),
-      0
-    );
-    const cashSales = Math.max(0, Number(session.expectedCashLc) - netMovs);
-    return computePosCashReport({
-      openingFloatPyg: session.openingFloatLc,
-      cashSalesPyg: cashSales,
-      sipapQrSalesPyg: session.expectedTransferLc,
-      cardSalesPyg: session.expectedCardLc,
-      checkSalesPyg: session.expectedCheckLc,
-      movements,
-      countedCashPyg: modal === 'REPORT_Z' && countedCash !== '' ? countedCash : null,
-    });
-  }, [session, movements, modal, countedCash]);
-
   const hasActiveCatalogFilter = search.trim() !== '' || category !== 'Todos';
 
   const filteredProducts = useMemo(() => {
@@ -974,8 +987,13 @@ export function ErpPosTerminalPage() {
   }, [cartUsage, getProductBatches, getProductStock, productById]);
 
   const openPaymentModal = useCallback(() => {
-    if (!session || session.status !== 'OPEN') {
+    if (!session || session.status !== 'OPEN' || !activeCashier.displayName.trim()) {
       setModal('OPEN_SESSION');
+      emitSittoToast({
+        titulo: 'Turno de caja requerido',
+        mensaje: 'Abrí un turno con cajero verificado antes de registrar cobros.',
+        nivel: 'warning',
+      });
       return;
     }
     if (cart.length === 0) {
@@ -988,7 +1006,7 @@ export function ErpPosTerminalPage() {
       firstPaymentInputRef.current?.focus();
       firstPaymentInputRef.current?.select();
     }, 45);
-  }, [session, cart.length, totals.totalGrossPyg]);
+  }, [session, activeCashier.displayName, cart.length, totals.totalGrossPyg]);
 
   const handleQuickAddPaymentMethod = (method: PosPaymentMethodCode) => {
     setPaymentSplitsDraft((prev) => {
@@ -1083,7 +1101,6 @@ export function ErpPosTerminalPage() {
         ev.preventDefault();
         setQuickMenuOpen(false);
         if (session?.status === 'OPEN') {
-          setCountedCash(String(cashSummary.expectedDrawerCashPyg));
           setModal('REPORT_Z');
         } else {
           setModal('OPEN_SESSION');
@@ -1176,7 +1193,6 @@ export function ErpPosTerminalPage() {
     activeCatalogIdx,
     addProductToCart,
     cart,
-    cashSummary.expectedDrawerCashPyg,
     handleReprintLastTicket,
     modal,
     openPaymentModal,
@@ -1204,43 +1220,18 @@ export function ErpPosTerminalPage() {
     }
   };
 
-  const handleOpenSession = async (ev: React.FormEvent) => {
-    ev.preventDefault();
-    setBusy(true);
-    try {
-      const res = await sittoErpFetch<{ session: SlsPosSessionDto }>(
-        '/api/v1/sales/pos-sessions',
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            registerCode: openRegister.trim().toUpperCase(),
-            cashierName: openCashier.trim(),
-            openingFloatLc: Number(openFloat || 0),
-          }),
-        }
-      );
-      setSession(res.session);
-      setActiveCashier((prev) => ({
-        ...prev,
-        displayName: res.session.cashierName,
-      }));
-      setMovements([]);
-      setModal(null);
-      emitSittoToast({ titulo: `Turno #${res.session.sessionId} abierto`, nivel: 'success' });
-    } catch (err) {
-      emitSittoToast({
-        titulo: 'No se pudo abrir el turno',
-        mensaje: err instanceof Error ? err.message : 'Verificá los datos.',
-        nivel: 'error',
-      });
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const handleConfirmSale = async (ev: React.FormEvent) => {
     ev.preventDefault();
-    if (!session || !settlement.valid || !settlement.isSettled) return;
+    if (!session || session.status !== 'OPEN' || !activeCashier.displayName.trim()) {
+      setModal('OPEN_SESSION');
+      emitSittoToast({
+        titulo: 'Turno cerrado o sin cajero',
+        mensaje: 'Abrí una sesión de caja antes de emitir comprobantes.',
+        nivel: 'warning',
+      });
+      return;
+    }
+    if (!settlement.valid || !settlement.isSettled) return;
     setBusy(true);
     try {
       const fallbackVoucher = `001-001-${String(localVoucherSeq).padStart(7, '0')}`;
@@ -1252,6 +1243,7 @@ export function ErpPosTerminalPage() {
         changeGivenLc: string;
       }>('/api/v1/sales/invoices/with-payment', {
         method: 'POST',
+        headers: operatorToken ? { 'x-pos-operator-token': operatorToken } : undefined,
         body: JSON.stringify({
           invoice: {
             bpCode: 'CF-0001',
@@ -1397,80 +1389,6 @@ export function ErpPosTerminalPage() {
     } catch (err) {
       emitSittoToast({
         titulo: 'No se pudo confirmar el cobro',
-        mensaje: err instanceof Error ? err.message : 'Intentá de nuevo.',
-        nivel: 'error',
-      });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleRecordMovement = async (ev: React.FormEvent) => {
-    ev.preventDefault();
-    if (!session) return;
-    const amt = Number(movAmount || 0);
-    if (amt <= 0 || movReason.trim().length < 3) {
-      emitSittoToast({ titulo: 'Ingresá monto positivo y motivo (mín. 3 letras)', nivel: 'warning' });
-      return;
-    }
-    setBusy(true);
-    try {
-      const res = await sittoErpFetch<{
-        movement: PosCashMovementDto;
-        session: SlsPosSessionDto;
-      }>(`/api/v1/sales/pos-sessions/${session.sessionId}/movements`, {
-        method: 'POST',
-        body: JSON.stringify({
-          movementType: movType,
-          amountLc: amt,
-          reason: movReason.trim(),
-        }),
-      });
-      setSession(res.session);
-      setMovements((prev) => [res.movement, ...prev]);
-      setMovAmount('');
-      setMovReason('');
-      setModal(null);
-      emitSittoToast({
-        titulo: movType === 'CASH_IN' ? 'Ingreso registrado en caja' : 'Sangría registrada',
-        nivel: 'success',
-      });
-    } catch (err) {
-      emitSittoToast({
-        titulo: 'Error al registrar movimiento',
-        mensaje: err instanceof Error ? err.message : 'Intentá nuevamente.',
-        nivel: 'error',
-      });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleCloseShiftZ = async (ev: React.FormEvent) => {
-    ev.preventDefault();
-    if (!session) return;
-    setBusy(true);
-    try {
-      const res = await sittoErpFetch<{ session: SlsPosSessionDto }>(
-        `/api/v1/sales/pos-sessions/${session.sessionId}/close`,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            countedCashLc: Number(countedCash || 0),
-            closingDate: new Date().toISOString().slice(0, 10),
-          }),
-        }
-      );
-      setSession(res.session);
-      setModal(null);
-      emitSittoToast({
-        titulo: 'Corte Z completado',
-        mensaje: `Diferencia de caja: ${fmtGs(cashSummary.variancePyg ?? 0)}`,
-        nivel: 'success',
-      });
-    } catch (err) {
-      emitSittoToast({
-        titulo: 'No se pudo cerrar el turno',
         mensaje: err instanceof Error ? err.message : 'Intentá de nuevo.',
         nivel: 'error',
       });
@@ -1986,7 +1904,6 @@ export function ErpPosTerminalPage() {
                   disabled={session?.status !== 'OPEN'}
                   onClick={() => {
                     setQuickMenuOpen(false);
-                    setCountedCash(String(cashSummary.expectedDrawerCashPyg));
                     setModal('REPORT_Z');
                   }}
                   className="w-full text-left px-3 py-2.5 rounded-[9px] hover:bg-[var(--studio-elevated)] disabled:opacity-45 flex items-center justify-between gap-2 cursor-pointer"
@@ -2430,37 +2347,6 @@ export function ErpPosTerminalPage() {
         </div>
       )}
 
-      {/* Modal Abrir Turno */}
-      {modal === 'OPEN_SESSION' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
-          <form onSubmit={handleOpenSession} className={`${CARD_CLS} w-full max-w-sm p-5 space-y-4`}>
-            <div className="flex items-center justify-between">
-              <h2 className="text-[17px] font-bold">Abrir turno de caja</h2>
-              <button type="button" onClick={() => setModal(null)} aria-label="Cerrar">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="space-y-3">
-              <div>
-                <label className="block text-[12px] font-semibold mb-1">Código de caja</label>
-                <input className={`${INPUT_CLS} font-mono`} value={openRegister} onChange={(e) => setOpenRegister(e.target.value)} required />
-              </div>
-              <div>
-                <label className="block text-[12px] font-semibold mb-1">Cajero</label>
-                <input className={INPUT_CLS} value={openCashier} onChange={(e) => setOpenCashier(e.target.value)} required />
-              </div>
-              <div>
-                <label className="block text-[12px] font-semibold mb-1">Fondo inicial (Gs.)</label>
-                <input type="number" min="0" className={`${INPUT_CLS} tabular-nums`} value={openFloat} onChange={(e) => setOpenFloat(e.target.value)} required />
-              </div>
-            </div>
-            <button type="submit" disabled={busy} className={`${BTN_PRIMARY} w-full`}>
-              {busy ? 'Abriendo...' : 'Abrir caja'}
-            </button>
-          </form>
-        </div>
-      )}
-
       {/* Modal Cobro Ágil Multi-Medio (7 medios: Efectivo, TD, TC, QR Débito, QR Crédito, Transferencia, Cheque) */}
       {modal === 'PAYMENT' && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 p-0 sm:p-4" role="dialog" aria-modal="true">
@@ -2747,140 +2633,54 @@ export function ErpPosTerminalPage() {
       )}
 
       {/* Modal Sangría / Ingreso (F4) */}
-      {modal === 'MOVEMENT' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
-          <form onSubmit={handleRecordMovement} className={`${CARD_CLS} w-full max-w-sm p-5 space-y-4`}>
-            <div className="flex items-center justify-between">
-              <h2 className="text-[17px] font-bold">Movimiento de caja</h2>
-              <button type="button" onClick={() => setModal(null)} aria-label="Cerrar">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              {([
-                { id: 'CASH_OUT', label: 'Sangría (Retiro)' },
-                { id: 'CASH_IN', label: 'Ingreso cambio' },
-              ] as const).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setMovType(opt.id)}
-                  className={`min-h-[40px] rounded-[9px] border text-[12.5px] font-semibold cursor-pointer ${
-                    movType === opt.id
-                      ? 'bg-[#6E8B14] border-[#6E8B14] text-white'
-                      : 'border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[var(--studio-ink)]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-            <div>
-              <label className="block text-[12px] font-semibold mb-1">Monto (Gs.)</label>
-              <input type="number" min="1" required className={`${INPUT_CLS} tabular-nums`} value={movAmount} onChange={(e) => setMovAmount(e.target.value)} />
-            </div>
-            <div>
-              <label className="block text-[12px] font-semibold mb-1">Motivo</label>
-              <input type="text" required placeholder="Ej. Retiro a bóveda / sencillo" className={INPUT_CLS} value={movReason} onChange={(e) => setMovReason(e.target.value)} />
-            </div>
-            <button type="submit" disabled={busy} className={`${BTN_PRIMARY} w-full`}>
-              {busy ? 'Guardando...' : 'Registrar movimiento'}
-            </button>
-          </form>
-        </div>
-      )}
-
-      {/* Modales Corte X y Corte Z con desglose de los 7 medios */}
-      {(modal === 'REPORT_X' || modal === 'REPORT_Z') && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
-          <form onSubmit={handleCloseShiftZ} className={`${CARD_CLS} w-full max-w-md max-h-[90dvh] overflow-y-auto p-5 space-y-4`}>
-            <div className="flex items-center justify-between">
-              <h2 className="text-[17px] font-bold">
-                {modal === 'REPORT_X' ? 'Corte X (Parcial)' : 'Corte Z (Cierre de turno)'}
-              </h2>
-              <button type="button" onClick={() => setModal(null)} aria-label="Cerrar">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="space-y-1.5 text-[12.5px] tabular-nums">
-              <div className="flex justify-between">
-                <span className="text-[var(--studio-muted)]">Fondo inicial</span>
-                <span>{fmtGs(cashSummary.openingFloatPyg)}</span>
-              </div>
-              {POS_PAYMENT_METHODS.map((pm) => {
-                const amt = Number(paymentTotalsByMethod[pm.code] ?? 0);
-                return (
-                  <div key={pm.code} className="flex justify-between">
-                    <span className="text-[var(--studio-muted)]">{pm.label}</span>
-                    <span>{fmtGs(amt)}</span>
-                  </div>
-                );
-              })}
-              <div className="flex justify-between pt-1 border-t border-[var(--studio-border)]/60">
-                <span className="text-[var(--studio-muted)]">Ingresos de caja</span>
-                <span>{fmtGs(cashSummary.totalCashInPyg)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-[var(--studio-muted)]">Sangrías / Retiros</span>
-                <span>−{fmtGs(cashSummary.totalCashOutPyg)}</span>
-              </div>
-              <div className="flex justify-between pt-2 border-t border-[var(--studio-border)] font-bold text-[15px]">
-                <span>Efectivo esperado en caja</span>
-                <span>{fmtGs(cashSummary.expectedDrawerCashPyg)}</span>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setModal('GOODS_RECEIPT')}
-              className={`${BTN_SECONDARY} w-full justify-between`}
-            >
-              <span className="inline-flex items-center gap-2">
-                <PackagePlus className="w-4 h-4 text-[#6E8B14]" aria-hidden="true" />
-                <span>Cargar recepción de mercaderías antes de cerrar</span>
-              </span>
-              <span className="font-mono text-[11px] text-[var(--studio-muted)]">F6</span>
-            </button>
-
-            {modal === 'REPORT_Z' ? (
-              <div className="space-y-3 pt-2 border-t border-[var(--studio-border)]">
-                <div>
-                  <label className="block text-[12px] font-semibold mb-1">
-                    Efectivo contado en caja (Gs.)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    required
-                    className={`${INPUT_CLS} tabular-nums`}
-                    value={countedCash}
-                    onChange={(e) => setCountedCash(e.target.value)}
-                  />
-                </div>
-                <div className="flex justify-between text-[13px] font-semibold tabular-nums">
-                  <span>Diferencia</span>
-                  <span>
-                    {fmtGs(cashSummary.variancePyg ?? 0)}{' '}
-                    ({cashSummary.varianceStatus === 'EXACT'
-                      ? 'Cuadrado'
-                      : cashSummary.varianceStatus === 'SURPLUS'
-                        ? 'Sobrante'
-                        : 'Faltante'})
-                  </span>
-                </div>
-                <button type="submit" disabled={busy} className={`${BTN_PRIMARY} w-full`}>
-                  {busy ? 'Cerrando turno...' : 'Confirmar Corte Z y cerrar caja'}
-                </button>
-              </div>
-            ) : (
-              <button type="button" onClick={() => setModal(null)} className={`${BTN_SECONDARY} w-full`}>
-                Cerrar vista
-              </button>
-            )}
-          </form>
-        </div>
-      )}
+      <PosShiftModals
+        mode={
+          modal === 'OPEN_SESSION' ||
+          modal === 'MOVEMENT' ||
+          modal === 'REPORT_X' ||
+          modal === 'REPORT_Z'
+            ? modal
+            : null
+        }
+        onClose={() => setModal(null)}
+        company={company}
+        session={session}
+        movements={movements}
+        operators={operators}
+        activeCashier={activeCashier}
+        operatorToken={operatorToken}
+        allowedPosRegisters={rbacInfo.allowedPosRegisters}
+        lastClosedByRegister={lastClosedByRegister}
+        canSeeExpectedTotals={posSecurity.canSeeExpectedTotals}
+        hasActiveSupervisors={posSecurity.hasActiveSupervisors}
+        paymentTotalsByMethod={paymentTotalsByMethod}
+        onOpenOperatorModal={() => setModal('OPERATOR_PIN')}
+        onOpenGoodsReceipt={() => setModal('GOODS_RECEIPT')}
+        onSessionOpened={(openedSess, nextToken) => {
+          setSession(openedSess);
+          setMovements([]);
+          setOpenRegister(openedSess.registerCode);
+          if (nextToken) persistOperatorToken(nextToken);
+          const resolvedRole =
+            operators.find((o) => o.operatorId === openedSess.cashierOperatorId)?.operatorRole ??
+            activeCashier.role;
+          setActiveCashier({
+            operatorId: openedSess.cashierOperatorId,
+            userId: openedSess.cashierUserId,
+            displayName: openedSess.cashierName,
+            role: resolvedRole,
+          });
+          void loadPosAccessAndData(nextToken ?? operatorTokenRef.current);
+        }}
+        onMovementRecorded={(mov, updSess) => {
+          setSession(updSess);
+          setMovements((prev) => [mov, ...prev]);
+        }}
+        onSessionClosed={(closedSess) => {
+          setSession(closedSess);
+          void loadPosAccessAndData();
+        }}
+      />
 
       <PosGoodsReceiptModal
         open={modal === 'GOODS_RECEIPT'}
@@ -2913,13 +2713,15 @@ export function ErpPosTerminalPage() {
         activeOperator={activeCashier}
         sessionId={session?.sessionId ?? null}
         canManageOperators={canManageOperators}
-        onOperatorVerified={(op) => {
+        onOperatorVerified={(op, nextToken) => {
+          persistOperatorToken(nextToken);
           setActiveCashier({
             operatorId: op.operatorId,
             userId: op.userId,
             displayName: op.displayName,
             role: op.operatorRole,
           });
+          void loadPosAccessAndData(nextToken);
         }}
         onOperatorSaved={(op) => {
           setOperators((prev) => {

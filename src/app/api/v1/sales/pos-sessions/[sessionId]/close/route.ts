@@ -20,12 +20,17 @@ export async function POST(
       throw new Mod05ApiError(400, 'SLS_INVALID_POS_SESSION_ID', 'Identificador de sesión POS inválido.');
     }
     const { ctx } = await resolveMod05RequestContext(req);
+    const operatorTokenHeader = req.headers.get('x-pos-operator-token');
     const body = (await req.json()) as Parameters<
       Mod05SalesPgService['closePosSession']
     >[2];
-    const session = await getMod05Service().closePosSession(ctx, id, body);
+    const session = await getMod05Service().closePosSession(ctx, id, {
+      ...body,
+      operatorToken: body.operatorToken ?? operatorTokenHeader,
+      enforceVarianceReason: body.enforceVarianceReason ?? true,
+    });
     return NextResponse.json(
-      { session },
+      { session, reconciliation: session.reconciliation ?? null },
       { status: 200, headers: { 'Cache-Control': 'no-store' } }
     );
   } catch (err) {

@@ -17,7 +17,10 @@ export async function POST(req: NextRequest) {
       sessionId?: number | null;
     };
     const operator = await getMod05Service().verifyPosOperatorPin(ctx, body);
-    return NextResponse.json({ operator }, { headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json(
+      { operator, operatorToken: operator.operatorToken ?? null },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (err) {
     return mod05ErrorResponse(err);
   }

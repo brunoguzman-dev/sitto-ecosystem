@@ -179,6 +179,10 @@ export interface PosCashMovementDto {
   amountLc: string;
   reason: string;
   journalEntryId?: number | null;
+  cashierOperatorId?: number | null;
+  cashierName?: string | null;
+  authorizedByOperatorId?: number | null;
+  authorizedByName?: string | null;
   createdBy: number;
   createdAt: string;
 }
@@ -638,4 +642,301 @@ export function buildPosThermalTicket80mmHtml(
   <main class="ticket-80mm">${reprintBanner}<pre>${safeBody}</pre>${qrSection}</main>
 </body>
 </html>`;
+}
+
+export const PYG_CASH_DENOMINATIONS = [
+  100000,
+  50000,
+  20000,
+  10000,
+  5000,
+  2000,
+  1000,
+  500,
+  100,
+  50,
+] as const;
+
+export type PosShiftLabel = 'MANANA' | 'TARDE' | 'NOCHE' | 'COMPLETO';
+
+export const POS_SHIFT_LABELS: Record<PosShiftLabel, string> = {
+  MANANA: 'Mañana',
+  TARDE: 'Tarde',
+  NOCHE: 'Noche',
+  COMPLETO: 'Jornada Completa',
+};
+
+export type PosDenominationCounts = Record<string, number>;
+
+export function computePygDenominationsTotal(
+  counts: PosDenominationCounts | null | undefined
+): {
+  totalPyg: number;
+  normalizedCounts: Record<string, number>;
+  totalPieces: number;
+} {
+  let total = ErpDecimal.zero(0);
+  let totalPieces = 0;
+  const normalizedCounts: Record<string, number> = {};
+
+  for (const denom of PYG_CASH_DENOMINATIONS) {
+    const key = String(denom);
+    const rawQty = counts?.[key] ?? 0;
+    const qtyNum = Number.isFinite(Number(rawQty))
+      ? Math.max(0, Math.floor(Number(rawQty)))
+      : 0;
+    normalizedCounts[key] = qtyNum;
+    if (qtyNum > 0) {
+      totalPieces += qtyNum;
+      total = total.add(
+        ErpDecimal.from(String(denom), 0).mul(ErpDecimal.from(String(qtyNum), 0), 0)
+      );
+    }
+  }
+
+  return {
+    totalPyg: Number(total.toFixed(0)),
+    normalizedCounts,
+    totalPieces,
+  };
+}
+
+export interface PosChannelReconciliationDto {
+  openingFloatPyg: number;
+  cashSalesPyg: number;
+  totalCashInPyg: number;
+  totalCashOutPyg: number;
+  expectedCashDrawerPyg: number;
+  countedCashPyg: number;
+  cashVariancePyg: number;
+  retainedFloatPyg: number;
+  cashToRemitPyg: number;
+  openingPosBatchPyg: number;
+  expectedPosSalesPyg: number;
+  countedPosReadingPyg: number;
+  declaredPosTurnPyg: number;
+  posVariancePyg: number;
+  openingTransferPyg: number;
+  expectedTransferSalesPyg: number;
+  countedTransferReadingPyg: number;
+  declaredTransferTurnPyg: number;
+  transferVariancePyg: number;
+  expectedCheckPyg: number;
+  countedCheckPyg: number;
+  checkVariancePyg: number;
+  totalExpectedPyg: number;
+  totalDeclaredPyg: number;
+  totalVariancePyg: number;
+  hasAnyVariance: boolean;
+}
+
+export function computePosMultiChannelReconciliation(params: {
+  openingFloatPyg: number | string;
+  cashSalesPyg: number | string;
+  totalCashInPyg: number | string;
+  totalCashOutPyg: number | string;
+  countedCashPyg: number | string;
+  retainedFloatPyg?: number | string | null;
+  openingPosBatchPyg?: number | string | null;
+  expectedPosSalesPyg?: number | string | null;
+  countedPosReadingPyg?: number | string | null;
+  openingTransferPyg?: number | string | null;
+  expectedTransferSalesPyg?: number | string | null;
+  countedTransferReadingPyg?: number | string | null;
+  expectedCheckPyg?: number | string | null;
+  countedCheckPyg?: number | string | null;
+}): PosChannelReconciliationDto {
+  const openingFloat = toSafePygDecimal(params.openingFloatPyg);
+  const cashSales = toSafePygDecimal(params.cashSalesPyg);
+  const cashIn = toSafePygDecimal(params.totalCashInPyg);
+  const cashOut = toSafePygDecimal(params.totalCashOutPyg);
+  const countedCash = toSafePygDecimal(params.countedCashPyg);
+
+  const retainedFloat =
+    params.retainedFloatPyg !== undefined && params.retainedFloatPyg !== null
+      ? toSafePygDecimal(params.retainedFloatPyg)
+      : countedCash;
+  const cashToRemit = countedCash.sub(retainedFloat);
+
+  const expectedCashDrawer = openingFloat.add(cashSales).add(cashIn).sub(cashOut);
+  const cashVariance = countedCash.sub(expectedCashDrawer);
+
+  const openingPosBatch = toSafePygDecimal(params.openingPosBatchPyg ?? 0);
+  const expectedPosSales = toSafePygDecimal(params.expectedPosSalesPyg ?? 0);
+  const countedPosReading =
+    params.countedPosReadingPyg !== undefined && params.countedPosReadingPyg !== null
+      ? toSafePygDecimal(params.countedPosReadingPyg)
+      : openingPosBatch.add(expectedPosSales);
+  const declaredPosTurn = countedPosReading.sub(openingPosBatch);
+  const posVariance = declaredPosTurn.sub(expectedPosSales);
+
+  const openingTransfer = toSafePygDecimal(params.openingTransferPyg ?? 0);
+  const expectedTransferSales = toSafePygDecimal(params.expectedTransferSalesPyg ?? 0);
+  const countedTransferReading =
+    params.countedTransferReadingPyg !== undefined && params.countedTransferReadingPyg !== null
+      ? toSafePygDecimal(params.countedTransferReadingPyg)
+      : openingTransfer.add(expectedTransferSales);
+  const declaredTransferTurn = countedTransferReading.sub(openingTransfer);
+  const transferVariance = declaredTransferTurn.sub(expectedTransferSales);
+
+  const expectedCheck = toSafePygDecimal(params.expectedCheckPyg ?? 0);
+  const countedCheck =
+    params.countedCheckPyg !== undefined && params.countedCheckPyg !== null
+      ? toSafePygDecimal(params.countedCheckPyg)
+      : expectedCheck;
+  const checkVariance = countedCheck.sub(expectedCheck);
+
+  const totalExpected = expectedCashDrawer
+    .add(expectedPosSales)
+    .add(expectedTransferSales)
+    .add(expectedCheck);
+  const totalDeclared = countedCash
+    .add(declaredPosTurn)
+    .add(declaredTransferTurn)
+    .add(countedCheck);
+  const totalVariance = totalDeclared.sub(totalExpected);
+
+  const hasAnyVariance =
+    !cashVariance.isZero() ||
+    !posVariance.isZero() ||
+    !transferVariance.isZero() ||
+    !checkVariance.isZero();
+
+  return {
+    openingFloatPyg: Number(openingFloat.toFixed(0)),
+    cashSalesPyg: Number(cashSales.toFixed(0)),
+    totalCashInPyg: Number(cashIn.toFixed(0)),
+    totalCashOutPyg: Number(cashOut.toFixed(0)),
+    expectedCashDrawerPyg: Number(expectedCashDrawer.toFixed(0)),
+    countedCashPyg: Number(countedCash.toFixed(0)),
+    cashVariancePyg: Number(cashVariance.toFixed(0)),
+    retainedFloatPyg: Number(retainedFloat.toFixed(0)),
+    cashToRemitPyg: Number(cashToRemit.toFixed(0)),
+    openingPosBatchPyg: Number(openingPosBatch.toFixed(0)),
+    expectedPosSalesPyg: Number(expectedPosSales.toFixed(0)),
+    countedPosReadingPyg: Number(countedPosReading.toFixed(0)),
+    declaredPosTurnPyg: Number(declaredPosTurn.toFixed(0)),
+    posVariancePyg: Number(posVariance.toFixed(0)),
+    openingTransferPyg: Number(openingTransfer.toFixed(0)),
+    expectedTransferSalesPyg: Number(expectedTransferSales.toFixed(0)),
+    countedTransferReadingPyg: Number(countedTransferReading.toFixed(0)),
+    declaredTransferTurnPyg: Number(declaredTransferTurn.toFixed(0)),
+    transferVariancePyg: Number(transferVariance.toFixed(0)),
+    expectedCheckPyg: Number(expectedCheck.toFixed(0)),
+    countedCheckPyg: Number(countedCheck.toFixed(0)),
+    checkVariancePyg: Number(checkVariance.toFixed(0)),
+    totalExpectedPyg: Number(totalExpected.toFixed(0)),
+    totalDeclaredPyg: Number(totalDeclared.toFixed(0)),
+    totalVariancePyg: Number(totalVariance.toFixed(0)),
+    hasAnyVariance,
+  };
+}
+
+export function buildPosClosureZTicket80mmText(params: {
+  companyName: string;
+  companyRuc?: string | null;
+  registerCode: string;
+  sessionId: number;
+  shiftLabel: PosShiftLabel;
+  cashierName: string;
+  closedByName?: string | null;
+  openedAt: string;
+  closedAt: string;
+  salesCount: number;
+  totalSalesPyg: number;
+  closingDenominations?: PosDenominationCounts | null;
+  reconciliation: PosChannelReconciliationDto;
+  remarks?: string | null;
+}): string {
+  const sep = '-'.repeat(42);
+  const dblSep = '='.repeat(42);
+  const fmtDate = (iso: string) => {
+    try {
+      return new Date(iso).toLocaleString('es-PY', {
+        dateStyle: 'short',
+        timeStyle: 'short',
+      });
+    } catch {
+      return iso.slice(0, 16);
+    }
+  };
+  const fmtDiff = (val: number) =>
+    `${val > 0 ? '+' : ''}Gs. ${fmtGsTicket(val)}`;
+
+  const r = params.reconciliation;
+  const rows: string[] = [
+    params.companyName.slice(0, 42),
+    ...(params.companyRuc ? [`RUC: ${params.companyRuc}`] : []),
+    'CIERRE DE TURNO - CORTE Z',
+    dblSep,
+    `Caja: ${params.registerCode}   Turno #${params.sessionId}`,
+    `Franja: ${POS_SHIFT_LABELS[params.shiftLabel] ?? params.shiftLabel}`,
+    `Cajero: ${params.cashierName.slice(0, 34)}`,
+    ...(params.closedByName && params.closedByName !== params.cashierName
+      ? [`Cerrado por: ${params.closedByName.slice(0, 29)}`]
+      : []),
+    `Apertura: ${fmtDate(params.openedAt)}`,
+    `Cierre:   ${fmtDate(params.closedAt)}`,
+    padTicketRow('Comprobantes:', `${params.salesCount} emitidos`),
+    padTicketRow('Total Ventas:', `Gs. ${fmtGsTicket(params.totalSalesPyg)}`),
+    sep,
+  ];
+
+  const denoms = params.closingDenominations ?? {};
+  const denomRows = PYG_CASH_DENOMINATIONS.filter((d) => Number(denoms[String(d)] ?? 0) > 0);
+  if (denomRows.length > 0) {
+    rows.push('ARQUEO EFECTIVO (DENOMINACIONES PYG)');
+    for (const d of denomRows) {
+      const qty = Math.floor(Number(denoms[String(d)] ?? 0));
+      rows.push(
+        padTicketRow(
+          `  ${fmtGsTicket(d)} x ${qty}`,
+          `Gs. ${fmtGsTicket(d * qty)}`
+        )
+      );
+    }
+    rows.push(sep);
+  }
+
+  rows.push('ENCUADRE EFECTIVO');
+  rows.push(padTicketRow('Fondo inicial:', `Gs. ${fmtGsTicket(r.openingFloatPyg)}`));
+  rows.push(padTicketRow('Ventas efectivo:', `Gs. ${fmtGsTicket(r.cashSalesPyg)}`));
+  rows.push(padTicketRow('Ingresos cambio:', `Gs. ${fmtGsTicket(r.totalCashInPyg)}`));
+  rows.push(padTicketRow('Sangrias / retiros:', `-Gs. ${fmtGsTicket(r.totalCashOutPyg)}`));
+  rows.push(padTicketRow('Esperado en caja:', `Gs. ${fmtGsTicket(r.expectedCashDrawerPyg)}`));
+  rows.push(padTicketRow('Contado fisico:', `Gs. ${fmtGsTicket(r.countedCashPyg)}`));
+  rows.push(padTicketRow('Diferencia efectivo:', fmtDiff(r.cashVariancePyg)));
+  rows.push(sep);
+  rows.push('RENDICION DE EFECTIVO');
+  rows.push(padTicketRow('Fondo prox. turno:', `Gs. ${fmtGsTicket(r.retainedFloatPyg)}`));
+  rows.push(padTicketRow('Efectivo a rendir:', `Gs. ${fmtGsTicket(r.cashToRemitPyg)}`));
+  rows.push(sep);
+
+  rows.push('ENCUADRE MEDIOS ELECTRONICOS');
+  rows.push(padTicketRow('POS lectura inic.:', `Gs. ${fmtGsTicket(r.openingPosBatchPyg)}`));
+  rows.push(padTicketRow('POS lectura cierre:', `Gs. ${fmtGsTicket(r.countedPosReadingPyg)}`));
+  rows.push(padTicketRow('POS neto turno:', `Gs. ${fmtGsTicket(r.declaredPosTurnPyg)}`));
+  rows.push(padTicketRow('POS esperado:', `Gs. ${fmtGsTicket(r.expectedPosSalesPyg)}`));
+  rows.push(padTicketRow('Dif. POS Tarjetas:', fmtDiff(r.posVariancePyg)));
+  rows.push(padTicketRow('Transf/QR inic.:', `Gs. ${fmtGsTicket(r.openingTransferPyg)}`));
+  rows.push(padTicketRow('Transf/QR cierre:', `Gs. ${fmtGsTicket(r.countedTransferReadingPyg)}`));
+  rows.push(padTicketRow('Transf/QR neto:', `Gs. ${fmtGsTicket(r.declaredTransferTurnPyg)}`));
+  rows.push(padTicketRow('Transf/QR esperado:', `Gs. ${fmtGsTicket(r.expectedTransferSalesPyg)}`));
+  rows.push(padTicketRow('Dif. Transf/QR:', fmtDiff(r.transferVariancePyg)));
+  rows.push(padTicketRow('Cheques esperado:', `Gs. ${fmtGsTicket(r.expectedCheckPyg)}`));
+  rows.push(padTicketRow('Cheques contado:', `Gs. ${fmtGsTicket(r.countedCheckPyg)}`));
+  rows.push(padTicketRow('Dif. Cheques:', fmtDiff(r.checkVariancePyg)));
+  rows.push(dblSep);
+  rows.push(padTicketRow('DIFERENCIA TOTAL:', fmtDiff(r.totalVariancePyg)));
+
+  if (params.remarks && params.remarks.trim()) {
+    rows.push(sep);
+    rows.push(`Obs: ${params.remarks.trim().slice(0, 120)}`);
+  }
+
+  rows.push('');
+  rows.push('_____________________   ____________________');
+  rows.push('    Firma Cajero           Recibido por');
+  rows.push('');
+  return rows.join('\n');
 }

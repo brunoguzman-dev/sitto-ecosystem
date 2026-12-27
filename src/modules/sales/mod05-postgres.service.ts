@@ -29,18 +29,29 @@ import {
 import { Mod07BpPgService } from '@/modules/mdm/mod07-postgres.service';
 import {
   computePosCashReport,
+  computePosMultiChannelReconciliation,
+  computePygDenominationsTotal,
   type PosCashMovementDto,
   type PosCashMovementType,
   type PosCashReportSummary,
+  type PosChannelReconciliationDto,
+  type PosDenominationCounts,
   type PosPaymentMethodCode,
   type PosPaymentSplitInput,
+  type PosShiftLabel,
 } from './pos-agile-domain';
+import {
+  signPosOperatorToken,
+  verifyPosOperatorToken,
+  type PosOperatorTokenPayload,
+} from './pos-operator-token';
 import {
   buildInstallmentSchedule,
   Mod05ApiError,
   type DocGenerationRunDto,
   type PosBootstrapCatalogItemDto,
   type PosBootstrapPayload,
+  type PosLastClosedRegisterDto,
   type PosOperatorDto,
   type PosPaymentSplitDto,
   type PosPaymentSplitMethod,
@@ -152,8 +163,8 @@ export class Mod05SalesPgService {
           `);
         }
         const mod21Chk = await this.pool.query(
-          `SELECT 1 FROM information_schema.tables
-           WHERE table_schema = 'public' AND table_name = 'sls_pos_payment_splits'
+          `SELECT 1 FROM information_schema.columns
+           WHERE table_schema = 'public' AND table_name = 'sls_pos_sessions' AND column_name = 'closing_retained_float_lc'
            LIMIT 1`
         );
         if (mod21Chk.rows.length === 0) {
@@ -4331,6 +4342,8 @@ export class Mod05SalesPgService {
   async createInvoiceWithPayment(
     ctx: Mod02Context,
     input: {
+      requireOpenPosSession?: boolean;
+      operatorToken?: string | null;
       invoice: Parameters<Mod05SalesPgService['createInvoiceInTx']>[2];
       payment: {
         cashAccountCode?: string;
@@ -4340,6 +4353,7 @@ export class Mod05SalesPgService {
         transferSumDoc?: string;
         checkSumDoc?: string;
         posSessionId?: number | null;
+        operatorToken?: string | null;
         whtSuffered?: {
           certificateNumber: string;
           taxType?: 'IVA' | 'IRE';
@@ -4362,6 +4376,21 @@ export class Mod05SalesPgService {
     const result = await withMod02CompanyTx(this.pool, ctx, async (client) => {
       const settings = await getCompanyFinanceSettingsInTx(client, ctx.companyId);
       const posSessionId = input.payment.posSessionId ?? input.invoice.posSessionId ?? null;
+      const isPosSale =
+        Boolean(input.invoice.isPosInvoicePayment) || Boolean(input.requireOpenPosSession);
+      if (isPosSale && !posSessionId) {
+        throw new Mod05ApiError(
+          409,
+          'SLS_POS_SESSION_REQUIRED',
+          'Debés abrir un turno de caja activo con un cajero antes de cobrar en el PDV.'
+        );
+      }
+
+      const rawOpToken = input.operatorToken ?? input.payment.operatorToken ?? null;
+      const verifiedOp = rawOpToken
+        ? await this.resolveVerifiedOperatorFromTokenInTx(client, ctx, rawOpToken)
+        : null;
+
       let sessionCashierUserId: number | null = null;
       let sessionCashierName: string | null = null;
       if (posSessionId) {
@@ -4377,7 +4406,14 @@ export class Mod05SalesPgService {
           );
         }
         sessionCashierUserId = sRes.rows[0].cashier_user_id ? Number(sRes.rows[0].cashier_user_id) : null;
-        sessionCashierName = sRes.rows[0].cashier_name ? String(sRes.rows[0].cashier_name) : null;
+        sessionCashierName = sRes.rows[0].cashier_name ? String(sRes.rows[0].cashier_name).trim() : null;
+        if (isPosSale && !sessionCashierName) {
+          throw new Mod05ApiError(
+            409,
+            'SLS_POS_SESSION_CASHIER_REQUIRED',
+            'El turno de caja no tiene un cajero activo asignado.'
+          );
+        }
         try {
           assertBranchAndPosAllowed({
             allowedBranchIds: ctx.allowedBranchIds,
@@ -4397,8 +4433,13 @@ export class Mod05SalesPgService {
         }
       }
 
-      const resolvedCashierUserId = input.invoice.cashierUserId ?? sessionCashierUserId ?? ctx.userId;
-      const resolvedCashierName = input.invoice.cashierName?.trim() || sessionCashierName || 'Cajero PDV';
+      const resolvedCashierUserId =
+        verifiedOp?.userId || input.invoice.cashierUserId || sessionCashierUserId || ctx.userId;
+      const resolvedCashierName =
+        verifiedOp?.displayName ||
+        input.invoice.cashierName?.trim() ||
+        sessionCashierName ||
+        'Cajero PDV';
       const resolvedSellerUserId = input.invoice.sellerUserId ?? resolvedCashierUserId;
       const resolvedSellerName = input.invoice.sellerName?.trim() || resolvedCashierName;
 
@@ -6193,11 +6234,36 @@ export class Mod05SalesPgService {
   }
 
   private mapPosSessionRow(r: Record<string, unknown>): SlsPosSessionDto {
+    const parseDenoms = (raw: unknown): Record<string, number> => {
+      if (!raw || typeof raw !== 'object') return {};
+      const out: Record<string, number> = {};
+      for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+        const n = Math.floor(Number(v ?? 0));
+        if (Number.isFinite(n) && n >= 0) out[k] = n;
+      }
+      return out;
+    };
+    const shiftRaw = String(r.shift_label ?? 'COMPLETO').toUpperCase();
+    const shiftLabel: PosShiftLabel =
+      shiftRaw === 'MANANA' || shiftRaw === 'TARDE' || shiftRaw === 'NOCHE'
+        ? shiftRaw
+        : 'COMPLETO';
+
     return {
       sessionId: Number(r.session_id),
       registerCode: String(r.register_code),
+      shiftLabel,
       cashierUserId: Number(r.cashier_user_id ?? 0),
+      cashierOperatorId:
+        r.cashier_operator_id !== null && r.cashier_operator_id !== undefined
+          ? Number(r.cashier_operator_id)
+          : null,
       cashierName: String(r.cashier_name ?? 'Cajero'),
+      previousSessionId:
+        r.previous_session_id !== null && r.previous_session_id !== undefined
+          ? Number(r.previous_session_id)
+          : null,
+      handoverVarianceLc: String(r.handover_variance_lc ?? '0.00'),
       openedAt: r.opened_at instanceof Date ? r.opened_at.toISOString() : String(r.opened_at),
       closedAt: r.closed_at
         ? r.closed_at instanceof Date
@@ -6205,6 +6271,9 @@ export class Mod05SalesPgService {
           : String(r.closed_at)
         : null,
       openingFloatLc: String(r.opening_float_lc ?? '0.00'),
+      openingDenominations: parseDenoms(r.opening_denominations_json),
+      openingPosBatchLc: String(r.opening_pos_batch_lc ?? '0.00'),
+      openingTransferLc: String(r.opening_transfer_lc ?? '0.00'),
       expectedCashLc: String(r.expected_cash_lc ?? '0.00'),
       expectedCardLc: String(r.expected_card_lc ?? '0.00'),
       expectedTransferLc: String(r.expected_transfer_lc ?? '0.00'),
@@ -6214,10 +6283,52 @@ export class Mod05SalesPgService {
         r.counted_cash_lc !== null && r.counted_cash_lc !== undefined
           ? String(r.counted_cash_lc)
           : null,
+      closingDenominations:
+        r.closing_denominations_json !== null && r.closing_denominations_json !== undefined
+          ? parseDenoms(r.closing_denominations_json)
+          : null,
+      countedPosTotalLc:
+        r.counted_pos_total_lc !== null && r.counted_pos_total_lc !== undefined
+          ? String(r.counted_pos_total_lc)
+          : null,
+      countedTransferTotalLc:
+        r.counted_transfer_total_lc !== null && r.counted_transfer_total_lc !== undefined
+          ? String(r.counted_transfer_total_lc)
+          : null,
+      countedCheckTotalLc:
+        r.counted_check_total_lc !== null && r.counted_check_total_lc !== undefined
+          ? String(r.counted_check_total_lc)
+          : null,
       cashVarianceLc:
         r.cash_variance_lc !== null && r.cash_variance_lc !== undefined
           ? String(r.cash_variance_lc)
           : null,
+      posVarianceLc:
+        r.pos_variance_lc !== null && r.pos_variance_lc !== undefined
+          ? String(r.pos_variance_lc)
+          : null,
+      transferVarianceLc:
+        r.transfer_variance_lc !== null && r.transfer_variance_lc !== undefined
+          ? String(r.transfer_variance_lc)
+          : null,
+      checkVarianceLc:
+        r.check_variance_lc !== null && r.check_variance_lc !== undefined
+          ? String(r.check_variance_lc)
+          : null,
+      closingRetainedFloatLc:
+        r.closing_retained_float_lc !== null && r.closing_retained_float_lc !== undefined
+          ? String(r.closing_retained_float_lc)
+          : null,
+      cashToRemitLc:
+        r.cash_to_remit_lc !== null && r.cash_to_remit_lc !== undefined
+          ? String(r.cash_to_remit_lc)
+          : null,
+      closedByOperatorId:
+        r.closed_by_operator_id !== null && r.closed_by_operator_id !== undefined
+          ? Number(r.closed_by_operator_id)
+          : null,
+      closedByName: r.closed_by_name ? String(r.closed_by_name) : null,
+      blindCloseApplied: Boolean(r.blind_close_applied),
       salesCount: Number(r.sales_count ?? 0),
       totalSalesLc: String(r.total_sales_lc ?? '0.00'),
       zClosureJeId:
@@ -6227,6 +6338,242 @@ export class Mod05SalesPgService {
       status: String(r.status) as 'OPEN' | 'CLOSED',
       remarks: r.remarks ? String(r.remarks) : null,
     };
+  }
+
+  private maskPosSessionExpected(session: SlsPosSessionDto): SlsPosSessionDto {
+    return {
+      ...session,
+      expectedCashLc: '0.00',
+      expectedCardLc: '0.00',
+      expectedTransferLc: '0.00',
+      expectedCheckLc: '0.00',
+      expectedWhtLc: '0.00',
+      totalSalesLc: '0.00',
+    };
+  }
+
+  private async recordPosAuditOutOfBand(
+    ctx: Mod02Context,
+    params: {
+      sessionId: number | null;
+      eventType: string;
+      actorUserId?: number;
+      actorName: string;
+      metadata?: Record<string, unknown>;
+    }
+  ): Promise<void> {
+    try {
+      await withMod02CompanyTx(this.pool, ctx, async (c) => {
+        await c.query(
+          `INSERT INTO sls_pos_audit_events (
+             company_id, session_id, event_type, actor_user_id, actor_name, metadata_json
+           ) VALUES ($1, $2, $3, $4, $5, $6::JSONB)`,
+          [
+            ctx.companyId,
+            params.sessionId,
+            params.eventType,
+            params.actorUserId ?? ctx.userId,
+            params.actorName.slice(0, 120),
+            JSON.stringify(params.metadata ?? {}),
+          ]
+        );
+      });
+    } catch {
+      // No ocultar el error principal si falla auditoría auxiliar
+    }
+  }
+
+  private async recordFailedPinAttemptOutOfBand(
+    ctx: Mod02Context,
+    operatorId: number,
+    sessionId: number | null,
+    actorName: string
+  ): Promise<{ failedAttempts: number; lockedUntil: Date | null }> {
+    let failedAttempts = 1;
+    let lockedUntil: Date | null = null;
+    try {
+      await withMod02CompanyTx(this.pool, ctx, async (c) => {
+        const res = await c.query(
+          `UPDATE sls_pos_operators
+             SET failed_pin_attempts = COALESCE(failed_pin_attempts, 0) + 1,
+                 pin_locked_until = CASE
+                   WHEN COALESCE(failed_pin_attempts, 0) + 1 >= 5
+                   THEN NOW() + INTERVAL '5 minutes'
+                   ELSE pin_locked_until
+                 END,
+                 updated_at = NOW()
+           WHERE company_id = $1 AND operator_id = $2
+           RETURNING failed_pin_attempts, pin_locked_until`,
+          [ctx.companyId, operatorId]
+        );
+        if (res.rows.length) {
+          failedAttempts = Number(res.rows[0].failed_pin_attempts ?? 1);
+          lockedUntil = res.rows[0].pin_locked_until
+            ? new Date(res.rows[0].pin_locked_until)
+            : null;
+        }
+        await c.query(
+          `INSERT INTO sls_pos_audit_events (
+             company_id, session_id, event_type, actor_user_id, actor_name, metadata_json
+           ) VALUES ($1, $2, $3, $4, $5, $6::JSONB)`,
+          [
+            ctx.companyId,
+            sessionId,
+            failedAttempts >= 5 ? 'PIN_LOCKED' : 'PIN_FAILED',
+            ctx.userId,
+            actorName.slice(0, 120),
+            JSON.stringify({ operatorId, failedAttempts }),
+          ]
+        );
+      });
+    } catch {
+      // noop
+    }
+    return { failedAttempts, lockedUntil };
+  }
+
+  private async resolveVerifiedOperatorFromTokenInTx(
+    client: PoolClient,
+    ctx: Mod02Context,
+    token: string | null | undefined
+  ): Promise<PosOperatorTokenPayload | null> {
+    const parsed = verifyPosOperatorToken(token, ctx.companyId);
+    if (!parsed) return null;
+    const chk = await client.query(
+      `SELECT operator_id, user_id, operator_code, display_name, operator_role
+       FROM sls_pos_operators
+       WHERE company_id = $1 AND operator_id = $2 AND is_active = TRUE
+       LIMIT 1`,
+      [ctx.companyId, parsed.operatorId]
+    );
+    if (!chk.rows.length) return null;
+    const row = chk.rows[0];
+    return {
+      ...parsed,
+      userId: Number(row.user_id ?? parsed.userId),
+      operatorCode: String(row.operator_code),
+      displayName: String(row.display_name),
+      operatorRole: String(row.operator_role) as PosOperatorTokenPayload['operatorRole'],
+    };
+  }
+
+  private async assertOperatorPinInTx(
+    client: PoolClient,
+    ctx: Mod02Context,
+    input: {
+      operatorId?: number;
+      operatorCode?: string;
+      pin: string;
+      requiredRole?: 'SUPERVISOR';
+      sessionId?: number | null;
+    }
+  ): Promise<PosOperatorDto> {
+    const pin = String(input.pin ?? '').trim();
+    const res = input.operatorId
+      ? await client.query(
+          `SELECT * FROM sls_pos_operators WHERE company_id = $1 AND operator_id = $2 AND is_active = TRUE LIMIT 1`,
+          [ctx.companyId, input.operatorId]
+        )
+      : await client.query(
+          `SELECT * FROM sls_pos_operators WHERE company_id = $1 AND operator_code = $2 AND is_active = TRUE LIMIT 1`,
+          [ctx.companyId, (input.operatorCode ?? '').trim().toUpperCase()]
+        );
+
+    if (!res.rows.length) {
+      throw new Mod05ApiError(404, 'POS_OPERATOR_NOT_FOUND', 'Operador no encontrado o inactivo.');
+    }
+    const row = res.rows[0];
+    const operatorId = Number(row.operator_id);
+    const displayName = String(row.display_name);
+
+    if (row.pin_locked_until) {
+      const lockUntil = new Date(row.pin_locked_until);
+      if (lockUntil.getTime() > Date.now()) {
+        const minsLeft = Math.max(1, Math.ceil((lockUntil.getTime() - Date.now()) / 60000));
+        throw new Mod05ApiError(
+          429,
+          'POS_PIN_LOCKED',
+          `PIN bloqueado temporalmente por intentos fallidos. Reintentá en ${minsLeft} minuto(s).`
+        );
+      }
+    }
+
+    if (!/^\d{4,6}$/.test(pin) || !this.verifyOperatorPinHash(pin, String(row.pin_hash ?? ''))) {
+      const failState = await this.recordFailedPinAttemptOutOfBand(
+        ctx,
+        operatorId,
+        input.sessionId ?? null,
+        displayName
+      );
+      if (failState.failedAttempts >= 5) {
+        throw new Mod05ApiError(
+          429,
+          'POS_PIN_LOCKED',
+          'Superaste 5 intentos fallidos. Operador bloqueado temporalmente por 5 minutos.'
+        );
+      }
+      const remaining = Math.max(1, 5 - failState.failedAttempts);
+      throw new Mod05ApiError(
+        401,
+        'POS_PIN_MISMATCH',
+        `PIN incorrecto. Te quedan ${remaining} intento(s) antes del bloqueo temporal.`
+      );
+    }
+
+    const role = String(row.operator_role) as PosOperatorDto['operatorRole'];
+    if (input.requiredRole === 'SUPERVISOR' && role !== 'SUPERVISOR') {
+      throw new Mod05ApiError(
+        403,
+        'POS_SUPERVISOR_PIN_REQUIRED',
+        'El operador seleccionado no tiene rol SUPERVISOR para autorizar esta operación.'
+      );
+    }
+
+    await client.query(
+      `UPDATE sls_pos_operators
+         SET failed_pin_attempts = 0, pin_locked_until = NULL, updated_at = NOW()
+       WHERE company_id = $1 AND operator_id = $2`,
+      [ctx.companyId, operatorId]
+    );
+
+    return {
+      operatorId,
+      userId: Number(row.user_id ?? 0),
+      operatorCode: String(row.operator_code),
+      displayName,
+      operatorRole: role,
+      isActive: Boolean(row.is_active),
+    };
+  }
+
+  private async canActorSeeExpectedTotalsInTx(
+    client: PoolClient,
+    ctx: Mod02Context,
+    verifiedOp: PosOperatorTokenPayload | null
+  ): Promise<{
+    canSeeExpectedTotals: boolean;
+    hasActiveOperators: boolean;
+    hasActiveSupervisors: boolean;
+  }> {
+    const cntRes = await client.query(
+      `SELECT
+         COUNT(*)::INT AS total_ops,
+         COUNT(*) FILTER (WHERE operator_role = 'SUPERVISOR')::INT AS total_sups
+       FROM sls_pos_operators
+       WHERE company_id = $1 AND is_active = TRUE`,
+      [ctx.companyId]
+    );
+    const hasActiveOperators = Number(cntRes.rows[0]?.total_ops ?? 0) > 0;
+    const hasActiveSupervisors = Number(cntRes.rows[0]?.total_sups ?? 0) > 0;
+
+    let canSeeExpectedTotals = true;
+    if (verifiedOp) {
+      canSeeExpectedTotals = verifiedOp.operatorRole === 'SUPERVISOR';
+    } else if (hasActiveOperators && ctx.roleCode) {
+      canSeeExpectedTotals =
+        ctx.roleCode === 'OWNER_ADMIN' || ctx.roleCode === 'GENERAL_MANAGER';
+    }
+    return { canSeeExpectedTotals, hasActiveOperators, hasActiveSupervisors };
   }
 
   async listPosSessions(ctx: Mod02Context): Promise<SlsPosSessionDto[]> {
@@ -6244,13 +6591,27 @@ export class Mod05SalesPgService {
     ctx: Mod02Context,
     input: {
       registerCode?: string;
+      shiftLabel?: PosShiftLabel;
       cashierName?: string;
+      operatorId?: number;
+      operatorCode?: string;
+      operatorPin?: string;
+      operatorToken?: string | null;
       openingFloatLc?: string | number;
+      openingDenominations?: PosDenominationCounts;
+      openingPosBatchLc?: string | number;
+      openingTransferLc?: string | number;
       remarks?: string | null;
     }
-  ): Promise<SlsPosSessionDto> {
+  ): Promise<SlsPosSessionDto & { operatorToken?: string }> {
     await this.ensureCompanySalesBootstrapped(ctx);
     const registerCode = (input.registerCode ?? 'CAJA-01').trim().toUpperCase();
+    const rawShift = String(input.shiftLabel ?? 'COMPLETO').toUpperCase();
+    const shiftLabel: PosShiftLabel =
+      rawShift === 'MANANA' || rawShift === 'TARDE' || rawShift === 'NOCHE'
+        ? rawShift
+        : 'COMPLETO';
+
     try {
       assertBranchAndPosAllowed({
         allowedBranchIds: ctx.allowedBranchIds,
@@ -6265,9 +6626,42 @@ export class Mod05SalesPgService {
       }
       throw rbacErr;
     }
-    const openingFloat = ErpDecimal.from(String(input.openingFloatLc ?? '0'), 2);
+
+    let openingFloat: ErpDecimal;
+    let normalizedOpeningDenoms: Record<string, number> = {};
+    if (input.openingDenominations && Object.keys(input.openingDenominations).length > 0) {
+      const denomCalc = computePygDenominationsTotal(input.openingDenominations);
+      normalizedOpeningDenoms = denomCalc.normalizedCounts;
+      openingFloat = ErpDecimal.from(String(denomCalc.totalPyg), 2);
+      if (
+        input.openingFloatLc !== undefined &&
+        input.openingFloatLc !== null &&
+        String(input.openingFloatLc).trim() !== ''
+      ) {
+        const providedFloat = ErpDecimal.from(String(input.openingFloatLc), 2);
+        if (!providedFloat.eq(openingFloat)) {
+          throw new Mod05ApiError(
+            422,
+            'SLS_POS_DENOM_MISMATCH',
+            'El monto total inicial no coincide con la suma del conteo por denominaciones.'
+          );
+        }
+      }
+    } else {
+      openingFloat = ErpDecimal.from(String(input.openingFloatLc ?? '0'), 2);
+    }
+
     if (openingFloat.lt(0)) {
       throw new Mod05ApiError(422, 'SLS_POS_INVALID_FLOAT', 'El fondo inicial de caja no puede ser negativo.');
+    }
+    const openingPosBatch = ErpDecimal.from(String(input.openingPosBatchLc ?? '0'), 2);
+    const openingTransfer = ErpDecimal.from(String(input.openingTransferLc ?? '0'), 2);
+    if (openingPosBatch.lt(0) || openingTransfer.lt(0)) {
+      throw new Mod05ApiError(
+        422,
+        'SLS_POS_INVALID_OPENING_CHANNEL',
+        'Los saldos iniciales de POS y Transferencia no pueden ser negativos.'
+      );
     }
 
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
@@ -6284,23 +6678,167 @@ export class Mod05SalesPgService {
         );
       }
 
+      const opsCountRes = await client.query(
+        `SELECT COUNT(*)::INT AS cnt FROM sls_pos_operators WHERE company_id = $1 AND is_active = TRUE`,
+        [ctx.companyId]
+      );
+      const hasActiveOps = Number(opsCountRes.rows[0]?.cnt ?? 0) > 0;
+
+      let verifiedOp: PosOperatorDto | null = null;
+      if (hasActiveOps) {
+        if (input.operatorPin && String(input.operatorPin).trim().length > 0) {
+          verifiedOp = await this.assertOperatorPinInTx(client, ctx, {
+            operatorId: input.operatorId,
+            operatorCode: input.operatorCode,
+            pin: input.operatorPin,
+          });
+        } else if (input.operatorToken) {
+          const tok = await this.resolveVerifiedOperatorFromTokenInTx(client, ctx, input.operatorToken);
+          if (tok) {
+            verifiedOp = {
+              operatorId: tok.operatorId,
+              userId: tok.userId,
+              operatorCode: tok.operatorCode,
+              displayName: tok.displayName,
+              operatorRole: tok.operatorRole,
+              isActive: true,
+            };
+          }
+        }
+        if (!verifiedOp) {
+          throw new Mod05ApiError(
+            401,
+            'POS_OPERATOR_PIN_REQUIRED',
+            'Ingresá el PIN del cajero u operador para autorizar la apertura del turno.'
+          );
+        }
+      }
+
+      // Verificación automática de traspaso contra el último turno cerrado de la misma caja
+      const prevRes = await client.query(
+        `SELECT session_id, closing_retained_float_lc, counted_cash_lc
+         FROM sls_pos_sessions
+         WHERE company_id = $1 AND register_code = $2 AND status = 'CLOSED'
+         ORDER BY session_id DESC LIMIT 1`,
+        [ctx.companyId, registerCode]
+      );
+      let previousSessionId: number | null = null;
+      let handoverVariance = ErpDecimal.zero(2);
+      if (prevRes.rows.length) {
+        previousSessionId = Number(prevRes.rows[0].session_id);
+        const rawExpectedHandover =
+          prevRes.rows[0].closing_retained_float_lc ?? prevRes.rows[0].counted_cash_lc;
+        if (rawExpectedHandover !== null && rawExpectedHandover !== undefined) {
+          const prevRetained = ErpDecimal.from(String(rawExpectedHandover), 2);
+          handoverVariance = openingFloat.sub(prevRetained);
+          if (!handoverVariance.isZero() && (input.remarks ?? '').trim().length < 5) {
+            throw new Mod05ApiError(
+              422,
+              'SLS_POS_HANDOVER_REMARKS_REQUIRED',
+              `El turno anterior (#${previousSessionId}) dejó Gs. ${Math.round(Number(prevRetained.toFixed(0))).toLocaleString('es-PY')} en caja. Como el conteo inicial difiere, indicá el motivo en observaciones (mín. 5 caracteres).`
+            );
+          }
+        }
+      }
+
+      const finalCashierUserId = verifiedOp?.userId || ctx.userId;
+      const finalCashierName = (
+        verifiedOp?.displayName ??
+        input.cashierName ??
+        'Cajero Principal'
+      )
+        .trim()
+        .slice(0, 120);
+
       const ins = await client.query(
         `INSERT INTO sls_pos_sessions (
-           company_id, branch_id, register_code, cashier_user_id, cashier_name,
-           opening_float_lc, status, remarks
-         ) VALUES ($1, $2, $3, $4, $5, $6, 'OPEN', $7)
+           company_id, branch_id, register_code, shift_label,
+           cashier_user_id, cashier_operator_id, cashier_name,
+           previous_session_id, handover_variance_lc,
+           opening_float_lc, opening_denominations_json,
+           opening_pos_batch_lc, opening_transfer_lc,
+           status, remarks
+         ) VALUES (
+           $1, $2, $3, $4,
+           $5, $6, $7,
+           $8, $9,
+           $10, $11::JSONB,
+           $12, $13,
+           'OPEN', $14
+         )
          RETURNING *`,
         [
           ctx.companyId,
           ctx.branchId ?? null,
           registerCode,
-          ctx.userId,
-          (input.cashierName ?? 'Cajero Principal').trim().slice(0, 120),
+          shiftLabel,
+          finalCashierUserId,
+          verifiedOp?.operatorId ?? null,
+          finalCashierName,
+          previousSessionId,
+          handoverVariance.toFixed(2),
           openingFloat.toFixed(2),
+          JSON.stringify(normalizedOpeningDenoms),
+          openingPosBatch.toFixed(2),
+          openingTransfer.toFixed(2),
           input.remarks?.trim() || null,
         ]
       );
-      return this.mapPosSessionRow(ins.rows[0]);
+      const session = this.mapPosSessionRow(ins.rows[0]);
+
+      await client.query(
+        `INSERT INTO sls_pos_audit_events (
+           company_id, session_id, event_type, actor_user_id, actor_name, metadata_json
+         ) VALUES ($1, $2, 'SHIFT_OPEN', $3, $4, $5::JSONB)`,
+        [
+          ctx.companyId,
+          session.sessionId,
+          finalCashierUserId,
+          finalCashierName,
+          JSON.stringify({
+            registerCode,
+            shiftLabel,
+            openingFloatLc: session.openingFloatLc,
+            openingPosBatchLc: session.openingPosBatchLc,
+            openingTransferLc: session.openingTransferLc,
+            previousSessionId,
+            handoverVarianceLc: session.handoverVarianceLc,
+          }),
+        ]
+      );
+
+      if (!handoverVariance.isZero()) {
+        await client.query(
+          `INSERT INTO sls_pos_audit_events (
+             company_id, session_id, event_type, actor_user_id, actor_name, metadata_json
+           ) VALUES ($1, $2, 'HANDOVER_VARIANCE', $3, $4, $5::JSONB)`,
+          [
+            ctx.companyId,
+            session.sessionId,
+            finalCashierUserId,
+            finalCashierName,
+            JSON.stringify({
+              previousSessionId,
+              handoverVarianceLc: handoverVariance.toFixed(2),
+              remarks: input.remarks?.trim() || null,
+            }),
+          ]
+        );
+      }
+
+      const operatorToken = verifiedOp
+        ? signPosOperatorToken({
+            companyId: ctx.companyId,
+            operatorId: verifiedOp.operatorId,
+            operatorCode: verifiedOp.operatorCode,
+            displayName: verifiedOp.displayName,
+            operatorRole: verifiedOp.operatorRole,
+            userId: verifiedOp.userId,
+            sessionId: session.sessionId,
+          })
+        : undefined;
+
+      return operatorToken ? { ...session, operatorToken } : session;
     });
   }
 
@@ -6308,16 +6846,64 @@ export class Mod05SalesPgService {
     ctx: Mod02Context,
     sessionId: number,
     input: {
-      countedCashLc: string | number;
+      countedCashLc?: string | number;
+      closingDenominations?: PosDenominationCounts;
+      retainedFloatLc?: string | number | null;
+      countedPosTotalLc?: string | number | null;
+      countedTransferTotalLc?: string | number | null;
+      countedCheckTotalLc?: string | number | null;
       closingDate?: string;
       remarks?: string | null;
+      operatorToken?: string | null;
+      enforceVarianceReason?: boolean;
     }
-  ): Promise<SlsPosSessionDto> {
+  ): Promise<SlsPosSessionDto & { reconciliation?: PosChannelReconciliationDto }> {
     await this.ensureCompanySalesBootstrapped(ctx);
-    const counted = ErpDecimal.from(String(input.countedCashLc), 2);
+
+    let counted: ErpDecimal;
+    let normalizedClosingDenoms: Record<string, number> | null = null;
+    if (input.closingDenominations && Object.keys(input.closingDenominations).length > 0) {
+      const denomCalc = computePygDenominationsTotal(input.closingDenominations);
+      normalizedClosingDenoms = denomCalc.normalizedCounts;
+      counted = ErpDecimal.from(String(denomCalc.totalPyg), 2);
+      if (
+        input.countedCashLc !== undefined &&
+        input.countedCashLc !== null &&
+        String(input.countedCashLc).trim() !== ''
+      ) {
+        const providedCounted = ErpDecimal.from(String(input.countedCashLc), 2);
+        if (!providedCounted.eq(counted)) {
+          throw new Mod05ApiError(
+            422,
+            'SLS_POS_DENOM_MISMATCH',
+            'El efectivo contado no coincide con la suma de las denominaciones declaradas.'
+          );
+        }
+      }
+    } else {
+      counted = ErpDecimal.from(String(input.countedCashLc ?? '0'), 2);
+    }
+
     if (counted.lt(0)) {
       throw new Mod05ApiError(422, 'SLS_POS_INVALID_COUNT', 'El arqueo de efectivo contado no puede ser negativo.');
     }
+
+    let retainedFloat = counted;
+    if (
+      input.retainedFloatLc !== undefined &&
+      input.retainedFloatLc !== null &&
+      String(input.retainedFloatLc).trim() !== ''
+    ) {
+      retainedFloat = ErpDecimal.from(String(input.retainedFloatLc), 2);
+      if (retainedFloat.lt(0) || retainedFloat.gt(counted)) {
+        throw new Mod05ApiError(
+          422,
+          'SLS_POS_INVALID_RETAINED_FLOAT',
+          'El fondo dejado para el siguiente turno debe estar entre Gs. 0 y el efectivo contado.'
+        );
+      }
+    }
+    const cashToRemit = counted.sub(retainedFloat);
     const closingDate = (input.closingDate ?? new Date().toISOString().slice(0, 10)).slice(0, 10);
 
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
@@ -6334,23 +6920,138 @@ export class Mod05SalesPgService {
         throw new Mod05ApiError(409, 'SLS_POS_SESSION_CLOSED', `El turno POS #${sessionId} ya fue cerrado.`);
       }
 
+      const verifiedOp = input.operatorToken
+        ? await this.resolveVerifiedOperatorFromTokenInTx(client, ctx, input.operatorToken)
+        : null;
+      const sec = await this.canActorSeeExpectedTotalsInTx(client, ctx, verifiedOp);
+
+      const movRes = await client.query(
+        `SELECT movement_type, amount_lc FROM sls_pos_cash_movements WHERE company_id = $1 AND session_id = $2`,
+        [ctx.companyId, sessionId]
+      );
+      let cashInSum = ErpDecimal.zero(2);
+      let cashOutSum = ErpDecimal.zero(2);
+      for (const mr of movRes.rows) {
+        const amt = ErpDecimal.from(String(mr.amount_lc ?? '0'), 2);
+        if (String(mr.movement_type) === 'CASH_IN') cashInSum = cashInSum.add(amt);
+        else cashOutSum = cashOutSum.add(amt);
+      }
+      const netMovs = cashInSum.sub(cashOutSum);
+      const expectedCashSession = ErpDecimal.from(String(s.expected_cash_lc ?? '0'), 2);
+      const cashSalesPure = expectedCashSession.sub(netMovs);
+
+      const splitRes = await client.query(
+        `SELECT payment_method, COALESCE(SUM(amount_lc), 0) AS total_lc
+         FROM sls_pos_payment_splits
+         WHERE company_id = $1 AND session_id = $2
+         GROUP BY payment_method`,
+        [ctx.companyId, sessionId]
+      );
+      const byMethod: Record<string, ErpDecimal> = {};
+      for (const sr of splitRes.rows) {
+        byMethod[String(sr.payment_method)] = ErpDecimal.from(String(sr.total_lc ?? '0'), 2);
+      }
+
+      const hasSplits = splitRes.rows.length > 0;
+      const expectedPosSales = hasSplits
+        ? (byMethod.DEBIT_CARD ?? ErpDecimal.zero(2)).add(byMethod.CREDIT_CARD ?? ErpDecimal.zero(2))
+        : ErpDecimal.from(String(s.expected_card_lc ?? '0'), 2);
+      const expectedTransferSales = hasSplits
+        ? (byMethod.TRANSFER_SIPAP ?? ErpDecimal.zero(2))
+            .add(byMethod.QR_DEBIT ?? ErpDecimal.zero(2))
+            .add(byMethod.QR_CREDIT ?? ErpDecimal.zero(2))
+        : ErpDecimal.from(String(s.expected_transfer_lc ?? '0'), 2);
+      const expectedCheckSales = hasSplits
+        ? (byMethod.CHECK ?? ErpDecimal.zero(2))
+        : ErpDecimal.from(String(s.expected_check_lc ?? '0'), 2);
+
+      const reconciliation = computePosMultiChannelReconciliation({
+        openingFloatPyg: String(s.opening_float_lc ?? '0'),
+        cashSalesPyg: cashSalesPure.toFixed(0),
+        totalCashInPyg: cashInSum.toFixed(0),
+        totalCashOutPyg: cashOutSum.toFixed(0),
+        countedCashPyg: counted.toFixed(0),
+        retainedFloatPyg: retainedFloat.toFixed(0),
+        openingPosBatchPyg: String(s.opening_pos_batch_lc ?? '0'),
+        expectedPosSalesPyg: expectedPosSales.toFixed(0),
+        countedPosReadingPyg:
+          input.countedPosTotalLc !== undefined && input.countedPosTotalLc !== null && String(input.countedPosTotalLc).trim() !== ''
+            ? String(input.countedPosTotalLc)
+            : null,
+        openingTransferPyg: String(s.opening_transfer_lc ?? '0'),
+        expectedTransferSalesPyg: expectedTransferSales.toFixed(0),
+        countedTransferReadingPyg:
+          input.countedTransferTotalLc !== undefined && input.countedTransferTotalLc !== null && String(input.countedTransferTotalLc).trim() !== ''
+            ? String(input.countedTransferTotalLc)
+            : null,
+        expectedCheckPyg: expectedCheckSales.toFixed(0),
+        countedCheckPyg:
+          input.countedCheckTotalLc !== undefined && input.countedCheckTotalLc !== null && String(input.countedCheckTotalLc).trim() !== ''
+            ? String(input.countedCheckTotalLc)
+            : null,
+      });
+
+      const closedByName =
+        verifiedOp?.displayName ?? String(s.cashier_name ?? 'Cajero PDV');
+
+      if (
+        input.enforceVarianceReason &&
+        reconciliation.hasAnyVariance &&
+        (input.remarks ?? '').trim().length < 5
+      ) {
+        await this.recordPosAuditOutOfBand(ctx, {
+          sessionId,
+          eventType: 'BLIND_CLOSE_ATTEMPT',
+          actorUserId: verifiedOp?.userId ?? ctx.userId,
+          actorName: closedByName,
+          metadata: { reconciliation },
+        });
+        throw new Mod05ApiError(
+          422,
+          'SLS_POS_VARIANCE_REMARKS_REQUIRED',
+          'El arqueo presenta diferencias respecto al sistema. Revisá el cuadro de encuadre e ingresá una observación obligatoria (mín. 5 caracteres) para confirmar el Cierre Z.',
+          { reconciliation }
+        );
+      }
+
       const expectedTotalCash = ErpDecimal.from(String(s.opening_float_lc), 2).add(
         ErpDecimal.from(String(s.expected_cash_lc), 2)
       );
       const variance = counted.sub(expectedTotalCash).round(settings.decimalsAmounts);
 
-      let jeId: number | null = null;
+      const jeLines: Array<{ accountCode: string; debitLC?: string; creditLC?: string; lineMemo: string }> = [];
       if (!variance.isZero()) {
         const absVar = variance.abs().toFixed(settings.decimalsAmounts);
-        const lines = variance.gt(0)
-          ? [
-              { accountCode: '1.1.01.001', debitLC: absVar, lineMemo: `Sobrante Cierre Z Caja ${s.register_code}` },
-              { accountCode: '4.2.01.001', creditLC: absVar, lineMemo: `Ingreso por Sobrante Cierre Z #${sessionId}` },
-            ]
-          : [
-              { accountCode: '6.2.01.001', debitLC: absVar, lineMemo: `Faltante Cierre Z Caja ${s.register_code}` },
-              { accountCode: '1.1.01.001', creditLC: absVar, lineMemo: `Ajuste Caja por Faltante Cierre Z #${sessionId}` },
-            ];
+        if (variance.gt(0)) {
+          jeLines.push(
+            { accountCode: '1.1.01.001', debitLC: absVar, lineMemo: `Sobrante Cierre Z Caja ${s.register_code}` },
+            { accountCode: '4.2.01.001', creditLC: absVar, lineMemo: `Ingreso por Sobrante Cierre Z #${sessionId}` }
+          );
+        } else {
+          jeLines.push(
+            { accountCode: '6.2.01.001', debitLC: absVar, lineMemo: `Faltante Cierre Z Caja ${s.register_code}` },
+            { accountCode: '1.1.01.001', creditLC: absVar, lineMemo: `Ajuste Caja por Faltante Cierre Z #${sessionId}` }
+          );
+        }
+      }
+
+      if (cashToRemit.gt(0)) {
+        const transitChk = await client.query(
+          `SELECT 1 FROM fin_chart_of_accounts WHERE company_id = $1 AND account_code = '1.1.01.004' LIMIT 1`,
+          [ctx.companyId]
+        );
+        if (!transitChk.rows.length) {
+          await this.finance.seedStandard8DrawerAccountsInTx(client, ctx);
+        }
+        const remitFmt = cashToRemit.toFixed(settings.decimalsAmounts);
+        jeLines.push(
+          { accountCode: '1.1.01.004', debitLC: remitFmt, lineMemo: `Rendición efectivo Cierre Z #${sessionId} (${s.register_code})` },
+          { accountCode: '1.1.01.001', creditLC: remitFmt, lineMemo: `Entrega efectivo a tesorería Cierre Z #${sessionId}` }
+        );
+      }
+
+      let jeId: number | null = null;
+      if (jeLines.length > 0) {
         const je = await this.finance.postJournalEntryInTx(
           client,
           ctx,
@@ -6360,7 +7061,7 @@ export class Mod05SalesPgService {
             dueDate: closingDate,
             taxDate: closingDate,
             memo: `Arqueo Cierre Z Turno #${sessionId} (${s.register_code})`,
-            lines,
+            lines: jeLines,
           },
           { bypassBudgetCheck: true, sourceObjType: 24, sourceDocEntry: sessionId }
         );
@@ -6371,22 +7072,67 @@ export class Mod05SalesPgService {
         `UPDATE sls_pos_sessions SET
            closed_at = NOW(),
            counted_cash_lc = $3,
-           cash_variance_lc = $4,
-           z_closure_je_id = $5,
+           closing_denominations_json = $4::JSONB,
+           counted_pos_total_lc = $5,
+           counted_transfer_total_lc = $6,
+           counted_check_total_lc = $7,
+           cash_variance_lc = $8,
+           pos_variance_lc = $9,
+           transfer_variance_lc = $10,
+           check_variance_lc = $11,
+           closing_retained_float_lc = $12,
+           cash_to_remit_lc = $13,
+           closed_by_operator_id = $14,
+           closed_by_name = $15,
+           blind_close_applied = $16,
+           z_closure_je_id = $17,
            status = 'CLOSED',
-           remarks = COALESCE(NULLIF($6, ''), remarks)
+           remarks = COALESCE(NULLIF($18, ''), remarks)
          WHERE company_id = $1 AND session_id = $2
          RETURNING *`,
         [
           ctx.companyId,
           sessionId,
           counted.toFixed(2),
+          normalizedClosingDenoms ? JSON.stringify(normalizedClosingDenoms) : null,
+          reconciliation.countedPosReadingPyg.toFixed(2),
+          reconciliation.countedTransferReadingPyg.toFixed(2),
+          reconciliation.countedCheckPyg.toFixed(2),
           variance.toFixed(2),
+          reconciliation.posVariancePyg.toFixed(2),
+          reconciliation.transferVariancePyg.toFixed(2),
+          reconciliation.checkVariancePyg.toFixed(2),
+          retainedFloat.toFixed(2),
+          cashToRemit.toFixed(2),
+          verifiedOp?.operatorId ?? null,
+          closedByName,
+          !sec.canSeeExpectedTotals,
           jeId,
           input.remarks?.trim() ?? null,
         ]
       );
-      return this.mapPosSessionRow(upd.rows[0]);
+
+      await client.query(
+        `INSERT INTO sls_pos_audit_events (
+           company_id, session_id, event_type, actor_user_id, actor_name, metadata_json
+         ) VALUES ($1, $2, 'SHIFT_CLOSE', $3, $4, $5::JSONB)`,
+        [
+          ctx.companyId,
+          sessionId,
+          verifiedOp?.userId ?? ctx.userId,
+          closedByName,
+          JSON.stringify({
+            reconciliation,
+            blindCloseApplied: !sec.canSeeExpectedTotals,
+            zClosureJeId: jeId,
+          }),
+        ]
+      );
+
+      return {
+        ...this.mapPosSessionRow(upd.rows[0]),
+        reconciliation,
+      };
     });
   }
 
@@ -6974,6 +7720,11 @@ export class Mod05SalesPgService {
         amountLc: String(r.amount_lc),
         reason: String(r.reason),
         journalEntryId: r.journal_entry_id != null ? Number(r.journal_entry_id) : null,
+        cashierOperatorId: r.cashier_operator_id != null ? Number(r.cashier_operator_id) : null,
+        cashierName: r.cashier_name ? String(r.cashier_name) : null,
+        authorizedByOperatorId:
+          r.authorized_by_operator_id != null ? Number(r.authorized_by_operator_id) : null,
+        authorizedByName: r.authorized_by_name ? String(r.authorized_by_name) : null,
         createdBy: Number(r.created_by),
         createdAt:
           r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
@@ -6988,6 +7739,10 @@ export class Mod05SalesPgService {
       movementType: PosCashMovementType;
       amountLc: number | string;
       reason: string;
+      operatorToken?: string | null;
+      supervisorOperatorId?: number;
+      supervisorOperatorCode?: string;
+      supervisorPin?: string;
     }
   ): Promise<{ movement: PosCashMovementDto; session: SlsPosSessionDto }> {
     await this.ensureCompanySalesBootstrapped(ctx);
@@ -7022,6 +7777,76 @@ export class Mod05SalesPgService {
           'SLS_POS_SESSION_CLOSED',
           'No se pueden registrar movimientos sobre un turno cerrado.'
         );
+      }
+
+      const sessionCashierName = String(sRes.rows[0].cashier_name ?? '').trim();
+      if (!sessionCashierName) {
+        throw new Mod05ApiError(
+          409,
+          'SLS_POS_SESSION_CASHIER_REQUIRED',
+          'El turno no tiene un cajero activo asignado.'
+        );
+      }
+
+      const verifiedOp = input.operatorToken
+        ? await this.resolveVerifiedOperatorFromTokenInTx(client, ctx, input.operatorToken)
+        : null;
+      const actorOperatorId =
+        verifiedOp?.operatorId ??
+        (sRes.rows[0].cashier_operator_id != null
+          ? Number(sRes.rows[0].cashier_operator_id)
+          : null);
+      const actorName = verifiedOp?.displayName ?? sessionCashierName;
+
+      let authorizedByOperatorId: number | null = null;
+      let authorizedByName: string | null = null;
+
+      // D4: Exigir PIN de Supervisor únicamente para sangrías / retiros de efectivo (CASH_OUT)
+      if (input.movementType === 'CASH_OUT') {
+        if (input.supervisorPin && String(input.supervisorPin).trim().length > 0) {
+          const sup = await this.assertOperatorPinInTx(client, ctx, {
+            operatorId: input.supervisorOperatorId,
+            operatorCode: input.supervisorOperatorCode,
+            pin: input.supervisorPin,
+            requiredRole: 'SUPERVISOR',
+            sessionId,
+          });
+          authorizedByOperatorId = sup.operatorId;
+          authorizedByName = sup.displayName;
+          await client.query(
+            `INSERT INTO sls_pos_audit_events (
+               company_id, session_id, event_type, actor_user_id, actor_name, metadata_json
+             ) VALUES ($1, $2, 'SUPERVISOR_OVERRIDE', $3, $4, $5::JSONB)`,
+            [
+              ctx.companyId,
+              sessionId,
+              sup.userId || ctx.userId,
+              sup.displayName,
+              JSON.stringify({ action: 'CASH_OUT', amountLc: amount.toFixed(2), reason }),
+            ]
+          );
+        } else if (verifiedOp?.operatorRole === 'SUPERVISOR') {
+          authorizedByOperatorId = verifiedOp.operatorId;
+          authorizedByName = verifiedOp.displayName;
+        } else {
+          const supCntRes = await client.query(
+            `SELECT COUNT(*)::INT AS cnt
+             FROM sls_pos_operators
+             WHERE company_id = $1 AND operator_role = 'SUPERVISOR' AND is_active = TRUE`,
+            [ctx.companyId]
+          );
+          const hasSupervisors = Number(supCntRes.rows[0]?.cnt ?? 0) > 0;
+          const isAdminCtx =
+            ctx.roleCode === 'OWNER_ADMIN' || ctx.roleCode === 'GENERAL_MANAGER';
+          if (hasSupervisors || !isAdminCtx) {
+            throw new Mod05ApiError(
+              403,
+              'POS_SUPERVISOR_PIN_REQUIRED',
+              'Las sangrías o retiros de efectivo requieren autorización con PIN de Supervisor.'
+            );
+          }
+          authorizedByName = actorName;
+        }
       }
 
       const transitAcct = await client.query(
@@ -7063,10 +7888,26 @@ export class Mod05SalesPgService {
 
       const ins = await client.query(
         `INSERT INTO sls_pos_cash_movements (
-           company_id, session_id, movement_type, amount_lc, reason, journal_entry_id, created_by
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7)
-         RETURNING movement_id, session_id, movement_type, amount_lc, reason, journal_entry_id, created_by, created_at`,
-        [ctx.companyId, sessionId, input.movementType, amount.toFixed(2), reason, je.transId, ctx.userId]
+           company_id, session_id, movement_type, amount_lc, reason, journal_entry_id,
+           cashier_operator_id, cashier_name, authorized_by_operator_id, authorized_by_name,
+           created_by
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+         RETURNING movement_id, session_id, movement_type, amount_lc, reason, journal_entry_id,
+                   cashier_operator_id, cashier_name, authorized_by_operator_id, authorized_by_name,
+                   created_by, created_at`,
+        [
+          ctx.companyId,
+          sessionId,
+          input.movementType,
+          amount.toFixed(2),
+          reason,
+          je.transId,
+          actorOperatorId,
+          actorName,
+          authorizedByOperatorId,
+          authorizedByName,
+          verifiedOp?.userId || ctx.userId,
+        ]
       );
 
       const delta =
@@ -7079,6 +7920,24 @@ export class Mod05SalesPgService {
         [ctx.companyId, sessionId, delta.toFixed(2)]
       );
 
+      await client.query(
+        `INSERT INTO sls_pos_audit_events (
+           company_id, session_id, event_type, actor_user_id, actor_name, metadata_json
+         ) VALUES ($1, $2, 'CASH_MOVEMENT', $3, $4, $5::JSONB)`,
+        [
+          ctx.companyId,
+          sessionId,
+          verifiedOp?.userId || ctx.userId,
+          actorName,
+          JSON.stringify({
+            movementType: input.movementType,
+            amountLc: amount.toFixed(2),
+            reason,
+            authorizedByName,
+          }),
+        ]
+      );
+
       const r = ins.rows[0];
       return {
         movement: {
@@ -7088,6 +7947,11 @@ export class Mod05SalesPgService {
           amountLc: String(r.amount_lc),
           reason: String(r.reason),
           journalEntryId: r.journal_entry_id != null ? Number(r.journal_entry_id) : null,
+          cashierOperatorId: r.cashier_operator_id != null ? Number(r.cashier_operator_id) : null,
+          cashierName: r.cashier_name ? String(r.cashier_name) : null,
+          authorizedByOperatorId:
+            r.authorized_by_operator_id != null ? Number(r.authorized_by_operator_id) : null,
+          authorizedByName: r.authorized_by_name ? String(r.authorized_by_name) : null,
           createdBy: Number(r.created_by),
           createdAt:
             r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
@@ -7099,11 +7963,13 @@ export class Mod05SalesPgService {
 
   async getPosSessionXReport(
     ctx: Mod02Context,
-    sessionId: number
+    sessionId: number,
+    operatorToken?: string | null
   ): Promise<{
+    blindMode: boolean;
     session: SlsPosSessionDto;
     movements: PosCashMovementDto[];
-    summary: PosCashReportSummary;
+    summary: PosCashReportSummary | null;
   }> {
     await this.ensureCompanySalesBootstrapped(ctx);
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
@@ -7114,9 +7980,16 @@ export class Mod05SalesPgService {
       if (!sRes.rows.length) {
         throw new Mod05ApiError(404, 'SLS_POS_SESSION_NOT_FOUND', `Turno POS #${sessionId} no encontrado.`);
       }
-      const session = this.mapPosSessionRow(sRes.rows[0]);
+      const rawSession = this.mapPosSessionRow(sRes.rows[0]);
+      const verifiedOp = operatorToken
+        ? await this.resolveVerifiedOperatorFromTokenInTx(client, ctx, operatorToken)
+        : null;
+      const sec = await this.canActorSeeExpectedTotalsInTx(client, ctx, verifiedOp);
+
       const mRes = await client.query(
-        `SELECT movement_id, session_id, movement_type, amount_lc, reason, journal_entry_id, created_by, created_at
+        `SELECT movement_id, session_id, movement_type, amount_lc, reason, journal_entry_id,
+                cashier_operator_id, cashier_name, authorized_by_operator_id, authorized_by_name,
+                created_by, created_at
            FROM sls_pos_cash_movements
           WHERE company_id = $1 AND session_id = $2
           ORDER BY movement_id DESC`,
@@ -7129,29 +8002,42 @@ export class Mod05SalesPgService {
         amountLc: String(r.amount_lc),
         reason: String(r.reason),
         journalEntryId: r.journal_entry_id != null ? Number(r.journal_entry_id) : null,
+        cashierOperatorId: r.cashier_operator_id != null ? Number(r.cashier_operator_id) : null,
+        cashierName: r.cashier_name ? String(r.cashier_name) : null,
+        authorizedByOperatorId:
+          r.authorized_by_operator_id != null ? Number(r.authorized_by_operator_id) : null,
+        authorizedByName: r.authorized_by_name ? String(r.authorized_by_name) : null,
         createdBy: Number(r.created_by),
         createdAt:
           r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
       }));
 
-      // expected_cash_lc ya incluye CASH_IN/CASH_OUT; para no duplicar en computePosCashReport, derivamos ventas en efectivo puras.
+      if (!sec.canSeeExpectedTotals && rawSession.status === 'OPEN') {
+        return {
+          blindMode: true,
+          session: this.maskPosSessionExpected(rawSession),
+          movements,
+          summary: null,
+        };
+      }
+
       const netMovements = movements.reduce(
         (sum, m) => sum + (m.movementType === 'CASH_IN' ? Number(m.amountLc) : -Number(m.amountLc)),
         0
       );
-      const cashSalesPyg = Math.max(0, Number(session.expectedCashLc) - netMovements);
+      const cashSalesPyg = Math.max(0, Number(rawSession.expectedCashLc) - netMovements);
 
       const summary = computePosCashReport({
-        openingFloatPyg: session.openingFloatLc,
+        openingFloatPyg: rawSession.openingFloatLc,
         cashSalesPyg,
-        sipapQrSalesPyg: session.expectedTransferLc,
-        cardSalesPyg: session.expectedCardLc,
-        checkSalesPyg: session.expectedCheckLc,
+        sipapQrSalesPyg: rawSession.expectedTransferLc,
+        cardSalesPyg: rawSession.expectedCardLc,
+        checkSalesPyg: rawSession.expectedCheckLc,
         movements,
-        countedCashPyg: session.countedCashLc,
+        countedCashPyg: rawSession.countedCashLc,
       });
 
-      return { session, movements, summary };
+      return { blindMode: false, session: rawSession, movements, summary };
     });
   }
 
@@ -7258,38 +8144,8 @@ export class Mod05SalesPgService {
     }
   ): Promise<PosOperatorDto> {
     await this.ensureCompanySalesBootstrapped(ctx);
-    const pin = input.pin.trim();
-    if (!/^\d{4,6}$/.test(pin)) {
-      throw new Mod05ApiError(401, 'POS_INVALID_PIN', 'PIN incorrecto (debe ser de 4 a 6 dígitos).');
-    }
-
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
-      const res = input.operatorId
-        ? await client.query(
-            `SELECT * FROM sls_pos_operators WHERE company_id = $1 AND operator_id = $2 AND is_active = TRUE LIMIT 1`,
-            [ctx.companyId, input.operatorId]
-          )
-        : await client.query(
-            `SELECT * FROM sls_pos_operators WHERE company_id = $1 AND operator_code = $2 AND is_active = TRUE LIMIT 1`,
-            [ctx.companyId, (input.operatorCode ?? '').trim().toUpperCase()]
-          );
-
-      if (!res.rows.length) {
-        throw new Mod05ApiError(404, 'POS_OPERATOR_NOT_FOUND', 'Operador no encontrado o inactivo.');
-      }
-      const row = res.rows[0];
-      if (!this.verifyOperatorPinHash(pin, String(row.pin_hash ?? ''))) {
-        throw new Mod05ApiError(401, 'POS_PIN_MISMATCH', 'El PIN ingresado no coincide.');
-      }
-
-      const dto: PosOperatorDto = {
-        operatorId: Number(row.operator_id),
-        userId: Number(row.user_id ?? 0),
-        operatorCode: String(row.operator_code),
-        displayName: String(row.display_name),
-        operatorRole: String(row.operator_role) as PosOperatorDto['operatorRole'],
-        isActive: Boolean(row.is_active),
-      };
+      const dto = await this.assertOperatorPinInTx(client, ctx, input);
 
       await client.query(
         `INSERT INTO sls_pos_audit_events (
@@ -7304,11 +8160,24 @@ export class Mod05SalesPgService {
         ]
       );
 
-      return dto;
+      const operatorToken = signPosOperatorToken({
+        companyId: ctx.companyId,
+        operatorId: dto.operatorId,
+        operatorCode: dto.operatorCode,
+        displayName: dto.displayName,
+        operatorRole: dto.operatorRole,
+        userId: dto.userId,
+        sessionId: input.sessionId ?? null,
+      });
+
+      return { ...dto, operatorToken };
     });
   }
 
-  async getPosBootstrap(ctx: Mod02Context): Promise<PosBootstrapPayload> {
+  async getPosBootstrap(
+    ctx: Mod02Context,
+    operatorToken?: string | null
+  ): Promise<PosBootstrapPayload> {
     await this.ensureCompanySalesBootstrapped(ctx);
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
       const compRes = await client.query(
@@ -7366,13 +8235,18 @@ export class Mod05SalesPgService {
         }
       }
 
+      const verifiedTok = operatorToken
+        ? await this.resolveVerifiedOperatorFromTokenInTx(client, ctx, operatorToken)
+        : null;
+      const sec = await this.canActorSeeExpectedTotalsInTx(client, ctx, verifiedTok);
+
       const sessRes = await client.query(
         `SELECT * FROM sls_pos_sessions WHERE company_id = $1 AND status = 'OPEN' ORDER BY session_id DESC LIMIT 1`,
         [ctx.companyId]
       );
-      const openSession = sessRes.rows.length ? this.mapPosSessionRow(sessRes.rows[0]) : null;
+      let openSession = sessRes.rows.length ? this.mapPosSessionRow(sessRes.rows[0]) : null;
 
-      let movements: SlsPosSessionDto extends never ? never : PosBootstrapPayload['movements'] = [];
+      let movements: PosBootstrapPayload['movements'] = [];
       const paymentTotalsByMethod: Record<PosPaymentSplitMethod, string> = {
         CASH: '0.00',
         DEBIT_CARD: '0.00',
@@ -7395,23 +8269,66 @@ export class Mod05SalesPgService {
           amountLc: String(r.amount_lc),
           reason: String(r.reason),
           journalEntryId: r.journal_entry_id != null ? Number(r.journal_entry_id) : null,
+          cashierOperatorId: r.cashier_operator_id != null ? Number(r.cashier_operator_id) : null,
+          cashierName: r.cashier_name ? String(r.cashier_name) : null,
+          authorizedByOperatorId:
+            r.authorized_by_operator_id != null ? Number(r.authorized_by_operator_id) : null,
+          authorizedByName: r.authorized_by_name ? String(r.authorized_by_name) : null,
           createdBy: Number(r.created_by),
           createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
         }));
 
-        const splitAgg = await client.query(
-          `SELECT payment_method, COALESCE(SUM(amount_lc), 0) AS total_lc
-           FROM sls_pos_payment_splits
-           WHERE company_id = $1 AND session_id = $2
-           GROUP BY payment_method`,
-          [ctx.companyId, openSession.sessionId]
-        );
-        for (const r of splitAgg.rows) {
-          const m = String(r.payment_method) as PosPaymentSplitMethod;
-          if (m in paymentTotalsByMethod) {
-            paymentTotalsByMethod[m] = String(r.total_lc ?? '0');
+        if (sec.canSeeExpectedTotals) {
+          const splitAgg = await client.query(
+            `SELECT payment_method, COALESCE(SUM(amount_lc), 0) AS total_lc
+             FROM sls_pos_payment_splits
+             WHERE company_id = $1 AND session_id = $2
+             GROUP BY payment_method`,
+            [ctx.companyId, openSession.sessionId]
+          );
+          for (const r of splitAgg.rows) {
+            const m = String(r.payment_method) as PosPaymentSplitMethod;
+            if (m in paymentTotalsByMethod) {
+              paymentTotalsByMethod[m] = String(r.total_lc ?? '0');
+            }
           }
+        } else {
+          openSession = this.maskPosSessionExpected(openSession);
         }
+      }
+
+      const lastClosedRes = await client.query(
+        `SELECT DISTINCT ON (register_code)
+                session_id, register_code, closed_at,
+                COALESCE(closing_retained_float_lc, counted_cash_lc, 0) AS retained_float_lc,
+                counted_pos_total_lc, counted_transfer_total_lc, closed_by_name
+         FROM sls_pos_sessions
+         WHERE company_id = $1 AND status = 'CLOSED'
+         ORDER BY register_code ASC, session_id DESC`,
+        [ctx.companyId]
+      );
+      const lastClosedByRegister: Record<string, PosLastClosedRegisterDto> = {};
+      for (const lr of lastClosedRes.rows) {
+        const reg = String(lr.register_code);
+        lastClosedByRegister[reg] = {
+          sessionId: Number(lr.session_id),
+          registerCode: reg,
+          closedAt: lr.closed_at
+            ? lr.closed_at instanceof Date
+              ? lr.closed_at.toISOString()
+              : String(lr.closed_at)
+            : null,
+          retainedFloatLc: String(lr.retained_float_lc ?? '0.00'),
+          countedPosTotalLc:
+            lr.counted_pos_total_lc !== null && lr.counted_pos_total_lc !== undefined
+              ? String(lr.counted_pos_total_lc)
+              : null,
+          countedTransferTotalLc:
+            lr.counted_transfer_total_lc !== null && lr.counted_transfer_total_lc !== undefined
+              ? String(lr.counted_transfer_total_lc)
+              : null,
+          closedByName: lr.closed_by_name ? String(lr.closed_by_name) : null,
+        };
       }
 
       const opRes = await client.query(
@@ -7430,6 +8347,17 @@ export class Mod05SalesPgService {
         isActive: Boolean(r.is_active),
       }));
 
+      const verifiedOperator: PosOperatorDto | null = verifiedTok
+        ? operators.find((o) => o.operatorId === verifiedTok.operatorId) ?? null
+        : null;
+      const securityPayload: PosBootstrapPayload['security'] = {
+        canSeeExpectedTotals: sec.canSeeExpectedTotals,
+        blindCloseForCashier: !sec.canSeeExpectedTotals,
+        hasActiveOperators: sec.hasActiveOperators,
+        hasActiveSupervisors: sec.hasActiveSupervisors,
+        verifiedOperator,
+      };
+
       const invTblChk = await client.query(
         `SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'inv_items' LIMIT 1`
       );
@@ -7441,6 +8369,8 @@ export class Mod05SalesPgService {
           movements,
           paymentTotalsByMethod,
           operators,
+          lastClosedByRegister,
+          security: securityPayload,
           warehouses: [],
           uoms: [],
           uomGroups: [],
@@ -7567,6 +8497,8 @@ export class Mod05SalesPgService {
         movements,
         paymentTotalsByMethod,
         operators,
+        lastClosedByRegister,
+        security: securityPayload,
         warehouses: whRes.rows.map((r) => ({
           warehouseId: Number(r.warehouse_id),
           warehouseCode: String(r.warehouse_code),

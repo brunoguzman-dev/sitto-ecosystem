@@ -11,6 +11,7 @@ export interface SittoProblemDetails {
   detail?: string;
   message?: string;
   instance?: string;
+  details?: unknown;
 }
 
 export class SittoHttpError extends Error {
@@ -19,6 +20,7 @@ export class SittoHttpError extends Error {
   readonly detail?: string;
   readonly title?: string;
   readonly instance?: string;
+  readonly details?: unknown;
 
   constructor(message: string, status: number, problem?: SittoProblemDetails) {
     super(message);
@@ -28,6 +30,7 @@ export class SittoHttpError extends Error {
     this.detail = problem?.detail;
     this.title = problem?.title;
     this.instance = problem?.instance;
+    this.details = problem?.details;
   }
 }
 

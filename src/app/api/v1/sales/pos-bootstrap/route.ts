@@ -14,8 +14,9 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: NextRequest) {
   try {
     const { ctx } = await resolveMod05RequestContext(req, { requirePermission: 'POS.OPERATE' });
+    const operatorToken = req.headers.get('x-pos-operator-token');
     const [bootstrap, mod01Company] = await Promise.all([
-      getMod05Service().getPosBootstrap(ctx),
+      getMod05Service().getPosBootstrap(ctx, operatorToken),
       resolveMod01ContextFromRequest(req)
         .then((m1Ctx) => getMod01Service().getCompanyWithSettings(m1Ctx))
         .catch(() => null),

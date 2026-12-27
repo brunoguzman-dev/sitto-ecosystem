@@ -169,7 +169,7 @@ describe('PDV Comercial v2 — Operadores PIN/ATC, 7 Medios de Pago, Populares, 
       ],
     });
 
-    await salesSvc.upsertPosOperator(ctx, {
+    const mainOp = await salesSvc.upsertPosOperator(ctx, {
       operatorCode: 'CAJ-MAIN',
       displayName: 'Cajera Sofía',
       operatorRole: 'CASHIER',
@@ -178,7 +178,8 @@ describe('PDV Comercial v2 — Operadores PIN/ATC, 7 Medios de Pago, Populares, 
 
     const session = await salesSvc.openPosSession(ctx, {
       registerCode: 'CAJA-001',
-      cashierName: 'Cajera Sofía',
+      operatorId: mainOp.operatorId,
+      operatorPin: '1122',
       openingFloatLc: 100000,
     });
 

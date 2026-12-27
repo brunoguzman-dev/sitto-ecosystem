@@ -95,3 +95,10 @@ export async function printPosThermalTicket80mm(
   window.setTimeout(triggerPrint, 60);
   return true;
 }
+
+export async function printPosClosureZ80mm(
+  ticketText: string,
+  title = 'Corte Z - Cierre de Caja 80mm'
+): Promise<boolean> {
+  return printPosThermalTicket80mm(ticketText, title);
+}
