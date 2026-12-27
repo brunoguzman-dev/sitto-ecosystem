@@ -96,7 +96,7 @@ export function Mod12Notice({
 }
 
 const MOD12_NAV_ITEMS = [
-  { href: '/erp/mrp', label: 'Centro MRP e Intervalos', icon: Cpu },
+  { href: '/erp/mrp', label: 'Reposición rápida y MRP', icon: Cpu },
   { href: '/erp/mrp/forecasts', label: 'Previsiones (Básica e Inteligente)', icon: TrendingUp },
   { href: '/erp/mrp/wizard', label: 'Asistente MRP y Matriz', icon: Wand2 },
   { href: '/erp/mrp/recommendations', label: 'Recomendaciones y Conversión', icon: ListTodo },

@@ -2029,7 +2029,7 @@ export class Mod15ProjectsPgService {
         conds.push('is_subproject = FALSE');
       }
       const res = await client.query(
-        `SELECT * FROM prj_projects WHERE ${conds.join(' AND ')} ORDER BY project_id DESC`,
+        `SELECT * FROM prj_projects WHERE ${conds.join(' AND ')} ORDER BY project_id DESC LIMIT 200`,
         params
       );
       return res.rows.map(normalizePrjRowDates);

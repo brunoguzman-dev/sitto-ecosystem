@@ -1,20 +1,39 @@
 'use client';
 
 import React from 'react';
+import dynamic from 'next/dynamic';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
 import { ErpModuleHeader } from '@/components/erp/core/ErpModuleHeader';
 import { Mod11SubNav } from './mod11-client';
-import {
-  Mod11BomManagementView,
-  Mod11BomMasterView,
-  Mod11OverviewHub,
-} from './Mod11OverviewAndBomViews';
-import {
-  Mod11IssueForProductionView,
-  Mod11ProductionOrdersView,
-  Mod11ProductionReportsView,
-  Mod11ReceiptFromProductionView,
-} from './Mod11OrdersExecutionAndReportsViews';
+
+const Mod11OverviewHub = dynamic(
+  () => import('./Mod11OverviewAndBomViews').then((m) => m.Mod11OverviewHub),
+  { ssr: false }
+);
+const Mod11BomMasterView = dynamic(
+  () => import('./Mod11OverviewAndBomViews').then((m) => m.Mod11BomMasterView),
+  { ssr: false }
+);
+const Mod11BomManagementView = dynamic(
+  () => import('./Mod11OverviewAndBomViews').then((m) => m.Mod11BomManagementView),
+  { ssr: false }
+);
+const Mod11ProductionOrdersView = dynamic(
+  () => import('./Mod11OrdersExecutionAndReportsViews').then((m) => m.Mod11ProductionOrdersView),
+  { ssr: false }
+);
+const Mod11IssueForProductionView = dynamic(
+  () => import('./Mod11OrdersExecutionAndReportsViews').then((m) => m.Mod11IssueForProductionView),
+  { ssr: false }
+);
+const Mod11ReceiptFromProductionView = dynamic(
+  () => import('./Mod11OrdersExecutionAndReportsViews').then((m) => m.Mod11ReceiptFromProductionView),
+  { ssr: false }
+);
+const Mod11ProductionReportsView = dynamic(
+  () => import('./Mod11OrdersExecutionAndReportsViews').then((m) => m.Mod11ProductionReportsView),
+  { ssr: false }
+);
 
 export function ErpProductionModule11Screens({
   pathname,

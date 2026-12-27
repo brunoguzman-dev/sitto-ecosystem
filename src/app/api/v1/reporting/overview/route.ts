@@ -25,6 +25,7 @@ export async function GET(req: NextRequest) {
       dashboards,
       schedulesState,
       aiHistory,
+      operationalPulse,
     ] = await Promise.all([
       service.listCategories(ctx),
       service.listSavedQueries(ctx),
@@ -37,6 +38,7 @@ export async function GET(req: NextRequest) {
       service.listDashboards(ctx),
       service.listSchedules(ctx),
       service.listAiHistory(ctx, 20),
+      service.getOperationalPulse(ctx),
     ]);
 
     const evaluatedKpis = await Promise.all(
@@ -60,6 +62,7 @@ export async function GET(req: NextRequest) {
         schedules: schedulesState.schedules,
         scheduleRuns: schedulesState.runs,
         aiHistory,
+        operationalPulse,
       },
       { status: 200 }
     );

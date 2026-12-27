@@ -190,3 +190,29 @@ export function Mod16HorizontalBars({
     </div>
   );
 }
+
+export function formatMod16DocType(objType: number): string {
+  switch (objType) {
+    case 1:
+    case 30:
+      return 'Cuenta Contable';
+    case 2:
+      return 'Socio de Negocio';
+    case 4:
+      return 'Artículo / Inventario';
+    case 13:
+      return 'Factura de Venta';
+    case 15:
+      return 'Nota de Remisión / Entrega';
+    case 17:
+      return 'Pedido de Venta';
+    case 23:
+      return 'Cotización';
+    case 191:
+      return 'Ticket de Servicio';
+    case 202:
+      return 'Orden de Fabricación';
+    default:
+      return 'Documento ERP';
+  }
+}

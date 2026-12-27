@@ -1887,22 +1887,48 @@ export class Mod16ReportingPgService {
       let totalDisplay = 'Gs. 0';
 
       if (input.objType === 13 || input.objType === 15 || input.objType === 17 || input.objType === 23) {
-        const flow = await client.query(
-          `SELECT flow_code, bp_name, quotation_number, order_number, delivery_number,
-                  invoice_number, invoice_date, total_lc, total_fc, currency_code
-           FROM demo_o2c_flows
-           WHERE company_id = $1 AND (flow_id::TEXT = $2 OR flow_code = $2 OR invoice_number = $2)
-           LIMIT 1`,
-          [ctx.companyId, String(input.docEntry)]
-        );
-        if (flow.rows.length) {
-          const f = flow.rows[0];
-          docNumber = String(
-            f.invoice_number ?? f.delivery_number ?? f.order_number ?? f.quotation_number ?? f.flow_code
+        let foundRealInvoice = false;
+        if (input.objType === 13) {
+          const slsChk = await client.query(
+            `SELECT to_regclass('public.sls_invoices') IS NOT NULL AS ok`
           );
-          bpName = String(f.bp_name);
-          docDate = isoDate(f.invoice_date ?? new Date());
-          totalDisplay = `${f.currency_code} ${f.total_fc} (Gs. ${f.total_lc})`;
+          if (slsChk.rows[0]?.ok) {
+            const slsRes = await client.query(
+              `SELECT doc_num, bp_name, posting_date, currency_code, doc_total_doc, doc_total_lc
+               FROM sls_invoices
+               WHERE company_id = $1
+                 AND (doc_entry::TEXT = $2 OR doc_num::TEXT = $2 OR ('FV-' || LPAD(doc_num::TEXT, 6, '0')) = $2)
+               LIMIT 1`,
+              [ctx.companyId, String(input.docEntry)]
+            );
+            if (slsRes.rows.length) {
+              const s = slsRes.rows[0];
+              docNumber = `FV-${String(s.doc_num).padStart(6, '0')}`;
+              bpName = String(s.bp_name);
+              docDate = isoDate(s.posting_date ?? new Date());
+              totalDisplay = `${s.currency_code} ${s.doc_total_doc} (Gs. ${s.doc_total_lc})`;
+              foundRealInvoice = true;
+            }
+          }
+        }
+        if (!foundRealInvoice) {
+          const flow = await client.query(
+            `SELECT flow_code, bp_name, quotation_number, order_number, delivery_number,
+                    invoice_number, invoice_date, total_lc, total_fc, currency_code
+             FROM demo_o2c_flows
+             WHERE company_id = $1 AND (flow_id::TEXT = $2 OR flow_code = $2 OR invoice_number = $2)
+             LIMIT 1`,
+            [ctx.companyId, String(input.docEntry)]
+          );
+          if (flow.rows.length) {
+            const f = flow.rows[0];
+            docNumber = String(
+              f.invoice_number ?? f.delivery_number ?? f.order_number ?? f.quotation_number ?? f.flow_code
+            );
+            bpName = String(f.bp_name);
+            docDate = isoDate(f.invoice_date ?? new Date());
+            totalDisplay = `${f.currency_code} ${f.total_fc} (Gs. ${f.total_lc})`;
+          }
         }
       }
 
@@ -2769,7 +2795,7 @@ export class Mod16ReportingPgService {
         [ctx.companyId]
       );
 
-      // Artículos (obj_type = 4)
+      // Artículos legados (obj_type = 4)
       count += await insertBatch(
         `INSERT INTO rpt_search_index (
            company_id, obj_type, entity_key, display_code, display_title, subtitle,
@@ -2790,7 +2816,41 @@ export class Mod16ReportingPgService {
         [ctx.companyId]
       );
 
-      // Operaciones O2C / Facturas (obj_type = 13)
+      // Artículos reales Inventario Mod 09 (obj_type = 4)
+      const invRegRes = await client.query(
+        `SELECT to_regclass('public.inv_items') IS NOT NULL AS has_items,
+                to_regclass('public.inv_item_warehouse_stock') IS NOT NULL AS has_stock`
+      );
+      if (invRegRes.rows[0]?.has_items && invRegRes.rows[0]?.has_stock) {
+        count += await insertBatch(
+          `INSERT INTO rpt_search_index (
+             company_id, obj_type, entity_key, display_code, display_title, subtitle,
+             is_confidential, search_vector, search_text_norm, metadata_json
+           )
+           SELECT i.company_id, 4, 'INV:' || i.item_id::TEXT, i.item_code, i.item_name,
+                  COALESCE(i.default_tax_code, 'IVA10') || ' · Stock ' || COALESCE(SUM(s.in_stock_qty), 0)::NUMERIC(19,0),
+                  FALSE,
+                  setweight(to_tsvector('spanish', i.item_code), 'A') ||
+                  setweight(to_tsvector('spanish', i.item_name), 'B'),
+                  LOWER(i.item_code || ' ' || i.item_name || ' ' || COALESCE(i.default_tax_code, 'IVA10')),
+                  jsonb_build_object('source', 'inv_items', 'qtyOnHand', COALESCE(SUM(s.in_stock_qty), 0), 'minStock', i.min_inventory_global)
+           FROM inv_items i
+           LEFT JOIN inv_item_warehouse_stock s ON s.company_id = i.company_id AND s.item_id = i.item_id
+           WHERE i.company_id = $1 AND i.is_active = TRUE
+           GROUP BY i.company_id, i.item_id, i.item_code, i.item_name, i.default_tax_code, i.min_inventory_global
+           ON CONFLICT (company_id, obj_type, entity_key) DO UPDATE SET
+             display_code = EXCLUDED.display_code,
+             display_title = EXCLUDED.display_title,
+             subtitle = EXCLUDED.subtitle,
+             search_vector = EXCLUDED.search_vector,
+             search_text_norm = EXCLUDED.search_text_norm,
+             metadata_json = EXCLUDED.metadata_json,
+             updated_at = NOW()`,
+          [ctx.companyId]
+        );
+      }
+
+      // Operaciones O2C legadas (obj_type = 13)
       count += await insertBatch(
         `INSERT INTO rpt_search_index (
            company_id, obj_type, entity_key, display_code, display_title, subtitle,
@@ -2814,6 +2874,40 @@ export class Mod16ReportingPgService {
            updated_at = NOW()`,
         [ctx.companyId]
       );
+
+      // Facturas reales Mod 05 / PDV (obj_type = 13)
+      const slsRegRes = await client.query(
+        `SELECT to_regclass('public.sls_invoices') IS NOT NULL AS has_sls`
+      );
+      if (slsRegRes.rows[0]?.has_sls) {
+        count += await insertBatch(
+          `INSERT INTO rpt_search_index (
+             company_id, obj_type, entity_key, display_code, display_title, subtitle,
+             branch_id, is_confidential, search_vector, search_text_norm, metadata_json
+           )
+           SELECT company_id, 13, 'SLS:' || doc_entry::TEXT,
+                  'FV-' || LPAD(doc_num::TEXT, 6, '0'),
+                  bp_name || ' · ' || doc_status,
+                  COALESCE(bp_tax_id, 'S/RUC') || ' · ' || currency_code || ' ' || doc_total_doc::NUMERIC(19,0),
+                  branch_id,
+                  FALSE,
+                  setweight(to_tsvector('spanish', 'FV-' || LPAD(doc_num::TEXT, 6, '0')), 'A') ||
+                  setweight(to_tsvector('spanish', bp_name || ' ' || COALESCE(remarks, '')), 'B'),
+                  LOWER('fv-' || LPAD(doc_num::TEXT, 6, '0') || ' ' || doc_num::TEXT || ' ' || bp_name || ' ' || COALESCE(bp_tax_id, '')),
+                  jsonb_build_object('source', 'sls_invoices', 'docEntry', doc_entry, 'status', doc_status, 'totalLc', doc_total_lc)
+           FROM sls_invoices
+           WHERE company_id = $1 AND cancel_status = 'NONE'
+           ON CONFLICT (company_id, obj_type, entity_key) DO UPDATE SET
+             display_code = EXCLUDED.display_code,
+             display_title = EXCLUDED.display_title,
+             subtitle = EXCLUDED.subtitle,
+             search_vector = EXCLUDED.search_vector,
+             search_text_norm = EXCLUDED.search_text_norm,
+             metadata_json = EXCLUDED.metadata_json,
+             updated_at = NOW()`,
+          [ctx.companyId]
+        );
+      }
 
       // Cuentas Contables (obj_type = 1)
       count += await insertBatch(
@@ -4134,5 +4228,126 @@ Reglas:
         alerts,
       },
     };
+  }
+
+  async getOperationalPulse(ctx: Mod02Context): Promise<{
+    activeItemsCount: number;
+    lowStockItemsCount: number;
+    monthInvoicesCount: number;
+    monthSalesLc: number;
+    activeProductionOrdersCount: number;
+    openServiceCallsCount: number;
+    activeEmployeesCount: number;
+    activeProjectsCount: number;
+  }> {
+    await this.ensureMod16SchemaInitialized();
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      await client.query('SET TRANSACTION READ ONLY');
+      const reg = await client.query(
+        `SELECT
+           to_regclass('public.inv_items') IS NOT NULL AS has_inv,
+           to_regclass('public.inv_item_warehouse_stock') IS NOT NULL AS has_inv_stock,
+           to_regclass('public.sls_invoices') IS NOT NULL AS has_sls,
+           to_regclass('public.prod_orders') IS NOT NULL AS has_prod,
+           to_regclass('public.svc_calls') IS NOT NULL AS has_svc,
+           to_regclass('public.hr_employees') IS NOT NULL AS has_hr,
+           to_regclass('public.prj_projects') IS NOT NULL AS has_prj`
+      );
+      const t = reg.rows[0] ?? {};
+
+      let activeItemsCount = 0;
+      let lowStockItemsCount = 0;
+      if (t.has_inv && t.has_inv_stock) {
+        const invRes = await client.query(
+          `SELECT
+             COUNT(*)::INT AS active_items,
+             COUNT(*) FILTER (WHERE i.min_inventory_global > 0 AND COALESCE(st.stock_qty, 0) < i.min_inventory_global)::INT AS low_stock_items
+           FROM inv_items i
+           LEFT JOIN (
+             SELECT company_id, item_id, SUM(in_stock_qty) AS stock_qty
+             FROM inv_item_warehouse_stock
+             WHERE company_id = $1
+             GROUP BY company_id, item_id
+           ) st ON st.company_id = i.company_id AND st.item_id = i.item_id
+           WHERE i.company_id = $1 AND i.is_active = TRUE`,
+          [ctx.companyId]
+        );
+        activeItemsCount = Number(invRes.rows[0]?.active_items ?? 0);
+        lowStockItemsCount = Number(invRes.rows[0]?.low_stock_items ?? 0);
+      }
+
+      let monthInvoicesCount = 0;
+      let monthSalesLc = 0;
+      if (t.has_sls) {
+        const monthStart = `${new Date().toISOString().slice(0, 8)}01`;
+        const slsRes = await client.query(
+          `SELECT COUNT(*)::INT AS inv_cnt, COALESCE(SUM(doc_total_lc), 0)::NUMERIC(19,0) AS total_lc
+           FROM sls_invoices
+           WHERE company_id = $1
+             AND cancel_status = 'NONE'
+             AND doc_status <> 'CANCELLED'
+             AND posting_date >= $2::DATE`,
+          [ctx.companyId, monthStart]
+        );
+        monthInvoicesCount = Number(slsRes.rows[0]?.inv_cnt ?? 0);
+        monthSalesLc = Number(slsRes.rows[0]?.total_lc ?? 0);
+      }
+
+      let activeProductionOrdersCount = 0;
+      if (t.has_prod) {
+        const prodRes = await client.query(
+          `SELECT COUNT(*)::INT AS cnt
+           FROM prod_orders
+           WHERE company_id = $1 AND status IN ('PLANNED', 'RELEASED')`,
+          [ctx.companyId]
+        );
+        activeProductionOrdersCount = Number(prodRes.rows[0]?.cnt ?? 0);
+      }
+
+      let openServiceCallsCount = 0;
+      if (t.has_svc) {
+        const svcRes = await client.query(
+          `SELECT COUNT(*)::INT AS cnt
+           FROM svc_calls c
+           JOIN svc_call_statuses st ON st.status_id = c.status_id
+           WHERE c.company_id = $1 AND st.is_closed_status = FALSE`,
+          [ctx.companyId]
+        );
+        openServiceCallsCount = Number(svcRes.rows[0]?.cnt ?? 0);
+      }
+
+      let activeEmployeesCount = 0;
+      if (t.has_hr) {
+        const hrRes = await client.query(
+          `SELECT COUNT(*)::INT AS cnt
+           FROM hr_employees
+           WHERE company_id = $1 AND is_active = TRUE`,
+          [ctx.companyId]
+        );
+        activeEmployeesCount = Number(hrRes.rows[0]?.cnt ?? 0);
+      }
+
+      let activeProjectsCount = 0;
+      if (t.has_prj) {
+        const prjRes = await client.query(
+          `SELECT COUNT(*)::INT AS cnt
+           FROM prj_projects
+           WHERE company_id = $1 AND is_subproject = FALSE AND status = 'STARTED'`,
+          [ctx.companyId]
+        );
+        activeProjectsCount = Number(prjRes.rows[0]?.cnt ?? 0);
+      }
+
+      return {
+        activeItemsCount,
+        lowStockItemsCount,
+        monthInvoicesCount,
+        monthSalesLc,
+        activeProductionOrdersCount,
+        openServiceCallsCount,
+        activeEmployeesCount,
+        activeProjectsCount,
+      };
+    });
   }
 }

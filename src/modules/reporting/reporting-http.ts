@@ -26,7 +26,7 @@ export function resolveReportingRightsFromRequest(
   req: NextRequest,
   fallbackSuperuser = false
 ): ReportingAccessRights {
-  if (!isDirectPgTestBypassAllowed()) {
+  if (!isDirectPgTestBypassAllowed() || process.env.VITEST !== 'true') {
     return {
       queryGroupMask: 0,
       isSuperuser: false,
@@ -81,7 +81,7 @@ export async function resolveMod16RequestContext(req: NextRequest): Promise<{
   rights: ReportingAccessRights;
 }> {
   const { ctx } = await resolveMod02ContextFromRequest(req);
-  if (isDirectPgTestBypassAllowed()) {
+  if (isDirectPgTestBypassAllowed() && process.env.VITEST === 'true') {
     return { ctx, rights: resolveReportingRightsFromRequest(req, true) };
   }
 

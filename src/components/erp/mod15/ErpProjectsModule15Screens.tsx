@@ -1,20 +1,39 @@
 'use client';
 
 import React from 'react';
+import dynamic from 'next/dynamic';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
 import { ErpModuleHeader } from '@/components/erp/core/ErpModuleHeader';
 import { Mod15SubNav } from './mod15-client';
-import {
-  Mod15FinancialProjectsView,
-  Mod15ManageProjectsView,
-  Mod15OverviewHub,
-} from './Mod15OverviewFinancialAndManageViews';
-import {
-  Mod15BillingWizardView,
-  Mod15GanttView,
-  Mod15ReportsView,
-  Mod15RevRecView,
-} from './Mod15GanttBillingRevRecAndReportsViews';
+
+const Mod15OverviewHub = dynamic(
+  () => import('./Mod15OverviewFinancialAndManageViews').then((m) => m.Mod15OverviewHub),
+  { ssr: false }
+);
+const Mod15FinancialProjectsView = dynamic(
+  () => import('./Mod15OverviewFinancialAndManageViews').then((m) => m.Mod15FinancialProjectsView),
+  { ssr: false }
+);
+const Mod15ManageProjectsView = dynamic(
+  () => import('./Mod15OverviewFinancialAndManageViews').then((m) => m.Mod15ManageProjectsView),
+  { ssr: false }
+);
+const Mod15GanttView = dynamic(
+  () => import('./Mod15GanttBillingRevRecAndReportsViews').then((m) => m.Mod15GanttView),
+  { ssr: false }
+);
+const Mod15BillingWizardView = dynamic(
+  () => import('./Mod15GanttBillingRevRecAndReportsViews').then((m) => m.Mod15BillingWizardView),
+  { ssr: false }
+);
+const Mod15RevRecView = dynamic(
+  () => import('./Mod15GanttBillingRevRecAndReportsViews').then((m) => m.Mod15RevRecView),
+  { ssr: false }
+);
+const Mod15ReportsView = dynamic(
+  () => import('./Mod15GanttBillingRevRecAndReportsViews').then((m) => m.Mod15ReportsView),
+  { ssr: false }
+);
 
 export function ErpProjectsModule15Screens({
   pathname,

@@ -314,7 +314,7 @@ export function Mod12RecommendationsView() {
       <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-            Recomendaciones de Pedido (ObjType 199){runId ? ` · Corrida #${runId}` : ''}
+            Recomendaciones de Pedido{runId ? ` · Corrida #${runId}` : ''}
           </h2>
           <div className="flex flex-wrap items-center gap-2">
             <select

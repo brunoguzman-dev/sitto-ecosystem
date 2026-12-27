@@ -23,6 +23,7 @@ import type {
 } from '@/modules/reporting/reporting-shared';
 import type { StandardReportMeta } from '@/modules/reporting/reporting-semantic-catalog';
 import {
+  formatMod16DocType,
   MOD16_BTN_PRIMARY,
   MOD16_BTN_SECONDARY,
   MOD16_INPUT,
@@ -32,6 +33,17 @@ import {
   mod16StopSubmit,
 } from './mod16-client';
 
+interface OperationalPulseDto {
+  activeItemsCount: number;
+  lowStockItemsCount: number;
+  monthInvoicesCount: number;
+  monthSalesLc: number;
+  activeProductionOrdersCount: number;
+  openServiceCallsCount: number;
+  activeEmployeesCount: number;
+  activeProjectsCount: number;
+}
+
 interface OverviewResponse {
   companyId: number;
   catalog: StandardReportMeta[];
@@ -40,11 +52,12 @@ interface OverviewResponse {
   executionLogs: QueryExecutionLogDto[];
   evaluatedKpis: KpiEvalDto[];
   semanticModels: SemanticModelDto[];
+  operationalPulse?: OperationalPulseDto;
 }
 
 export function Mod16OverviewHub() {
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
-  const [searchQuery, setSearchQuery] = useState('Grupo Industrial Sur');
+  const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
   const [searchResults, setSearchResults] = useState<SearchResultDto[]>([]);
   const [loadingSearch, setLoadingSearch] = useState(false);
@@ -95,8 +108,7 @@ export function Mod16OverviewHub() {
 
   useEffect(() => {
     void loadOverview();
-    void runSearch('Grupo', 'ALL');
-  }, [loadOverview, runSearch]);
+  }, [loadOverview]);
 
   const handleReindex = async () => {
     setNotice({ error: null, ok: null });
@@ -156,10 +168,74 @@ export function Mod16OverviewHub() {
   ];
 
   const kpis = overview?.evaluatedKpis ?? [];
+  const pulse = overview?.operationalPulse;
 
   return (
     <div className="space-y-6">
       <Mod16Notice error={notice.error} ok={notice.ok} />
+
+      {pulse && (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
+              Pulso Operativo ERP (Datos en Tiempo Real)
+            </h2>
+            <Link href="/erp/reports/dashboards" className={MOD16_BTN_SECONDARY}>
+              Ver Tablero Ejecutivo PY
+            </Link>
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+            {[
+              {
+                href: '/erp/sales',
+                label: 'Ventas del mes',
+                val: `Gs. ${Number(pulse.monthSalesLc ?? 0).toLocaleString('es-PY')}`,
+                sub: `${pulse.monthInvoicesCount} factura(s)`,
+              },
+              {
+                href: '/erp/inventory',
+                label: 'Artículos bajo mínimo',
+                val: String(pulse.lowStockItemsCount),
+                sub: `De ${pulse.activeItemsCount} activos`,
+              },
+              {
+                href: '/erp/production/orders',
+                label: 'Órdenes de producción',
+                val: String(pulse.activeProductionOrdersCount),
+                sub: 'Planificadas / Liberadas',
+              },
+              {
+                href: '/erp/service/calls',
+                label: 'Tickets abiertos',
+                val: String(pulse.openServiceCallsCount),
+                sub: 'Mesa de ayuda SLA',
+              },
+              {
+                href: '/erp/hr/employees',
+                label: 'Colaboradores activos',
+                val: String(pulse.activeEmployeesCount),
+                sub: 'Nómina y RRHH',
+              },
+              {
+                href: '/erp/projects/manage',
+                label: 'Proyectos activos',
+                val: String(pulse.activeProjectsCount),
+                sub: 'En ejecución',
+              },
+            ].map((card) => (
+              <Link
+                key={card.label}
+                href={card.href}
+                className="studio-card rounded-[12px] p-3.5 border border-[var(--studio-border)] hover:border-[#6E8B14] transition-colors space-y-1"
+              >
+                <p className="text-[11.5px] font-medium text-[var(--studio-muted)]">{card.label}</p>
+                <p className="text-[18px] font-bold text-[var(--studio-ink)] tabular-nums">{card.val}</p>
+                <p className="text-[11px] text-[var(--studio-muted)] tabular-nums">{card.sub}</p>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className="studio-card rounded-[13px] p-5 space-y-4 border border-[var(--studio-border)]">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -204,11 +280,11 @@ export function Mod16OverviewHub() {
               }}
               className={MOD16_INPUT}
             >
-              <option value="ALL">Todos los objetos</option>
-              <option value="2">Socios de Negocio (2)</option>
-              <option value="4">Artículos e Inventario (4)</option>
-              <option value="13">Facturas / Documentos O2C (13)</option>
-              <option value="30">Cuentas Contables (30)</option>
+              <option value="ALL">Todos los registros</option>
+              <option value="2">Socios de Negocio</option>
+              <option value="4">Artículos e Inventario</option>
+              <option value="13">Facturas y Ventas</option>
+              <option value="1">Cuentas Contables</option>
             </select>
           </div>
           <div className="md:col-span-2">
@@ -234,7 +310,7 @@ export function Mod16OverviewHub() {
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
                     <span className="px-1.5 py-0.5 rounded bg-[#556D10]/15 text-[#556D10] dark:text-[#D9F99D] text-[10px] font-bold">
-                      Obj {hit.objType}
+                      {formatMod16DocType(hit.objType)}
                     </span>
                     <span className="text-[11px] font-mono text-[var(--studio-muted)] truncate">
                       {hit.displayCode}

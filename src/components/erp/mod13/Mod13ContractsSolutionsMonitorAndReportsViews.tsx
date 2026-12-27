@@ -105,7 +105,7 @@ export function Mod13ContractsView() {
     <div className="space-y-4">
       <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)]">
         <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-          Contratos de Servicio y Matriz Horaria SLA (ObjType 190)
+          Contratos de Servicio y Matriz Horaria SLA
         </h2>
         <p className="text-[12.5px] text-[var(--studio-muted)] mt-0.5">
           Cobertura por Número de Serie, Grupo de Artículos o Cliente con porcentajes en repuestos, mano de obra y viaje.
@@ -243,7 +243,7 @@ export function Mod13SolutionsView() {
     <div className="space-y-4">
       <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)]">
         <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-          Base de Conocimientos de Soluciones Full-Text (ObjType 189)
+          Base de Conocimientos de Soluciones Full-Text
         </h2>
         <p className="text-[12.5px] text-[var(--studio-muted)] mt-0.5">
           Búsqueda indexada en español por síntoma y código de error con aislamiento de soluciones internas.

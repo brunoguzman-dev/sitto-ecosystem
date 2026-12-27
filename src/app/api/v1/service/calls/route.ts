@@ -4,7 +4,7 @@ import {
   mod13ErrorResponse,
   resolveMod13RequestContext,
 } from '@/modules/service/mod13-http';
-import type { SvcCallCategory } from '@/modules/service';
+import type { SvcCallCategory, SvcCallPriority } from '@/modules/service';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,6 +15,10 @@ export async function GET(req: NextRequest) {
     const calls = await getMod13Service().listCalls(ctx, {
       callCategory: (sp.get('callCategory') as SvcCallCategory) || undefined,
       queueId: sp.get('queueId') ? Number(sp.get('queueId')) : undefined,
+      priority: (sp.get('priority') as SvcCallPriority) || undefined,
+      statusId: sp.get('statusId') ? Number(sp.get('statusId')) : undefined,
+      technician: sp.get('technician') || undefined,
+      q: sp.get('q') || undefined,
     });
     return NextResponse.json({ calls }, { status: 200 });
   } catch (err) {

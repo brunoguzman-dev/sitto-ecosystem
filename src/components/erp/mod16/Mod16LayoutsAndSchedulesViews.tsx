@@ -19,6 +19,7 @@ import type {
   ScheduleRunDto,
 } from '@/modules/reporting/reporting-shared';
 import {
+  formatMod16DocType,
   MOD16_BTN_PRIMARY,
   MOD16_BTN_SECONDARY,
   MOD16_INPUT,
@@ -264,10 +265,11 @@ export function Mod16LayoutsScreen() {
                 onChange={(e) => setTargetObjType(Number(e.target.value))}
                 className={MOD16_INPUT}
               >
-                <option value={13}>Objeto 13 — Factura de Clientes</option>
-                <option value={15}>Objeto 15 — Entrega / Remisión</option>
-                <option value={17}>Objeto 17 — Pedido de Cliente</option>
-                <option value={4}>Objeto 4 — Etiqueta Artículo (ZPL)</option>
+                <option value={13}>Factura de Clientes</option>
+                <option value={15}>Nota de Remisión / Entrega</option>
+                <option value={17}>Pedido de Cliente</option>
+                <option value={23}>Cotización</option>
+                <option value={4}>Etiqueta de Artículo (ZPL)</option>
               </select>
               <select
                 value={engineType}
@@ -303,7 +305,7 @@ export function Mod16LayoutsScreen() {
                     {l.name}
                   </span>
                   <span className="font-mono text-[11px] text-[var(--studio-muted)] shrink-0">
-                    Obj {l.targetObjType} · {l.engineType}
+                    {formatMod16DocType(l.targetObjType)} · {l.engineType}
                   </span>
                 </div>
               ))}
@@ -365,7 +367,7 @@ export function Mod16LayoutsScreen() {
               <div className="text-[11px] font-mono text-[var(--studio-muted)] space-y-1">
                 {defaults.slice(0, 4).map((d) => (
                   <div key={d.defaultId}>
-                    Obj {d.targetObjType} · {d.scopeType} #{d.scopeEntityId} -&gt; {d.layoutCode}
+                    {formatMod16DocType(d.targetObjType)} · {d.scopeType} #{d.scopeEntityId} -&gt; {d.layoutCode}
                   </div>
                 ))}
               </div>
@@ -377,13 +379,18 @@ export function Mod16LayoutsScreen() {
               Previsualización y Renderizado en Vivo
             </h2>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              <input
-                type="number"
+              <select
+                aria-label="Tipo de documento a previsualizar"
                 value={renderObjType}
                 onChange={(e) => setRenderObjType(Number(e.target.value))}
-                placeholder="ObjType"
                 className={MOD16_INPUT}
-              />
+              >
+                <option value={13}>Factura de Venta</option>
+                <option value={15}>Nota de Remisión / Entrega</option>
+                <option value={17}>Pedido de Venta</option>
+                <option value={23}>Cotización</option>
+                <option value={4}>Etiqueta Artículo</option>
+              </select>
               <input
                 value={renderDocEntry}
                 onChange={(e) => setRenderDocEntry(e.target.value)}

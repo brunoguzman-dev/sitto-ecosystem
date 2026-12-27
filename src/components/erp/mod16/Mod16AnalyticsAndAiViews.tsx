@@ -40,8 +40,8 @@ export function Mod16DashboardsScreen() {
   const [evaluatedKpis, setEvaluatedKpis] = useState<KpiEvalDto[]>([]);
   const [kpis, setKpis] = useState<KpiDto[]>([]);
   const [pySuite, setPySuite] = useState<PyExecutiveAnalyticsSuite | null>(null);
-  const [pyFromDate, setPyFromDate] = useState('2026-11-01');
-  const [pyToDate, setPyToDate] = useState('2026-11-30');
+  const [pyFromDate, setPyFromDate] = useState(() => `${new Date().toISOString().slice(0, 8)}01`);
+  const [pyToDate, setPyToDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [pyTab, setPyTab] = useState<
     | 'SEMAPHORE'
     | 'PNL'

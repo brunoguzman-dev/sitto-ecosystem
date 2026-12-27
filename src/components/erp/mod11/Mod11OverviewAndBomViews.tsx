@@ -347,7 +347,7 @@ export function Mod11BomMasterView() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Editor de Lista de Materiales (ObjType 66)</h2>
+            <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Editor de Lista de Materiales</h2>
             <button
               type="button"
               onClick={() =>
@@ -439,7 +439,7 @@ export function Mod11BomMasterView() {
                   }
                   className={`${MOD11_INPUT} col-span-2`}
                 >
-                  <option value="BACKFLUSH">Backflush</option>
+                  <option value="BACKFLUSH">Consumo automático al fabricar</option>
                   <option value="MANUAL">Manual</option>
                 </select>
                 <button

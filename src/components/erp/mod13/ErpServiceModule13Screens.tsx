@@ -1,20 +1,39 @@
 'use client';
 
 import React from 'react';
+import dynamic from 'next/dynamic';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
 import { ErpModuleHeader } from '@/components/erp/core/ErpModuleHeader';
 import { Mod13SubNav } from './mod13-client';
-import {
-  Mod13CallsView,
-  Mod13EquipmentCardsView,
-  Mod13OverviewHub,
-} from './Mod13OverviewCallsAndEquipmentViews';
-import {
-  Mod13ContractsView,
-  Mod13MonitorView,
-  Mod13ReportsView,
-  Mod13SolutionsView,
-} from './Mod13ContractsSolutionsMonitorAndReportsViews';
+
+const Mod13OverviewHub = dynamic(
+  () => import('./Mod13OverviewCallsAndEquipmentViews').then((m) => m.Mod13OverviewHub),
+  { ssr: false }
+);
+const Mod13CallsView = dynamic(
+  () => import('./Mod13OverviewCallsAndEquipmentViews').then((m) => m.Mod13CallsView),
+  { ssr: false }
+);
+const Mod13EquipmentCardsView = dynamic(
+  () => import('./Mod13OverviewCallsAndEquipmentViews').then((m) => m.Mod13EquipmentCardsView),
+  { ssr: false }
+);
+const Mod13ContractsView = dynamic(
+  () => import('./Mod13ContractsSolutionsMonitorAndReportsViews').then((m) => m.Mod13ContractsView),
+  { ssr: false }
+);
+const Mod13SolutionsView = dynamic(
+  () => import('./Mod13ContractsSolutionsMonitorAndReportsViews').then((m) => m.Mod13SolutionsView),
+  { ssr: false }
+);
+const Mod13MonitorView = dynamic(
+  () => import('./Mod13ContractsSolutionsMonitorAndReportsViews').then((m) => m.Mod13MonitorView),
+  { ssr: false }
+);
+const Mod13ReportsView = dynamic(
+  () => import('./Mod13ContractsSolutionsMonitorAndReportsViews').then((m) => m.Mod13ReportsView),
+  { ssr: false }
+);
 
 export function ErpServiceModule13Screens({
   pathname,

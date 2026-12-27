@@ -20,7 +20,7 @@ export function getMod14Service(): Mod14HrPgService {
 }
 
 export function resolveSimulatedHrPermissions(req: NextRequest): string[] | undefined {
-  if (!isDirectPgTestBypassAllowed()) {
+  if (!isDirectPgTestBypassAllowed() || process.env.VITEST !== 'true') {
     return undefined;
   }
   const simHeader =

@@ -433,7 +433,7 @@ export function Mod14TimesheetsView() {
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
           <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-            Registrar Hoja de Horas (ObjType 205)
+            Registrar Hoja de Horas
           </h2>
           <form onSubmit={handleCreateTimesheet} className="space-y-2.5">
             <div>

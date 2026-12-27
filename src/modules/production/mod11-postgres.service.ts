@@ -10,6 +10,10 @@ import {
   type Mod02Context,
 } from '@/modules/finance/mod02-db';
 import { Mod02FinancePgService } from '@/modules/finance/mod02-postgres.service';
+import {
+  mirrorStockDeltaToMod09InTx,
+  syncMod09CatalogToOperationalInTx,
+} from '@/modules/inventory/mod09-operational-sync';
 import { Mod06PurchasingPgService } from '@/modules/purchasing/mod06-postgres.service';
 import { Mod10ResourcesPgService } from '@/modules/resources/mod10-postgres.service';
 import {
@@ -272,7 +276,7 @@ export class Mod11ProductionPgService {
       throw new Mod11ApiError(400, 'PROD_ITEM_REQUIRED', 'Debe especificar itemId o itemCode.');
     }
     const lock = forUpdate ? 'FOR UPDATE' : '';
-    const r = ref.itemId
+    let r = ref.itemId
       ? await client.query(
           `SELECT * FROM demo_items WHERE company_id = $1 AND item_id = $2 LIMIT 1 ${lock}`,
           [companyId, ref.itemId]
@@ -281,6 +285,18 @@ export class Mod11ProductionPgService {
           `SELECT * FROM demo_items WHERE company_id = $1 AND item_code = $2 LIMIT 1 ${lock}`,
           [companyId, String(ref.itemCode).trim()]
         );
+    if (!r.rows.length) {
+      await syncMod09CatalogToOperationalInTx(client, companyId);
+      r = ref.itemId
+        ? await client.query(
+            `SELECT * FROM demo_items WHERE company_id = $1 AND item_id = $2 LIMIT 1 ${lock}`,
+            [companyId, ref.itemId]
+          )
+        : await client.query(
+            `SELECT * FROM demo_items WHERE company_id = $1 AND item_code = $2 LIMIT 1 ${lock}`,
+            [companyId, String(ref.itemCode).trim()]
+          );
+    }
     if (!r.rows.length) {
       throw new Mod11ApiError(
         404,
@@ -422,6 +438,8 @@ export class Mod11ProductionPgService {
       lineNum: number;
       sourceProdOrderId?: number | null;
       warehouseCode: string;
+      batchNumber?: string | null;
+      expirationDate?: string | null;
       jeId: number | null;
       postingDate: string;
       decimals: number;
@@ -528,6 +546,26 @@ export class Mod11ProductionPgService {
           input.sourceProdOrderId ?? null,
         ]
       );
+
+      if (inQ.gt(0) || outQ.gt(0)) {
+        await mirrorStockDeltaToMod09InTx(client, {
+          companyId: input.companyId,
+          itemCode: String(row.item_code),
+          warehouseCode: input.warehouseCode || 'ALM-PLANTA-01',
+          deltaQty: inQ.gt(0) ? inQ.toFixed(6) : outQ.negate().toFixed(6),
+          unitCostLc: effectiveUnitCost.toFixed(6),
+          postingDate: input.postingDate,
+          moveType: inQ.gt(0) ? 'RECEIPT' : 'DELIVERY',
+          reasonCode: inQ.gt(0) ? 'PROD_RECEIPT' : 'PROD_ISSUE',
+          objType: input.objType,
+          docEntry: input.docEntry,
+          docNum: input.docNum,
+          lineNum: input.lineNum,
+          batchNumber: input.batchNumber ?? null,
+          expirationDate: input.expirationDate ?? null,
+          remarks: `Producción OP #${input.docNum}`,
+        });
+      }
     }
 
     return {
@@ -3176,6 +3214,7 @@ export class Mod11ProductionPgService {
             lineNum: txLineCounter,
             sourceProdOrderId: docEntry,
             warehouseCode: cWh,
+            batchNumber: batchProvided,
             jeId: bfJeId,
             postingDate,
             decimals: dec,
@@ -3485,6 +3524,8 @@ export class Mod11ProductionPgService {
         lineNum: txLineCounter,
         sourceProdOrderId: docEntry,
         warehouseCode: wh,
+        batchNumber: input.allocations?.[0]?.batchNumber ?? null,
+        expirationDate: input.allocations?.[0]?.expirationDate ?? null,
         jeId: parentJeId,
         postingDate,
         decimals: dec,
@@ -3951,6 +3992,7 @@ export class Mod11ProductionPgService {
   async getOverview(ctx: Mod02Context) {
     await this.ensureCompanyProductionBootstrapped(ctx);
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      await syncMod09CatalogToOperationalInTx(client, ctx.companyId);
       const stages = await client.query(
         `SELECT * FROM prod_route_stages WHERE company_id = $1 ORDER BY route_stage_id ASC`,
         [ctx.companyId]
@@ -4101,5 +4143,133 @@ export class Mod11ProductionPgService {
 
       throw new Mod11ApiError(404, 'PROD_REPORT_NOT_FOUND', `Informe '${reportType}' no soportado.`);
     });
+  }
+
+  async quickProduceOrder(
+    ctx: Mod02Context,
+    docEntry: number,
+    input: {
+      quantity?: string | number | null;
+      warehouseCode?: string | null;
+      batchNumber?: string | null;
+      expirationDate?: string | null;
+      postingDate?: string | null;
+      closeWhenComplete?: boolean;
+      componentBatches?: Record<string, string>;
+      remarks?: string | null;
+    } = {}
+  ) {
+    await this.ensureCompanyProductionBootstrapped(ctx);
+    const postingDate = input.postingDate?.slice(0, 10) || new Date().toISOString().slice(0, 10);
+
+    let detail = await this.getOrderDetail(ctx, docEntry);
+    const status = String(detail.status);
+    if (status === 'CLOSED' || status === 'CANCELLED') {
+      throw new Mod11ApiError(
+        409,
+        'PROD_ORDER_NOT_ACTIVE',
+        `La orden #${detail.doc_num_formatted} ya está en estado ${status}.`
+      );
+    }
+
+    if (status === 'PLANNED') {
+      detail = await this.releaseOrder(ctx, docEntry);
+    }
+
+    const plannedQty = ErpDecimal.from(String(detail.planned_qty ?? '0'), 6);
+    const completedQty = ErpDecimal.from(String(detail.completed_qty ?? '0'), 6);
+    const rejectedQty = ErpDecimal.from(String(detail.rejected_qty ?? '0'), 6);
+    const remainingQty = plannedQty.sub(completedQty).sub(rejectedQty);
+    const qtyToProduce =
+      input.quantity !== undefined && input.quantity !== null && String(input.quantity).trim() !== ''
+        ? ErpDecimal.from(String(input.quantity), 6)
+        : remainingQty;
+
+    if (qtyToProduce.lte(0)) {
+      throw new Mod11ApiError(
+        422,
+        'PROD_NOTHING_TO_PRODUCE',
+        'La cantidad a producir debe ser mayor a cero.'
+      );
+    }
+
+    const orderLines = (detail.lines ?? []) as Array<Record<string, unknown>>;
+    const ratio = plannedQty.gt(0) ? qtyToProduce.div(plannedQty, 6) : ErpDecimal.from('1', 6);
+    const manualLinesToIssue: Mod11IssueLineInput[] = [];
+
+    for (const ol of orderLines) {
+      const lType = String(ol.line_type);
+      if (lType === 'TEXT' || String(ol.issue_method) !== 'MANUAL') continue;
+      const linePlan = ErpDecimal.from(String(ol.planned_qty ?? '0'), 6);
+      const lineIssued = ErpDecimal.from(String(ol.issued_qty ?? '0'), 6);
+      const targetLineTotal = linePlan.mul(ratio, 6).add(lineIssued);
+      const cappedTarget = targetLineTotal.gt(linePlan) ? linePlan : targetLineTotal;
+      const deltaIssue = cappedTarget.sub(lineIssued);
+      if (deltaIssue.lte(0)) continue;
+
+      manualLinesToIssue.push({
+        orderLineNum: Number(ol.line_num),
+        lineType: lType as Mod11IssueLineInput['lineType'],
+        itemCode: ol.item_code ? String(ol.item_code) : null,
+        resourceCode: ol.resource_code ? String(ol.resource_code) : null,
+        quantity: deltaIssue.toFixed(6),
+        warehouseCode: ol.warehouse_code ? String(ol.warehouse_code) : String(detail.warehouse_code),
+      });
+    }
+
+    if (manualLinesToIssue.length > 0) {
+      await this.issueForProduction(ctx, docEntry, {
+        postingDate,
+        remarks: input.remarks ?? `Consumo automático orden ${detail.doc_num_formatted}`,
+        lines: manualLinesToIssue,
+      });
+    }
+
+    // Pre-resolver lotes FEFO para componentes BACKFLUSH con control de lote si no vinieron explícitos
+    const resolvedCompBatches: Record<string, string> = { ...(input.componentBatches ?? {}) };
+    await withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const tblChk = await client.query(
+        `SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'inv_batch_stock' LIMIT 1`
+      );
+      if (!tblChk.rows.length) return;
+      for (const ol of orderLines) {
+        if (String(ol.line_type) !== 'ITEM' || !ol.item_code) continue;
+        const code = String(ol.item_code);
+        if (resolvedCompBatches[code]) continue;
+        const bRes = await client.query(
+          `SELECT b.batch_number
+           FROM inv_batch_stock bs
+           JOIN inv_batches b ON b.company_id = bs.company_id AND b.batch_id = bs.batch_id
+           JOIN inv_items i ON i.company_id = bs.company_id AND i.item_id = bs.item_id
+           WHERE bs.company_id = $1 AND i.item_code = $2 AND bs.on_hand_qty > 0 AND b.status = 'RELEASED'
+           ORDER BY b.expiration_date ASC NULLS LAST, b.admission_date ASC, b.batch_id ASC LIMIT 1`,
+          [ctx.companyId, code]
+        );
+        if (bRes.rows.length) {
+          resolvedCompBatches[code] = String(bRes.rows[0].batch_number);
+        }
+      }
+    });
+
+    const batchNum = input.batchNumber?.trim() || null;
+    const receiptRes = await this.receiptFromProduction(ctx, docEntry, {
+      postingDate,
+      qtyReceived: qtyToProduce.toFixed(6),
+      warehouseCode: input.warehouseCode?.trim() || String(detail.warehouse_code),
+      allocations: batchNum
+        ? [
+            {
+              batchNumber: batchNum,
+              expirationDate: input.expirationDate?.trim() || null,
+              quantity: qtyToProduce.toFixed(6),
+            },
+          ]
+        : undefined,
+      componentBatches: resolvedCompBatches,
+      autoCloseIfFullyReceived: input.closeWhenComplete !== false,
+      remarks: input.remarks ?? `Producción rápida ${detail.doc_num_formatted}`,
+    });
+
+    return receiptRes;
   }
 }

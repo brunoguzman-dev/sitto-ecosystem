@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
+import { PackageCheck, Plus, RefreshCw, Search, Sparkles, Trash2 } from 'lucide-react';
 import {
   fmtMod12Num,
   fmtMod12Pyg,
@@ -14,8 +14,46 @@ import {
   type Mod12OverviewData,
 } from './mod12-client';
 
+interface Mod12ReplenishRule {
+  itemId: number;
+  itemCode: string;
+  itemName: string;
+  uomCode: string;
+  warehouseCode: string;
+  inStockQty: number;
+  committedQty: number;
+  orderedQty: number;
+  availableQty: number;
+  minStockQty: number;
+  reorderPointQty: number;
+  maxStockQty: number;
+  shortageQty: number;
+  suggestedQty: number;
+  needsReplenishment: boolean;
+  routeType: 'MAKE' | 'BUY';
+  unitCostLc: number;
+  estimatedTotalLc: number;
+  preferredVendorCode: string | null;
+}
+
+interface Mod12ReplenishData {
+  summary: {
+    totalEvaluated: number;
+    itemsBelowMin: number;
+    buyCount: number;
+    makeCount: number;
+    estimatedSpendLc: number;
+  };
+  rules: Mod12ReplenishRule[];
+}
+
 export function Mod12OverviewHub() {
   const [data, setData] = useState<Mod12OverviewData | null>(null);
+  const [replenish, setReplenish] = useState<Mod12ReplenishData | null>(null);
+  const [onlyBelowMin, setOnlyBelowMin] = useState(true);
+  const [repSearch, setRepSearch] = useState('');
+  const [selectedCodes, setSelectedCodes] = useState<Record<string, boolean>>({});
+  const [customQtys, setCustomQtys] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
@@ -27,8 +65,20 @@ export function Mod12OverviewHub() {
 
   const load = useCallback(async () => {
     try {
-      const ov = await mod12FetchJson<Mod12OverviewData>('/api/v1/mrp/overview');
+      const [ov, rep] = await Promise.all([
+        mod12FetchJson<Mod12OverviewData>('/api/v1/mrp/overview'),
+        mod12FetchJson<Mod12ReplenishData>('/api/v1/mrp/replenishment'),
+      ]);
       setData(ov);
+      setReplenish(rep);
+      setSelectedCodes((prev) => {
+        if (Object.keys(prev).length > 0) return prev;
+        const next: Record<string, boolean> = {};
+        for (const r of rep.rules) {
+          if (r.needsReplenishment) next[r.itemCode] = true;
+        }
+        return next;
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error cargando Centro MRP.');
     }
@@ -37,6 +87,55 @@ export function Mod12OverviewHub() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const executeReplenish = async (targetRules: Mod12ReplenishRule[]) => {
+    const lines = targetRules
+      .map((r) => {
+        const qty = Number(customQtys[r.itemCode] ?? r.suggestedQty ?? 0);
+        return {
+          itemCode: r.itemCode,
+          warehouseCode: r.warehouseCode,
+          quantity: qty,
+          routeType: r.routeType,
+          vendorBpCode: r.preferredVendorCode,
+        };
+      })
+      .filter((l) => l.quantity > 0);
+    if (!lines.length) {
+      setError('Seleccioná al menos un artículo con cantidad mayor a cero para reponer.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setOk(null);
+    try {
+      const res = await mod12FetchJson<{
+        totalCreated: number;
+        productionOrdersCreated: Array<{ docNum: number }>;
+        purchaseOrdersCreated: Array<{ docNum: number }>;
+      }>('/api/v1/mrp/replenishment', {
+        method: 'POST',
+        body: JSON.stringify({ lines }),
+      });
+      setOk(
+        `Reposición ejecutada: ${res.productionOrdersCreated.length} orden(es) de producción y ${res.purchaseOrdersCreated.length} orden(es)/solicitud(es) de compra generadas.`
+      );
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Error ejecutando reposición rápida.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const visibleRules = (replenish?.rules ?? []).filter((r) => {
+    if (onlyBelowMin && !r.needsReplenishment) return false;
+    if (!repSearch.trim()) return true;
+    const q = repSearch.trim().toLowerCase();
+    return r.itemCode.toLowerCase().includes(q) || r.itemName.toLowerCase().includes(q);
+  });
+
+  const selectedRules = visibleRules.filter((r) => selectedCodes[r.itemCode]);
 
   const onSaveInterval = async () => {
     setBusy(true);
@@ -66,6 +165,159 @@ export function Mod12OverviewHub() {
   return (
     <div className="space-y-4">
       <Mod12Notice error={error} ok={ok} />
+
+      <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
+              Reposición rápida (Reglas de stock mínimo real)
+            </h2>
+            <p className="text-[12.5px] text-[var(--studio-muted)] mt-0.5">
+              Detecta faltantes desde tu catálogo de Inventario y genera órdenes de compra o fabricación en un clic.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={busy || selectedRules.length === 0}
+            onClick={() => void executeReplenish(selectedRules)}
+            className={MOD12_BTN_PRIMARY}
+          >
+            <PackageCheck className="w-4 h-4" />
+            <span>Generar órdenes seleccionadas ({selectedRules.length})</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {[
+            { label: 'Bajo stock mínimo', val: replenish ? String(replenish.summary.itemsBelowMin) : '—' },
+            { label: 'Para comprar', val: replenish ? String(replenish.summary.buyCount) : '—' },
+            { label: 'Para fabricar', val: replenish ? String(replenish.summary.makeCount) : '—' },
+            { label: 'Inversión estimada (PYG)', val: replenish ? fmtMod12Pyg(replenish.summary.estimatedSpendLc) : '—' },
+          ].map((k) => (
+            <div key={k.label} className="studio-elevated rounded-[10px] p-3 border border-[var(--studio-border)]">
+              <p className="text-[11.5px] text-[var(--studio-muted)] font-medium">{k.label}</p>
+              <p className="text-[18px] font-bold text-[var(--studio-ink)] tabular-nums mt-0.5">{k.val}</p>
+            </div>
+          ))}
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-2 sm:items-center justify-between">
+          <div className="relative flex-1 max-w-md">
+            <Search className="w-3.5 h-3.5 text-[var(--studio-muted)] absolute left-3 top-3" />
+            <input
+              aria-label="Filtrar artículos para reposición"
+              value={repSearch}
+              onChange={(e) => setRepSearch(e.target.value)}
+              placeholder="Buscar por código o nombre..."
+              className={`${MOD12_INPUT} pl-8`}
+            />
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => setOnlyBelowMin(true)}
+              className={onlyBelowMin ? MOD12_BTN_PRIMARY : MOD12_BTN_SECONDARY}
+            >
+              Solo bajo mínimo
+            </button>
+            <button
+              type="button"
+              onClick={() => setOnlyBelowMin(false)}
+              className={!onlyBelowMin ? MOD12_BTN_PRIMARY : MOD12_BTN_SECONDARY}
+            >
+              Todos los artículos
+            </button>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto border border-[var(--studio-border)] rounded-[10px]">
+          <table className="w-full text-left border-collapse text-[12.5px]">
+            <thead>
+              <tr className="border-b border-[var(--studio-border)] studio-elevated text-[var(--studio-muted)]">
+                <th className="py-2 px-3 w-8">Sel.</th>
+                <th className="py-2 px-3">Artículo</th>
+                <th className="py-2 px-3 text-right">Stock / Disp.</th>
+                <th className="py-2 px-3 text-right">Mín. / Máx.</th>
+                <th className="py-2 px-3 text-right">Cant. a reponer</th>
+                <th className="py-2 px-3">Ruta</th>
+                <th className="py-2 px-3 text-right">Acción</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visibleRules.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-6 text-center text-[var(--studio-muted)]">
+                    No hay artículos que requieran reposición con el filtro actual.
+                  </td>
+                </tr>
+              ) : (
+                visibleRules.map((r) => {
+                  const qtyVal = customQtys[r.itemCode] ?? String(r.suggestedQty || 1);
+                  return (
+                    <tr key={r.itemId} className="border-b border-[var(--studio-border)] last:border-0">
+                      <td className="py-2 px-3">
+                        <input
+                          type="checkbox"
+                          aria-label={`Seleccionar ${r.itemCode}`}
+                          checked={Boolean(selectedCodes[r.itemCode])}
+                          onChange={(e) =>
+                            setSelectedCodes((prev) => ({ ...prev, [r.itemCode]: e.target.checked }))
+                          }
+                        />
+                      </td>
+                      <td className="py-2 px-3">
+                        <p className="font-semibold text-[var(--studio-ink)]">{r.itemName}</p>
+                        <p className="text-[11px] font-mono text-[var(--studio-muted)]">
+                          {r.itemCode} · {r.warehouseCode}
+                        </p>
+                      </td>
+                      <td className="py-2 px-3 text-right tabular-nums">
+                        {fmtMod12Num(r.inStockQty)} / {fmtMod12Num(r.availableQty)} {r.uomCode}
+                      </td>
+                      <td className="py-2 px-3 text-right tabular-nums text-[var(--studio-muted)]">
+                        {fmtMod12Num(r.minStockQty)} / {fmtMod12Num(r.maxStockQty)}
+                      </td>
+                      <td className="py-2 px-3 text-right w-28">
+                        <input
+                          aria-label={`Cantidad para ${r.itemCode}`}
+                          type="number"
+                          min={0}
+                          value={qtyVal}
+                          onChange={(e) =>
+                            setCustomQtys((prev) => ({ ...prev, [r.itemCode]: e.target.value }))
+                          }
+                          className={`${MOD12_INPUT} text-right tabular-nums py-1`}
+                        />
+                      </td>
+                      <td className="py-2 px-3">
+                        <span
+                          className={`px-2 py-0.5 rounded-[6px] text-[11px] font-semibold ${
+                            r.routeType === 'MAKE'
+                              ? 'bg-[#ECF4CE] dark:bg-[#B4D927]/15 text-[#243016] dark:text-[#CBE766]'
+                              : 'studio-elevated text-[var(--studio-ink)] border border-[var(--studio-border)]'
+                          }`}
+                        >
+                          {r.routeType === 'MAKE' ? 'Fabricar' : 'Comprar'}
+                        </span>
+                      </td>
+                      <td className="py-2 px-3 text-right">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void executeReplenish([r])}
+                          className={MOD12_BTN_SECONDARY}
+                        >
+                          <span>Reponer</span>
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {[
@@ -258,7 +510,7 @@ export function Mod12ForecastsView() {
 
       <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
         <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-          Previsión de Demanda Básica e Inteligente (ObjType 198)
+          Previsión de Demanda Básica e Inteligente
         </h2>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <div>

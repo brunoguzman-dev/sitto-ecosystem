@@ -10,6 +10,7 @@ import {
 } from '@/modules/finance/mod02-db';
 import { Mod06PurchasingPgService } from '@/modules/purchasing/mod06-postgres.service';
 import { Mod11ProductionPgService } from '@/modules/production/mod11-postgres.service';
+import { syncMod09CatalogToOperationalInTx } from '@/modules/inventory/mod09-operational-sync';
 import {
   applyMrpLotSizing,
   computeLowLevelCodesAndDetectCycles,
@@ -810,7 +811,8 @@ export class Mod12MrpPgService {
       const curDtRes = await client.query(`SELECT CURRENT_DATE::TEXT AS cur_dt`);
       const refToday = options.referenceDate?.slice(0, 10) || String(curDtRes.rows[0].cur_dt);
 
-      // 1) Crear registro de corrida inmutable
+      // 1) Sincronizar inventario real Mod 09 y crear registro de corrida inmutable
+      await syncMod09CatalogToOperationalInTx(client, ctx.companyId);
       const runIns = await client.query(
         `INSERT INTO mrp_runs (company_id, scenario_id, status, executed_by)
          VALUES ($1, $2, 'RUNNING', $3) RETURNING *`,
@@ -2184,6 +2186,7 @@ export class Mod12MrpPgService {
   async getOverview(ctx: Mod02Context) {
     await this.ensureCompanyMrpBootstrapped(ctx);
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      await syncMod09CatalogToOperationalInTx(client, ctx.companyId);
       const intervals = await client.query(
         `SELECT * FROM mrp_order_intervals WHERE company_id = $1 ORDER BY interval_id ASC`,
         [ctx.companyId]
@@ -2321,5 +2324,293 @@ export class Mod12MrpPgService {
 
       throw new Mod12ApiError(404, 'MRP_REPORT_NOT_FOUND', `Informe MRP '${reportType}' no soportado.`);
     });
+  }
+
+  async getQuickReplenishment(ctx: Mod02Context) {
+    await this.ensureCompanyMrpBootstrapped(ctx);
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      await syncMod09CatalogToOperationalInTx(client, ctx.companyId);
+
+      const itemsRes = await client.query(
+        `SELECT item_id, item_code, name, unit_measure,
+                qty_on_hand, qty_committed, qty_ordered,
+                avg_cost_pyg, standard_cost_lc,
+                procurement_method, min_stock_qty, max_stock_qty, reorder_point_qty,
+                preferred_vendor_code, default_warehouse_code
+         FROM demo_items
+         WHERE company_id = $1 AND is_active = TRUE
+         ORDER BY item_code ASC LIMIT 200`,
+        [ctx.companyId]
+      );
+
+      const bomRes = await client.query(
+        `SELECT parent_item_id FROM prod_bom_headers
+         WHERE company_id = $1 AND is_active = TRUE AND bom_type = 'PRODUCTION'`,
+        [ctx.companyId]
+      );
+      const bomParents = new Set(bomRes.rows.map((r) => Number(r.parent_item_id)));
+
+      const rules: Array<{
+        itemId: number;
+        itemCode: string;
+        itemName: string;
+        uomCode: string;
+        warehouseCode: string;
+        inStockQty: number;
+        committedQty: number;
+        orderedQty: number;
+        availableQty: number;
+        minStockQty: number;
+        reorderPointQty: number;
+        maxStockQty: number;
+        shortageQty: number;
+        suggestedQty: number;
+        needsReplenishment: boolean;
+        routeType: 'MAKE' | 'BUY';
+        unitCostLc: number;
+        estimatedTotalLc: number;
+        preferredVendorCode: string | null;
+      }> = [];
+
+      let itemsBelowMin = 0;
+      let buyCount = 0;
+      let makeCount = 0;
+      let estimatedSpendLc = 0;
+
+      for (const r of itemsRes.rows) {
+        const itemId = Number(r.item_id);
+        const inStockQty = Number(r.qty_on_hand ?? 0);
+        const committedQty = Number(r.qty_committed ?? 0);
+        const orderedQty = Number(r.qty_ordered ?? 0);
+        const availableQty = inStockQty + orderedQty - committedQty;
+        const minStockQty = Number(r.min_stock_qty ?? 0);
+        const reorderPointQty = Number(r.reorder_point_qty ?? 0);
+        const maxStockQty = Number(r.max_stock_qty ?? 0);
+
+        const triggerLevel = Math.max(minStockQty, reorderPointQty);
+        const targetLevel = maxStockQty > triggerLevel ? maxStockQty : triggerLevel;
+        const needsReplenishment = triggerLevel > 0 && availableQty < triggerLevel;
+        const shortageQty = needsReplenishment
+          ? Math.max(0, Number((targetLevel - availableQty).toFixed(2)))
+          : 0;
+        const suggestedQty = shortageQty > 0 ? Math.ceil(shortageQty) : 0;
+
+        const hasBom = bomParents.has(itemId);
+        const routeType: 'MAKE' | 'BUY' =
+          String(r.procurement_method ?? 'BUY').toUpperCase() === 'MAKE' || hasBom ? 'MAKE' : 'BUY';
+        const unitCostLc = Math.max(
+          0,
+          Number(r.avg_cost_pyg || 0) > 0 ? Number(r.avg_cost_pyg) : Number(r.standard_cost_lc || 0)
+        );
+        const estimatedTotalLc = Math.round(suggestedQty * unitCostLc);
+
+        if (needsReplenishment) {
+          itemsBelowMin += 1;
+          if (routeType === 'MAKE') makeCount += 1;
+          else buyCount += 1;
+          estimatedSpendLc += estimatedTotalLc;
+        }
+
+        rules.push({
+          itemId,
+          itemCode: String(r.item_code),
+          itemName: String(r.name),
+          uomCode: String(r.unit_measure || 'UN'),
+          warehouseCode: String(r.default_warehouse_code || 'ALM-PLANTA-01'),
+          inStockQty,
+          committedQty,
+          orderedQty,
+          availableQty,
+          minStockQty,
+          reorderPointQty,
+          maxStockQty,
+          shortageQty,
+          suggestedQty,
+          needsReplenishment,
+          routeType,
+          unitCostLc,
+          estimatedTotalLc,
+          preferredVendorCode: r.preferred_vendor_code ? String(r.preferred_vendor_code) : null,
+        });
+      }
+
+      rules.sort((a, b) => {
+        if (a.needsReplenishment !== b.needsReplenishment) {
+          return a.needsReplenishment ? -1 : 1;
+        }
+        if (b.shortageQty !== a.shortageQty) return b.shortageQty - a.shortageQty;
+        return a.itemCode.localeCompare(b.itemCode);
+      });
+
+      return {
+        summary: {
+          totalEvaluated: rules.length,
+          itemsBelowMin,
+          buyCount,
+          makeCount,
+          estimatedSpendLc,
+        },
+        rules,
+      };
+    });
+  }
+
+  async executeQuickReplenishment(
+    ctx: Mod02Context,
+    input: {
+      postingDate?: string;
+      dueDate?: string;
+      remarks?: string;
+      lines: Array<{
+        itemCode: string;
+        warehouseCode?: string | null;
+        quantity: string | number;
+        routeType: 'BUY' | 'MAKE';
+        vendorBpCode?: string | null;
+      }>;
+    }
+  ) {
+    await this.ensureCompanyMrpBootstrapped(ctx);
+    const lines = (input.lines ?? []).filter((l) => Number(l.quantity || 0) > 0);
+    if (!lines.length) {
+      throw new Mod12ApiError(
+        400,
+        'MRP_REPLENISH_EMPTY',
+        'Seleccioná al menos un artículo con cantidad mayor a cero para reponer.'
+      );
+    }
+
+    const postingDate = input.postingDate?.slice(0, 10) || new Date().toISOString().slice(0, 10);
+    const dueDate = input.dueDate?.slice(0, 10) || postingDate;
+
+    const productionOrdersCreated: Array<{ docEntry: number; docNum: number; itemCode: string }> = [];
+    const purchaseOrdersCreated: Array<{ docEntry: number; docNum: number; itemCode: string; kind: 'ORDER' | 'REQUEST' }> = [];
+
+    const makeLines = lines.filter((l) => l.routeType === 'MAKE');
+    const buyLines = lines.filter((l) => l.routeType === 'BUY');
+
+    if (makeLines.length > 0) {
+      await withMod02CompanyTx(this.pool, ctx, async (client) => {
+        await syncMod09CatalogToOperationalInTx(client, ctx.companyId);
+        for (const ml of makeLines) {
+          const itRes = await client.query(
+            `SELECT item_id, item_code, default_warehouse_code FROM demo_items
+             WHERE company_id = $1 AND item_code = $2 LIMIT 1`,
+            [ctx.companyId, ml.itemCode.trim()]
+          );
+          if (!itRes.rows.length) {
+            throw new Mod12ApiError(404, 'MRP_ITEM_NOT_FOUND', `Artículo '${ml.itemCode}' no encontrado.`);
+          }
+          const itemId = Number(itRes.rows[0].item_id);
+          const bomChk = await client.query(
+            `SELECT 1 FROM prod_bom_headers
+             WHERE company_id = $1 AND parent_item_id = $2 AND is_active = TRUE AND bom_type = 'PRODUCTION' LIMIT 1`,
+            [ctx.companyId, itemId]
+          );
+          const ord = await this.production.createOrderInTx(client, ctx, {
+            orderType: bomChk.rows.length ? 'STANDARD' : 'SPECIAL',
+            parentItemId: itemId,
+            parentItemCode: String(itRes.rows[0].item_code),
+            plannedQty: String(ml.quantity),
+            warehouseCode: ml.warehouseCode?.trim() || String(itRes.rows[0].default_warehouse_code || 'ALM-PLANTA-01'),
+            postingDate,
+            startDate: postingDate,
+            dueDate,
+            originType: 'MRP',
+            remarks: input.remarks ?? 'Reposición rápida desde Planificación',
+            autoRelease: false,
+          } as Parameters<Mod11ProductionPgService['createOrderInTx']>[2]);
+
+          productionOrdersCreated.push({
+            docEntry: Number(ord.doc_entry),
+            docNum: Number(ord.doc_num),
+            itemCode: String(itRes.rows[0].item_code),
+          });
+        }
+      });
+    }
+
+    if (buyLines.length > 0) {
+      const byVendor = new Map<string, typeof buyLines>();
+      const noVendor: typeof buyLines = [];
+      for (const bl of buyLines) {
+        const vc = bl.vendorBpCode?.trim() || '';
+        if (vc) {
+          const arr = byVendor.get(vc) ?? [];
+          arr.push(bl);
+          byVendor.set(vc, arr);
+        } else {
+          noVendor.push(bl);
+        }
+      }
+
+      if (byVendor.size > 0) {
+        await withMod02CompanyTx(this.pool, ctx, async (client) => {
+          await syncMod09CatalogToOperationalInTx(client, ctx.companyId);
+          for (const [vCode, grp] of Array.from(byVendor.entries())) {
+            const codes = grp.map((g) => g.itemCode.trim());
+            const costRes = await client.query(
+              `SELECT item_code, avg_cost_pyg, standard_cost_lc
+               FROM demo_items WHERE company_id = $1 AND item_code = ANY($2::text[])`,
+              [ctx.companyId, codes]
+            );
+            const costMap = new Map<string, string>();
+            for (const row of costRes.rows) {
+              const eff =
+                Number(row.avg_cost_pyg ?? 0) > 0
+                  ? String(row.avg_cost_pyg)
+                  : String(row.standard_cost_lc ?? '0');
+              costMap.set(String(row.item_code), eff);
+            }
+            const po = await this.purchasing.createOrderInTx(client, ctx, {
+              bpCode: vCode,
+              postingDate,
+              deliveryDate: dueDate,
+              currencyCode: 'PYG',
+              remarks: input.remarks ?? 'Reposición rápida desde Planificación',
+              lines: grp.map((g) => ({
+                itemCode: g.itemCode.trim(),
+                quantity: String(g.quantity),
+                unitPriceFc: costMap.get(g.itemCode.trim()) ?? '0',
+                taxCode: 'IVA10',
+              })),
+            });
+            purchaseOrdersCreated.push({
+              docEntry: po.docEntry,
+              docNum: po.docNum,
+              itemCode: grp.map((x) => x.itemCode).join(', '),
+              kind: 'ORDER',
+            });
+          }
+        });
+      }
+
+      if (noVendor.length > 0) {
+        const req = await this.purchasing.createRequest(ctx, {
+          requesterName: 'Reposición Rápida',
+          departmentCode: 'INV',
+          postingDate,
+          reqDate: dueDate,
+          currencyCode: 'PYG',
+          remarks: input.remarks ?? 'Solicitud automática por reposición rápida',
+          lines: noVendor.map((g) => ({
+            itemCode: g.itemCode.trim(),
+            quantity: String(g.quantity),
+          })),
+        });
+        purchaseOrdersCreated.push({
+          docEntry: req.docEntry,
+          docNum: req.docNum,
+          itemCode: noVendor.map((x) => x.itemCode).join(', '),
+          kind: 'REQUEST',
+        });
+      }
+    }
+
+    return {
+      productionOrdersCreated,
+      purchaseOrdersCreated,
+      totalCreated: productionOrdersCreated.length + purchaseOrdersCreated.length,
+    };
   }
 }

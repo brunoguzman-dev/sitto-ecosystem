@@ -3,9 +3,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   CalendarPlus,
+  LayoutGrid,
+  List,
   Lock,
   Network,
   Plus,
+  Search,
   ShieldAlert,
   ShieldCheck,
   UserCheck,
@@ -193,7 +196,7 @@ export function Mod14OverviewHub() {
         </div>
 
         <div className="studio-card rounded-[12px] p-3.5 border border-[var(--studio-border)]">
-          <p className="text-[12px] text-[var(--studio-muted)] font-medium">Horas Aprobadas (205)</p>
+          <p className="text-[12px] text-[var(--studio-muted)] font-medium">Horas Aprobadas</p>
           <p className="text-[20px] font-bold text-[var(--studio-ink)] mt-1">
             {fmtMod14Num(overview?.kpis.approvedWorkHours)} h
           </p>
@@ -414,7 +417,8 @@ export function Mod14EmployeesView() {
   const [overview, setOverview] = useState<Mod14OverviewData | null>(null);
   const [employees, setEmployees] = useState<HrEmployeeDto[]>([]);
   const [selectedEmp, setSelectedEmp] = useState<HrEmployeeDto | null>(null);
-  const [rbacMode, setRbacMode] = useState<'ALL' | 'DIRECTORY_ONLY' | 'PERSONAL_NO_SALARY'>('ALL');
+  const [viewMode, setViewMode] = useState<'CARDS' | 'TABLE'>('CARDS');
+  const [localSearch, setLocalSearch] = useState('');
   const [odataFilter, setOdataFilter] = useState('');
   const [empCode, setEmpCode] = useState('EMP-0050');
   const [firstName, setFirstName] = useState('Sofía');
@@ -438,20 +442,11 @@ export function Mod14EmployeesView() {
       const ov = await mod14FetchJson<Mod14OverviewData>('/api/v1/hr/overview');
       setOverview(ov);
 
-      const headers: Record<string, string> = {};
-      if (rbacMode === 'DIRECTORY_ONLY') {
-        headers['x-hr-simulate-perms'] = 'HR.DIRECTORY.READ';
-      } else if (rbacMode === 'PERSONAL_NO_SALARY') {
-        headers['x-hr-simulate-perms'] =
-          'HR.DIRECTORY.READ,HR.EMPLOYEE.ADMIN_READ,HR.EMPLOYEE.PERSONAL_READ';
-      }
-
       const qs = odataFilter.trim()
         ? `?$filter=${encodeURIComponent(odataFilter.trim())}`
         : '';
       const res = await mod14FetchJson<{ employees: HrEmployeeDto[] }>(
-        `/api/v1/hr/employees${qs}`,
-        { headers }
+        `/api/v1/hr/employees${qs}`
       );
       setEmployees(res.employees);
       setSelectedEmp((prev) =>
@@ -462,7 +457,7 @@ export function Mod14EmployeesView() {
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error consultando empleados');
     }
-  }, [rbacMode, odataFilter]);
+  }, [odataFilter]);
 
   useEffect(() => {
     void loadData();
@@ -557,6 +552,17 @@ export function Mod14EmployeesView() {
     }
   };
 
+  const filteredEmployees = employees.filter((emp) => {
+    const q = localSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      emp.fullName.toLowerCase().includes(q) ||
+      emp.empCode.toLowerCase().includes(q) ||
+      (emp.jobTitle ?? '').toLowerCase().includes(q) ||
+      (emp.departmentName ?? '').toLowerCase().includes(q)
+    );
+  });
+
   return (
     <div className="space-y-4">
       <Mod14Notice error={error} ok={ok} />
@@ -564,30 +570,30 @@ export function Mod14EmployeesView() {
       <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] flex flex-col lg:flex-row lg:items-end justify-between gap-3">
         <div className="flex flex-wrap items-end gap-3">
           <div>
-            <label htmlFor="mod14-rbac-mode" className="text-[11px] font-semibold text-[var(--studio-muted)] block mb-1">
-              Proyección de Seguridad Field-Level (RBAC)
+            <label htmlFor="mod14-local-search" className="text-[11px] font-semibold text-[var(--studio-muted)] block mb-1">
+              Buscar colaborador
             </label>
-            <select
-              id="mod14-rbac-mode"
-              value={rbacMode}
-              onChange={(e) => setRbacMode(e.target.value as typeof rbacMode)}
-              className={MOD14_INPUT}
-            >
-              <option value="ALL">Administrador RRHH (PII + Salarios Descifrados)</option>
-              <option value="PERSONAL_NO_SALARY">Legajo Personal sin Salarios (PERSONAL_READ)</option>
-              <option value="DIRECTORY_ONLY">Solo Directorio Corporativo (DIRECTORY.READ)</option>
-            </select>
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-[var(--studio-muted)] absolute left-3 top-3" />
+              <input
+                id="mod14-local-search"
+                value={localSearch}
+                onChange={(e) => setLocalSearch(e.target.value)}
+                placeholder="Nombre, código, cargo o área..."
+                className={`${MOD14_INPUT} pl-8 min-w-[240px]`}
+              />
+            </div>
           </div>
           <div>
             <label htmlFor="mod14-odata-filter" className="text-[11px] font-semibold text-[var(--studio-muted)] block mb-1">
-              Filtro OData ($filter — prueba anti-inferencia ej. salaryAmount gt 0)
+              Filtro avanzado ($filter)
             </label>
             <input
               id="mod14-odata-filter"
               value={odataFilter}
               onChange={(e) => setOdataFilter(e.target.value)}
-              placeholder="Ej. contains(fullName, 'Carlos') o salaryAmount gt 0"
-              className={MOD14_INPUT + ' min-w-[280px]'}
+              placeholder="Ej. contains(fullName, 'Carlos')"
+              className={MOD14_INPUT + ' min-w-[230px]'}
             />
           </div>
           <button type="button" onClick={() => void loadData()} className={MOD14_BTN_SECONDARY}>
@@ -596,73 +602,157 @@ export function Mod14EmployeesView() {
           </button>
         </div>
 
-        <div className="flex items-center gap-1.5 text-[12px] text-[var(--studio-muted)]">
-          <Lock className="w-3.5 h-3.5 text-[#556D10]" />
-          <span>Cifrado AES-256-GCM en reposo + auditoría `adm_pii_access_log`</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-[9px] border border-[var(--studio-border)] p-0.5 bg-[var(--studio-surface)]">
+            <button
+              type="button"
+              onClick={() => setViewMode('CARDS')}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[7px] text-[12px] font-semibold cursor-pointer ${
+                viewMode === 'CARDS' ? 'bg-[#6E8B14] text-white' : 'text-[var(--studio-muted)]'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span>Tarjetas</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('TABLE')}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[7px] text-[12px] font-semibold cursor-pointer ${
+                viewMode === 'TABLE' ? 'bg-[#6E8B14] text-white' : 'text-[var(--studio-muted)]'
+              }`}
+            >
+              <List className="w-3.5 h-3.5" />
+              <span>Tabla</span>
+            </button>
+          </div>
+          <div className="flex items-center gap-1.5 text-[12px] text-[var(--studio-muted)]">
+            <Lock className="w-3.5 h-3.5 text-[#556D10]" />
+            <span>PII cifrada AES-256-GCM</span>
+          </div>
         </div>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <section className="xl:col-span-2 studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
           <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-            Legajos Maestros de Empleados ({employees.length})
+            Colaboradores y Legajos ({filteredEmployees.length})
           </h2>
-          <div className="overflow-x-auto border border-[var(--studio-border)] rounded-[10px]">
-            <table className="w-full text-left text-[12.5px]">
-              <thead className="bg-[var(--studio-elevated)] text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
-                <tr>
-                  <th className="px-3 py-2 font-semibold">Código</th>
-                  <th className="px-3 py-2 font-semibold">Nombre Completo</th>
-                  <th className="px-3 py-2 font-semibold">Cargo / Depto</th>
-                  <th className="px-3 py-2 font-semibold">Cédula PII</th>
-                  <th className="px-3 py-2 font-semibold">Salario / Costo Hora</th>
-                  <th className="px-3 py-2 font-semibold">Estado</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--studio-border)]">
-                {employees.map((emp) => {
-                  const selected = selectedEmp?.employeeId === emp.employeeId;
-                  return (
-                    <tr
-                      key={emp.employeeId}
-                      onClick={() => setSelectedEmp(emp)}
-                      className={`cursor-pointer transition-colors ${
-                        selected ? 'bg-[#556D10]/10' : 'hover:bg-[var(--studio-elevated)]/60'
-                      }`}
-                    >
-                      <td className="px-3 py-2 font-mono text-[12px]">{emp.empCode}</td>
-                      <td className="px-3 py-2 font-semibold text-[var(--studio-ink)]">{emp.fullName}</td>
-                      <td className="px-3 py-2 text-[var(--studio-body)]">
-                        {emp.jobTitle ?? '—'}
+
+          {viewMode === 'CARDS' ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {filteredEmployees.map((emp) => {
+                const selected = selectedEmp?.employeeId === emp.employeeId;
+                const initials = `${emp.firstName?.[0] ?? ''}${emp.lastName?.[0] ?? ''}`.toUpperCase() || 'EM';
+                return (
+                  <button
+                    key={emp.employeeId}
+                    type="button"
+                    onClick={() => setSelectedEmp(emp)}
+                    className={`text-left rounded-[12px] p-3.5 border transition-colors cursor-pointer space-y-2 ${
+                      selected
+                        ? 'border-[#6E8B14] bg-[#556D10]/8'
+                        : 'border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14]/60'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-9 h-9 rounded-full bg-[#143D2E] text-white text-[12px] font-bold flex items-center justify-center shrink-0">
+                          {initials}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="font-bold text-[13.5px] text-[var(--studio-ink)] truncate">
+                            {emp.fullName}
+                          </p>
+                          <p className="text-[11.5px] text-[var(--studio-muted)] truncate">
+                            {emp.jobTitle ?? 'Sin cargo asignado'}
+                          </p>
+                        </div>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-[6px] text-[10.5px] font-semibold border shrink-0 ${
+                          emp.isAnonymized
+                            ? 'border-[var(--studio-border)] text-[var(--studio-muted)]'
+                            : emp.isActive
+                              ? 'border-[#556D10]/40 bg-[#556D10]/10 text-[#3B4D0B] dark:text-[#D9F99D]'
+                              : 'border-[#B42318]/40 bg-[#B42318]/10 text-[#B42318] dark:text-[#FCA5A5]'
+                        }`}
+                      >
+                        {emp.isAnonymized ? 'Anonimizado' : emp.isActive ? 'Activo' : 'Baja'}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[var(--studio-border)]/70 text-[11.5px]">
+                      <span className="font-mono text-[var(--studio-muted)]">
+                        {emp.empCode}
                         {emp.departmentName ? ` · ${emp.departmentName}` : ''}
-                      </td>
-                      <td className="px-3 py-2 font-mono text-[12px]">
-                        {emp.personalData ? emp.personalData.nationalId ?? '—' : 'Oculto RBAC'}
-                      </td>
-                      <td className="px-3 py-2 font-mono text-[12px]">
+                      </span>
+                      <span className="tabular-nums font-semibold text-[var(--studio-ink)]">
                         {emp.financialData
-                          ? `${fmtMod14Pyg(emp.financialData.salaryAmount)} / ${fmtMod14Pyg(emp.financialData.employeeCostAmount)} h`
-                          : 'Oculto RBAC'}
-                      </td>
-                      <td className="px-3 py-2">
-                        <span
-                          className={`px-2 py-0.5 rounded-[6px] text-[11px] font-semibold border ${
-                            emp.isAnonymized
-                              ? 'border-[var(--studio-border)] text-[var(--studio-muted)]'
-                              : emp.isActive
-                                ? 'border-[#556D10]/40 bg-[#556D10]/10 text-[#3B4D0B] dark:text-[#D9F99D]'
-                                : 'border-[#B42318]/40 bg-[#B42318]/10 text-[#B42318] dark:text-[#FCA5A5]'
-                          }`}
-                        >
-                          {emp.isAnonymized ? 'Anonimizado' : emp.isActive ? 'Activo' : 'Baja'}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                          ? `Gs. ${fmtMod14Pyg(emp.financialData.salaryAmount)}`
+                          : 'Salario restringido'}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="overflow-x-auto border border-[var(--studio-border)] rounded-[10px]">
+              <table className="w-full text-left text-[12.5px]">
+                <thead className="bg-[var(--studio-elevated)] text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
+                  <tr>
+                    <th className="px-3 py-2 font-semibold">Código</th>
+                    <th className="px-3 py-2 font-semibold">Nombre Completo</th>
+                    <th className="px-3 py-2 font-semibold">Cargo / Depto</th>
+                    <th className="px-3 py-2 font-semibold">Cédula</th>
+                    <th className="px-3 py-2 font-semibold">Salario / Costo Hora</th>
+                    <th className="px-3 py-2 font-semibold">Estado</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--studio-border)]">
+                  {filteredEmployees.map((emp) => {
+                    const selected = selectedEmp?.employeeId === emp.employeeId;
+                    return (
+                      <tr
+                        key={emp.employeeId}
+                        onClick={() => setSelectedEmp(emp)}
+                        className={`cursor-pointer transition-colors ${
+                          selected ? 'bg-[#556D10]/10' : 'hover:bg-[var(--studio-elevated)]/60'
+                        }`}
+                      >
+                        <td className="px-3 py-2 font-mono text-[12px]">{emp.empCode}</td>
+                        <td className="px-3 py-2 font-semibold text-[var(--studio-ink)]">{emp.fullName}</td>
+                        <td className="px-3 py-2 text-[var(--studio-body)]">
+                          {emp.jobTitle ?? '—'}
+                          {emp.departmentName ? ` · ${emp.departmentName}` : ''}
+                        </td>
+                        <td className="px-3 py-2 font-mono tabular-nums text-[12px]">
+                          {emp.personalData ? emp.personalData.nationalId ?? '—' : 'Restringido'}
+                        </td>
+                        <td className="px-3 py-2 tabular-nums text-[12px]">
+                          {emp.financialData
+                            ? `${fmtMod14Pyg(emp.financialData.salaryAmount)} / ${fmtMod14Pyg(emp.financialData.employeeCostAmount)} h`
+                            : 'Restringido'}
+                        </td>
+                        <td className="px-3 py-2">
+                          <span
+                            className={`px-2 py-0.5 rounded-[6px] text-[11px] font-semibold border ${
+                              emp.isAnonymized
+                                ? 'border-[var(--studio-border)] text-[var(--studio-muted)]'
+                                : emp.isActive
+                                  ? 'border-[#556D10]/40 bg-[#556D10]/10 text-[#3B4D0B] dark:text-[#D9F99D]'
+                                  : 'border-[#B42318]/40 bg-[#B42318]/10 text-[#B42318] dark:text-[#FCA5A5]'
+                            }`}
+                          >
+                            {emp.isAnonymized ? 'Anonimizado' : emp.isActive ? 'Activo' : 'Baja'}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
 
           {selectedEmp && (
             <div className="rounded-[12px] p-3.5 border border-[var(--studio-border)] bg-[var(--studio-elevated)]/40 space-y-3">

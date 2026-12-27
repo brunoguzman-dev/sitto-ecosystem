@@ -233,7 +233,7 @@ export function Mod15FinancialProjectsView() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
           <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-            Nuevo Proyecto Financiero (ObjType 63)
+            Nuevo Proyecto Financiero
           </h2>
           <form onSubmit={handleSave} className="space-y-2.5">
             <div>
@@ -467,7 +467,7 @@ export function Mod15ManageProjectsView() {
         <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
           <h2 className="text-[15px] font-bold text-[var(--studio-ink)] flex items-center gap-2">
             <FolderPlus className="w-4 h-4 text-[#556D10]" />
-            <span>Crear Proyecto (ObjType 234000021)</span>
+            <span>Crear Proyecto</span>
           </h2>
           <form onSubmit={handleCreateProject} className="space-y-2.5">
             <div>
@@ -546,50 +546,87 @@ export function Mod15ManageProjectsView() {
             )}
           </div>
 
-          <div className="overflow-x-auto border border-[var(--studio-border)] rounded-[10px]">
-            <table className="w-full text-left text-[12.5px]">
-              <thead className="bg-[var(--studio-elevated)] text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
-                <tr>
-                  <th className="px-3 py-2 font-semibold">WBS</th>
-                  <th className="px-3 py-2 font-semibold">Nombre / Cód. Fin.</th>
-                  <th className="px-3 py-2 font-semibold">Avance</th>
-                  <th className="px-3 py-2 font-semibold">BAC Planificado</th>
-                  <th className="px-3 py-2 font-semibold">Costo Real (AC)</th>
-                  <th className="px-3 py-2 font-semibold">Estado</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--studio-border)]">
-                {projects.map((p) => {
-                  const pid = Number(p.project_id);
-                  const active = selectedId === pid;
-                  return (
-                    <tr
-                      key={pid}
-                      onClick={() => setSelectedId(pid)}
-                      className={`cursor-pointer ${active ? 'bg-[#556D10]/10' : 'hover:bg-[var(--studio-elevated)]/60'}`}
-                    >
-                      <td className="px-3 py-2 font-mono text-[12px]">{String(p.wbs_code)}</td>
-                      <td className="px-3 py-2">
-                        <span className="font-semibold text-[var(--studio-ink)]">{String(p.name)}</span>
-                        {Boolean(p.financial_project_code) && (
-                          <span className="block font-mono text-[11px] text-[var(--studio-muted)]">
-                            {String(p.financial_project_code)}
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-3 py-2 font-mono">{fmtMod15Num(p.completion_pct as string)}%</td>
-                      <td className="px-3 py-2 font-mono">{fmtMod15Pyg(p.planned_cost_lc as string)}</td>
-                      <td className="px-3 py-2 font-mono font-semibold">{fmtMod15Pyg(p.actual_total_cost_lc as string)}</td>
-                      <td className="px-3 py-2">
-                        <span className="px-2 py-0.5 rounded-[6px] border border-[var(--studio-border)] text-[11px] font-semibold">
-                          {String(p.status)}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {projects.map((p) => {
+              const pid = Number(p.project_id);
+              const active = selectedId === pid;
+              const plannedCostN = Number(p.planned_cost_lc ?? 0);
+              const actualCostN = Number(p.actual_total_cost_lc ?? 0);
+              const plannedRevN = Number(p.planned_revenue_lc ?? 0);
+              const invoicedRevN = Number(p.invoiced_revenue_lc ?? 0);
+              const budgetPct = plannedCostN > 0 ? Math.min(100, Math.round((actualCostN / plannedCostN) * 100)) : 0;
+              const marginN = (invoicedRevN > 0 ? invoicedRevN : plannedRevN) - actualCostN;
+              const barColor =
+                budgetPct > 100
+                  ? 'bg-[#B42318]'
+                  : budgetPct >= 85
+                    ? 'bg-amber-500'
+                    : 'bg-[#6E8B14]';
+              return (
+                <button
+                  key={pid}
+                  type="button"
+                  onClick={() => setSelectedId(pid)}
+                  className={`text-left rounded-[12px] p-3.5 border transition-colors cursor-pointer space-y-2.5 ${
+                    active
+                      ? 'border-[#6E8B14] bg-[#556D10]/8'
+                      : 'border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14]/60'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-bold text-[13.5px] text-[var(--studio-ink)] truncate">
+                        {String(p.name)}
+                      </p>
+                      <p className="text-[11px] font-mono text-[var(--studio-muted)] truncate">
+                        {String(p.wbs_code)}
+                        {p.financial_project_code ? ` · ${String(p.financial_project_code)}` : ''}
+                      </p>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-[6px] border border-[var(--studio-border)] text-[10.5px] font-semibold shrink-0">
+                      {String(p.status)}
+                    </span>
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11.5px]">
+                      <span className="text-[var(--studio-muted)]">Consumo presupuestario</span>
+                      <span className="tabular-nums font-bold text-[var(--studio-ink)]">
+                        {budgetPct}% · Avance {fmtMod15Num(p.completion_pct as string)}%
+                      </span>
+                    </div>
+                    <div className="w-full h-1.5 rounded-full bg-[var(--studio-border)] overflow-hidden">
+                      <div className={`h-full ${barColor} transition-all`} style={{ width: `${budgetPct}%` }} />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 pt-1 border-t border-[var(--studio-border)]/70 text-[11px]">
+                    <div>
+                      <span className="text-[var(--studio-muted)] block">Presupuesto</span>
+                      <span className="tabular-nums font-semibold text-[var(--studio-ink)]">
+                        {fmtMod15Pyg(plannedCostN)}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[var(--studio-muted)] block">Ejecutado</span>
+                      <span className="tabular-nums font-semibold text-[var(--studio-ink)]">
+                        {fmtMod15Pyg(actualCostN)}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[var(--studio-muted)] block">Margen est.</span>
+                      <span
+                        className={`tabular-nums font-bold ${
+                          marginN >= 0 ? 'text-[#495F08] dark:text-[#CBE766]' : 'text-[#B42318]'
+                        }`}
+                      >
+                        {fmtMod15Pyg(marginN)}
+                      </span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
           </div>
 
           {summary && (

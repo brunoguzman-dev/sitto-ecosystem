@@ -1,20 +1,39 @@
 'use client';
 
 import React from 'react';
+import dynamic from 'next/dynamic';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
 import { ErpModuleHeader } from '@/components/erp/core/ErpModuleHeader';
 import { Mod14SubNav } from './mod14-client';
-import {
-  Mod14EmployeesView,
-  Mod14OrgChartView,
-  Mod14OverviewHub,
-} from './Mod14OverviewEmployeesAndOrgViews';
-import {
-  Mod14AbsencesView,
-  Mod14PayrollBridgeView,
-  Mod14ReportsView,
-  Mod14TimesheetsView,
-} from './Mod14AbsencesTimesheetsPayrollAndReportsViews';
+
+const Mod14OverviewHub = dynamic(
+  () => import('./Mod14OverviewEmployeesAndOrgViews').then((m) => m.Mod14OverviewHub),
+  { ssr: false }
+);
+const Mod14EmployeesView = dynamic(
+  () => import('./Mod14OverviewEmployeesAndOrgViews').then((m) => m.Mod14EmployeesView),
+  { ssr: false }
+);
+const Mod14OrgChartView = dynamic(
+  () => import('./Mod14OverviewEmployeesAndOrgViews').then((m) => m.Mod14OrgChartView),
+  { ssr: false }
+);
+const Mod14AbsencesView = dynamic(
+  () => import('./Mod14AbsencesTimesheetsPayrollAndReportsViews').then((m) => m.Mod14AbsencesView),
+  { ssr: false }
+);
+const Mod14TimesheetsView = dynamic(
+  () => import('./Mod14AbsencesTimesheetsPayrollAndReportsViews').then((m) => m.Mod14TimesheetsView),
+  { ssr: false }
+);
+const Mod14PayrollBridgeView = dynamic(
+  () => import('./Mod14AbsencesTimesheetsPayrollAndReportsViews').then((m) => m.Mod14PayrollBridgeView),
+  { ssr: false }
+);
+const Mod14ReportsView = dynamic(
+  () => import('./Mod14AbsencesTimesheetsPayrollAndReportsViews').then((m) => m.Mod14ReportsView),
+  { ssr: false }
+);
 
 export function ErpHrModule14Screens({
   pathname,

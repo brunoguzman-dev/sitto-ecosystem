@@ -34,9 +34,13 @@ export function Mod11ProductionOrdersView() {
   const [orderType, setOrderType] = useState<'STANDARD' | 'SPECIAL' | 'DISASSEMBLY'>('STANDARD');
   const [parentItemCode, setParentItemCode] = useState('IND-001');
   const [plannedQty, setPlannedQty] = useState('2');
-  const [startDate, setStartDate] = useState('2026-11-23');
-  const [dueDate, setDueDate] = useState('2026-11-26');
+  const [startDate, setStartDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [dueDate, setDueDate] = useState(() => new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10));
   const [autoRelease, setAutoRelease] = useState(true);
+  const [quickQty, setQuickQty] = useState('');
+  const [quickBatch, setQuickBatch] = useState('');
+  const [quickExpDate, setQuickExpDate] = useState('');
+  const [quickCloseComplete, setQuickCloseComplete] = useState(true);
 
   const load = useCallback(async () => {
     try {
@@ -103,12 +107,45 @@ export function Mod11ProductionOrdersView() {
     }
   };
 
+  const onQuickProduce = async (docEntry: number, withCustomOptions = false) => {
+    setBusy(true);
+    setError(null);
+    setOk(null);
+    try {
+      const payload = withCustomOptions
+        ? {
+            quantity: quickQty.trim() || undefined,
+            batchNumber: quickBatch.trim() || undefined,
+            expirationDate: quickExpDate.trim() || undefined,
+            closeWhenComplete: quickCloseComplete,
+          }
+        : { closeWhenComplete: true };
+      const res = await mod11FetchJson<{ receivedTotalValueLc: string; qtyReceived?: string }>(
+        `/api/v1/production/orders/${docEntry}/quick-produce`,
+        { method: 'POST', body: JSON.stringify(payload) }
+      );
+      if (withCustomOptions) {
+        setQuickQty('');
+        setQuickBatch('');
+        setQuickExpDate('');
+      }
+      setOk(
+        `Producción contabilizada e ingresada al inventario (${fmtMod11Pyg(res.receivedTotalValueLc)} PYG).`
+      );
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Error ejecutando producción rápida.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <Mod11Notice error={error} ok={ok} />
 
       <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
-        <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Nueva Orden de Fabricación (ObjType 202)</h2>
+        <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Nueva Orden de Fabricación</h2>
         <div className="grid grid-cols-1 sm:grid-cols-6 gap-2 items-end">
           <div>
             <label className="text-[11.5px] font-semibold text-[var(--studio-muted)] block mb-1">Tipo</label>
@@ -181,19 +218,36 @@ export function Mod11ProductionOrdersView() {
                 {orders.map((o) => {
                   const de = Number(o.doc_entry);
                   const st = String(o.status);
+                  const planN = Number(o.planned_qty ?? 0);
+                  const compN = Number(o.completed_qty ?? 0);
+                  const pct = planN > 0 ? Math.min(100, Math.round((compN / planN) * 100)) : 0;
                   return (
                     <tr
                       key={de}
                       onClick={() => setSelected(o)}
                       className="border-b border-[var(--studio-border)] last:border-0 hover:bg-[var(--studio-elevated)] cursor-pointer"
                     >
-                      <td className="py-2 px-3 font-bold text-[var(--studio-ink)]">{String(o.doc_num_formatted)}</td>
+                      <td className="py-2 px-3 font-bold font-mono text-[var(--studio-ink)]">{String(o.doc_num_formatted)}</td>
                       <td className="py-2 px-3">{String(o.parent_item_code)}</td>
                       <td className="py-2 px-3 text-[12px] font-semibold">{st}</td>
-                      <td className="py-2 px-3 text-right tabular-nums">
-                        {fmtMod11Num(o.planned_qty as string)} / {fmtMod11Num(o.completed_qty as string)}
+                      <td className="py-2 px-3 text-right tabular-nums min-w-[130px]">
+                        <div>
+                          {fmtMod11Num(o.completed_qty as string)} / {fmtMod11Num(o.planned_qty as string)}
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-[var(--studio-border)] mt-1 overflow-hidden">
+                          <div
+                            className="h-full bg-[#6E8B14] transition-all"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
                       </td>
-                      <td className="py-2 px-3 text-right space-x-1" onClick={(e) => e.stopPropagation()}>
+                      <td className="py-2 px-3 text-right space-x-1 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                        {(st === 'PLANNED' || st === 'RELEASED') && (
+                          <button type="button" disabled={busy} onClick={() => onQuickProduce(de, false)} className={MOD11_BTN_PRIMARY}>
+                            <CheckCircle2 className="w-3 h-3" />
+                            <span>Producir</span>
+                          </button>
+                        )}
                         {st === 'PLANNED' && (
                           <button type="button" disabled={busy} onClick={() => onTransition(de, 'release')} className={MOD11_BTN_SECONDARY}>
                             <Play className="w-3 h-3" />
@@ -224,34 +278,96 @@ export function Mod11ProductionOrdersView() {
         <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
           <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Resumen Financiero WIP</h2>
           {selected ? (
-            <div className="space-y-2 text-[12.5px]">
-              <p className="font-bold text-[var(--studio-ink)]">
-                {String(selected.doc_num_formatted)} · {String(selected.order_type)}
-              </p>
-              <div className="flex justify-between">
-                <span className="text-[var(--studio-muted)]">Materiales emitidos:</span>
-                <span className="tabular-nums font-semibold">{fmtMod11Pyg(selected.actual_item_comp_cost_lc as string)} PYG</span>
+            <div className="space-y-3 text-[12.5px]">
+              <div className="space-y-2">
+                <p className="font-bold text-[var(--studio-ink)]">
+                  {String(selected.doc_num_formatted)} · {String(selected.order_type)}
+                </p>
+                <div className="flex justify-between">
+                  <span className="text-[var(--studio-muted)]">Materiales emitidos:</span>
+                  <span className="tabular-nums font-semibold">{fmtMod11Pyg(selected.actual_item_comp_cost_lc as string)} PYG</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[var(--studio-muted)]">Recursos absorbidos:</span>
+                  <span className="tabular-nums font-semibold">{fmtMod11Pyg(selected.actual_resource_cost_lc as string)} PYG</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[var(--studio-muted)]">Producto recibido:</span>
+                  <span className="tabular-nums font-semibold">{fmtMod11Pyg(selected.actual_product_cost_lc as string)} PYG</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[var(--studio-muted)]">Subproductos:</span>
+                  <span className="tabular-nums font-semibold">{fmtMod11Pyg(selected.actual_byproduct_cost_lc as string)} PYG</span>
+                </div>
+                <div className="flex justify-between border-t border-[var(--studio-border)] pt-2">
+                  <span className="font-bold">Saldo WIP vivo:</span>
+                  <span className="tabular-nums font-bold">{fmtMod11Pyg(selected.wip_balance_lc as string)} PYG</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="font-bold">Varianza liquidada:</span>
+                  <span className="tabular-nums font-bold">{fmtMod11Pyg(selected.total_variance_lc as string)} PYG</span>
+                </div>
               </div>
-              <div className="flex justify-between">
-                <span className="text-[var(--studio-muted)]">Recursos absorbidos:</span>
-                <span className="tabular-nums font-semibold">{fmtMod11Pyg(selected.actual_resource_cost_lc as string)} PYG</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-[var(--studio-muted)]">Producto recibido:</span>
-                <span className="tabular-nums font-semibold">{fmtMod11Pyg(selected.actual_product_cost_lc as string)} PYG</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-[var(--studio-muted)]">Subproductos:</span>
-                <span className="tabular-nums font-semibold">{fmtMod11Pyg(selected.actual_byproduct_cost_lc as string)} PYG</span>
-              </div>
-              <div className="flex justify-between border-t border-[var(--studio-border)] pt-2">
-                <span className="font-bold">Saldo WIP vivo:</span>
-                <span className="tabular-nums font-bold">{fmtMod11Pyg(selected.wip_balance_lc as string)} PYG</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-bold">Varianza liquidada:</span>
-                <span className="tabular-nums font-bold">{fmtMod11Pyg(selected.total_variance_lc as string)} PYG</span>
-              </div>
+
+              {(String(selected.status) === 'PLANNED' || String(selected.status) === 'RELEASED') && (
+                <div className="border-t border-[var(--studio-border)] pt-3 space-y-2">
+                  <p className="text-[12px] font-bold text-[var(--studio-ink)]">
+                    Producir y registrar ingreso al stock
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[11px] font-semibold text-[var(--studio-muted)] block mb-1">
+                        Cantidad (opc.)
+                      </label>
+                      <input
+                        value={quickQty}
+                        onChange={(e) => setQuickQty(e.target.value)}
+                        placeholder="Pendiente total"
+                        className={MOD11_INPUT}
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-[var(--studio-muted)] block mb-1">
+                        Lote PT (opc.)
+                      </label>
+                      <input
+                        value={quickBatch}
+                        onChange={(e) => setQuickBatch(e.target.value)}
+                        placeholder="Ej. PT-001"
+                        className={MOD11_INPUT}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-[var(--studio-muted)] block mb-1">
+                      Vencimiento lote (opc.)
+                    </label>
+                    <input
+                      type="date"
+                      value={quickExpDate}
+                      onChange={(e) => setQuickExpDate(e.target.value)}
+                      className={MOD11_INPUT}
+                    />
+                  </div>
+                  <label className="inline-flex items-center gap-2 text-[11.5px] text-[var(--studio-body)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={quickCloseComplete}
+                      onChange={(e) => setQuickCloseComplete(e.target.checked)}
+                    />
+                    <span>Cerrar orden al completar cantidad planificada</span>
+                  </label>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => onQuickProduce(Number(selected.doc_entry), true)}
+                    className={`${MOD11_BTN_PRIMARY} w-full justify-center`}
+                  >
+                    <ArrowDownToLine className="w-3.5 h-3.5" />
+                    <span>Producir y registrar ingreso</span>
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <p className="text-[12.5px] text-[var(--studio-muted)]">Seleccioná una orden para inspeccionar costos.</p>
@@ -308,7 +424,7 @@ export function Mod11IssueForProductionView() {
             }),
           }
         );
-        setOk(`Emisión (ObjType 60) contabilizada. Delta WIP: ${fmtMod11Pyg(res.wipDeltaLc)} PYG.`);
+        setOk(`Consumo de insumos contabilizado. Delta WIP: ${fmtMod11Pyg(res.wipDeltaLc)} PYG.`);
       } else {
         const res = await mod11FetchJson<{ returnedValueLc: string }>(
           `/api/v1/production/orders/${docEntry}/return-components`,
@@ -319,7 +435,7 @@ export function Mod11IssueForProductionView() {
             }),
           }
         );
-        setOk(`Devolución de sobrantes (ObjType 59) registrada por ${fmtMod11Pyg(res.returnedValueLc)} PYG.`);
+        setOk(`Devolución de sobrantes registrada por ${fmtMod11Pyg(res.returnedValueLc)} PYG.`);
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error registrando movimiento de planta.');
@@ -335,7 +451,7 @@ export function Mod11IssueForProductionView() {
       <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3 max-w-3xl">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-            {mode === 'ISSUE' ? 'Emisión para Producción (ObjType 60)' : 'Devolución de Componentes (ObjType 59)'}
+            {mode === 'ISSUE' ? 'Consumo de Insumos para Producción' : 'Devolución de Insumos a Almacén'}
           </h2>
           <div className="flex gap-1.5">
             <button type="button" onClick={() => setMode('ISSUE')} className={mode === 'ISSUE' ? MOD11_BTN_PRIMARY : MOD11_BTN_SECONDARY}>
@@ -439,10 +555,10 @@ export function Mod11ReceiptFromProductionView() {
         }),
       });
       setOk(
-        `Recibo contabilizado (${fmtMod11Pyg(res.receivedTotalValueLc)} PYG). Backflush MP: ${fmtMod11Pyg(res.backflushItemCostLc)}, Recursos: ${fmtMod11Pyg(res.backflushResourceCostLc)}.`
+        `Ingreso contabilizado (${fmtMod11Pyg(res.receivedTotalValueLc)} PYG). Consumo automático MP: ${fmtMod11Pyg(res.backflushItemCostLc)}, Recursos: ${fmtMod11Pyg(res.backflushResourceCostLc)}.`
       );
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Error registrando Recibo de Producción.');
+      setError(e instanceof Error ? e.message : 'Error registrando Ingreso de Producción.');
     } finally {
       setBusy(false);
     }
@@ -454,7 +570,7 @@ export function Mod11ReceiptFromProductionView() {
 
       <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3 max-w-3xl">
         <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-          Recibo de Producción y Backflush Automático (ObjType 59)
+          Ingreso de Producto Terminado y Consumo Automático de Insumos
         </h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
@@ -494,7 +610,7 @@ export function Mod11ReceiptFromProductionView() {
         <div>
           <button type="button" disabled={busy || !docEntry} onClick={onReceive} className={MOD11_BTN_PRIMARY}>
             <ArrowDownToLine className="w-4 h-4" />
-            <span>Contabilizar Recibo + Backflush</span>
+            <span>Contabilizar Ingreso</span>
           </button>
         </div>
       </section>

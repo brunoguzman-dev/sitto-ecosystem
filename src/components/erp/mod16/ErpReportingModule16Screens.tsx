@@ -1,23 +1,43 @@
 'use client';
 
 import React from 'react';
+import dynamic from 'next/dynamic';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
 import { ErpModuleHeader } from '@/components/erp/core/ErpModuleHeader';
 import { Mod16SubNav } from './mod16-client';
-import {
-  Mod16OverviewHub,
-  Mod16QueryManagerScreen,
-  Mod16StandardCatalogScreen,
-} from './Mod16CatalogAndQueryViews';
-import {
-  Mod16LayoutsScreen,
-  Mod16SchedulesScreen,
-} from './Mod16LayoutsAndSchedulesViews';
-import {
-  Mod16AiCopilotScreen,
-  Mod16DashboardsScreen,
-  Mod16PivotScreen,
-} from './Mod16AnalyticsAndAiViews';
+
+const Mod16OverviewHub = dynamic(
+  () => import('./Mod16CatalogAndQueryViews').then((m) => m.Mod16OverviewHub),
+  { ssr: false }
+);
+const Mod16StandardCatalogScreen = dynamic(
+  () => import('./Mod16CatalogAndQueryViews').then((m) => m.Mod16StandardCatalogScreen),
+  { ssr: false }
+);
+const Mod16QueryManagerScreen = dynamic(
+  () => import('./Mod16CatalogAndQueryViews').then((m) => m.Mod16QueryManagerScreen),
+  { ssr: false }
+);
+const Mod16LayoutsScreen = dynamic(
+  () => import('./Mod16LayoutsAndSchedulesViews').then((m) => m.Mod16LayoutsScreen),
+  { ssr: false }
+);
+const Mod16SchedulesScreen = dynamic(
+  () => import('./Mod16LayoutsAndSchedulesViews').then((m) => m.Mod16SchedulesScreen),
+  { ssr: false }
+);
+const Mod16DashboardsScreen = dynamic(
+  () => import('./Mod16AnalyticsAndAiViews').then((m) => m.Mod16DashboardsScreen),
+  { ssr: false }
+);
+const Mod16PivotScreen = dynamic(
+  () => import('./Mod16AnalyticsAndAiViews').then((m) => m.Mod16PivotScreen),
+  { ssr: false }
+);
+const Mod16AiCopilotScreen = dynamic(
+  () => import('./Mod16AnalyticsAndAiViews').then((m) => m.Mod16AiCopilotScreen),
+  { ssr: false }
+);
 
 export function ErpReportingModule16Screens({
   pathname,

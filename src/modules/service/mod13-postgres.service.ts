@@ -9,6 +9,10 @@ import {
   type Mod02Context,
 } from '@/modules/finance/mod02-db';
 import { Mod02FinancePgService } from '@/modules/finance/mod02-postgres.service';
+import {
+  mirrorStockDeltaToMod09InTx,
+  syncMod09CatalogToOperationalInTx,
+} from '@/modules/inventory/mod09-operational-sync';
 import { Mod12MrpPgService } from '@/modules/mrp/mod12-postgres.service';
 import { Mod05SalesPgService } from '@/modules/sales/mod05-postgres.service';
 import type { SalesDocHeaderSummaryDto, SalesLineInput } from '@/modules/sales/mod05-shared';
@@ -337,6 +341,7 @@ export class Mod13ServicePgService {
   async getOverview(ctx: Mod02Context) {
     await this.ensureCompanyServiceBootstrapped(ctx);
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      await syncMod09CatalogToOperationalInTx(client, ctx.companyId);
       const queues = await client.query(`SELECT * FROM svc_queues WHERE company_id = $1 ORDER BY queue_id ASC`, [ctx.companyId]);
       const origins = await client.query(`SELECT * FROM svc_origins WHERE company_id = $1 ORDER BY origin_id ASC`, [ctx.companyId]);
       const problemTypes = await client.query(`SELECT * FROM svc_problem_types WHERE company_id = $1 ORDER BY problem_type_id ASC`, [ctx.companyId]);
@@ -671,7 +676,7 @@ export class Mod13ServicePgService {
     unit_price_pyg: string;
     avg_cost_pyg: string;
   }> {
-    const r = itemId
+    let r = itemId
       ? await client.query(
           `SELECT item_id, item_code, name, tracking_method, item_group_id, item_group_code, warranty_template_code, unit_price_pyg, avg_cost_pyg
            FROM demo_items WHERE company_id = $1 AND item_id = $2`,
@@ -682,6 +687,20 @@ export class Mod13ServicePgService {
            FROM demo_items WHERE company_id = $1 AND item_code = $2`,
           [companyId, String(itemCode || '').trim()]
         );
+    if (!r.rows.length) {
+      await syncMod09CatalogToOperationalInTx(client, companyId);
+      r = itemId
+        ? await client.query(
+            `SELECT item_id, item_code, name, tracking_method, item_group_id, item_group_code, warranty_template_code, unit_price_pyg, avg_cost_pyg
+             FROM demo_items WHERE company_id = $1 AND item_id = $2`,
+            [companyId, itemId]
+          )
+        : await client.query(
+            `SELECT item_id, item_code, name, tracking_method, item_group_id, item_group_code, warranty_template_code, unit_price_pyg, avg_cost_pyg
+             FROM demo_items WHERE company_id = $1 AND item_code = $2`,
+            [companyId, String(itemCode || '').trim()]
+          );
+    }
     if (!r.rows.length) {
       throw new Mod13ApiError(404, 'SVC_ITEM_NOT_FOUND', `Artículo '${itemCode ?? itemId}' no encontrado.`);
     }
@@ -2060,7 +2079,14 @@ export class Mod13ServicePgService {
 
   async listCalls(
     ctx: Mod02Context,
-    filters: { callCategory?: SvcCallCategory; queueId?: number } = {}
+    filters: {
+      callCategory?: SvcCallCategory;
+      queueId?: number;
+      priority?: SvcCallPriority;
+      statusId?: number;
+      technician?: string;
+      q?: string;
+    } = {}
   ): Promise<Array<Record<string, unknown>>> {
     await this.ensureCompanyServiceBootstrapped(ctx);
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
@@ -2073,6 +2099,26 @@ export class Mod13ServicePgService {
       if (filters.queueId) {
         vals.push(filters.queueId);
         conds.push(`c.queue_id = $${vals.length}`);
+      }
+      if (filters.priority) {
+        vals.push(filters.priority);
+        conds.push(`c.priority = $${vals.length}`);
+      }
+      if (filters.statusId) {
+        vals.push(filters.statusId);
+        conds.push(`c.status_id = $${vals.length}`);
+      }
+      if (filters.technician?.trim()) {
+        vals.push(`%${filters.technician.trim()}%`);
+        conds.push(
+          `(COALESCE(c.technician_emp_id::TEXT, '') ILIKE $${vals.length} OR COALESCE(c.assignee_user_id::TEXT, '') ILIKE $${vals.length})`
+        );
+      }
+      if (filters.q?.trim()) {
+        vals.push(`%${filters.q.trim()}%`);
+        conds.push(
+          `(c.subject ILIKE $${vals.length} OR c.bp_name ILIKE $${vals.length} OR c.bp_code ILIKE $${vals.length} OR c.call_num::TEXT ILIKE $${vals.length})`
+        );
       }
       const callsRes = await client.query(
         `SELECT c.*, st.status_code, st.name AS status_name, st.is_closed_status, st.pauses_sla_clock,
@@ -2542,6 +2588,7 @@ export class Mod13ServicePgService {
   ): Promise<Record<string, unknown>> {
     await this.ensureCompanyServiceBootstrapped(ctx);
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      await syncMod09CatalogToOperationalInTx(client, ctx.companyId);
       const callRes = await client.query(
         `SELECT c.*, st.status_code AS old_status_code, st.is_closed_status AS old_closed, st.pauses_sla_clock AS old_pauses
          FROM svc_calls c
@@ -2912,6 +2959,7 @@ export class Mod13ServicePgService {
   }> {
     await this.ensureCompanyServiceBootstrapped(ctx);
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      await syncMod09CatalogToOperationalInTx(client, ctx.companyId);
       const callRes = await client.query(
         `SELECT * FROM svc_calls WHERE company_id = $1 AND call_id = $2 FOR UPDATE`,
         [ctx.companyId, callId]
@@ -3025,18 +3073,52 @@ export class Mod13ServicePgService {
           await mutateWhStock(r.itemId, r.itemCode, toWh, q);
         }
       } else if (input.targetObjType === 15 || input.targetObjType === 60 || input.targetObjType === 13) {
-        for (const r of resolvedItems) {
+        for (let idx = 0; idx < resolvedItems.length; idx++) {
+          const r = resolvedItems[idx];
           if (r.warehouseCode && r.expenseCategory === 'PARTS') {
             await mutateWhStock(r.itemId, r.itemCode, r.warehouseCode, ErpDecimal.from(r.quantity, 6).negate());
+            await mirrorStockDeltaToMod09InTx(client, {
+              companyId: ctx.companyId,
+              itemCode: r.itemCode,
+              warehouseCode: r.warehouseCode,
+              deltaQty: ErpDecimal.from(r.quantity, 6).negate().toFixed(6),
+              unitCostLc: r.avgCostLc,
+              postingDate: postDate,
+              moveType: 'DELIVERY',
+              reasonCode: 'SVC_PARTS',
+              objType: input.targetObjType,
+              docEntry,
+              docNum,
+              lineNum: idx + 1,
+              remarks: `Consumo repuesto Ticket #${call.call_num}`,
+              userId: ctx.userId,
+            });
             if (!transferDir && r.warehouseCode.includes('VAN')) {
               transferDir = 'TO_CUSTOMER';
             }
           }
         }
       } else if (input.targetObjType === 16) {
-        for (const r of resolvedItems) {
+        for (let idx = 0; idx < resolvedItems.length; idx++) {
+          const r = resolvedItems[idx];
           if (r.warehouseCode && r.expenseCategory === 'PARTS') {
             await mutateWhStock(r.itemId, r.itemCode, r.warehouseCode, ErpDecimal.from(r.quantity, 6));
+            await mirrorStockDeltaToMod09InTx(client, {
+              companyId: ctx.companyId,
+              itemCode: r.itemCode,
+              warehouseCode: r.warehouseCode,
+              deltaQty: ErpDecimal.from(r.quantity, 6).toFixed(6),
+              unitCostLc: r.avgCostLc,
+              postingDate: postDate,
+              moveType: 'RECEIPT',
+              reasonCode: 'SVC_PARTS_RETURN',
+              objType: input.targetObjType,
+              docEntry,
+              docNum,
+              lineNum: idx + 1,
+              remarks: `Devolución repuesto Ticket #${call.call_num}`,
+              userId: ctx.userId,
+            });
           }
         }
       }
