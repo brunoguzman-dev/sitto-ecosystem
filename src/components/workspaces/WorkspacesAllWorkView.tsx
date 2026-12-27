@@ -7,6 +7,7 @@ import {
   List,
   Plus,
   Search,
+  SlidersHorizontal,
   Table2,
   X,
 } from 'lucide-react';
@@ -80,6 +81,7 @@ export function WorkspacesAllWorkView({
   const [priorityFilter, setPriorityFilter] = useState<string>('');
   const [searchText, setSearchText] = useState('');
   const [layout, setLayout] = useState<'LIST' | 'TABLE' | 'BY_PROJECT'>('LIST');
+  const [filtersOpenMobile, setFiltersOpenMobile] = useState(false);
   const [pageOffset, setPageOffset] = useState(0);
   const [pageLimit] = useState(20);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -284,14 +286,14 @@ export function WorkspacesAllWorkView({
 
       {/* Vistas de alcance estilo Plane + Filtros en línea */}
       <div className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-3 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+          <div className="flex flex-nowrap sm:flex-wrap overflow-x-auto no-scrollbar items-center gap-1.5 pb-0.5">
             {SCOPE_TABS.map((t) => (
               <button
                 key={t.id}
                 type="button"
                 onClick={() => setViewScope(t.id)}
-                className={`min-h-[36px] px-3 rounded-[8px] text-[12px] font-semibold cursor-pointer transition-colors ${
+                className={`shrink-0 whitespace-nowrap min-h-[38px] sm:min-h-[36px] px-3 rounded-[8px] text-[12px] font-semibold cursor-pointer transition-colors ${
                   viewScope === t.id
                     ? 'bg-[#6E8B14] text-white'
                     : 'border border-[var(--studio-border)] text-[var(--studio-body)] hover:bg-[var(--studio-elevated)]'
@@ -302,24 +304,49 @@ export function WorkspacesAllWorkView({
             ))}
           </div>
 
-          <div className="relative min-w-[220px] flex-1 max-w-xs">
-            <Search className="w-3.5 h-3.5 text-[var(--studio-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="search"
-              value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
-              placeholder="Buscar código, título o proyecto..."
-              className="w-full pl-8 pr-3 py-1.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[12.5px] text-[var(--studio-ink)] min-h-[36px]"
-            />
+          <div className="flex items-center gap-2 w-full lg:w-auto">
+            <div className="relative min-w-0 flex-1 lg:w-64">
+              <Search className="w-3.5 h-3.5 text-[var(--studio-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="search"
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
+                placeholder="Buscar código, título o proyecto..."
+                className="w-full pl-8 pr-3 py-1.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[16px] sm:text-[12.5px] text-[var(--studio-ink)] min-h-[42px] sm:min-h-[36px]"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => setFiltersOpenMobile((v) => !v)}
+              aria-expanded={filtersOpenMobile}
+              aria-label="Mostrar filtros"
+              className={`sm:hidden shrink-0 min-h-[42px] px-3 rounded-[8px] border text-[12px] font-semibold inline-flex items-center gap-1.5 tabular-nums cursor-pointer ${
+                filtersOpenMobile || projectFilter || stateGroupFilter || priorityFilter
+                  ? 'border-[#6E8B14] bg-[#B4D927]/15 text-[var(--studio-ink)]'
+                  : 'border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[var(--studio-ink)]'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>Filtros</span>
+              {(projectFilter ? 1 : 0) + (stateGroupFilter ? 1 : 0) + (priorityFilter ? 1 : 0) > 0 && (
+                <span className="font-mono text-[11px]">
+                  ({(projectFilter ? 1 : 0) + (stateGroupFilter ? 1 : 0) + (priorityFilter ? 1 : 0)})
+                </span>
+              )}
+            </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[var(--studio-border)]/70">
+        <div
+          className={`${
+            filtersOpenMobile ? 'grid' : 'hidden sm:flex'
+          } grid-cols-1 sm:flex-wrap items-center gap-2 pt-2 border-t border-[var(--studio-border)]/70`}
+        >
           <select
             aria-label="Filtrar por proyecto"
             value={projectFilter}
             onChange={(e) => setProjectFilter(e.target.value)}
-            className="px-2.5 py-1.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[12px] text-[var(--studio-ink)] min-h-[36px]"
+            className="w-full sm:w-auto px-2.5 py-1.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[16px] sm:text-[12px] text-[var(--studio-ink)] min-h-[42px] sm:min-h-[36px]"
           >
             <option value="">Todos los proyectos ({projects.length})</option>
             {projects.map((p) => (
@@ -333,7 +360,7 @@ export function WorkspacesAllWorkView({
             aria-label="Filtrar por grupo de estado"
             value={stateGroupFilter}
             onChange={(e) => setStateGroupFilter(e.target.value)}
-            className="px-2.5 py-1.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[12px] text-[var(--studio-ink)] min-h-[36px]"
+            className="w-full sm:w-auto px-2.5 py-1.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[16px] sm:text-[12px] text-[var(--studio-ink)] min-h-[42px] sm:min-h-[36px]"
           >
             <option value="">Todos los estados</option>
             {(
@@ -355,7 +382,7 @@ export function WorkspacesAllWorkView({
             aria-label="Filtrar por prioridad"
             value={priorityFilter}
             onChange={(e) => setPriorityFilter(e.target.value)}
-            className="px-2.5 py-1.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[12px] text-[var(--studio-ink)] min-h-[36px]"
+            className="w-full sm:w-auto px-2.5 py-1.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[16px] sm:text-[12px] text-[var(--studio-ink)] min-h-[42px] sm:min-h-[36px]"
           >
             <option value="">Todas las prioridades</option>
             {(['URGENT', 'HIGH', 'MEDIUM', 'LOW'] as TaskPriority[]).map((pr) => (
@@ -375,7 +402,53 @@ export function WorkspacesAllWorkView({
           description="Ajusta los filtros o crea un nuevo elemento asignado a cualquiera de tus proyectos."
         />
       ) : layout === 'TABLE' ? (
-        <div className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-surface)] overflow-x-auto">
+        <>
+          <div className="md:hidden space-y-2.5">
+            {items.map((t) => {
+              const stMeta = STATUS_META.find((s) => s.id === t.status) ?? STATUS_META[1];
+              return (
+                <article
+                  key={t.taskId}
+                  className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-3.5 space-y-2"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onOpenTask(t.taskId, t.projectId)}
+                    className="w-full text-left space-y-1 cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] font-semibold text-[var(--studio-muted)] tabular-nums">
+                        {t.code}
+                      </span>
+                      <span className="text-[11px] text-[var(--studio-muted)] truncate">
+                        {t.projectName}
+                      </span>
+                    </div>
+                    <div className="text-[14px] font-semibold text-[var(--studio-ink)] leading-snug">
+                      {t.title}
+                    </div>
+                  </button>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[var(--studio-border)]/70">
+                    <span className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--studio-body)]">
+                      <span
+                        className="w-2 h-2 rounded-full"
+                        style={{ backgroundColor: stMeta.dotColor }}
+                      />
+                      {stMeta.label}
+                    </span>
+                    <div className="flex items-center gap-2 text-[11px] text-[var(--studio-muted)] tabular-nums">
+                      <span className="inline-flex items-center gap-1">
+                        <span className={`w-2 h-2 rounded-full ${PRIORITY_META[t.priority].dot}`} />
+                        {PRIORITY_META[t.priority].label}
+                      </span>
+                      {t.dueAt && <span className="font-mono">{t.dueAt.slice(0, 10)}</span>}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+          <div className="hidden md:block rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-surface)] overflow-x-auto">
           <table className="w-full text-left border-collapse text-[12.5px]">
             <thead>
               <tr className="border-b border-[var(--studio-border)] text-[11px] font-semibold text-[var(--studio-muted)] bg-[var(--studio-canvas)]">
@@ -447,6 +520,7 @@ export function WorkspacesAllWorkView({
             </tbody>
           </table>
         </div>
+        </>
       ) : layout === 'BY_PROJECT' ? (
         <div className="space-y-3">
           {groupedByProject.map((grp) => (
@@ -479,12 +553,12 @@ export function WorkspacesAllWorkView({
                   return (
                     <li
                       key={t.taskId}
-                      className="px-4 py-2 flex items-center justify-between gap-3 hover:bg-[var(--studio-elevated)]/50"
+                      className="px-3.5 sm:px-4 py-2.5 sm:py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 hover:bg-[var(--studio-elevated)]/50"
                     >
                       <button
                         type="button"
                         onClick={() => onOpenTask(t.taskId, t.projectId)}
-                        className="flex-1 min-w-0 flex items-center gap-2.5 text-left cursor-pointer"
+                        className="flex-1 min-w-0 flex items-center gap-2.5 text-left cursor-pointer min-h-[36px]"
                       >
                         <span className={`w-2 h-2 rounded-full shrink-0 ${PRIORITY_META[t.priority].dot}`} />
                         <span className="font-mono text-[11.5px] text-[var(--studio-muted)] tabular-nums shrink-0">
@@ -658,11 +732,15 @@ export function WorkspacesAllWorkView({
       )}
 
       {createOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4">
           <form
             onSubmit={handleCreateSubmit}
-            className="w-full max-w-lg rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-3.5 shadow-2xl"
+            className="w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto rounded-t-[18px] sm:rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom,0px))] space-y-3.5 shadow-2xl"
           >
+            <div
+              aria-hidden="true"
+              className="sm:hidden w-10 h-1 rounded-full bg-[var(--studio-border-strong)] mx-auto -mt-1 mb-1"
+            />
             <div className="flex items-center justify-between border-b border-[var(--studio-border)] pb-3">
               <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
                 Nuevo Elemento de Trabajo
@@ -671,7 +749,7 @@ export function WorkspacesAllWorkView({
                 type="button"
                 aria-label="Cerrar"
                 onClick={() => setCreateOpen(false)}
-                className="p-1.5 rounded-[8px] text-[var(--studio-muted)] hover:bg-[var(--studio-elevated)] cursor-pointer"
+                className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-[8px] text-[var(--studio-muted)] hover:bg-[var(--studio-elevated)] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -686,7 +764,7 @@ export function WorkspacesAllWorkView({
                   required
                   value={newProjectId}
                   onChange={(e) => setNewProjectId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[12.5px] text-[var(--studio-ink)] min-h-[40px]"
+                  className="w-full px-3 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[16px] sm:text-[12.5px] text-[var(--studio-ink)] min-h-[42px] sm:min-h-[40px]"
                 >
                   {projects.map((p) => (
                     <option key={p.projectId} value={p.projectId}>
@@ -702,7 +780,7 @@ export function WorkspacesAllWorkView({
                 <select
                   value={newTypeId}
                   onChange={(e) => setNewTypeId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[12.5px] text-[var(--studio-ink)] min-h-[40px]"
+                  className="w-full px-3 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[16px] sm:text-[12.5px] text-[var(--studio-ink)] min-h-[42px] sm:min-h-[40px]"
                 >
                   {newTypes.map((t) => (
                     <option key={t.typeId} value={t.typeId}>
@@ -724,11 +802,11 @@ export function WorkspacesAllWorkView({
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
                 placeholder="Ej. Configurar flujo de aprobación de entregas"
-                className="w-full px-3 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[13px] text-[var(--studio-ink)] min-h-[40px]"
+                className="w-full px-3 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[16px] sm:text-[13px] text-[var(--studio-ink)] min-h-[42px] sm:min-h-[40px]"
               />
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <div className="space-y-1">
                 <label className="text-[11.5px] font-semibold text-[var(--studio-muted)]">
                   Prioridad
@@ -736,7 +814,7 @@ export function WorkspacesAllWorkView({
                 <select
                   value={newPriority}
                   onChange={(e) => setNewPriority(e.target.value as TaskPriority)}
-                  className="w-full px-2.5 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[12px] text-[var(--studio-ink)] min-h-[40px]"
+                  className="w-full px-2.5 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[16px] sm:text-[12px] text-[var(--studio-ink)] min-h-[42px] sm:min-h-[40px]"
                 >
                   <option value="URGENT">Urgente</option>
                   <option value="HIGH">Alta</option>
@@ -755,7 +833,7 @@ export function WorkspacesAllWorkView({
                   value={newEstimate}
                   onChange={(e) => setNewEstimate(e.target.value)}
                   placeholder="0-100"
-                  className="w-full px-2.5 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[12px] tabular-nums text-[var(--studio-ink)] min-h-[40px]"
+                  className="w-full px-2.5 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[16px] sm:text-[12px] tabular-nums text-[var(--studio-ink)] min-h-[42px] sm:min-h-[40px]"
                 />
               </div>
               <div className="space-y-1">
@@ -766,23 +844,23 @@ export function WorkspacesAllWorkView({
                   type="date"
                   value={newDueAt}
                   onChange={(e) => setNewDueAt(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[12px] tabular-nums text-[var(--studio-ink)] min-h-[40px]"
+                  className="w-full px-2.5 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[16px] sm:text-[12px] tabular-nums text-[var(--studio-ink)] min-h-[42px] sm:min-h-[40px]"
                 />
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setCreateOpen(false)}
-                className="px-3.5 py-2 rounded-[9px] border border-[var(--studio-border)] text-[12.5px] font-semibold text-[var(--studio-body)] hover:bg-[var(--studio-elevated)] cursor-pointer min-h-[40px]"
+                className="px-3.5 py-2 rounded-[9px] border border-[var(--studio-border)] text-[12.5px] font-semibold text-[var(--studio-body)] hover:bg-[var(--studio-elevated)] cursor-pointer min-h-[42px] sm:min-h-[40px]"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={creating}
-                className="px-4 py-2 rounded-[9px] bg-[#6E8B14] hover:bg-[#5B7410] disabled:opacity-50 text-white text-[12.5px] font-semibold cursor-pointer min-h-[40px]"
+                className="px-4 py-2 rounded-[9px] bg-[#6E8B14] hover:bg-[#5B7410] disabled:opacity-50 text-white text-[12.5px] font-semibold cursor-pointer min-h-[42px] sm:min-h-[40px]"
               >
                 {creating ? 'Creando...' : 'Crear elemento'}
               </button>

@@ -555,7 +555,7 @@ export function WorkspacesTeamModalityPanel({
                     <div className="flex items-center justify-between text-[10px] text-[var(--studio-muted)]">
                       <span>Agenda semanal (clic para rotar modalidad)</span>
                     </div>
-                    <div className="grid grid-cols-6 gap-1.5">
+                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 sm:gap-1.5">
                       {DAYS.map((day) => {
                         const mod = m.weeklySchedule[day] ?? m.workModality;
                         const nextMod =
@@ -576,7 +576,7 @@ export function WorkspacesTeamModalityPanel({
                                 },
                               })
                             }
-                            className="rounded-lg border border-[var(--studio-border)] bg-[var(--studio-elevated)] py-1.5 text-center hover:border-[#6E8B14] disabled:opacity-60"
+                            className="min-h-[42px] sm:min-h-0 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-elevated)] py-1.5 text-center hover:border-[#6E8B14] disabled:opacity-60"
                           >
                             <div className="text-[9px] font-semibold text-[var(--studio-muted)] tabular-nums">
                               {day}

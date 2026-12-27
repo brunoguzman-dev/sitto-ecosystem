@@ -62,30 +62,30 @@ export function CrmInsightsView() {
 
       {/* 4 KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className={`${CRM_CARD} p-4 space-y-1`}>
+        <div className={`${CRM_CARD} p-3.5 sm:p-4 space-y-1 min-w-0`}>
           <span className="text-[12px] font-medium text-[var(--studio-muted)]">Pipeline activo</span>
-          <div className="text-[19px] sm:text-[22px] font-bold tabular-nums text-[var(--studio-ink)]">
+          <div className="text-[16px] sm:text-[22px] font-bold tabular-nums text-[var(--studio-ink)] leading-tight break-words">
             {formatCrmMoney(stats.activePotential, 'PYG')}
           </div>
         </div>
-        <div className={`${CRM_CARD} p-4 space-y-1`}>
+        <div className={`${CRM_CARD} p-3.5 sm:p-4 space-y-1 min-w-0`}>
           <span className="text-[12px] font-medium text-[var(--studio-muted)]">Ponderado</span>
-          <div className="text-[19px] sm:text-[22px] font-bold tabular-nums text-[var(--studio-ink)]">
+          <div className="text-[16px] sm:text-[22px] font-bold tabular-nums text-[var(--studio-ink)] leading-tight break-words">
             {formatCrmMoney(stats.activeWeighted, 'PYG')}
           </div>
         </div>
-        <div className={`${CRM_CARD} p-4 space-y-1`}>
+        <div className={`${CRM_CARD} p-3.5 sm:p-4 space-y-1 min-w-0`}>
           <span className="text-[12px] font-medium text-[var(--studio-muted)]">Tasa de cierre</span>
-          <div className="text-[19px] sm:text-[22px] font-bold tabular-nums text-[var(--studio-ink)]">
+          <div className="text-[16px] sm:text-[22px] font-bold tabular-nums text-[var(--studio-ink)] leading-tight">
             {stats.winRate}%
           </div>
-          <span className="text-[11.5px] text-[var(--studio-muted)] tabular-nums">
+          <span className="text-[11.5px] text-[var(--studio-muted)] tabular-nums block">
             {stats.wonCount} ganadas · {stats.lostCount} perdidas
           </span>
         </div>
-        <div className={`${CRM_CARD} p-4 space-y-1`}>
+        <div className={`${CRM_CARD} p-3.5 sm:p-4 space-y-1 min-w-0`}>
           <span className="text-[12px] font-medium text-[var(--studio-muted)]">Ticket promedio</span>
-          <div className="text-[19px] sm:text-[22px] font-bold tabular-nums text-[var(--studio-ink)]">
+          <div className="text-[16px] sm:text-[22px] font-bold tabular-nums text-[var(--studio-ink)] leading-tight break-words">
             {formatCrmMoney(stats.avgTicket, 'PYG')}
           </div>
         </div>

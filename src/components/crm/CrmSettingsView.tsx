@@ -91,7 +91,12 @@ export function CrmSettingsView() {
               className={CRM_INPUT}
               aria-label="Nuevo canal de origen"
             />
-            <button type="submit" disabled={saving} className={CRM_BTN_PRIMARY}>
+            <button
+              type="submit"
+              disabled={saving}
+              aria-label="Agregar canal de origen"
+              className={CRM_BTN_PRIMARY}
+            >
               <Plus className="w-4 h-4" aria-hidden="true" />
             </button>
           </form>
@@ -117,7 +122,7 @@ export function CrmSettingsView() {
             <label htmlFor="crm-reason-name" className={CRM_LABEL}>
               Agregar motivo
             </label>
-            <div className="flex gap-2">
+            <div className="flex flex-col sm:flex-row gap-2">
               <input
                 id="crm-reason-name"
                 type="text"
@@ -126,19 +131,26 @@ export function CrmSettingsView() {
                 onChange={(e) => setReasonName(e.target.value)}
                 className={CRM_INPUT}
               />
-              <select
-                value={reasonStatus}
-                onChange={(e) => setReasonStatus(e.target.value as 'WON' | 'LOST' | 'BOTH')}
-                className={`${CRM_INPUT} max-w-[110px]`}
-                aria-label="Tipo de cierre"
-              >
-                <option value="LOST">Perdida</option>
-                <option value="WON">Ganada</option>
-                <option value="BOTH">Ambos</option>
-              </select>
-              <button type="submit" disabled={saving} className={CRM_BTN_PRIMARY}>
-                <Plus className="w-4 h-4" aria-hidden="true" />
-              </button>
+              <div className="flex gap-2">
+                <select
+                  value={reasonStatus}
+                  onChange={(e) => setReasonStatus(e.target.value as 'WON' | 'LOST' | 'BOTH')}
+                  className={`${CRM_INPUT} flex-1 sm:max-w-[130px]`}
+                  aria-label="Tipo de cierre"
+                >
+                  <option value="LOST">Perdida</option>
+                  <option value="WON">Ganada</option>
+                  <option value="BOTH">Ambos</option>
+                </select>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  aria-label="Agregar motivo de cierre"
+                  className={CRM_BTN_PRIMARY}
+                >
+                  <Plus className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
             </div>
           </form>
         </section>

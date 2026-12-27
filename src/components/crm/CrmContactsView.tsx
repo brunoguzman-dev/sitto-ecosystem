@@ -51,7 +51,7 @@ export function CrmContactsView() {
       </div>
 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <div className="inline-flex rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] p-0.5 self-start">
+        <div className="grid grid-cols-3 w-full sm:w-auto sm:inline-flex rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] p-0.5">
           {(
             [
               { id: 'ALL', label: 'Todos' },
@@ -66,7 +66,7 @@ export function CrmContactsView() {
                 setTab(t.id);
                 setPage(1);
               }}
-              className={`min-h-[34px] px-3 rounded-[7px] text-[12.5px] font-semibold transition-colors cursor-pointer ${
+              className={`min-h-[40px] sm:min-h-[34px] px-3 rounded-[7px] text-[12.5px] font-semibold transition-colors cursor-pointer ${
                 tab === t.id
                   ? 'bg-[var(--studio-surface)] text-[var(--studio-ink)] shadow-sm'
                   : 'text-[var(--studio-muted)] hover:text-[var(--studio-ink)]'
@@ -98,49 +98,71 @@ export function CrmContactsView() {
 
       {/* Móvil: tarjetas compactas */}
       <div className="md:hidden space-y-2.5">
-        {paged.items.map((bp) => {
-          const opps = (overview?.opportunities ?? []).filter((o) => o.bpId === bp.bpId);
-          return (
-            <article key={bp.bpId} className={`${CRM_CARD} p-4 space-y-2`}>
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-[14px] font-bold text-[var(--studio-ink)] truncate">
-                    {bp.bpName}
+        {paged.items.length === 0 ? (
+          <div className={`${CRM_CARD} p-6 text-center text-[13px] text-[var(--studio-muted)]`}>
+            No se encontraron contactos.
+          </div>
+        ) : (
+          paged.items.map((bp) => {
+            const opps = (overview?.opportunities ?? []).filter((o) => o.bpId === bp.bpId);
+            return (
+              <article key={bp.bpId} className={`${CRM_CARD} p-4 space-y-2.5`}>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-[14px] font-bold text-[var(--studio-ink)] truncate">
+                      {bp.bpName}
+                    </div>
+                    <div className="text-[12px] font-mono text-[var(--studio-muted)]">
+                      {bp.taxId ?? bp.bpCode}
+                    </div>
                   </div>
-                  <div className="text-[12px] font-mono text-[var(--studio-muted)]">
-                    {bp.taxId ?? bp.bpCode}
-                  </div>
+                  <span className="px-2 py-0.5 rounded-full border border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[11px] font-semibold text-[var(--studio-body)] shrink-0">
+                    {bp.bpType === 'LEAD' ? 'Prospecto' : 'Cliente'}
+                  </span>
                 </div>
-                <span className="px-2 py-0.5 rounded-full border border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[11px] font-semibold text-[var(--studio-body)]">
-                  {bp.bpType === 'LEAD' ? 'Prospecto' : 'Cliente'}
-                </span>
-              </div>
-              <div className="text-[12.5px] text-[var(--studio-body)]">
-                {[bp.pyCityName, bp.phone].filter(Boolean).join(' · ') || 'Sin datos de contacto'}
-              </div>
-              <div className="flex items-center gap-2 pt-1">
-                {bp.bpType === 'LEAD' && (
-                  <button
-                    type="button"
-                    onClick={() => setQualifyLeadBp(bp)}
-                    className={`${CRM_BTN_SECONDARY} min-h-[34px] text-[12px]`}
-                  >
-                    Calificar
-                  </button>
-                )}
-                {opps[0] && (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedOppId(opps[0].oppId)}
-                    className={`${CRM_BTN_SECONDARY} min-h-[34px] text-[12px]`}
-                  >
-                    Ver oportunidad ({opps.length})
-                  </button>
-                )}
-              </div>
-            </article>
-          );
-        })}
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-[var(--studio-body)]">
+                  {bp.pyCityName && <span>{bp.pyCityName}</span>}
+                  {bp.phone && (
+                    <a
+                      href={`tel:${bp.phone.replace(/\s+/g, '')}`}
+                      className="font-mono font-semibold text-[#495F08] dark:text-[#CBE766] hover:underline"
+                    >
+                      {bp.phone}
+                    </a>
+                  )}
+                  {!bp.phone && bp.email && (
+                    <a href={`mailto:${bp.email}`} className="truncate hover:underline">
+                      {bp.email}
+                    </a>
+                  )}
+                  {!bp.pyCityName && !bp.phone && !bp.email && (
+                    <span className="text-[var(--studio-muted)]">Sin datos de contacto</span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {bp.bpType === 'LEAD' && (
+                    <button
+                      type="button"
+                      onClick={() => setQualifyLeadBp(bp)}
+                      className={`${CRM_BTN_SECONDARY} min-h-[40px] text-[12px] flex-1`}
+                    >
+                      Calificar
+                    </button>
+                  )}
+                  {opps[0] && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedOppId(opps[0].oppId)}
+                      className={`${CRM_BTN_SECONDARY} min-h-[40px] text-[12px] flex-1`}
+                    >
+                      Ver oportunidad ({opps.length})
+                    </button>
+                  )}
+                </div>
+              </article>
+            );
+          })
+        )}
       </div>
 
       {/* Desktop: tabla limpia */}
@@ -215,11 +237,11 @@ export function CrmContactsView() {
       </div>
 
       {paged.totalPages > 1 && (
-        <div className="flex items-center justify-between gap-2 text-[12.5px] text-[var(--studio-muted)] tabular-nums">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[12.5px] text-[var(--studio-muted)] tabular-nums">
           <span>
             Página {paged.page} de {paged.totalPages}
           </span>
-          <div className="flex items-center gap-1.5">
+          <div className="grid grid-cols-2 sm:flex items-center gap-1.5">
             <button
               type="button"
               disabled={paged.page <= 1}

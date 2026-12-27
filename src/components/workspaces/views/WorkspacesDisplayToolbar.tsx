@@ -177,7 +177,7 @@ export function WorkspacesDisplayToolbar({
     <div className="space-y-3">
       {/* Fila superior: Layouts en carril único + Display + Vistas + Nueva Tarea */}
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
-        <div className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-0.5 pr-4 snap-x [scrollbar-width:none]">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full pb-0.5 pr-2 snap-x">
           {LAYOUT_TABS.map((t) => {
             const active = activeView === t.id;
             return (
@@ -185,7 +185,7 @@ export function WorkspacesDisplayToolbar({
                 key={t.id}
                 type="button"
                 onClick={() => onSelectView(t.id)}
-                className={`sitto-motion-btn shrink-0 snap-start whitespace-nowrap min-h-[36px] sm:min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-[10px] text-[11.5px] sm:text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                className={`sitto-motion-btn shrink-0 snap-start whitespace-nowrap min-h-[40px] sm:min-h-[38px] px-3 py-1.5 rounded-[10px] text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
                   active
                     ? 'bg-[#6E8B14] text-white'
                     : 'studio-elevated border border-[var(--studio-border)] text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
@@ -207,7 +207,7 @@ export function WorkspacesDisplayToolbar({
                 setDisplayOpen(false);
                 setViewsOpen(false);
               }}
-              className="sm:hidden fixed inset-0 bg-black/35 z-40"
+              className="sm:hidden fixed inset-0 bg-black/45 backdrop-blur-[2px] z-40"
             />
           )}
           {boards.length > 1 && activeView === 'KANBAN' && (
@@ -215,7 +215,7 @@ export function WorkspacesDisplayToolbar({
               aria-label="Seleccionar tablero Kanban"
               value={activeBoardId ?? ''}
               onChange={(e) => onSelectBoard(e.target.value)}
-              className="min-h-[38px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[12px] font-semibold text-[var(--studio-ink)]"
+              className="min-h-[40px] sm:min-h-[38px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[16px] sm:text-[12px] font-semibold text-[var(--studio-ink)]"
             >
               {boards.map((b) => (
                 <option key={b.boardId} value={b.boardId}>
@@ -233,7 +233,7 @@ export function WorkspacesDisplayToolbar({
                   setDisplayOpen((v) => !v);
                   setViewsOpen(false);
                 }}
-                className={`min-h-[38px] px-3 rounded-[10px] border text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                className={`min-h-[40px] sm:min-h-[38px] px-3 rounded-[10px] border text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
                   displayOpen
                     ? 'border-[#6E8B14] bg-[#B4D927]/15 text-[var(--studio-ink)]'
                     : 'studio-elevated border-[var(--studio-border)] text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
@@ -250,16 +250,20 @@ export function WorkspacesDisplayToolbar({
               </span>
 
               {displayOpen && (
-                <div className="fixed inset-x-3 top-24 max-h-[75vh] overflow-y-auto sm:top-auto sm:inset-x-auto sm:max-h-none sm:overflow-visible sm:absolute sm:right-0 sm:mt-2 w-auto sm:w-72 z-50 studio-card rounded-[14px] border border-[var(--studio-border)] p-4 shadow-2xl space-y-3.5">
+                <div className="fixed inset-x-0 bottom-0 max-h-[82dvh] overflow-y-auto rounded-t-[18px] pb-[max(1.25rem,env(safe-area-inset-bottom,0px))] sm:bottom-auto sm:inset-x-auto sm:max-h-none sm:overflow-visible sm:absolute sm:right-0 sm:mt-2 w-auto sm:w-72 sm:rounded-[14px] z-50 studio-card border border-[var(--studio-border)] p-4 shadow-2xl space-y-3.5">
+                  <div
+                    aria-hidden="true"
+                    className="sm:hidden w-10 h-1 rounded-full bg-[var(--studio-border-strong)] mx-auto -mt-1 mb-1"
+                  />
                   <div className="flex items-center justify-between sm:hidden pb-2 border-b border-[var(--studio-border)]">
-                    <span className="text-[12.5px] font-bold text-[var(--studio-ink)]">
+                    <span className="text-[13px] font-bold text-[var(--studio-ink)]">
                       Opciones de vista
                     </span>
                     <button
                       type="button"
                       aria-label="Cerrar Display"
                       onClick={() => setDisplayOpen(false)}
-                      className="p-1 rounded-md text-[var(--studio-muted)] hover:text-[var(--studio-ink)]"
+                      className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-lg text-[var(--studio-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)]"
                     >
                       <X className="w-4 h-4" />
                     </button>
@@ -277,7 +281,7 @@ export function WorkspacesDisplayToolbar({
                           groupBy: e.target.value as SavedViewGroupBy,
                         })
                       }
-                      className="w-full min-h-[36px] rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[12px] text-[var(--studio-ink)]"
+                      className="w-full min-h-[40px] sm:min-h-[36px] rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[16px] sm:text-[12px] text-[var(--studio-ink)]"
                     >
                       <option value="STATUS">Columna / Estado</option>
                       <option value="STATE_GROUP">Grupo de Estado (5)</option>
@@ -300,7 +304,7 @@ export function WorkspacesDisplayToolbar({
                           subGroupBy: e.target.value as SavedViewSubGroupBy,
                         })
                       }
-                      className="w-full min-h-[36px] rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[12px] text-[var(--studio-ink)]"
+                      className="w-full min-h-[40px] sm:min-h-[36px] rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[16px] sm:text-[12px] text-[var(--studio-ink)]"
                     >
                       <option value="NONE">Ninguno</option>
                       <option value="PRIORITY">Prioridad</option>
@@ -352,7 +356,7 @@ export function WorkspacesDisplayToolbar({
                 setViewsOpen((v) => !v);
                 setDisplayOpen(false);
               }}
-              className="min-h-[38px] px-2.5 sm:px-3 rounded-[10px] studio-elevated border border-[var(--studio-border)] hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[40px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-[10px] studio-elevated border border-[var(--studio-border)] hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Bookmark className="w-3.5 h-3.5 text-[#6E8B14]" />
               <span>Vistas</span>
@@ -362,16 +366,20 @@ export function WorkspacesDisplayToolbar({
             </button>
 
             {viewsOpen && (
-              <div className="fixed inset-x-3 top-24 max-h-[75vh] overflow-y-auto sm:top-auto sm:inset-x-auto sm:max-h-none sm:overflow-visible sm:absolute sm:right-0 sm:mt-2 w-auto sm:w-80 z-50 studio-card rounded-[14px] border border-[var(--studio-border)] p-4 shadow-2xl space-y-3">
+              <div className="fixed inset-x-0 bottom-0 max-h-[82dvh] overflow-y-auto rounded-t-[18px] pb-[max(1.25rem,env(safe-area-inset-bottom,0px))] sm:bottom-auto sm:inset-x-auto sm:max-h-none sm:overflow-visible sm:absolute sm:right-0 sm:mt-2 w-auto sm:w-80 sm:rounded-[14px] z-50 studio-card border border-[var(--studio-border)] p-4 shadow-2xl space-y-3">
+                <div
+                  aria-hidden="true"
+                  className="sm:hidden w-10 h-1 rounded-full bg-[var(--studio-border-strong)] mx-auto -mt-1 mb-1"
+                />
                 <div className="flex items-center justify-between gap-2">
-                  <div className="text-[12px] font-bold text-[var(--studio-ink)]">
+                  <div className="text-[13px] sm:text-[12px] font-bold text-[var(--studio-ink)]">
                     Vistas Guardadas
                   </div>
                   <button
                     type="button"
                     aria-label="Cerrar vistas guardadas"
                     onClick={() => setViewsOpen(false)}
-                    className="sm:hidden p-1 rounded-md text-[var(--studio-muted)] hover:text-[var(--studio-ink)]"
+                    className="sm:hidden min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-lg text-[var(--studio-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)]"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -425,7 +433,7 @@ export function WorkspacesDisplayToolbar({
                     value={newViewName}
                     onChange={(e) => setNewViewName(e.target.value)}
                     placeholder="Nombre de esta vista..."
-                    className="w-full min-h-[36px] rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[12px] text-[var(--studio-ink)]"
+                    className="w-full min-h-[40px] sm:min-h-[36px] rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[16px] sm:text-[12px] text-[var(--studio-ink)]"
                   />
                   <div className="flex items-center justify-between gap-2">
                     <select
@@ -436,7 +444,7 @@ export function WorkspacesDisplayToolbar({
                           e.target.value as SavedViewVisibility
                         )
                       }
-                      className="min-h-[34px] rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2 text-[11.5px] text-[var(--studio-ink)]"
+                      className="min-h-[38px] sm:min-h-[34px] rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2 text-[14px] sm:text-[11.5px] text-[var(--studio-ink)]"
                     >
                       <option value="PROJECT">Proyecto</option>
                       <option value="PRIVATE">Privada</option>
@@ -444,7 +452,7 @@ export function WorkspacesDisplayToolbar({
                     <button
                       type="submit"
                       disabled={savingView || !newViewName.trim()}
-                      className="min-h-[34px] px-3 rounded-[8px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[11.5px] font-bold disabled:opacity-50"
+                      className="min-h-[38px] sm:min-h-[34px] px-3 rounded-[8px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12px] sm:text-[11.5px] font-bold disabled:opacity-50"
                     >
                       Guardar vista
                     </button>
@@ -459,7 +467,7 @@ export function WorkspacesDisplayToolbar({
               type="button"
               onClick={onOpenBoardSettings}
               aria-label="Configurar columnas y WIP"
-              className="min-h-[38px] px-2.5 sm:px-3 rounded-[10px] studio-elevated border border-[var(--studio-border)] hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[40px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-[10px] studio-elevated border border-[var(--studio-border)] hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Columns3 className="w-3.5 h-3.5 text-[#6E8B14]" />
               <span className="hidden sm:inline">Columnas WIP</span>
@@ -470,7 +478,7 @@ export function WorkspacesDisplayToolbar({
             <button
               type="button"
               onClick={onNewTask}
-              className="ml-auto sm:ml-0 min-h-[38px] px-3 sm:px-3.5 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+              className="ml-auto sm:ml-0 min-h-[40px] sm:min-h-[38px] px-3 sm:px-3.5 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />
               Nueva tarea
@@ -491,7 +499,7 @@ export function WorkspacesDisplayToolbar({
                 value={searchText}
                 onChange={(e) => onChangeSearchText(e.target.value)}
                 placeholder="Buscar por título, código..."
-                className="w-full min-h-[38px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] pl-8 pr-3 text-[12px] text-[var(--studio-ink)]"
+                className="w-full min-h-[42px] sm:min-h-[38px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] pl-8 pr-3 text-[16px] sm:text-[12px] text-[var(--studio-ink)]"
               />
             </div>
             <button
@@ -499,7 +507,7 @@ export function WorkspacesDisplayToolbar({
               onClick={() => setFiltersOpen((v) => !v)}
               aria-expanded={filtersOpen}
               aria-label="Mostrar filtros"
-              className={`sm:hidden min-h-[38px] px-3 rounded-[10px] border text-[12px] font-semibold inline-flex items-center gap-1.5 shrink-0 tabular-nums cursor-pointer ${
+              className={`sm:hidden min-h-[42px] px-3 rounded-[10px] border text-[12px] font-semibold inline-flex items-center gap-1.5 shrink-0 tabular-nums cursor-pointer ${
                 filtersOpen || activeFilterCount > 0
                   ? 'border-[#6E8B14] bg-[#B4D927]/15 text-[var(--studio-ink)]'
                   : 'border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[var(--studio-ink)]'
@@ -516,7 +524,7 @@ export function WorkspacesDisplayToolbar({
             onChange={(e) =>
               onChangePriorityFilter(e.target.value as TaskPriority | 'ALL')
             }
-            className={`w-full lg:col-span-2 min-h-[38px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[12px] text-[var(--studio-ink)] ${filtersOpen ? '' : 'hidden sm:block'}`}
+            className={`w-full lg:col-span-2 min-h-[42px] sm:min-h-[38px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[16px] sm:text-[12px] text-[var(--studio-ink)] ${filtersOpen ? '' : 'hidden sm:block'}`}
           >
             <option value="ALL">Todas las prioridades</option>
             <option value="URGENT">Urgente</option>
@@ -529,7 +537,7 @@ export function WorkspacesDisplayToolbar({
             aria-label="Filtrar por vencimiento"
             value={dueFilter}
             onChange={(e) => onChangeDueFilter(e.target.value as DueFilter)}
-            className={`w-full lg:col-span-2 min-h-[38px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[12px] text-[var(--studio-ink)] ${filtersOpen ? '' : 'hidden sm:block'}`}
+            className={`w-full lg:col-span-2 min-h-[42px] sm:min-h-[38px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[16px] sm:text-[12px] text-[var(--studio-ink)] ${filtersOpen ? '' : 'hidden sm:block'}`}
           >
             <option value="ALL">Cualquier fecha</option>
             <option value="OVERDUE">Vencidas</option>
@@ -542,7 +550,7 @@ export function WorkspacesDisplayToolbar({
             aria-label="Filtrar por asignado"
             value={assigneeFilter}
             onChange={(e) => onChangeAssigneeFilter(e.target.value)}
-            className={`w-full lg:col-span-3 min-h-[38px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[12px] text-[var(--studio-ink)] ${filtersOpen ? '' : 'hidden sm:block'}`}
+            className={`w-full lg:col-span-3 min-h-[42px] sm:min-h-[38px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[16px] sm:text-[12px] text-[var(--studio-ink)] ${filtersOpen ? '' : 'hidden sm:block'}`}
           >
             <option value="ALL">Todo el equipo</option>
             <option value="UNASSIGNED">Sin asignar</option>

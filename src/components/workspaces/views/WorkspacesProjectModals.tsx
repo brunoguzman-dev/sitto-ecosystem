@@ -78,14 +78,18 @@ export function CreateProjectModal({
       role="dialog"
       aria-modal="true"
       aria-label="Crear nuevo proyecto"
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4 backdrop-blur-[2px]"
       onClick={onClose}
     >
       <form
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="studio-card w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-[16px] border border-[var(--studio-border)] p-5 space-y-4 shadow-2xl"
+        className="studio-card w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto rounded-t-[18px] sm:rounded-[16px] border border-[var(--studio-border)] p-4 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom,0px))] space-y-4 shadow-2xl"
       >
+        <div
+          aria-hidden="true"
+          className="sm:hidden w-10 h-1 rounded-full bg-[var(--studio-border-strong)] mx-auto -mt-1 mb-1"
+        />
         <div className="flex items-center justify-between border-b border-[var(--studio-border)] pb-3">
           <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
             Nuevo Proyecto
@@ -94,7 +98,7 @@ export function CreateProjectModal({
             type="button"
             onClick={onClose}
             aria-label="Cerrar"
-            className="p-1.5 rounded-lg text-[var(--studio-muted)] hover:text-[var(--studio-ink)]"
+            className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-lg text-[var(--studio-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -113,7 +117,7 @@ export function CreateProjectModal({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Ej. Plataforma Clientes Q1"
-              className="w-full min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 text-[13px] text-[var(--studio-ink)]"
+              className="w-full min-h-[42px] sm:min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 text-[16px] sm:text-[13px] text-[var(--studio-ink)]"
             />
           </div>
           <div className="sm:col-span-4">
@@ -126,7 +130,7 @@ export function CreateProjectModal({
               value={code}
               onChange={(e) => setCode(e.target.value.toUpperCase())}
               placeholder="SQ1"
-              className="w-full min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 text-[13px] font-mono text-[var(--studio-ink)]"
+              className="w-full min-h-[42px] sm:min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 text-[16px] sm:text-[13px] font-mono text-[var(--studio-ink)]"
             />
           </div>
           {companies.length > 0 && (
@@ -137,7 +141,7 @@ export function CreateProjectModal({
               <select
                 value={orgId || companies[0]?.orgId || ''}
                 onChange={(e) => setOrgId(e.target.value)}
-                className="w-full min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[12px] text-[var(--studio-ink)]"
+                className="w-full min-h-[42px] sm:min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[16px] sm:text-[12px] text-[var(--studio-ink)]"
               >
                 {companies.map((c) => (
                   <option key={c.orgId} value={c.orgId}>
@@ -214,18 +218,18 @@ export function CreateProjectModal({
           </div>
         </div>
 
-        <div className="flex justify-end gap-2 pt-2 border-t border-[var(--studio-border)]">
+        <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-2 border-t border-[var(--studio-border)]">
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[40px] px-3.5 rounded-[10px] border border-[var(--studio-border)] text-[12px] font-semibold text-[var(--studio-body)]"
+            className="min-h-[42px] sm:min-h-[40px] px-3.5 rounded-[10px] border border-[var(--studio-border)] text-[12px] font-semibold text-[var(--studio-body)]"
           >
             Cancelar
           </button>
           <button
             type="submit"
             disabled={busy || !name.trim()}
-            className="min-h-[40px] px-4 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12.5px] font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+            className="min-h-[42px] sm:min-h-[40px] px-4 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
           >
             <Plus className="w-4 h-4" />
             Crear proyecto
@@ -321,14 +325,18 @@ export function CreateTaskModal({
       role="dialog"
       aria-modal="true"
       aria-label="Nueva tarea"
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4 backdrop-blur-[2px]"
       onClick={onClose}
     >
       <form
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="studio-card w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-[16px] border border-[var(--studio-border)] p-5 space-y-4 shadow-2xl"
+        className="studio-card w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto rounded-t-[18px] sm:rounded-[16px] border border-[var(--studio-border)] p-4 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom,0px))] space-y-4 shadow-2xl"
       >
+        <div
+          aria-hidden="true"
+          className="sm:hidden w-10 h-1 rounded-full bg-[var(--studio-border-strong)] mx-auto -mt-1 mb-1"
+        />
         <div className="flex items-center justify-between border-b border-[var(--studio-border)] pb-3">
           <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
             Nueva Tarea
@@ -337,7 +345,7 @@ export function CreateTaskModal({
             type="button"
             onClick={onClose}
             aria-label="Cerrar"
-            className="p-1.5 rounded-lg text-[var(--studio-muted)] hover:text-[var(--studio-ink)]"
+            className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-lg text-[var(--studio-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -356,7 +364,7 @@ export function CreateTaskModal({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Ej. Implementar endpoints de métricas Kanban"
-              className="w-full min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 text-[13px] text-[var(--studio-ink)]"
+              className="w-full min-h-[42px] sm:min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 text-[16px] sm:text-[13px] text-[var(--studio-ink)]"
             />
           </div>
 
@@ -368,7 +376,7 @@ export function CreateTaskModal({
               <select
                 value={selectedCol?.columnId ?? ''}
                 onChange={(e) => setColumnId(e.target.value)}
-                className="w-full min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[12px] text-[var(--studio-ink)]"
+                className="w-full min-h-[42px] sm:min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[16px] sm:text-[12px] text-[var(--studio-ink)]"
               >
                 {columns.map((c) => (
                   <option key={c.columnId} value={c.columnId}>
@@ -385,7 +393,7 @@ export function CreateTaskModal({
               <select
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as TaskPriority)}
-                className="w-full min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[12px] text-[var(--studio-ink)]"
+                className="w-full min-h-[42px] sm:min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[16px] sm:text-[12px] text-[var(--studio-ink)]"
               >
                 <option value="URGENT">Urgente</option>
                 <option value="HIGH">Alta</option>
@@ -401,7 +409,7 @@ export function CreateTaskModal({
               <select
                 value={assigneeId}
                 onChange={(e) => setAssigneeId(e.target.value)}
-                className="w-full min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[12px] text-[var(--studio-ink)]"
+                className="w-full min-h-[42px] sm:min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[16px] sm:text-[12px] text-[var(--studio-ink)]"
               >
                 <option value="">Sin asignar</option>
                 {members.map((m) => (
@@ -479,18 +487,18 @@ export function CreateTaskModal({
           </div>
         </div>
 
-        <div className="flex justify-end gap-2 pt-2 border-t border-[var(--studio-border)]">
+        <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-2 border-t border-[var(--studio-border)]">
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[40px] px-3.5 rounded-[10px] border border-[var(--studio-border)] text-[12px] font-semibold text-[var(--studio-body)]"
+            className="min-h-[42px] sm:min-h-[40px] px-3.5 rounded-[10px] border border-[var(--studio-border)] text-[12px] font-semibold text-[var(--studio-body)]"
           >
             Cancelar
           </button>
           <button
             type="submit"
             disabled={busy || !title.trim()}
-            className="min-h-[40px] px-4 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12.5px] font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+            className="min-h-[42px] sm:min-h-[40px] px-4 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
           >
             <Plus className="w-4 h-4" />
             Crear tarea
@@ -589,13 +597,17 @@ export function ProjectQuickInviteModal({
       role="dialog"
       aria-modal="true"
       aria-label={`Invitar a ${projectName}`}
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4 backdrop-blur-[2px]"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-4 shadow-2xl"
+        className="w-full sm:max-w-md max-h-[92dvh] overflow-y-auto rounded-t-[18px] sm:rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom,0px))] space-y-4 shadow-2xl"
       >
+        <div
+          aria-hidden="true"
+          className="sm:hidden w-10 h-1 rounded-full bg-[var(--studio-border-strong)] mx-auto -mt-1 mb-1"
+        />
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h3 className="text-[16px] font-bold text-[var(--studio-ink)] truncate">
@@ -609,7 +621,7 @@ export function ProjectQuickInviteModal({
             type="button"
             aria-label="Cerrar modal de invitación"
             onClick={onClose}
-            className="p-1.5 rounded-[8px] text-[var(--studio-muted)] hover:bg-[var(--studio-elevated)] cursor-pointer shrink-0"
+            className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-[8px] text-[var(--studio-muted)] hover:bg-[var(--studio-elevated)] cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -666,7 +678,7 @@ export function ProjectQuickInviteModal({
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
                 placeholder="Ej. @fernando o fernando@empresa.com"
-                className="w-full min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] px-3 text-[12.5px] text-[var(--studio-ink)]"
+                className="w-full min-h-[42px] sm:min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] px-3 text-[16px] sm:text-[12.5px] text-[var(--studio-ink)]"
               />
             </div>
           )}
@@ -679,7 +691,7 @@ export function ProjectQuickInviteModal({
               aria-label="Rol de la invitación al proyecto"
               value={role}
               onChange={(e) => setRole(e.target.value as ProjectRole)}
-              className="w-full min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] px-3 text-[12.5px] text-[var(--studio-ink)]"
+              className="w-full min-h-[42px] sm:min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] px-3 text-[16px] sm:text-[12.5px] text-[var(--studio-ink)]"
             >
               <option value="MEMBER">Miembro (crear y mover sus tareas)</option>
               <option value="COLLABORATOR">Colaborador operativo</option>

@@ -129,30 +129,38 @@ export function WorkspacesProjectsBoard({
       )}
 
       {/* Cabecera de proyecto sin eyebrow */}
-      <section className="studio-card rounded-[16px] p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3 min-w-0">
-          <FolderKanban className="w-5 h-5 text-[#6E8B14] shrink-0" />
-          <select
-            aria-label="Seleccionar proyecto activo"
-            value={selectedProjectId ?? ''}
-            onChange={(e) => onSelectProjectId(e.target.value || null)}
-            className="min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 text-[13px] font-bold text-[var(--studio-ink)]"
-          >
-            {c.projects.map((p) => (
-              <option key={p.projectId} value={p.projectId}>
-                [{p.code}] {p.name}
-              </option>
-            ))}
-          </select>
+      <section className="studio-card rounded-[16px] p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 min-w-0 flex-1">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1 sm:flex-initial">
+            <FolderKanban className="w-5 h-5 text-[#6E8B14] shrink-0" />
+            <select
+              aria-label="Seleccionar proyecto activo"
+              value={selectedProjectId ?? ''}
+              onChange={(e) => onSelectProjectId(e.target.value || null)}
+              className="w-full sm:w-auto min-w-0 flex-1 max-w-full min-h-[44px] sm:min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 text-[16px] sm:text-[13px] font-bold text-[var(--studio-ink)]"
+            >
+              {c.projects.map((p) => (
+                <option key={p.projectId} value={p.projectId}>
+                  [{p.code}] {p.name}
+                </option>
+              ))}
+            </select>
+          </div>
           {c.activeProject && (
-            <span className="text-[12px] font-mono tabular-nums text-[var(--studio-muted)]">
+            <span className="text-[12px] font-mono tabular-nums text-[var(--studio-muted)] pl-7 sm:pl-0">
               {c.activeProject.doneCount}/{c.activeProject.taskCount} completadas (
               {c.activeProject.progressPct}%)
             </span>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div
+          className={
+            c.activeProject && c.permissions.canManageMembersAndTeams
+              ? 'grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto'
+              : 'flex items-center gap-2 w-full sm:w-auto'
+          }
+        >
           <span className="hidden sm:inline-flex">
             <SittoHelpBubble
               title="Invitar y gestionar proyectos"
@@ -163,7 +171,7 @@ export function WorkspacesProjectsBoard({
             <button
               type="button"
               onClick={() => setShowInviteModal(true)}
-              className="min-h-[40px] px-3.5 rounded-[10px] border border-[#6E8B14]/45 bg-[#B4D927]/12 hover:bg-[#B4D927]/20 text-[12px] font-bold text-[#495F08] dark:text-[#CBE766] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="min-h-[42px] sm:min-h-[40px] px-3.5 rounded-[10px] border border-[#6E8B14]/45 bg-[#B4D927]/12 hover:bg-[#B4D927]/20 text-[12px] font-bold text-[#495F08] dark:text-[#CBE766] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
             >
               <UserPlus className="w-4 h-4" />
               Invitar
@@ -172,7 +180,11 @@ export function WorkspacesProjectsBoard({
           <button
             type="button"
             onClick={() => c.setShowCreateProject(true)}
-            className="min-h-[40px] px-3.5 rounded-[10px] studio-elevated border border-[var(--studio-border)] hover:border-[#6E8B14] text-[12px] font-bold text-[var(--studio-ink)] inline-flex items-center gap-1.5 cursor-pointer"
+            className={`min-h-[42px] sm:min-h-[40px] px-3.5 rounded-[10px] studio-elevated border border-[var(--studio-border)] hover:border-[#6E8B14] text-[12px] font-bold text-[var(--studio-ink)] inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+              c.activeProject && c.permissions.canManageMembersAndTeams
+                ? ''
+                : 'w-full sm:w-auto'
+            }`}
           >
             <Plus className="w-4 h-4 text-[#6E8B14]" />
             Nuevo proyecto

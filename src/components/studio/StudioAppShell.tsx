@@ -67,6 +67,7 @@ export interface StudioMobileNavItem {
   onClick?: () => void;
   active?: boolean;
   primary?: boolean;
+  badge?: number;
   icon: React.ReactNode;
 }
 
@@ -1145,36 +1146,36 @@ export function StudioAppShell({
       <div className="flex-1 min-w-0 flex flex-col min-h-screen">
         {/* Top Global Header estilo Plane */}
         <header className="sticky top-0 z-30 sitto-safe-header bg-[var(--studio-rail)]/90 backdrop-blur-md">
-          <div className="h-12 px-3.5 sm:px-5 flex items-center justify-between gap-3">
+          <div className="h-14 lg:h-12 px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-3">
             <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
                 onClick={() => setDrawerOpen(true)}
                 aria-label="Extraer menú lateral"
-                className="lg:hidden w-9 h-9 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-ink)] flex items-center justify-center cursor-pointer"
+                className="lg:hidden min-w-[40px] min-h-[40px] w-10 h-10 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-ink)] flex items-center justify-center cursor-pointer shrink-0"
               >
                 <Menu className="w-4 h-4" />
               </button>
 
               <nav
                 aria-label="Breadcrumb Studio"
-                className="flex items-center gap-1.5 text-[12px] min-w-0"
+                className="flex items-center gap-1 sm:gap-1.5 text-[12px] min-w-0"
               >
                 <Link
                   href={sesionAuthActiva ? '/overview' : '/home'}
-                  className="font-semibold text-[var(--studio-muted)] hover:text-[var(--studio-ink)] shrink-0"
+                  className="hidden sm:inline font-semibold text-[var(--studio-muted)] hover:text-[var(--studio-ink)] shrink-0"
                 >
                   Sitto
                 </Link>
-                <span className="text-[var(--studio-muted)]">/</span>
+                <span className="hidden sm:inline text-[var(--studio-muted)]">/</span>
                 <Link
                   href={currentMeta.href}
-                  className="font-semibold text-[var(--studio-muted)] hover:text-[var(--studio-ink)] truncate"
+                  className="font-semibold text-[var(--studio-muted)] hover:text-[var(--studio-ink)] shrink-0"
                 >
                   {currentMeta.name}
                 </Link>
-                <span className="text-[var(--studio-muted)] hidden sm:inline">/</span>
-                <span className="font-semibold text-[var(--studio-ink)] truncate hidden sm:inline">
+                <span className="text-[var(--studio-muted)] shrink-0">/</span>
+                <span className="font-semibold text-[var(--studio-ink)] truncate">
                   {breadcrumbCurrent}
                 </span>
               </nav>
@@ -1208,7 +1209,7 @@ export function StudioAppShell({
                 type="button"
                 onClick={() => setTemaVisual(esOscuro ? 'CLARO' : 'OSCURO')}
                 aria-label={esOscuro ? 'Modo Claro' : 'Modo Oscuro'}
-                className="lg:hidden w-9 h-9 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[var(--studio-body)] flex items-center justify-center cursor-pointer transition-colors"
+                className="lg:hidden min-w-[40px] min-h-[40px] w-10 h-10 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[var(--studio-body)] flex items-center justify-center cursor-pointer transition-colors"
               >
                 {esOscuro ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
@@ -1311,7 +1312,14 @@ export function StudioAppShell({
                     className="absolute top-0 inset-x-4 h-[2px] rounded-b-full bg-[#6E8B14] dark:bg-[#B4D927]"
                   />
                 )}
-                {item.icon}
+                <span className="relative inline-flex items-center justify-center">
+                  {item.icon}
+                  {typeof item.badge === 'number' && item.badge > 0 && (
+                    <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-[#6E8B14] dark:bg-[#B4D927] text-white dark:text-zinc-950 text-[9.5px] font-bold tabular-nums leading-none flex items-center justify-center">
+                      {item.badge > 99 ? '99+' : item.badge}
+                    </span>
+                  )}
+                </span>
                 <span className="truncate max-w-[64px]">{item.label}</span>
               </>
             );

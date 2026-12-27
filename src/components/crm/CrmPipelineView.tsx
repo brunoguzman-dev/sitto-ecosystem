@@ -150,25 +150,15 @@ export function CrmPipelineView() {
   return (
     <div className="space-y-4">
       {/* Encabezado limpio sin eyebrow */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-        <div className="space-y-1">
-          <h1 className="text-[22px] sm:text-[26px] font-bold tracking-[-0.03em] text-[var(--studio-ink)] leading-tight">
-            Pipeline comercial
-          </h1>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-[var(--studio-muted)] tabular-nums">
-            <span>{totals.count} oportunidades</span>
-            <span>Total: {formatCrmMoney(totals.potential, 'PYG')}</span>
-            <span>Ponderado: {formatCrmMoney(totals.weighted, 'PYG')}</span>
-          </div>
+      <div className="space-y-1">
+        <h1 className="text-[22px] sm:text-[26px] font-bold tracking-[-0.03em] text-[var(--studio-ink)] leading-tight">
+          Pipeline comercial
+        </h1>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-[var(--studio-muted)] tabular-nums">
+          <span>{totals.count} oportunidades</span>
+          <span>Total: {formatCrmMoney(totals.potential, 'PYG')}</span>
+          <span>Ponderado: {formatCrmMoney(totals.weighted, 'PYG')}</span>
         </div>
-        <button
-          type="button"
-          onClick={() => setQuickLeadOpen(true)}
-          className={`${CRM_BTN_PRIMARY} sm:hidden w-full`}
-        >
-          <Plus className="w-4 h-4" aria-hidden="true" />
-          <span>Nuevo prospecto</span>
-        </button>
       </div>
 
       {/* Toolbar en 1 línea (UX-04) */}
@@ -247,7 +237,7 @@ export function CrmPipelineView() {
         <>
           {/* Móvil (<768px): chips deslizables + tarjetas táctiles */}
           <div className="md:hidden space-y-3">
-            <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
+            <div className="flex gap-2 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-1 -mx-1 px-1">
               {columns.map((col) => {
                 const isSelected = mobileColumn?.stage.stageDefId === col.stage.stageDefId;
                 return (
@@ -255,7 +245,7 @@ export function CrmPipelineView() {
                     key={col.stage.stageDefId}
                     type="button"
                     onClick={() => setActiveMobileStageId(col.stage.stageDefId)}
-                    className={`shrink-0 min-h-[38px] px-3 rounded-full border text-[12.5px] font-semibold whitespace-nowrap tabular-nums transition-colors cursor-pointer ${
+                    className={`shrink-0 snap-start min-h-[40px] px-3.5 rounded-full border text-[12.5px] font-semibold whitespace-nowrap tabular-nums transition-colors cursor-pointer ${
                       isSelected
                         ? 'bg-[#6E8B14] border-[#6E8B14] text-white'
                         : 'border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-ink)]'
@@ -280,35 +270,60 @@ export function CrmPipelineView() {
                   mobileColumn.visibleItems.map((opp) => {
                     const nextAct = computeOpportunityNextActivity(opp, overview.activities);
                     return (
-                      <button
+                      <article
                         key={opp.oppId}
-                        type="button"
-                        onClick={() => setSelectedOppId(opp.oppId)}
-                        className={`${CRM_CARD} w-full text-left p-4 space-y-2 hover:border-[#6E8B14]/60 transition-colors cursor-pointer min-h-[44px]`}
+                        className={`${CRM_CARD} p-4 space-y-2.5`}
                       >
-                        <div className="text-[14px] font-semibold text-[var(--studio-ink)] leading-snug">
-                          {opp.name}
-                        </div>
-                        <div className="flex items-center justify-between gap-2 text-[12.5px]">
-                          <span className="text-[var(--studio-muted)] truncate">{opp.bpName}</span>
-                          <span className="font-bold tabular-nums text-[var(--studio-ink)] shrink-0">
-                            {formatCrmMoney(opp.potentialAmtDoc, opp.currencyCode)}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedOppId(opp.oppId)}
+                          className="w-full text-left space-y-1.5 cursor-pointer min-h-[44px] rounded-[8px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6E8B14]/40"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="text-[14.5px] font-semibold text-[var(--studio-ink)] leading-snug">
+                              {opp.name}
+                            </div>
+                            <span className="text-[11.5px] text-[var(--studio-muted)] tabular-nums shrink-0 pt-0.5">
+                              {Math.round(Number(opp.closingPct))}%
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 text-[12.5px]">
+                            <span className="text-[var(--studio-muted)] truncate">{opp.bpName}</span>
+                            <span className="font-bold tabular-nums text-[var(--studio-ink)] shrink-0">
+                              {formatCrmMoney(opp.potentialAmtDoc, opp.currencyCode)}
+                            </span>
+                          </div>
+                        </button>
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--studio-border)]/70">
                           <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-semibold tabular-nums ${trafficLightBadgeClass(
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-semibold tabular-nums ${trafficLightBadgeClass(
                               nextAct.trafficLight
                             )}`}
                           >
                             <Clock className="w-3 h-3" aria-hidden="true" />
                             <span>{nextAct.label}</span>
                           </span>
-                          <span className="text-[11.5px] text-[var(--studio-muted)] tabular-nums">
-                            {Math.round(Number(opp.closingPct))}%
-                          </span>
+                          {opp.status === 'OPEN' && salesStages.length > 1 && (
+                            <select
+                              aria-label={`Mover etapa de ${opp.name}`}
+                              value={opp.currentStageDefId ?? ''}
+                              onChange={(e) => {
+                                const nextId = Number(e.target.value);
+                                if (nextId > 0 && nextId !== opp.currentStageDefId) {
+                                  void advanceStage(opp.oppId, nextId);
+                                }
+                              }}
+                              className="min-h-[38px] max-w-[140px] rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2 py-1 text-[12px] font-medium text-[var(--studio-ink)] cursor-pointer focus:outline-none focus:border-[#6E8B14]"
+                            >
+                              {salesStages.map((st) => (
+                                <option key={st.stageDefId} value={st.stageDefId}>
+                                  {st.name}
+                                </option>
+                              ))}
+                            </select>
+                          )}
                         </div>
-                      </button>
+                      </article>
                     );
                   })
                 )}
@@ -431,39 +446,45 @@ export function CrmPipelineView() {
         <div className="space-y-3">
           {/* Móvil (<768px): tarjetas de 3 líneas */}
           <div className="md:hidden space-y-2.5">
-            {pagedList.items.map((opp) => {
-              const nextAct = computeOpportunityNextActivity(opp, overview.activities);
-              const stageName =
-                salesStages.find((s) => s.stageDefId === opp.currentStageDefId)?.name ?? 'Sin etapa';
-              return (
-                <button
-                  key={opp.oppId}
-                  type="button"
-                  onClick={() => setSelectedOppId(opp.oppId)}
-                  className={`${CRM_CARD} w-full text-left p-4 space-y-1.5 cursor-pointer`}
-                >
-                  <div className="text-[14px] font-semibold text-[var(--studio-ink)] truncate">
-                    {opp.name}
-                  </div>
-                  <div className="flex items-center justify-between gap-2 text-[12.5px]">
-                    <span className="text-[var(--studio-muted)] truncate">{opp.bpName}</span>
-                    <span className="font-bold tabular-nums text-[var(--studio-ink)] shrink-0">
-                      {formatCrmMoney(opp.potentialAmtDoc, opp.currencyCode)}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 text-[11.5px]">
-                    <span className="text-[var(--studio-body)]">{stageName}</span>
-                    <span
-                      className={`px-2 py-0.5 rounded-full border font-semibold tabular-nums ${trafficLightBadgeClass(
-                        nextAct.trafficLight
-                      )}`}
-                    >
-                      {nextAct.label}
-                    </span>
-                  </div>
-                </button>
-              );
-            })}
+            {pagedList.items.length === 0 ? (
+              <div className={`${CRM_CARD} p-6 text-center text-[13px] text-[var(--studio-muted)]`}>
+                No hay oportunidades que coincidan con tus filtros.
+              </div>
+            ) : (
+              pagedList.items.map((opp) => {
+                const nextAct = computeOpportunityNextActivity(opp, overview.activities);
+                const stageName =
+                  salesStages.find((s) => s.stageDefId === opp.currentStageDefId)?.name ?? 'Sin etapa';
+                return (
+                  <button
+                    key={opp.oppId}
+                    type="button"
+                    onClick={() => setSelectedOppId(opp.oppId)}
+                    className={`${CRM_CARD} w-full text-left p-4 space-y-1.5 cursor-pointer`}
+                  >
+                    <div className="text-[14px] font-semibold text-[var(--studio-ink)] truncate">
+                      {opp.name}
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[12.5px]">
+                      <span className="text-[var(--studio-muted)] truncate">{opp.bpName}</span>
+                      <span className="font-bold tabular-nums text-[var(--studio-ink)] shrink-0">
+                        {formatCrmMoney(opp.potentialAmtDoc, opp.currencyCode)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[11.5px]">
+                      <span className="text-[var(--studio-body)]">{stageName}</span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full border font-semibold tabular-nums ${trafficLightBadgeClass(
+                          nextAct.trafficLight
+                        )}`}
+                      >
+                        {nextAct.label}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })
+            )}
           </div>
 
           {/* Desktop (>=768px): tabla limpia */}
@@ -527,11 +548,11 @@ export function CrmPipelineView() {
           </div>
 
           {pagedList.totalPages > 1 && (
-            <div className="flex items-center justify-between gap-2 text-[12.5px] text-[var(--studio-muted)] tabular-nums">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[12.5px] text-[var(--studio-muted)] tabular-nums">
               <span>
                 Página {pagedList.page} de {pagedList.totalPages} ({pagedList.totalItems} registros)
               </span>
-              <div className="flex items-center gap-1.5">
+              <div className="grid grid-cols-2 sm:flex items-center gap-1.5">
                 <button
                   type="button"
                   disabled={pagedList.page <= 1}
@@ -567,14 +588,18 @@ export function CrmPipelineView() {
             if (ev.target === ev.currentTarget) setFiltersOpen(false);
           }}
         >
-          <div className="w-full sm:max-w-sm rounded-t-[18px] sm:rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-4">
+          <div className="w-full sm:max-w-sm rounded-t-[18px] sm:rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom,0px))] space-y-4">
+            <div
+              aria-hidden="true"
+              className="sm:hidden w-10 h-1 rounded-full bg-[var(--studio-border-strong)] mx-auto -mt-1 mb-1"
+            />
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">Filtros</h2>
               <button
                 type="button"
                 onClick={() => setFiltersOpen(false)}
                 aria-label="Cerrar filtros"
-                className="p-1.5 rounded-[8px] text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer"
+                className="min-w-[40px] min-h-[40px] rounded-[8px] inline-flex items-center justify-center text-[var(--studio-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -638,7 +663,7 @@ export function CrmPipelineView() {
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--studio-border)]">
+            <div className="grid grid-cols-2 sm:flex items-center justify-between gap-2 pt-2 border-t border-[var(--studio-border)]">
               <button
                 type="button"
                 onClick={() => {

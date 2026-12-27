@@ -76,7 +76,11 @@ export function CrmQuickLeadDrawer() {
       }}
     >
       <div className="w-full sm:max-w-md h-auto max-h-[92dvh] sm:h-full bg-[var(--studio-surface)] border-t sm:border-t-0 sm:border-l border-[var(--studio-border)] rounded-t-[18px] sm:rounded-none flex flex-col overflow-hidden">
-        <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-[var(--studio-border)]">
+        <div
+          aria-hidden="true"
+          className="sm:hidden w-10 h-1 rounded-full bg-[var(--studio-border-strong)] mx-auto mt-2.5 shrink-0"
+        />
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 sm:py-4 border-b border-[var(--studio-border)]">
           <h2 id="crm-quick-lead-title" className="text-[17px] font-bold text-[var(--studio-ink)]">
             Nuevo prospecto
           </h2>
@@ -84,13 +88,13 @@ export function CrmQuickLeadDrawer() {
             type="button"
             onClick={() => setQuickLeadOpen(false)}
             aria-label="Cerrar nuevo prospecto"
-            className="min-w-[36px] min-h-[36px] rounded-[8px] inline-flex items-center justify-center text-[var(--studio-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] cursor-pointer"
+            className="min-w-[40px] min-h-[40px] rounded-[8px] inline-flex items-center justify-center text-[var(--studio-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-4">
+        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom,0px))] space-y-4">
           {err && (
             <div
               role="alert"
@@ -201,7 +205,7 @@ export function CrmQuickLeadDrawer() {
             No necesitás RUC para registrar un prospecto. Podrás completarlo recién al calificar o facturar.
           </p>
 
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--studio-border)]">
+          <div className="grid grid-cols-2 sm:flex items-center sm:justify-end gap-2 pt-3 border-t border-[var(--studio-border)]">
             <button
               type="button"
               onClick={() => setQuickLeadOpen(false)}

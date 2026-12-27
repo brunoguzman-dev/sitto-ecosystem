@@ -58,7 +58,7 @@ export function CrmLeadsView() {
             {leads.length} prospecto{leads.length === 1 ? '' : 's'} sin RUC obligatorio
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => {
@@ -197,17 +197,27 @@ export function CrmLeadsView() {
                     </div>
                   </div>
 
-                  <div className="space-y-1 text-[12.5px] text-[var(--studio-body)]">
+                  <div className="space-y-1.5 text-[12.5px] text-[var(--studio-body)]">
                     {lead.phone && (
                       <div className="flex items-center gap-1.5">
                         <Phone className="w-3.5 h-3.5 text-[var(--studio-muted)] shrink-0" aria-hidden="true" />
-                        <span className="font-mono text-[12px]">{lead.phone}</span>
+                        <a
+                          href={`tel:${lead.phone.replace(/\s+/g, '')}`}
+                          className="font-mono text-[12.5px] font-semibold text-[#495F08] dark:text-[#CBE766] hover:underline"
+                        >
+                          {lead.phone}
+                        </a>
                       </div>
                     )}
                     {lead.email && (
                       <div className="flex items-center gap-1.5 min-w-0">
                         <Mail className="w-3.5 h-3.5 text-[var(--studio-muted)] shrink-0" aria-hidden="true" />
-                        <span className="truncate">{lead.email}</span>
+                        <a
+                          href={`mailto:${lead.email}`}
+                          className="truncate hover:text-[#6E8B14] hover:underline"
+                        >
+                          {lead.email}
+                        </a>
                       </div>
                     )}
                     {lead.pyCityName && (
@@ -229,7 +239,7 @@ export function CrmLeadsView() {
                   <button
                     type="button"
                     onClick={() => setQualifyLeadBp(lead)}
-                    className={`${CRM_BTN_PRIMARY} flex-1 min-h-[36px] text-[12.5px]`}
+                    className={`${CRM_BTN_PRIMARY} flex-1 min-h-[42px] sm:min-h-[36px] text-[12.5px]`}
                   >
                     Calificar
                   </button>
@@ -237,7 +247,7 @@ export function CrmLeadsView() {
                     <button
                       type="button"
                       onClick={() => setSelectedOppId(linkedOpp.oppId)}
-                      className={`${CRM_BTN_SECONDARY} min-h-[36px] text-[12.5px]`}
+                      className={`${CRM_BTN_SECONDARY} min-h-[42px] sm:min-h-[36px] text-[12.5px]`}
                     >
                       Ver ficha
                     </button>
@@ -250,11 +260,11 @@ export function CrmLeadsView() {
       )}
 
       {paged.totalPages > 1 && (
-        <div className="flex items-center justify-between gap-2 text-[12.5px] text-[var(--studio-muted)] tabular-nums">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[12.5px] text-[var(--studio-muted)] tabular-nums">
           <span>
             Página {paged.page} de {paged.totalPages}
           </span>
-          <div className="flex items-center gap-1.5">
+          <div className="grid grid-cols-2 sm:flex items-center gap-1.5">
             <button
               type="button"
               disabled={paged.page <= 1}

@@ -784,7 +784,7 @@ export function WorkspacesTaskForumDrawer({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-[var(--studio-border)] bg-[var(--studio-rail)] px-5 py-3">
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-2 sm:gap-3 border-b border-[var(--studio-border)] bg-[var(--studio-rail)] px-3.5 sm:px-5 py-3">
           <div className="flex items-center gap-2 min-w-0">
             <span className="inline-flex items-center rounded-[6px] border border-[#6E8B14]/40 bg-[#B4D927]/15 px-2.5 py-0.5 font-[family-name:var(--font-sitto-mono)] text-[11px] font-bold tracking-wide text-[#495F08] dark:text-[#CBE766] tabular-nums">
               {task?.code ?? 'TAREA'}
@@ -876,11 +876,12 @@ export function WorkspacesTaskForumDrawer({
                     type="button"
                     disabled={busy}
                     onClick={() => setConfirmDeleteTask(true)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--studio-border)] px-2.5 py-1.5 text-xs font-medium text-[#B42318] dark:text-rose-300 hover:bg-rose-500/10"
+                    aria-label="Eliminar tarea"
+                    className="inline-flex items-center justify-center gap-1 min-h-[40px] sm:min-h-0 px-2.5 py-1.5 rounded-lg border border-[var(--studio-border)] text-xs font-medium text-[#B42318] dark:text-rose-300 hover:bg-rose-500/10"
                     title="Eliminar tarea"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
-                    Eliminar
+                    <span className="hidden sm:inline">Eliminar</span>
                   </button>
                 )}
               </>
@@ -889,14 +890,14 @@ export function WorkspacesTaskForumDrawer({
               type="button"
               onClick={onClose}
               aria-label="Cerrar detalle"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--studio-border)] text-[var(--studio-muted)] hover:text-[var(--studio-ink)]"
+              className="inline-flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-lg border border-[var(--studio-border)] text-[var(--studio-muted)] hover:text-[var(--studio-ink)]"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
         </div>
 
-        <div className="p-5 space-y-6 flex-1">
+        <div className="p-4 sm:p-5 pb-[max(2rem,env(safe-area-inset-bottom,0px))] space-y-6 flex-1">
           {errorMsg && (
             <div className="rounded-xl border border-[#FDA29B] bg-[#FEE4E2] dark:border-rose-500/30 dark:bg-rose-500/10 px-3.5 py-2.5 text-xs font-medium text-[#B42318] dark:text-rose-300">
               {errorMsg}
@@ -937,6 +938,85 @@ export function WorkspacesTaskForumDrawer({
                   aria-label="Título de la tarea"
                   className="w-full rounded-[10px] border border-transparent hover:border-[var(--studio-border)] focus:border-[#6E8B14] bg-[var(--studio-elevated)]/40 focus:bg-[var(--studio-elevated)] px-3 py-2 text-[17px] font-bold tracking-[-0.02em] text-[var(--studio-ink)] focus:outline-none disabled:opacity-70 transition-colors"
                 />
+
+                {/* Barra rápida de propiedades en móvil (<1024px) para editar estado, prioridad y fecha al instante */}
+                <div className="lg:hidden grid grid-cols-2 gap-2.5 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-rail)] p-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[var(--studio-muted)] mb-1">
+                      {boardColumns.length > 0 && !task.parentTaskId ? 'Columna' : 'Estado'}
+                    </label>
+                    {boardColumns.length > 0 && !task.parentTaskId ? (
+                      <select
+                        aria-label="Columna móvil de la tarea"
+                        value={task.columnId ?? ''}
+                        disabled={isViewer || busy}
+                        onChange={(e) => void patchTask({ columnId: e.target.value })}
+                        className="w-full min-h-[40px] rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 text-[16px] sm:text-xs font-medium text-[var(--studio-ink)]"
+                      >
+                        {boardColumns.map((col) => (
+                          <option key={col.columnId} value={col.columnId}>
+                            {col.name}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <select
+                        aria-label="Estado móvil de la tarea"
+                        value={task.status}
+                        disabled={isViewer || busy}
+                        onChange={(e) =>
+                          void patchTask({ status: e.target.value as TaskStatus })
+                        }
+                        className="w-full min-h-[40px] rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 text-[16px] sm:text-xs font-medium text-[var(--studio-ink)]"
+                      >
+                        {STATUS_OPTIONS.map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[var(--studio-muted)] mb-1">
+                      Prioridad
+                    </label>
+                    <select
+                      aria-label="Prioridad móvil de la tarea"
+                      value={task.priority}
+                      disabled={isViewer || busy}
+                      onChange={(e) =>
+                        void patchTask({ priority: e.target.value as TaskPriority })
+                      }
+                      className="w-full min-h-[40px] rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 text-[16px] sm:text-xs font-medium text-[var(--studio-ink)]"
+                    >
+                      {PRIORITY_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="col-span-2">
+                    <label className="block text-[11px] font-semibold text-[var(--studio-muted)] mb-1">
+                      Fecha límite
+                    </label>
+                    <input
+                      type="date"
+                      aria-label="Fecha límite móvil de la tarea"
+                      value={dueDraft}
+                      disabled={isViewer || busy}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setDueDraft(val);
+                        void patchTask({ dueAt: val ? `${val}T18:00:00Z` : null });
+                      }}
+                      className="w-full min-h-[40px] rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 text-[16px] sm:text-xs text-[var(--studio-ink)] tabular-nums"
+                    />
+                  </div>
+                </div>
 
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-1">

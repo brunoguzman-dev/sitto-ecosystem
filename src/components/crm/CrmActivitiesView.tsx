@@ -36,6 +36,8 @@ export function CrmActivitiesView() {
   const { overview, loading, createActivity, closeActivity, snoozeActivity, setSelectedOppId } =
     useCrmContext();
   const [showClosed, setShowClosed] = useState(false);
+  const [formOpenMobile, setFormOpenMobile] = useState(false);
+  const [mobileBucket, setMobileBucket] = useState<'ALL' | 'OVERDUE' | 'TODAY' | 'UPCOMING'>('ALL');
   const [actionType, setActionType] = useState<'PHONE_CALL' | 'MEETING' | 'TASK'>('PHONE_CALL');
   const [bpId, setBpId] = useState<string>('');
   const [when, setWhen] = useState(() => {
@@ -87,6 +89,7 @@ export function CrmActivitiesView() {
     if (ok) {
       setNotes('');
       setBpId('');
+      setFormOpenMobile(false);
     }
   };
 
@@ -148,12 +151,12 @@ export function CrmActivitiesView() {
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="grid grid-cols-2 sm:flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto">
                 {act.linkedDocEntry && (
                   <button
                     type="button"
                     onClick={() => setSelectedOppId(act.linkedDocEntry)}
-                    className={`${CRM_BTN_SECONDARY} min-h-[34px] text-[12px]`}
+                    className={`${CRM_BTN_SECONDARY} min-h-[40px] sm:min-h-[34px] text-[12px]`}
                   >
                     Ver ficha
                   </button>
@@ -163,14 +166,16 @@ export function CrmActivitiesView() {
                     <button
                       type="button"
                       onClick={() => void snoozeActivity(act.activityId)}
-                      className={`${CRM_BTN_SECONDARY} min-h-[34px] text-[12px]`}
+                      className={`${CRM_BTN_SECONDARY} min-h-[40px] sm:min-h-[34px] text-[12px]`}
                     >
                       +1 día
                     </button>
                     <button
                       type="button"
                       onClick={() => void closeActivity(act.activityId)}
-                      className={`${CRM_BTN_PRIMARY} min-h-[34px] px-3 text-[12px]`}
+                      className={`${CRM_BTN_PRIMARY} min-h-[40px] sm:min-h-[34px] px-3 text-[12px] ${
+                        act.linkedDocEntry ? 'col-span-2 sm:col-span-1' : ''
+                      }`}
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Hecha</span>
@@ -187,7 +192,7 @@ export function CrmActivitiesView() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2.5">
         <div className="space-y-1">
           <h1 className="text-[22px] sm:text-[26px] font-bold tracking-[-0.03em] text-[var(--studio-ink)]">
             Agenda y seguimiento
@@ -198,18 +203,34 @@ export function CrmActivitiesView() {
             {grouped.upcoming.length === 1 ? '' : 's'}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowClosed((v) => !v)}
-          className={CRM_BTN_SECONDARY}
-        >
-          <CalendarClock className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>{showClosed ? 'Ocultar hechas' : `Ver hechas (${grouped.closed.length})`}</span>
-        </button>
+        <div className="grid grid-cols-2 sm:flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setFormOpenMobile((v) => !v)}
+            aria-expanded={formOpenMobile}
+            className={`${CRM_BTN_PRIMARY} sm:hidden`}
+          >
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            <span>{formOpenMobile ? 'Ocultar' : 'Agendar'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowClosed((v) => !v)}
+            className={CRM_BTN_SECONDARY}
+          >
+            <CalendarClock className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{showClosed ? 'Ocultar hechas' : `Hechas (${grouped.closed.length})`}</span>
+          </button>
+        </div>
       </div>
 
-      {/* Formulario rápido en línea */}
-      <form onSubmit={handleSubmit} className={`${CRM_CARD} p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end`}>
+      {/* Formulario rápido en línea (colapsable en móvil para priorizar vencidas/hoy) */}
+      <form
+        onSubmit={handleSubmit}
+        className={`${CRM_CARD} p-4 ${
+          formOpenMobile ? 'grid' : 'hidden sm:grid'
+        } grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end`}
+      >
         <div>
           <label htmlFor="crm-act-type" className={CRM_LABEL}>
             Tipo
@@ -275,10 +296,39 @@ export function CrmActivitiesView() {
         </button>
       </form>
 
+      {/* Píldoras rápidas de enfoque en móvil */}
+      <div className="flex sm:hidden gap-2 overflow-x-auto no-scrollbar pb-0.5 -mx-1 px-1">
+        {(
+          [
+            { id: 'ALL', label: 'Todas' },
+            { id: 'OVERDUE', label: `Vencidas (${grouped.overdue.length})` },
+            { id: 'TODAY', label: `Hoy (${grouped.today.length})` },
+            { id: 'UPCOMING', label: `Próximas (${grouped.upcoming.length})` },
+          ] as const
+        ).map((b) => (
+          <button
+            key={b.id}
+            type="button"
+            onClick={() => setMobileBucket(b.id)}
+            className={`shrink-0 min-h-[38px] px-3.5 rounded-full border text-[12px] font-semibold whitespace-nowrap tabular-nums cursor-pointer transition-colors ${
+              mobileBucket === b.id
+                ? 'bg-[#6E8B14] border-[#6E8B14] text-white'
+                : 'border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-ink)]'
+            }`}
+          >
+            {b.label}
+          </button>
+        ))}
+      </div>
+
       <div className="space-y-5">
-        {grouped.overdue.length > 0 && renderGroup('Vencidas', 'OVERDUE', grouped.overdue)}
-        {renderGroup('Para hoy', 'TODAY', grouped.today)}
-        {renderGroup('Próximas', 'UPCOMING', grouped.upcoming)}
+        {grouped.overdue.length > 0 &&
+          (mobileBucket === 'ALL' || mobileBucket === 'OVERDUE') &&
+          renderGroup('Vencidas', 'OVERDUE', grouped.overdue)}
+        {(mobileBucket === 'ALL' || mobileBucket === 'TODAY') &&
+          renderGroup('Para hoy', 'TODAY', grouped.today)}
+        {(mobileBucket === 'ALL' || mobileBucket === 'UPCOMING') &&
+          renderGroup('Próximas', 'UPCOMING', grouped.upcoming)}
         {showClosed && renderGroup('Completadas', 'CLOSED', grouped.closed)}
       </div>
     </div>

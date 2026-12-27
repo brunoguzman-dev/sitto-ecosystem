@@ -115,9 +115,9 @@ export function CrmOpportunitySidePeek() {
         if (ev.target === ev.currentTarget) setSelectedOppId(null);
       }}
     >
-      <aside className="w-full sm:max-w-xl h-full bg-[var(--studio-surface)] border-l border-[var(--studio-border)] flex flex-col overflow-hidden">
+      <aside className="w-full sm:max-w-xl h-full bg-[var(--studio-surface)] border-l-0 sm:border-l border-[var(--studio-border)] flex flex-col overflow-hidden">
         {/* Encabezado */}
-        <div className="p-5 border-b border-[var(--studio-border)] space-y-3">
+        <div className="p-4 sm:p-5 border-b border-[var(--studio-border)] space-y-3">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 space-y-1">
               <h2
@@ -135,7 +135,7 @@ export function CrmOpportunitySidePeek() {
               type="button"
               onClick={() => setSelectedOppId(null)}
               aria-label="Cerrar detalle de oportunidad"
-              className="min-w-[36px] min-h-[36px] rounded-[8px] inline-flex items-center justify-center text-[var(--studio-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] cursor-pointer shrink-0"
+              className="min-w-[40px] min-h-[40px] rounded-[8px] inline-flex items-center justify-center text-[var(--studio-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -200,7 +200,7 @@ export function CrmOpportunitySidePeek() {
           </div>
 
           {/* 3 pestañas máximas (UX-03) */}
-          <div className="flex gap-1 pt-2" role="tablist" aria-label="Secciones de la oportunidad">
+          <div className="flex gap-1.5 pt-2 overflow-x-auto no-scrollbar" role="tablist" aria-label="Secciones de la oportunidad">
             {(
               [
                 { id: 'resumen', label: 'Resumen' },
@@ -214,7 +214,7 @@ export function CrmOpportunitySidePeek() {
                 role="tab"
                 aria-selected={tab === t.id}
                 onClick={() => setTab(t.id)}
-                className={`min-h-[36px] px-3 rounded-[8px] text-[12.5px] font-semibold transition-colors cursor-pointer ${
+                className={`shrink-0 whitespace-nowrap min-h-[40px] sm:min-h-[36px] px-3.5 rounded-[8px] text-[12.5px] font-semibold transition-colors cursor-pointer ${
                   tab === t.id
                     ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] border border-[var(--studio-border)]'
                     : 'text-[var(--studio-muted)] hover:text-[var(--studio-ink)] border border-transparent'
@@ -227,7 +227,7 @@ export function CrmOpportunitySidePeek() {
         </div>
 
         {/* Cuerpo */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-5">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5 pb-[max(1.75rem,env(safe-area-inset-bottom,0px))] space-y-5">
           {tab === 'resumen' && (
             <>
               <section className="space-y-2.5">
@@ -247,9 +247,12 @@ export function CrmOpportunitySidePeek() {
                         <Phone className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Teléfono</span>
                       </span>
-                      <span className="font-mono text-[12.5px] text-[var(--studio-ink)]">
+                      <a
+                        href={`tel:${bp.phone.replace(/\s+/g, '')}`}
+                        className="font-mono text-[12.5px] font-semibold text-[#495F08] dark:text-[#CBE766] hover:underline"
+                      >
                         {bp.phone}
-                      </span>
+                      </a>
                     </div>
                   )}
                   {bp?.email && (
@@ -258,7 +261,12 @@ export function CrmOpportunitySidePeek() {
                         <Mail className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Correo</span>
                       </span>
-                      <span className="text-[var(--studio-ink)] truncate">{bp.email}</span>
+                      <a
+                        href={`mailto:${bp.email}`}
+                        className="text-[var(--studio-ink)] hover:text-[#6E8B14] hover:underline truncate"
+                      >
+                        {bp.email}
+                      </a>
                     </div>
                   )}
                   {bp?.pyCityName && (
@@ -299,7 +307,7 @@ export function CrmOpportunitySidePeek() {
               </section>
 
               {opp.status === 'OPEN' && (
-                <section className="flex flex-wrap gap-2.5 border-t border-[var(--studio-border)] pt-4">
+                <section className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2.5 border-t border-[var(--studio-border)] pt-4">
                   <button
                     type="button"
                     onClick={() => void closeOpportunity(opp.oppId, 'WON')}

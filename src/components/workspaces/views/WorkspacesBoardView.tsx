@@ -81,6 +81,7 @@ export function WorkspacesBoardView({
   const [inlineTitle, setInlineTitle] = useState('');
   const [creatingKey, setCreatingKey] = useState<string | null>(null);
   const [columnLimits, setColumnLimits] = useState<Record<string, number>>({});
+  const [activeMobileGroupKey, setActiveMobileGroupKey] = useState<string | null>(null);
   const INITIAL_COLUMN_LIMIT = 8;
 
   const groups = useMemo(
@@ -132,6 +133,48 @@ export function WorkspacesBoardView({
       targetStatus: group.defaultStatus,
       prevTaskId: prevTask?.taskId ?? null,
       nextTaskId: nextTask?.taskId ?? null,
+    });
+  };
+
+  const activeMobileGroup = useMemo(() => {
+    if (groups.length === 0) return null;
+    if (activeMobileGroupKey) {
+      const found = groups.find((g) => g.key === activeMobileGroupKey);
+      if (found) return found;
+    }
+    return groups[0];
+  }, [groups, activeMobileGroupKey]);
+
+  const handleMobileMoveGroup = async (
+    task: TaskSummaryDto,
+    currentGroup: TaskGroupBucket,
+    targetKey: string
+  ) => {
+    if (!canMutate || !targetKey || targetKey === currentGroup.key) return;
+    const targetGroup = groups.find((g) => g.key === targetKey);
+    if (!targetGroup) return;
+
+    if (displayConfig.groupBy === 'PRIORITY') {
+      await onQuickPatchTask(task, { priority: targetGroup.key as TaskPriority });
+    } else if (displayConfig.groupBy === 'ASSIGNEE') {
+      await onQuickPatchTask(task, {
+        assigneeIds: targetGroup.key === 'UNASSIGNED' ? [] : [targetGroup.key],
+      });
+    } else {
+      const lastTask = targetGroup.tasks[targetGroup.tasks.length - 1];
+      await onMoveTask({
+        task,
+        targetColumnId: targetGroup.columnId,
+        targetStatus: targetGroup.defaultStatus,
+        prevTaskId: lastTask?.taskId ?? null,
+        nextTaskId: null,
+      });
+    }
+    setActiveMobileGroupKey(targetGroup.key);
+    emitSittoToast({
+      titulo: `Movida a ${targetGroup.label}`,
+      codigoReferencia: task.code,
+      nivel: 'success',
     });
   };
 
@@ -350,6 +393,26 @@ export function WorkspacesBoardView({
             />
           )}
         </div>
+
+        {canMutate && groups.length > 1 && (
+          <div className="md:hidden pt-1.5 border-t border-[var(--studio-border)]/70 flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-[var(--studio-muted)] shrink-0">
+              Mover a:
+            </span>
+            <select
+              aria-label={`Mover ${task.code} de grupo`}
+              value={group.key}
+              onChange={(e) => void handleMobileMoveGroup(task, group, e.target.value)}
+              className="min-h-[38px] flex-1 min-w-0 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[14px] font-semibold text-[var(--studio-ink)]"
+            >
+              {groups.map((g) => (
+                <option key={g.key} value={g.key}>
+                  {g.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </article>
     );
   };
@@ -367,7 +430,176 @@ export function WorkspacesBoardView({
             </div>
           )}
 
-          <div className="flex gap-3.5 overflow-x-auto pb-2">
+          {/* Móvil (<768px): chips deslizables + columna única al 100% */}
+          {activeMobileGroup && (
+            <div className="md:hidden space-y-3">
+              {lane.key === swimlanes[0].key && (
+                <div className="flex gap-2 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-1 -mx-1 px-1">
+                  {groups.map((g) => {
+                    const isSelected = activeMobileGroup.key === g.key;
+                    const countLabel = g.wipLimit
+                      ? `${g.tasks.length}/${g.wipLimit}`
+                      : String(g.tasks.length);
+                    return (
+                      <button
+                        key={g.key}
+                        type="button"
+                        onClick={() => setActiveMobileGroupKey(g.key)}
+                        className={`shrink-0 snap-start min-h-[40px] px-3 rounded-full border text-[12px] font-semibold whitespace-nowrap inline-flex items-center gap-1.5 tabular-nums transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'bg-[#6E8B14] border-[#6E8B14] text-white'
+                            : 'border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-ink)]'
+                        }`}
+                      >
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{
+                            backgroundColor: isSelected ? '#FFFFFF' : g.color,
+                          }}
+                        />
+                        <span>{g.label}</span>
+                        <span className="opacity-80">({countLabel})</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {(() => {
+                const group = activeMobileGroup;
+                const colTasks =
+                  displayConfig.subGroupBy === 'NONE'
+                    ? group.tasks
+                    : buildSubGroupSlices({
+                        tasks: group.tasks,
+                        subGroupBy: displayConfig.subGroupBy,
+                        members,
+                      }).find((s) => s.key === lane.key)?.tasks ?? [];
+                const wipExceeded =
+                  typeof group.wipLimit === 'number' &&
+                  colTasks.length > group.wipLimit;
+                const cellDropKey = `mob:${lane.key}:${group.key}`;
+                const limit = columnLimits[cellDropKey] ?? INITIAL_COLUMN_LIMIT;
+                const visibleTasks = colTasks.slice(0, limit);
+                const remaining = colTasks.length - visibleTasks.length;
+
+                return (
+                  <section className="w-full rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] p-3 flex flex-col gap-2.5">
+                    <header className="flex items-center justify-between gap-2 px-0.5">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: group.color }}
+                        />
+                        <h3 className="text-[13px] font-bold text-[var(--studio-ink)] truncate">
+                          {group.label}
+                        </h3>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-[6px] border text-[11px] font-mono font-bold tabular-nums shrink-0 ${
+                          wipExceeded
+                            ? 'border-rose-500/40 bg-rose-500/10 text-[#B42318] dark:text-rose-300'
+                            : 'border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-muted)]'
+                        }`}
+                      >
+                        {group.wipLimit
+                          ? `${colTasks.length}/${group.wipLimit}`
+                          : colTasks.length}
+                      </span>
+                    </header>
+
+                    <div className="space-y-2">
+                      {visibleTasks.length === 0 ? (
+                        <div className="rounded-[10px] border border-dashed border-[var(--studio-border)] bg-[var(--studio-surface)]/50 p-4 text-center text-[12px] text-[var(--studio-muted)]">
+                          Sin tareas en esta columna.
+                        </div>
+                      ) : (
+                        visibleTasks.map((task, idx) =>
+                          renderCard(task, group, colTasks, idx)
+                        )
+                      )}
+                      {remaining > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setColumnLimits((prev) => ({
+                              ...prev,
+                              [cellDropKey]: limit + INITIAL_COLUMN_LIMIT,
+                            }))
+                          }
+                          className="w-full min-h-[40px] rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] px-3 py-1.5 text-[12px] font-semibold text-[#495F08] dark:text-[#B4D927] tabular-nums cursor-pointer transition-colors"
+                        >
+                          Mostrar más ({remaining} restantes)
+                        </button>
+                      )}
+                    </div>
+
+                    {canMutate && lane.key === swimlanes[0].key && (
+                      <div className="pt-2 border-t border-[var(--studio-border)]/60">
+                        {inlineColumnKey === group.key ? (
+                          <form
+                            onSubmit={(e) => void handleSubmitInline(e, group)}
+                            className="space-y-2"
+                          >
+                            <input
+                              type="text"
+                              autoFocus
+                              disabled={creatingKey === group.key}
+                              value={inlineTitle}
+                              onChange={(e) => setInlineTitle(e.target.value)}
+                              placeholder="Título de la tarea + Enter..."
+                              onKeyDown={(e) => {
+                                if (e.key === 'Escape') {
+                                  setInlineColumnKey(null);
+                                  setInlineTitle('');
+                                }
+                              }}
+                              className="w-full min-h-[42px] rounded-[8px] border border-[#6E8B14] bg-[var(--studio-surface)] px-3 text-[16px] text-[var(--studio-ink)] focus:outline-none"
+                            />
+                            <div className="grid grid-cols-2 gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setInlineColumnKey(null);
+                                  setInlineTitle('');
+                                }}
+                                className="min-h-[38px] rounded-[8px] border border-[var(--studio-border)] text-[12px] font-semibold text-[var(--studio-muted)]"
+                              >
+                                Cancelar
+                              </button>
+                              <button
+                                type="submit"
+                                disabled={
+                                  creatingKey === group.key || !inlineTitle.trim()
+                                }
+                                className="min-h-[38px] rounded-[8px] bg-[#6E8B14] text-white text-[12px] font-bold disabled:opacity-50"
+                              >
+                                Crear
+                              </button>
+                            </div>
+                          </form>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setInlineColumnKey(group.key);
+                              setInlineTitle('');
+                            }}
+                            className="w-full min-h-[40px] rounded-[8px] px-2 text-left text-[12.5px] font-medium text-[var(--studio-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-surface)] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            <Plus className="w-4 h-4" />
+                            Añadir tarea
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </section>
+                );
+              })()}
+            </div>
+          )}
+
+          <div className="hidden md:flex gap-3.5 overflow-x-auto pb-2">
             {groups.map((group) => {
               const colTasks =
                 displayConfig.subGroupBy === 'NONE'

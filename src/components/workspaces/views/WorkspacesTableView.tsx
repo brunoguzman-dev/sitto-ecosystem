@@ -229,7 +229,111 @@ export function WorkspacesTableView({
         </div>
       )}
 
-      <div className="rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] overflow-x-auto">
+      {/* Móvil (<768px): tarjetas táctiles en lugar de tabla ancha */}
+      <div className="md:hidden space-y-2.5">
+        {tasks.length === 0 ? (
+          <div className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-6 text-center text-[13px] text-[var(--studio-muted)]">
+            No hay tareas que coincidan con los filtros actuales.
+          </div>
+        ) : (
+          paginatedTasks.map((task) => {
+            const isSelected = selectedIds.includes(task.taskId);
+            const statusMeta =
+              statusPopoverOptions.find((s) => s.value === task.status) ??
+              statusPopoverOptions[1];
+            return (
+              <article
+                key={task.taskId}
+                className={`rounded-[12px] border p-3.5 space-y-2.5 transition-colors ${
+                  isSelected
+                    ? 'border-[#6E8B14] bg-[#6E8B14]/[0.06]'
+                    : 'border-[var(--studio-border)] bg-[var(--studio-surface)]'
+                }`}
+              >
+                <div className="flex items-start gap-2.5">
+                  {canMutate && (
+                    <input
+                      type="checkbox"
+                      aria-label={`Seleccionar ${task.code}`}
+                      checked={isSelected}
+                      onChange={() => toggleOne(task.taskId)}
+                      className="mt-1 h-4 w-4 accent-[#6E8B14] shrink-0"
+                    />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onOpenTask(task.taskId)}
+                    className="flex-1 min-w-0 text-left space-y-1 cursor-pointer"
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {displayConfig.props.code && (
+                        <span className="font-[family-name:var(--font-sitto-mono)] text-[11px] font-semibold text-[var(--studio-muted)] tabular-nums">
+                          {task.code}
+                        </span>
+                      )}
+                      {task.workItemType && (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border border-[var(--studio-border)] text-[10px] font-semibold text-[var(--studio-muted)]">
+                          <span
+                            className="w-1.5 h-1.5 rounded-full"
+                            style={{ backgroundColor: task.workItemType.color }}
+                          />
+                          {task.workItemType.name}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[14px] font-semibold text-[var(--studio-ink)] leading-snug">
+                      {task.title}
+                    </div>
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[var(--studio-border)]/70">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <PlanePopoverMenu<TaskStatus>
+                      align="left"
+                      widthClass="w-44"
+                      disabled={!canMutate}
+                      value={task.status}
+                      options={statusPopoverOptions}
+                      ariaLabel={`Estado tarjeta ${task.code}`}
+                      onSelect={(nextStatus) => {
+                        void onQuickPatchTask(task, { status: nextStatus }).then(
+                          () =>
+                            emitSittoToast({
+                              titulo: `Estado actualizado (${task.code})`,
+                              codigoReferencia: task.code,
+                              nivel: 'success',
+                            })
+                        );
+                      }}
+                      trigger={
+                        <span className="inline-flex items-center gap-1.5 min-h-[34px] px-2.5 py-1 rounded-[6px] border border-[var(--studio-border)] bg-[var(--studio-rail)] text-[11.5px] font-medium text-[var(--studio-ink)]">
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: statusMeta.dotColor }}
+                          />
+                          <span>{statusMeta.label}</span>
+                        </span>
+                      }
+                    />
+                    {displayConfig.props.priority && (
+                      <PlanePriorityBadge priority={task.priority} compact />
+                    )}
+                  </div>
+
+                  {displayConfig.props.dueDate && task.dueAt && (
+                    <span className="font-[family-name:var(--font-sitto-mono)] text-[11px] tabular-nums text-[var(--studio-muted)]">
+                      {task.dueAt.slice(0, 10)}
+                    </span>
+                  )}
+                </div>
+              </article>
+            );
+          })
+        )}
+      </div>
+
+      <div className="hidden md:block rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] overflow-x-auto">
         <table className="w-full text-left text-[12px] border-collapse">
           <thead>
             <tr className="border-b border-[var(--studio-border)] bg-[var(--studio-rail)] text-[11px] text-[var(--studio-muted)] divide-x divide-[var(--studio-border)]/70">
@@ -454,7 +558,7 @@ export function WorkspacesTableView({
       </div>
 
       {tasks.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11.5px] text-[var(--studio-muted)]">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-1 text-[11.5px] text-[var(--studio-muted)]">
           <span className="tabular-nums">
             Mostrando{' '}
             <strong className="text-[var(--studio-ink)]">

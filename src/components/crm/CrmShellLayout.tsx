@@ -132,6 +132,7 @@ export function CrmShellLayout({
       label: 'Prospectos',
       href: '/crm/leads',
       active: pathname === '/crm/leads',
+      badge: leadsCount,
       icon: <UserPlus className="w-4 h-4" />,
     },
     {
@@ -146,6 +147,7 @@ export function CrmShellLayout({
       label: 'Agenda',
       href: '/crm/activities',
       active: pathname === '/crm/activities',
+      badge: urgentActivitiesCount,
       icon: <CalendarClock className="w-4 h-4" />,
     },
     {
@@ -176,7 +178,7 @@ export function CrmShellLayout({
             onClick={() => setGuideOpen((v) => !v)}
             aria-label="Abrir guía rápida de CRM"
             aria-expanded={guideOpen}
-            className={`${CRM_BTN_SECONDARY} min-h-[34px] px-2.5 text-[12px]`}
+            className={`${CRM_BTN_SECONDARY} min-h-[38px] sm:min-h-[34px] min-w-[38px] px-2.5 text-[12px]`}
           >
             <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">Guía</span>
@@ -198,7 +200,7 @@ export function CrmShellLayout({
 
           <Link
             href="/erp/gate"
-            className="inline-flex items-center min-h-[34px] px-2.5 py-1 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[11.5px] font-semibold text-[var(--studio-body)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
+            className="inline-flex items-center min-h-[38px] sm:min-h-[34px] px-2.5 py-1 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[11.5px] font-semibold text-[var(--studio-body)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
           >
             <span className="hidden sm:inline">Portal ERP</span>
             <span className="sm:hidden">Portal</span>

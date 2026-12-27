@@ -253,8 +253,8 @@ export function WorkspacesAgileOverview({
           </section>
 
           {/* Tabs rápidas estilo Plane */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--studio-border)] pb-2.5">
-            <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-[var(--studio-border)] pb-2.5">
+            <div className="flex flex-nowrap sm:flex-wrap overflow-x-auto no-scrollbar items-center gap-1.5">
               {(
                 [
                   { id: 'MIS_TAREAS', label: 'Mis Tareas' },
@@ -268,7 +268,7 @@ export function WorkspacesAgileOverview({
                     key={tab.id}
                     type="button"
                     onClick={() => setActiveTab(tab.id)}
-                    className={`min-h-[40px] px-3.5 py-2 rounded-[10px] text-[12.5px] font-semibold cursor-pointer transition-colors ${
+                    className={`shrink-0 whitespace-nowrap min-h-[40px] px-3.5 py-2 rounded-[10px] text-[12.5px] font-semibold cursor-pointer transition-colors ${
                       active
                         ? 'bg-[#6E8B14] text-white'
                         : 'studio-elevated border border-[var(--studio-border)] text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
@@ -281,7 +281,7 @@ export function WorkspacesAgileOverview({
             </div>
 
             {activeTab === 'MIS_TAREAS' && (
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-nowrap sm:flex-wrap overflow-x-auto no-scrollbar items-center gap-1.5">
                 {(
                   [
                     {
@@ -315,7 +315,7 @@ export function WorkspacesAgileOverview({
                     key={sub.id}
                     type="button"
                     onClick={() => setTaskFilter(sub.id)}
-                    className={`min-h-[34px] px-2.5 rounded-[8px] border text-[11.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    className={`shrink-0 whitespace-nowrap min-h-[36px] sm:min-h-[34px] px-2.5 rounded-[8px] border text-[11.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                       taskFilter === sub.id
                         ? 'border-[#6E8B14] bg-[#B4D927]/15 text-[#495F08] dark:text-[#CBE766]'
                         : 'border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-muted)] hover:text-[var(--studio-ink)]'
@@ -350,19 +350,19 @@ export function WorkspacesAgileOverview({
                     return (
                       <li
                         key={task.taskId}
-                        className="px-3.5 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 hover:bg-[var(--studio-elevated)]/55 transition-colors"
+                        className="px-3.5 py-3 sm:py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 hover:bg-[var(--studio-elevated)]/55 transition-colors"
                       >
                         <button
                           type="button"
                           onClick={() => onOpenTask?.(task.taskId, task.projectId)}
-                          className="flex-1 min-w-0 text-left flex items-center gap-2.5 cursor-pointer"
+                          className="flex-1 min-w-0 min-h-[40px] text-left flex items-center gap-2.5 cursor-pointer"
                         >
                           <span
                             className={`w-2 h-2 rounded-full shrink-0 ${
                               PRIORITY_DOT[task.priority] ?? PRIORITY_DOT.MEDIUM
                             }`}
                           />
-                          <span className="font-[family-name:var(--font-sitto-mono)] tabular-nums text-[11px] font-semibold text-[var(--studio-muted)] shrink-0 w-[68px]">
+                          <span className="font-[family-name:var(--font-sitto-mono)] tabular-nums text-[11px] font-semibold text-[var(--studio-muted)] shrink-0 sm:w-[68px]">
                             {task.code}
                           </span>
                           <span className="text-[13px] font-medium text-[var(--studio-ink)] truncate">
@@ -389,7 +389,7 @@ export function WorkspacesAgileOverview({
                           </span>
                         </button>
 
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 pl-4 sm:pl-0">
                           {task.dueAt && (
                             <span className="text-[11px] font-[family-name:var(--font-sitto-mono)] tabular-nums text-[var(--studio-muted)]">
                               {task.dueAt.slice(0, 10)}
