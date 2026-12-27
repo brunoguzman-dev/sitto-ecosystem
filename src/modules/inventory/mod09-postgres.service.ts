@@ -2448,7 +2448,7 @@ export class Mod09InventoryPgService {
       `INSERT INTO inv_fifo_layers (
          company_id, item_id, warehouse_id, orig_doc_obj_type, orig_doc_entry, orig_line_num,
          posting_date, orig_qty, open_qty, unit_cost_lc, open_value_lc, is_closed
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7::DATE, $8, $8, $9, $10, FALSE)`,
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7::DATE, $8, $9, $10, $11, FALSE)`,
       [
         ctx.companyId,
         params.itemId,
@@ -2457,6 +2457,7 @@ export class Mod09InventoryPgService {
         params.docEntry,
         params.lineNum,
         params.preserveFifoPostingDate ?? params.postingDate,
+        params.invQty.toFixed(6),
         params.invQty.toFixed(6),
         params.unitCostLc.toFixed(4),
         inVal.toFixed(4),
