@@ -201,6 +201,24 @@ export class Mod06PurchasingPgService {
           isTax: true,
         },
         {
+          code: '2.1.05.004',
+          name: 'Retenciones de IVA a Depositar (Tesakã)',
+          parentId: pLiab,
+          drawer: 'LIABILITIES',
+          type: 'OTHER',
+          currency: 'ALL',
+          isTax: true,
+        },
+        {
+          code: '2.1.05.007',
+          name: 'Retenciones INR a Depositar (No Residentes)',
+          parentId: pLiab,
+          drawer: 'LIABILITIES',
+          type: 'OTHER',
+          currency: 'ALL',
+          isTax: true,
+        },
+        {
           code: '2.1.09.001',
           name: 'Dotación Compras (GR/IR Clearing)',
           parentId: pLiab,
@@ -277,15 +295,20 @@ export class Mod06PurchasingPgService {
         [ctx.companyId]
       );
 
-      // Códigos de retención Paraguay por defecto (incluye Autofactura IRE 3% / 4.5%)
+      // Códigos de retención Paraguay por defecto (IVA, Autofactura IRE y No Residentes INR)
       await client.query(
         `INSERT INTO pur_wht_codes (company_id, code, name, category, base_type, rate_pct, threshold_amount_lc, gl_account_code)
          VALUES
            ($1, 'RET-IVA-30', 'Retención IVA 30% s/ IVA Facturado', 'INVOICE', 'VAT', 30.000000, 0, '2.1.06.001'),
            ($1, 'RET-IVA-70', 'Retención IVA 70% s/ IVA Servicios', 'INVOICE', 'VAT', 70.000000, 0, '2.1.06.001'),
+           ($1, 'RET-IVA-100', 'Retención IVA 100% No Domiciliados / Digitales', 'INVOICE', 'VAT', 100.000000, 0, '2.1.05.004'),
            ($1, 'RET-IRE-2', 'Retención IRE 2% s/ Neto Gravado', 'INVOICE', 'NET', 2.000000, 5000000, '2.1.06.002'),
            ($1, 'RET-IRE-3-AF', 'Retención IRE 3% Autofactura Pequeño Productor', 'INVOICE', 'NET', 3.000000, 0, '2.1.06.002'),
-           ($1, 'RET-IRE-45-AF', 'Retención IRE 4,5% Autofactura Régimen General', 'INVOICE', 'NET', 4.500000, 0, '2.1.06.002')
+           ($1, 'RET-IRE-45-AF', 'Retención IRE 4,5% Autofactura Régimen General', 'INVOICE', 'NET', 4.500000, 0, '2.1.06.002'),
+           ($1, 'RET-INR-30', 'Retención INR Base Presunta 30% (4,5% efectivo)', 'INVOICE', 'NET', 4.500000, 0, '2.1.05.007'),
+           ($1, 'RET-INR-50', 'Retención INR Base Presunta 50% (7,5% efectivo)', 'INVOICE', 'NET', 7.500000, 0, '2.1.05.007'),
+           ($1, 'RET-INR-70', 'Retención INR Base Presunta 70% (10,5% efectivo)', 'INVOICE', 'NET', 10.500000, 0, '2.1.05.007'),
+           ($1, 'RET-INR-100', 'Retención INR Base Presunta 100% (15% efectivo)', 'INVOICE', 'NET', 15.000000, 0, '2.1.05.007')
          ON CONFLICT (company_id, code) DO NOTHING`,
         [ctx.companyId]
       );
@@ -6272,6 +6295,20 @@ export class Mod06PurchasingPgService {
         expenseAccountCode: l.expenseAccountCode ?? '6.1.03.001',
       })),
     });
+
+    try {
+      const { getSifenService } = await import('@/modules/sifen/sifen-http');
+      await getSifenService().autoEmitSifenIfElectronic(ctx, {
+        sourceModule: 'MOD06',
+        sourceObjType: 18,
+        sourceDocEntry: created.docEntry,
+        docTypeCode: 'AFE',
+        timbradoId: prep.timbradoRes.timbradoId,
+        timbradoNumber: prep.timbradoRes.timbradoNumber,
+      });
+    } catch {
+      // No interrumpe la creación de Autofactura si faltan datos opcionales de bóveda
+    }
 
     return {
       docEntry: created.docEntry,

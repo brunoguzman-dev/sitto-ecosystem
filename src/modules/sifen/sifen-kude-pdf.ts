@@ -32,8 +32,10 @@ export interface SifenKudePdfInput {
   gravado5Lc: string;
   iva5Lc: string;
   exentoLc: string;
+  dRedonLc?: string;
   totalOpeLc: string;
   totalIvaLc: string;
+  totalGs?: string | null;
   lines: Array<{
     itemCode: string;
     description: string;
@@ -135,6 +137,8 @@ export function extractKudeInputFromXml(
   );
   const totalOpeLc = tagVal(xmlSigned, 'dTotGralOpe') ?? '0';
   const totalIvaLc = tagVal(xmlSigned, 'dTotIVA') ?? '0';
+  const dRedonLc = tagVal(xmlSigned, 'dRedon') ?? '0';
+  const totalGs = tagVal(xmlSigned, 'dTotalGs');
 
   const itemBlocks = Array.from(xmlSigned.matchAll(/<gCamItem>([\s\S]*?)<\/gCamItem>/g));
   const lines = itemBlocks.map((m) => {
@@ -179,8 +183,10 @@ export function extractKudeInputFromXml(
     gravado5Lc,
     iva5Lc,
     exentoLc,
+    dRedonLc,
     totalOpeLc,
     totalIvaLc,
+    totalGs,
     lines,
     nreTransport,
   };
@@ -337,7 +343,7 @@ export function buildSifenKudePdf(input: SifenKudePdfInput): Buffer {
     text(
       48,
       totY - 54,
-      `Exentas: ${input.currencyCode} ${fmtMoney(input.exentoLc, input.currencyCode)}`,
+      `Exentas: ${input.currencyCode} ${fmtMoney(input.exentoLc, input.currencyCode)}${Number(input.dRedonLc ?? 0) > 0 ? `   |   Redondeo SEDECO: -${fmtMoney(input.dRedonLc ?? 0, input.currencyCode)}` : ''}`,
       'F1',
       8
     );
@@ -357,6 +363,9 @@ export function buildSifenKudePdf(input: SifenKudePdfInput): Buffer {
       'F2',
       13
     );
+    if (input.currencyCode !== 'PYG' && input.totalGs && Number(input.totalGs) > 0) {
+      text(392, totY - 58, `Equivalente PYG: Gs. ${fmtMoney(input.totalGs, 'PYG')}`, 'F1', 8);
+    }
   }
 
   // 5. Bloque Oficial KuDE QR Escaneable + CDC de 44 dígitos

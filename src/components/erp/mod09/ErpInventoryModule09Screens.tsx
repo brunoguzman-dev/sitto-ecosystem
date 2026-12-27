@@ -665,11 +665,45 @@ function Mod09PgItemPanel({ data, reload }: { data: Mod09OverviewPayload; reload
 }
 
 function Mod09WarehousesBinsView({ data, reload }: { data: Mod09OverviewPayload; reload: () => Promise<void> }) {
+  const [newWhCode, setNewWhCode] = useState('WH-01');
+  const [newWhName, setNewWhName] = useState('Depósito Central');
+  const [newWhCity, setNewWhCity] = useState('Asunción');
+  const [newWhAddress, setNewWhAddress] = useState('');
+  const [newWhBins, setNewWhBins] = useState(false);
+  const [creatingWh, setCreatingWh] = useState(false);
   const [whId, setWhId] = useState<number>(data.warehouses[0]?.warehouseId ?? 1);
   const [pasillos, setPasillos] = useState<string>('A01,A02');
   const [estantes, setEstantes] = useState<string>('R01,R02');
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+
+  const createWh = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCreatingWh(true);
+    setErr(null);
+    setMsg(null);
+    try {
+      const created = await mod09FetchJson<InvWarehouseDto>('/api/v1/inventory/warehouses', {
+        method: 'POST',
+        body: JSON.stringify({
+          warehouseCode: newWhCode.trim(),
+          name: newWhName.trim(),
+          cityName: newWhCity.trim() || 'Asunción',
+          streetAddress: newWhAddress.trim() || null,
+          enableBinLocations: newWhBins,
+        }),
+      });
+      setMsg(`Depósito ${created.warehouseCode} (${created.name}) creado correctamente.`);
+      setNewWhCode('');
+      setNewWhName('');
+      setNewWhAddress('');
+      await reload();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'No se pudo crear el depósito.');
+    } finally {
+      setCreatingWh(false);
+    }
+  };
 
   const enableLate = async (id: number) => {
     try {
@@ -706,8 +740,44 @@ function Mod09WarehousesBinsView({ data, reload }: { data: Mod09OverviewPayload;
   return (
     <div className="space-y-4">
       <Mod09Notice error={err} ok={msg} />
+      <form onSubmit={createWh} className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
+        <div>
+          <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Crear Depósito / Almacén</h2>
+          <p className="text-[12px] text-[var(--studio-muted)]">
+            Creá al menos un depósito (ej. WH-01) para poder recibir mercancía y registrar movimientos.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-5 gap-3 items-end">
+          <div>
+            <label className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1">Código *</label>
+            <input className={`${MOD09_INPUT} font-mono`} value={newWhCode} onChange={(e) => setNewWhCode(e.target.value)} placeholder="Ej. WH-01" required />
+          </div>
+          <div>
+            <label className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1">Nombre *</label>
+            <input className={MOD09_INPUT} value={newWhName} onChange={(e) => setNewWhName(e.target.value)} placeholder="Ej. Depósito Central" required />
+          </div>
+          <div>
+            <label className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1">Ciudad</label>
+            <input className={MOD09_INPUT} value={newWhCity} onChange={(e) => setNewWhCity(e.target.value)} placeholder="Asunción" />
+          </div>
+          <div>
+            <label className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1">Dirección (opcional)</label>
+            <input className={MOD09_INPUT} value={newWhAddress} onChange={(e) => setNewWhAddress(e.target.value)} placeholder="Calle / Sucursal" />
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="inline-flex items-center gap-1.5 text-[12px] text-[var(--studio-ink)] cursor-pointer">
+              <input type="checkbox" checked={newWhBins} onChange={(e) => setNewWhBins(e.target.checked)} />
+              <span>Usar ubicaciones</span>
+            </label>
+            <button type="submit" disabled={creatingWh} className={MOD09_BTN_PRIMARY}>
+              <PlusCircle className="w-4 h-4" />
+              <span>{creatingWh ? 'Creando...' : 'Crear depósito'}</span>
+            </button>
+          </div>
+        </div>
+      </form>
       <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
-        <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Almacenes y Generador de Ubicaciones 4 Niveles</h2>
+        <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Depósitos y Generador de Ubicaciones</h2>
         <div className="overflow-x-auto">
           <table className="w-full text-[12.5px]">
             <thead>

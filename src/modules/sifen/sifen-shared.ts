@@ -61,6 +61,8 @@ export const SIFEN_ITIDE_MAP: Record<
   NRE: { iTiDE: 7, padded: '07', dDesTiDE: 'Nota de remisión electrónica' },
 };
 
+export const SIFEN_INNOMINADO_MAX_PYG = 7_000_000;
+
 export const SIFEN_EVENT_CODES: Record<
   SifenEventType,
   { code: number; label: string; groupTag: string; issuerRole: 'EMISOR' | 'RECEPTOR' }
@@ -77,28 +79,28 @@ export const SIFEN_EVENT_CODES: Record<
     groupTag: 'gGroupTiEvt/rGeVeInu',
     issuerRole: 'EMISOR',
   },
-  CONFORMIDAD: {
+  NOTIFICACION_RECEPCION: {
     code: 10,
+    label: 'Notificación de recepción',
+    groupTag: 'gGroupTiEvt/rGeVeNotRec',
+    issuerRole: 'RECEPTOR',
+  },
+  CONFORMIDAD: {
+    code: 11,
     label: 'Conformidad del receptor',
     groupTag: 'gGroupTiEvt/rGeVeConf',
     issuerRole: 'RECEPTOR',
   },
   DISCONFORMIDAD: {
-    code: 11,
+    code: 12,
     label: 'Disconformidad del receptor',
     groupTag: 'gGroupTiEvt/rGeVeDisconf',
     issuerRole: 'RECEPTOR',
   },
   DESCONOCIMIENTO: {
-    code: 12,
+    code: 13,
     label: 'Desconocimiento de operación',
     groupTag: 'gGroupTiEvt/rGeVeDescon',
-    issuerRole: 'RECEPTOR',
-  },
-  NOTIFICACION_RECEPCION: {
-    code: 13,
-    label: 'Notificación de recepción',
-    groupTag: 'gGroupTiEvt/rGeVeNotRec',
     issuerRole: 'RECEPTOR',
   },
   NOMINACION: {
@@ -218,6 +220,7 @@ export interface SifenDocumentDto {
   iTiDE: SifenITiDE;
   timbradoNumber: string;
   voucherNumber: string;
+  seriesCode?: string | null;
   cdc44: string;
   securityCode: string;
   emissionType: 1 | 2;
@@ -226,8 +229,12 @@ export interface SifenDocumentDto {
   recipientTaxId: string | null;
   recipientName: string;
   currencyCode: string;
+  exchangeRate?: string;
   totalOpeLc: string;
   totalIvaLc: string;
+  dRedonLc?: string;
+  totalGs?: string | null;
+  autoEmitted?: boolean;
   itemCount: number;
   status: SifenDocStatus;
   digestValue: string;
@@ -280,6 +287,31 @@ export interface SifenMonitorSummaryDto {
   byDocType: Record<SifenDocTypeCode, number>;
   batchesCount: number;
   eventsCount: number;
+  inboxCount?: number;
+}
+
+export interface SifenInboxDocumentDto {
+  inboxDocId: number;
+  companyId: number;
+  cdc44: string;
+  docTypeCode: SifenDocTypeCode;
+  iTiDE: SifenITiDE;
+  issuerRuc: string;
+  issuerName: string;
+  timbradoNumber: string;
+  voucherNumber: string;
+  issueTimestamp: string;
+  currencyCode: string;
+  totalOpeLc: string;
+  totalIvaLc: string;
+  totalGs: string;
+  validationOk: boolean;
+  validationReport: SifenValidationReport;
+  rg90EntryId: number | null;
+  linkedPurDocEntry: number | null;
+  lastEventType: SifenEventType | null;
+  status: 'RECEIVED_OFFLINE' | 'VALIDATED' | 'NOTIFIED' | 'CONFIRMED' | 'DISPUTED' | 'REJECTED_UNKNOWN';
+  createdAt: string;
 }
 
 export interface SifenCanonicalItemInput {
@@ -323,6 +355,7 @@ export interface SifenCanonicalDeInput {
     tImp?: 1 | 2 | 3 | 4 | 5;
     currencyCode: string;
     exchangeRate?: string;
+    sedecoRoundingEnabled?: boolean;
     saleCondition?: 'CONTADO' | 'CREDITO';
     creditTermDays?: number;
     installmentsCount?: number;
@@ -372,7 +405,9 @@ export interface SifenCanonicalDeInput {
     address?: string | null;
     departmentCode?: number;
     departmentName?: string;
+    districtCode?: number;
     districtName?: string;
+    cityCode?: number;
     cityName?: string;
     phone?: string | null;
     email?: string | null;
@@ -406,6 +441,9 @@ export interface SifenCanonicalDeInput {
     dNumDocAso?: string | null;
     iTipoDocAso?: number;
     dFecEmiDI?: string | null;
+    iTipCons?: 1 | 2;
+    dNumCons?: string | null;
+    dNumControl?: string | null;
   };
   nre?: {
     iMotEmiNR: number;
@@ -423,9 +461,16 @@ export interface SifenCanonicalDeInput {
     dDesDepEnt: string;
     driverDocNumber: string;
     driverName: string;
+    driverAddress?: string | null;
     vehiclePlate: string;
+    vehicleType?: string | null;
+    vehicleBrand?: string | null;
     trailerPlate?: string | null;
     carrierTaxId?: string | null;
     carrierName?: string | null;
+    iTipTrans?: 1 | 2;
+    iModTrans?: 1 | 2 | 3 | 4;
+    iRespFlete?: 1 | 2 | 3 | 4;
+    mermaTolerancePct?: number | null;
   };
 }

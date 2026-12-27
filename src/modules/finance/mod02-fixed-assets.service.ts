@@ -1543,12 +1543,71 @@ export class Mod02FixedAssetsPgService {
     };
   }
 
+  async upsertRg77RevalCoefficient(
+    ctx: Mod02Context,
+    input: {
+      fiscalYear: number;
+      ipcCoefficient: string | number;
+      applyRevaluation: boolean;
+      legalResolution?: string;
+    }
+  ): Promise<{
+    fiscalYear: number;
+    ipcCoefficient: string;
+    applyRevaluation: boolean;
+    legalResolution: string;
+  }> {
+    const coeff = ErpDecimal.from(input.ipcCoefficient || '1.000000', 6);
+    if (coeff.lt('1.000000')) {
+      throw new Mod02ApiError(
+        422,
+        'FA_RG77_INVALID_COEFFICIENT',
+        'El coeficiente IPC de revalúo RG 77 debe ser mayor o igual a 1.000000.'
+      );
+    }
+    const resolution =
+      input.legalResolution?.trim() || 'RG DNIT N.° 77/2020 · IPC BCP';
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const tblRes = await client.query(
+        `SELECT 1 FROM information_schema.tables
+         WHERE table_schema = 'public' AND table_name = 'fin_py_rg77_reval_coefficients'
+         LIMIT 1`
+      );
+      if (!tblRes.rows.length) {
+        throw new Mod02ApiError(
+          503,
+          'MOD02_PY_TAX_PHASE2_NOT_BOOTSTRAPPED',
+          'Falta aplicar la migración Fase 2 (erp_mod20_py_accounting_phase2.sql).'
+        );
+      }
+      await client.query(
+        `INSERT INTO fin_py_rg77_reval_coefficients (
+           company_id, fiscal_year, ipc_coefficient, apply_revaluation, legal_resolution, updated_at
+         ) VALUES ($1, $2, $3, $4, $5, NOW())
+         ON CONFLICT (company_id, fiscal_year) DO UPDATE SET
+           ipc_coefficient = EXCLUDED.ipc_coefficient,
+           apply_revaluation = EXCLUDED.apply_revaluation,
+           legal_resolution = EXCLUDED.legal_resolution,
+           updated_at = NOW()`,
+        [ctx.companyId, input.fiscalYear, coeff.toFixed(6), input.applyRevaluation, resolution]
+      );
+      return {
+        fiscalYear: input.fiscalYear,
+        ipcCoefficient: coeff.toFixed(6),
+        applyRevaluation: input.applyRevaluation,
+        legalResolution: resolution,
+      };
+    });
+  }
+
   async getRg77DepreciationSchedule(
     ctx: Mod02Context,
     fiscalYear = new Date().getUTCFullYear()
   ): Promise<{
     fiscalYear: number;
     legalReference: string;
+    revalCoefficient: string;
+    applyRevaluation: boolean;
     rows: Array<{
       assetId: number;
       assetCode: string;
@@ -1557,27 +1616,65 @@ export class Mod02FixedAssetsPgService {
       className: string;
       acquisitionDate: string | null;
       apcLc: string;
+      revaluedApcLc: string;
+      revaluationDeltaLc: string;
       salvagePct: string;
       salvageValueLc: string;
       depreciableBaseLc: string;
       usefulLifeMonths: number;
+      fiscalMonthsInYear: number;
       ordinaryDepFyLc: string;
+      accountingOrdinaryDepFyLc: string;
+      fiscalOrdinaryDepFyLc: string;
+      fiscalVsAccountingDeltaLc: string;
       accumulatedDepLc: string;
       netBookValueLc: string;
+      fiscalNbvLc: string;
       status: string;
     }>;
     totals: {
       totalApcLc: string;
+      totalRevaluedApcLc: string;
+      totalRevaluationDeltaLc: string;
       totalSalvageLc: string;
       totalDepreciableBaseLc: string;
       totalOrdinaryDepFyLc: string;
+      totalAccountingOrdinaryDepFyLc: string;
+      totalFiscalOrdinaryDepFyLc: string;
+      totalFiscalVsAccountingDeltaLc: string;
       totalAccumulatedDepLc: string;
       totalNetBookValueLc: string;
+      totalFiscalNbvLc: string;
     };
   }> {
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
       const settings = await getCompanyFinanceSettingsInTx(client, ctx.companyId);
       const dec = settings.decimalsAmounts;
+
+      let revalCoeff = ErpDecimal.from('1.000000', 6);
+      let applyRevaluation = false;
+      let revalResolution = 'RG N.° 77/2020 · Art. 31 Decreto N.° 3.182/2019 · Decreto N.° 6.105/2021';
+
+      const tblRes = await client.query(
+        `SELECT 1 FROM information_schema.tables
+         WHERE table_schema = 'public' AND table_name = 'fin_py_rg77_reval_coefficients'
+         LIMIT 1`
+      );
+      if (tblRes.rows.length > 0) {
+        const coeffRes = await client.query(
+          `SELECT ipc_coefficient, apply_revaluation, legal_resolution
+           FROM fin_py_rg77_reval_coefficients
+           WHERE company_id = $1 AND fiscal_year = $2
+           LIMIT 1`,
+          [ctx.companyId, fiscalYear]
+        );
+        if (coeffRes.rows.length > 0) {
+          revalCoeff = ErpDecimal.from(String(coeffRes.rows[0].ipc_coefficient), 6);
+          applyRevaluation = Boolean(coeffRes.rows[0].apply_revaluation);
+          revalResolution = `${String(coeffRes.rows[0].legal_resolution)} · Art. 31 Decreto N.° 3.182/2019`;
+        }
+      }
+
       const res = await client.query(
         `SELECT a.asset_id, a.asset_code, a.description, a.status, a.capitalization_date,
                 c.code AS class_code, c.name AS class_name,
@@ -1611,26 +1708,78 @@ export class Mod02FixedAssetsPgService {
       );
 
       let totApc = ErpDecimal.zero(dec);
+      let totRevApc = ErpDecimal.zero(dec);
+      let totRevDelta = ErpDecimal.zero(dec);
       let totSalv = ErpDecimal.zero(dec);
       let totBase = ErpDecimal.zero(dec);
       let totFyDep = ErpDecimal.zero(dec);
+      let totFiscalDep = ErpDecimal.zero(dec);
+      let totDeltaDep = ErpDecimal.zero(dec);
       let totAccum = ErpDecimal.zero(dec);
       let totNbv = ErpDecimal.zero(dec);
+      let totFiscalNbv = ErpDecimal.zero(dec);
 
+      const hundred = ErpDecimal.from('100', 4);
       const rows = res.rows.map((r) => {
         const apc = ErpDecimal.from(String(r.apc_lc), dec);
+        const capDateStr = r.capitalization_date ? isoDate(r.capitalization_date) : null;
+        const capYear = capDateStr ? Number(capDateStr.slice(0, 4)) : fiscalYear - 1;
+        const capMonth = capDateStr ? Number(capDateStr.slice(5, 7)) : 1;
+
+        // Art. 31 Decreto 3.182/2019: depreciación inicia al mes siguiente de incorporación
+        let fiscalMonthsInYear = 12;
+        if (capYear > fiscalYear) {
+          fiscalMonthsInYear = 0;
+        } else if (capYear === fiscalYear) {
+          fiscalMonthsInYear = Math.max(0, 12 - capMonth);
+        }
+
+        const revaluedApc =
+          applyRevaluation && revalCoeff.gt('1.000000')
+            ? apc.mul(revalCoeff, 6, 'HALF_UP').round(dec)
+            : apc;
+        const revalDelta = revaluedApc.sub(apc);
+
+        const salvagePctNum = Number(r.salvage_value_pct ?? '0');
+        const effectiveFiscalSalvagePct = Math.min(Math.max(0, salvagePctNum), 20);
         const salvage = ErpDecimal.from(String(r.salvage_value_lc), dec);
+        const fiscalSalvage = revaluedApc
+          .mul(effectiveFiscalSalvagePct, 4, 'HALF_UP')
+          .div(hundred, dec, 'HALF_UP');
         const depBase = apc.sub(salvage).gt(0) ? apc.sub(salvage) : ErpDecimal.zero(dec);
+        const fiscalDepBase = revaluedApc.sub(fiscalSalvage).gt(0)
+          ? revaluedApc.sub(fiscalSalvage)
+          : ErpDecimal.zero(dec);
+
+        const usefulLifeMonths = Number(r.useful_life_months);
         const fyDep = ErpDecimal.from(String(r.ordinary_dep_fy_lc), dec);
         const accum = ErpDecimal.from(String(r.accumulated_dep_lc), dec);
         const nbv = ErpDecimal.from(String(r.net_book_value_lc), dec);
 
+        const rawFiscalDep =
+          usefulLifeMonths > 0 && fiscalMonthsInYear > 0 && String(r.class_code) !== 'TERRENOS'
+            ? fiscalDepBase
+                .mul(fiscalMonthsInYear, 6, 'HALF_UP')
+                .div(usefulLifeMonths, dec, 'HALF_UP')
+            : ErpDecimal.zero(dec);
+        const fiscalDep = rawFiscalDep.gt(fiscalDepBase) ? fiscalDepBase : rawFiscalDep;
+        const deltaDep = fyDep.sub(fiscalDep);
+        const priorAccum = accum.sub(fyDep).gt(0) ? accum.sub(fyDep) : ErpDecimal.zero(dec);
+        const fiscalAccum = priorAccum.add(fiscalDep);
+        const fiscalNbvRaw = revaluedApc.sub(fiscalAccum);
+        const fiscalNbv = fiscalNbvRaw.gt(0) ? fiscalNbvRaw : ErpDecimal.zero(dec);
+
         totApc = totApc.add(apc);
+        totRevApc = totRevApc.add(revaluedApc);
+        totRevDelta = totRevDelta.add(revalDelta);
         totSalv = totSalv.add(salvage);
         totBase = totBase.add(depBase);
         totFyDep = totFyDep.add(fyDep);
+        totFiscalDep = totFiscalDep.add(fiscalDep);
+        totDeltaDep = totDeltaDep.add(deltaDep);
         totAccum = totAccum.add(accum);
         totNbv = totNbv.add(nbv);
+        totFiscalNbv = totFiscalNbv.add(fiscalNbv);
 
         return {
           assetId: Number(r.asset_id),
@@ -1638,30 +1787,45 @@ export class Mod02FixedAssetsPgService {
           description: String(r.description),
           classCode: String(r.class_code),
           className: String(r.class_name),
-          acquisitionDate: r.capitalization_date ? isoDate(r.capitalization_date) : null,
+          acquisitionDate: capDateStr,
           apcLc: apc.toFixed(dec),
+          revaluedApcLc: revaluedApc.toFixed(dec),
+          revaluationDeltaLc: revalDelta.toFixed(dec),
           salvagePct: String(r.salvage_value_pct ?? '0'),
           salvageValueLc: salvage.toFixed(dec),
           depreciableBaseLc: depBase.toFixed(dec),
-          usefulLifeMonths: Number(r.useful_life_months),
+          usefulLifeMonths,
+          fiscalMonthsInYear,
           ordinaryDepFyLc: fyDep.toFixed(dec),
+          accountingOrdinaryDepFyLc: fyDep.toFixed(dec),
+          fiscalOrdinaryDepFyLc: fiscalDep.toFixed(dec),
+          fiscalVsAccountingDeltaLc: deltaDep.toFixed(dec),
           accumulatedDepLc: accum.toFixed(dec),
           netBookValueLc: nbv.toFixed(dec),
+          fiscalNbvLc: fiscalNbv.toFixed(dec),
           status: String(r.status),
         };
       });
 
       return {
         fiscalYear,
-        legalReference: 'RG N.° 77/2020 · Art. 31 Decreto N.° 3.182/2019 · Decreto N.° 6.105/2021',
+        legalReference: revalResolution,
+        revalCoefficient: revalCoeff.toFixed(6),
+        applyRevaluation,
         rows,
         totals: {
           totalApcLc: totApc.toFixed(dec),
+          totalRevaluedApcLc: totRevApc.toFixed(dec),
+          totalRevaluationDeltaLc: totRevDelta.toFixed(dec),
           totalSalvageLc: totSalv.toFixed(dec),
           totalDepreciableBaseLc: totBase.toFixed(dec),
           totalOrdinaryDepFyLc: totFyDep.toFixed(dec),
+          totalAccountingOrdinaryDepFyLc: totFyDep.toFixed(dec),
+          totalFiscalOrdinaryDepFyLc: totFiscalDep.toFixed(dec),
+          totalFiscalVsAccountingDeltaLc: totDeltaDep.toFixed(dec),
           totalAccumulatedDepLc: totAccum.toFixed(dec),
           totalNetBookValueLc: totNbv.toFixed(dec),
+          totalFiscalNbvLc: totFiscalNbv.toFixed(dec),
         },
       };
     });

@@ -29,7 +29,27 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const { ctx } = await resolveMod02ContextFromRequest(req);
-    const seeded = await getMod02FixedAssetsService().seedParaguayFixedAssetClasses(ctx);
+    const body = (await req.json().catch(() => ({}))) as {
+      action?: 'SEED_CLASSES' | 'SET_REVAL_COEFFICIENT';
+      fiscalYear?: number;
+      ipcCoefficient?: string | number;
+      applyRevaluation?: boolean;
+      legalResolution?: string;
+    };
+    const service = getMod02FixedAssetsService();
+    if (body.action === 'SET_REVAL_COEFFICIENT') {
+      const updated = await service.upsertRg77RevalCoefficient(ctx, {
+        fiscalYear: Number(body.fiscalYear ?? new Date().getUTCFullYear()),
+        ipcCoefficient: body.ipcCoefficient ?? '1.000000',
+        applyRevaluation: Boolean(body.applyRevaluation),
+        legalResolution: body.legalResolution,
+      });
+      return NextResponse.json(updated, {
+        status: 200,
+        headers: { 'Cache-Control': 'no-store' },
+      });
+    }
+    const seeded = await service.seedParaguayFixedAssetClasses(ctx);
     return NextResponse.json(seeded, {
       status: 200,
       headers: { 'Cache-Control': 'no-store' },

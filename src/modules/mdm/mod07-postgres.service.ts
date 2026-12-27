@@ -2416,13 +2416,13 @@ export class Mod07BpPgService {
       const upd = await client.query(
         `UPDATE bp_blanket_agreements SET
            status = $3,
-           termination_date = CASE WHEN $3 = 'TERMINATED' THEN CURRENT_DATE ELSE termination_date END,
+           termination_date = CASE WHEN $5::TEXT = 'TERMINATED' THEN CURRENT_DATE ELSE termination_date END,
            updated_at = NOW(),
            updated_by = $4,
            version = version + 1
          WHERE company_id = $1 AND agreement_id = $2
          RETURNING *`,
-        [ctx.companyId, agreementId, nextStatus, ctx.userId]
+        [ctx.companyId, agreementId, nextStatus, ctx.userId, nextStatus]
       );
       return this.hydrateBlanketAgreementInTx(client, upd.rows[0]);
     });

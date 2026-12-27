@@ -1,16 +1,17 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import type { Pool, PoolClient } from 'pg';
 import { ErpDecimal } from '@/erp/kernel/core-engines/decimal';
 import {
   calculateIreAdvances2026,
   computeIreResimpleTax2026,
   computeIreSimpleTax2026,
+  computeParaguayInrWithholding,
+  formatIsoToParaguayDate,
   getDnitDueDateForPeriod,
   getDnitPerpetualDueDay,
   getForm120DueDate,
   PARAGUAY_NORMATIVE_2026,
+  PY_WHT_CODES,
   validateParaguayPartnerIdentity,
   validateParaguayRuc,
   validateTimbradoNumber,
@@ -81,6 +82,8 @@ export interface PyRg90EntryInput {
   imputaIva?: boolean;
   imputaIre?: boolean;
   imputaIrp?: boolean;
+  creditIvaAllocation?: 'DIRECT_TAXABLE' | 'DIRECT_EXEMPT' | 'PROPORTIONAL';
+  sourceOrigin?: 'ERP' | 'SIFEN_INBOX' | 'MANUAL';
   cdc44?: string | null;
 }
 
@@ -96,10 +99,12 @@ export interface PyWhtCertificateInput {
   whtCode: string;
   invoiceRef?: string | null;
   baseAmountLc: string | number;
-  ratePct: string | number;
+  ratePct?: string | number;
+  presumedBasePct?: 30 | 50 | 70 | 100;
   retainedAmountLc?: string | number;
   currencyCode?: string;
   exchangeRate?: string | number;
+  counterpartyAccountCode?: string;
   remarks?: string | null;
   postJournalEntry?: boolean;
 }
@@ -117,9 +122,18 @@ export interface Form120ComputationResult {
   taxBase5Lc: string;
   ivaDebit5Lc: string;
   exemptSalesLc: string;
+  exportSalesLc: string;
   totalIvaDebitLc: string;
   ivaCredit10Lc: string;
   ivaCredit5Lc: string;
+  ivaCreditDirectTaxableLc: string;
+  ivaCreditDirectExemptLc: string;
+  ivaCreditIndistinctRawLc: string;
+  ivaProrationRatio: string;
+  ivaCreditProratedDeductibleLc: string;
+  ivaCreditNonDeductibleLc: string;
+  creditNotesSalesIvaLc: string;
+  creditNotesPurchasesIvaLc: string;
   priorCreditCarryforwardLc: string;
   whtSufferedIvaLc: string;
   taxPayableLc: string;
@@ -128,6 +142,16 @@ export interface Form120ComputationResult {
   reconciliationDeltaLc: string;
   journalEntryId: number | null;
   checksumSha256: string;
+}
+
+export interface TaxLossCarryforwardDto {
+  carryforwardId: number;
+  originFiscalYear: number;
+  originalLossLc: string;
+  usedAmountLc: string;
+  remainingLossLc: string;
+  expiresFiscalYear: number;
+  status: 'ACTIVE' | 'EXHAUSTED' | 'EXPIRED';
 }
 
 export interface IreAnnualComputationResult {
@@ -141,8 +165,12 @@ export interface IreAnnualComputationResult {
   costOfSalesLc: string;
   operatingExpensesLc: string;
   accountingNetIncomeLc: string;
+  autoNonDeductibleGlLc: string;
   nonDeductibleExpensesLc: string;
+  totalNonDeductibleExpensesLc: string;
   nonTaxableIncomeLc: string;
+  availableLossCarryforwardLc: string;
+  lossCarryforwardAppliedLc: string;
   taxableBaseLc: string;
   taxRatePct: number;
   determinedTaxLc: string;
@@ -152,6 +180,8 @@ export interface IreAnnualComputationResult {
   nextYearAdvances: PyIreAdvancesCalculation;
   methodUsed: string;
   warning: string | null;
+  journalEntryId: number | null;
+  lossCarryforwards: TaxLossCarryforwardDto[];
   checksumSha256: string;
 }
 
@@ -168,14 +198,23 @@ export class Mod02PyTaxPgService {
     if (!pyTaxSchemaPromise) {
       pyTaxSchemaPromise = (async () => {
         const chk = await this.pool.query(
-          `SELECT 1 FROM information_schema.tables
-           WHERE table_schema = 'public' AND table_name = 'fin_py_tax_declarations'
-           LIMIT 1`
+          `SELECT table_name
+           FROM information_schema.tables
+           WHERE table_schema = 'public'
+             AND table_name IN ('fin_py_tax_declarations', 'fin_py_wht_certificates', 'fin_py_rg90_ledger')`
         );
-        if (chk.rows.length > 0) return;
-        const sqlPath = path.resolve(process.cwd(), 'prisma/erp_mod02_finance.sql');
-        const ddl = fs.readFileSync(sqlPath, 'utf8');
-        await this.pool.query(ddl);
+        const present = new Set(chk.rows.map((r) => String(r.table_name)));
+        if (
+          !present.has('fin_py_tax_declarations') ||
+          !present.has('fin_py_wht_certificates') ||
+          !present.has('fin_py_rg90_ledger')
+        ) {
+          throw new Mod02ApiError(
+            503,
+            'MOD02_PY_TAX_SCHEMA_NOT_BOOTSTRAPPED',
+            'Las tablas tributarias PY de Mod 02 no están inicializadas. Ejecutá "npm run db:bootstrap" (o "npm run db:bootstrap:test" en pruebas).'
+          );
+        }
       })().catch((err) => {
         pyTaxSchemaPromise = null;
         throw err;
@@ -274,13 +313,15 @@ export class Mod02PyTaxPgService {
            id_type_code, counterparty_tax_id, counterparty_name, voucher_type_code,
            issue_date, timbrado_number, voucher_number,
            gravado_10_lc, iva_10_lc, gravado_5_lc, iva_5_lc, exento_lc, total_lc,
-           sale_condition, imputa_iva, imputa_ire, imputa_irp, cdc_44, status
+           sale_condition, imputa_iva, imputa_ire, imputa_irp,
+           credit_iva_allocation, source_origin, cdc_44, status
          ) VALUES (
            $1, $2, $3, $4, 'MANUAL',
            $5, $6, $7, $8,
            $9::DATE, $10, $11,
            $12, $13, $14, $15, $16, $17,
-           $18, $19, $20, $21, $22, 'VALIDATED'
+           $18, $19, $20, $21,
+           $22, $23, $24, 'VALIDATED'
          )
          ON CONFLICT (company_id, book_type, timbrado_number, voucher_number, counterparty_tax_id)
          DO UPDATE SET
@@ -291,6 +332,7 @@ export class Mod02PyTaxPgService {
            iva_5_lc = EXCLUDED.iva_5_lc,
            exento_lc = EXCLUDED.exento_lc,
            total_lc = EXCLUDED.total_lc,
+           credit_iva_allocation = EXCLUDED.credit_iva_allocation,
            status = 'VALIDATED'
          RETURNING rg90_id`,
         [
@@ -315,6 +357,8 @@ export class Mod02PyTaxPgService {
           input.imputaIva ?? true,
           input.imputaIre ?? true,
           input.imputaIrp ?? false,
+          input.creditIvaAllocation ?? 'DIRECT_TAXABLE',
+          input.sourceOrigin ?? 'MANUAL',
           input.cdc44 ?? null,
         ]
       );
@@ -337,7 +381,8 @@ export class Mod02PyTaxPgService {
         (await tableExistsInTx(client, 'sls_invoice_lines'))
       ) {
         const sls = await client.query(
-          `SELECT i.doc_entry, i.doc_num, i.bp_tax_id, i.bp_name, i.bp_ref_num, i.posting_date,
+          `SELECT i.doc_entry, i.doc_num, i.py_doc_type_code, i.timbrado_number, i.py_voucher_number,
+                  i.bp_tax_id, i.bp_name, i.bp_ref_num, i.posting_date,
                   i.due_date, i.edocument_uuid, i.doc_total_lc,
                   COALESCE(SUM(CASE WHEN l.tax_rate_pct = 10 THEN l.line_total_lc - l.tax_amount_lc ELSE 0 END), 0) AS grav10,
                   COALESCE(SUM(CASE WHEN l.tax_rate_pct = 10 THEN l.tax_amount_lc ELSE 0 END), 0) AS iva10,
@@ -357,33 +402,40 @@ export class Mod02PyTaxPgService {
         for (const r of sls.rows) {
           const taxId = String(r.bp_tax_id || '0').trim();
           const isRuc = taxId.includes('-');
+          const isNde = String(r.py_doc_type_code ?? 'FAC') === 'NDE';
+          const timbrado = r.timbrado_number ? String(r.timbrado_number).trim() : '00000000';
+          const voucher =
+            String(r.py_voucher_number || r.bp_ref_num || '').trim() ||
+            `001-${isNde ? '003' : '001'}-${String(r.doc_num).padStart(7, '0')}`;
           const ins = await client.query(
             `INSERT INTO fin_py_rg90_ledger (
                company_id, period_year, period_month, book_type, source_type, source_doc_entry,
                id_type_code, counterparty_tax_id, counterparty_name, voucher_type_code,
                issue_date, timbrado_number, voucher_number,
                gravado_10_lc, iva_10_lc, gravado_5_lc, iva_5_lc, exento_lc, total_lc,
-               sale_condition, imputa_iva, imputa_ire, imputa_irp, cdc_44, status
+               sale_condition, imputa_iva, imputa_ire, imputa_irp, source_origin, cdc_44, status
              ) VALUES (
-               $1, $2, $3, 'VENTAS', 'SALES_INVOICE', $4,
-               $5, $6, $7, '109',
-               $8::DATE, $9, $10,
-               $11, $12, $13, $14, $15, $16,
-               $17, TRUE, TRUE, FALSE, $18, 'VALIDATED'
+               $1, $2, $3, 'VENTAS', $4, $5,
+               $6, $7, $8, $9,
+               $10::DATE, $11, $12,
+               $13, $14, $15, $16, $17, $18,
+               $19, TRUE, TRUE, FALSE, 'ERP', $20, 'VALIDATED'
              )
              ON CONFLICT (company_id, book_type, timbrado_number, voucher_number, counterparty_tax_id)
-             DO NOTHING`,
+             DO UPDATE SET cdc_44 = COALESCE(fin_py_rg90_ledger.cdc_44, EXCLUDED.cdc_44)`,
             [
               ctx.companyId,
               params.year,
               params.month,
+              isNde ? 'SALES_DEBIT_MEMO' : 'SALES_INVOICE',
               Number(r.doc_entry),
               isRuc ? '11' : taxId === '0' ? '15' : '12',
               taxId,
               String(r.bp_name),
+              isNde ? '111' : '109',
               isoDate(r.posting_date),
-              '00000000',
-              String(r.bp_ref_num || `001-001-${String(r.doc_num).padStart(7, '0')}`),
+              timbrado,
+              voucher,
               ErpDecimal.from(String(r.grav10), 0).toFixed(0),
               ErpDecimal.from(String(r.iva10), 0).toFixed(0),
               ErpDecimal.from(String(r.grav5), 0).toFixed(0),
@@ -399,12 +451,83 @@ export class Mod02PyTaxPgService {
       }
 
       if (
+        (await tableExistsInTx(client, 'sls_credit_memos')) &&
+        (await tableExistsInTx(client, 'sls_credit_memo_lines'))
+      ) {
+        const cmSls = await client.query(
+          `SELECT c.doc_entry, c.doc_num, c.timbrado_number, c.py_voucher_number,
+                  c.bp_name, c.posting_date, c.edocument_uuid, c.doc_total_lc,
+                  COALESCE(bp.tax_id, '44444401-7') AS bp_tax_id,
+                  COALESCE(SUM(CASE WHEN l.tax_rate_pct = 10 THEN l.line_total_doc ELSE 0 END), 0) AS grav10,
+                  COALESCE(SUM(CASE WHEN l.tax_rate_pct = 10 THEN l.tax_amount_doc ELSE 0 END), 0) AS iva10,
+                  COALESCE(SUM(CASE WHEN l.tax_rate_pct = 5 THEN l.line_total_doc ELSE 0 END), 0) AS grav5,
+                  COALESCE(SUM(CASE WHEN l.tax_rate_pct = 5 THEN l.tax_amount_doc ELSE 0 END), 0) AS iva5,
+                  COALESCE(SUM(CASE WHEN l.tax_rate_pct = 0 THEN l.line_total_doc ELSE 0 END), 0) AS exento
+           FROM sls_credit_memos c
+           LEFT JOIN bp_master bp ON bp.company_id = c.company_id AND bp.bp_id = c.bp_id
+           LEFT JOIN sls_credit_memo_lines l ON l.doc_entry = c.doc_entry AND l.company_id = c.company_id
+           WHERE c.company_id = $1
+             AND c.doc_status <> 'CANCELLED'
+             AND c.cancel_status = 'NONE'
+             AND EXTRACT(YEAR FROM c.posting_date) = $2
+             AND EXTRACT(MONTH FROM c.posting_date) = $3
+           GROUP BY c.doc_entry, bp.tax_id`,
+          [ctx.companyId, params.year, params.month]
+        );
+        for (const r of cmSls.rows) {
+          const taxId = String(r.bp_tax_id || '44444401-7').trim();
+          const timbrado = r.timbrado_number ? String(r.timbrado_number).trim() : '00000000';
+          const voucher =
+            String(r.py_voucher_number || '').trim() ||
+            `001-002-${String(r.doc_num).padStart(7, '0')}`;
+          const ins = await client.query(
+            `INSERT INTO fin_py_rg90_ledger (
+               company_id, period_year, period_month, book_type, source_type, source_doc_entry,
+               id_type_code, counterparty_tax_id, counterparty_name, voucher_type_code,
+               issue_date, timbrado_number, voucher_number,
+               gravado_10_lc, iva_10_lc, gravado_5_lc, iva_5_lc, exento_lc, total_lc,
+               sale_condition, imputa_iva, imputa_ire, imputa_irp, source_origin, cdc_44, status
+             ) VALUES (
+               $1, $2, $3, 'VENTAS', 'SALES_CREDIT_MEMO', $4,
+               $5, $6, $7, '110',
+               $8::DATE, $9, $10,
+               $11, $12, $13, $14, $15, $16,
+               'CONTADO', TRUE, TRUE, FALSE, 'ERP', $17, 'VALIDATED'
+             )
+             ON CONFLICT (company_id, book_type, timbrado_number, voucher_number, counterparty_tax_id)
+             DO NOTHING`,
+            [
+              ctx.companyId,
+              params.year,
+              params.month,
+              Number(r.doc_entry),
+              taxId.includes('-') ? '11' : '12',
+              taxId,
+              String(r.bp_name),
+              isoDate(r.posting_date),
+              timbrado,
+              voucher,
+              ErpDecimal.from(String(r.grav10), 0).toFixed(0),
+              ErpDecimal.from(String(r.iva10), 0).toFixed(0),
+              ErpDecimal.from(String(r.grav5), 0).toFixed(0),
+              ErpDecimal.from(String(r.iva5), 0).toFixed(0),
+              ErpDecimal.from(String(r.exento), 0).toFixed(0),
+              ErpDecimal.from(String(r.doc_total_lc), 0).toFixed(0),
+              r.edocument_uuid ? String(r.edocument_uuid) : null,
+            ]
+          );
+          if ((ins.rowCount ?? 0) > 0) importedSales += 1;
+        }
+      }
+
+      if (
         (await tableExistsInTx(client, 'pur_invoices')) &&
         (await tableExistsInTx(client, 'pur_invoice_lines'))
       ) {
         const pur = await client.query(
-          `SELECT p.doc_entry, p.doc_num, p.bp_name, p.bp_ref_num, p.vendor_timbrado,
-                  p.posting_date, p.due_date, p.total_lc, COALESCE(bp.tax_id, '80000001-3') AS bp_tax_id,
+          `SELECT p.doc_entry, p.doc_num, p.py_voucher_type, p.bp_name, p.bp_ref_num, p.vendor_timbrado,
+                  p.posting_date, p.due_date, p.total_lc, p.edocument_uuid,
+                  COALESCE(bp.tax_id, '80000001-3') AS bp_tax_id,
                   COALESCE(SUM(CASE WHEN l.tax_rate_pct = 10 THEN l.line_subtotal_lc ELSE 0 END), 0) AS grav10,
                   COALESCE(SUM(CASE WHEN l.tax_rate_pct = 10 THEN l.deductible_vat_lc ELSE 0 END), 0) AS iva10,
                   COALESCE(SUM(CASE WHEN l.tax_rate_pct = 5 THEN l.line_subtotal_lc ELSE 0 END), 0) AS grav5,
@@ -423,19 +546,95 @@ export class Mod02PyTaxPgService {
         );
         for (const r of pur.rows) {
           const taxId = String(r.bp_tax_id || '80000001-3').trim();
+          const vTypeRaw = String(r.py_voucher_type ?? 'FACTURA').toUpperCase();
+          const voucherCode =
+            vTypeRaw === 'AUTOFACTURA'
+              ? '101'
+              : vTypeRaw === 'BOLETA_RESIMPLE'
+                ? '211'
+                : vTypeRaw === 'DESPACHO_IMPORTACION'
+                  ? '106'
+                  : '109';
           const ins = await client.query(
             `INSERT INTO fin_py_rg90_ledger (
                company_id, period_year, period_month, book_type, source_type, source_doc_entry,
                id_type_code, counterparty_tax_id, counterparty_name, voucher_type_code,
                issue_date, timbrado_number, voucher_number,
                gravado_10_lc, iva_10_lc, gravado_5_lc, iva_5_lc, exento_lc, total_lc,
-               sale_condition, imputa_iva, imputa_ire, imputa_irp, status
+               sale_condition, imputa_iva, imputa_ire, imputa_irp, source_origin, cdc_44, status
              ) VALUES (
                $1, $2, $3, 'COMPRAS', 'PURCH_INVOICE', $4,
-               '11', $5, $6, '109',
-               $7::DATE, $8, $9,
-               $10, $11, $12, $13, $14, $15,
-               $16, TRUE, TRUE, FALSE, 'VALIDATED'
+               $5, $6, $7, $8,
+               $9::DATE, $10, $11,
+               $12, $13, $14, $15, $16, $17,
+               $18, TRUE, TRUE, FALSE, 'ERP', $19, 'VALIDATED'
+             )
+             ON CONFLICT (company_id, book_type, timbrado_number, voucher_number, counterparty_tax_id)
+             DO NOTHING`,
+            [
+              ctx.companyId,
+              params.year,
+              params.month,
+              Number(r.doc_entry),
+              taxId.includes('-') ? '11' : '12',
+              taxId,
+              String(r.bp_name),
+              voucherCode,
+              isoDate(r.posting_date),
+              String(r.vendor_timbrado || '00000000'),
+              String(r.bp_ref_num || `001-001-${String(r.doc_num).padStart(7, '0')}`),
+              ErpDecimal.from(String(r.grav10), 0).toFixed(0),
+              ErpDecimal.from(String(r.iva10), 0).toFixed(0),
+              ErpDecimal.from(String(r.grav5), 0).toFixed(0),
+              ErpDecimal.from(String(r.iva5), 0).toFixed(0),
+              ErpDecimal.from(String(r.exento), 0).toFixed(0),
+              ErpDecimal.from(String(r.total_lc), 0).toFixed(0),
+              isoDate(r.due_date) > isoDate(r.posting_date) ? 'CREDITO' : 'CONTADO',
+              r.edocument_uuid ? String(r.edocument_uuid) : null,
+            ]
+          );
+          if ((ins.rowCount ?? 0) > 0) importedPurchases += 1;
+        }
+      }
+
+      if (
+        (await tableExistsInTx(client, 'pur_credit_memos')) &&
+        (await tableExistsInTx(client, 'pur_credit_memo_lines'))
+      ) {
+        const purCm = await client.query(
+          `SELECT c.doc_entry, c.doc_num, c.bp_name, c.bp_ref_num, c.posting_date, c.total_lc,
+                  COALESCE(bp.tax_id, '80000001-3') AS bp_tax_id,
+                  COALESCE(SUM(CASE WHEN l.tax_rate_pct = 10 THEN l.line_subtotal_lc ELSE 0 END), 0) AS grav10,
+                  COALESCE(SUM(CASE WHEN l.tax_rate_pct = 10 THEN l.line_vat_lc ELSE 0 END), 0) AS iva10,
+                  COALESCE(SUM(CASE WHEN l.tax_rate_pct = 5 THEN l.line_subtotal_lc ELSE 0 END), 0) AS grav5,
+                  COALESCE(SUM(CASE WHEN l.tax_rate_pct = 5 THEN l.line_vat_lc ELSE 0 END), 0) AS iva5,
+                  COALESCE(SUM(CASE WHEN l.tax_rate_pct = 0 THEN l.line_subtotal_lc ELSE 0 END), 0) AS exento
+           FROM pur_credit_memos c
+           LEFT JOIN bp_master bp ON bp.company_id = c.company_id AND bp.bp_id = c.bp_id
+           LEFT JOIN pur_credit_memo_lines l ON l.doc_entry = c.doc_entry AND l.company_id = c.company_id
+           WHERE c.company_id = $1
+             AND c.doc_status <> 'CANCELLED'
+             AND c.cancel_status = 'NONE'
+             AND EXTRACT(YEAR FROM c.posting_date) = $2
+             AND EXTRACT(MONTH FROM c.posting_date) = $3
+           GROUP BY c.doc_entry, bp.tax_id`,
+          [ctx.companyId, params.year, params.month]
+        );
+        for (const r of purCm.rows) {
+          const taxId = String(r.bp_tax_id || '80000001-3').trim();
+          const ins = await client.query(
+            `INSERT INTO fin_py_rg90_ledger (
+               company_id, period_year, period_month, book_type, source_type, source_doc_entry,
+               id_type_code, counterparty_tax_id, counterparty_name, voucher_type_code,
+               issue_date, timbrado_number, voucher_number,
+               gravado_10_lc, iva_10_lc, gravado_5_lc, iva_5_lc, exento_lc, total_lc,
+               sale_condition, imputa_iva, imputa_ire, imputa_irp, source_origin, status
+             ) VALUES (
+               $1, $2, $3, 'COMPRAS', 'PURCH_CREDIT_MEMO', $4,
+               '11', $5, $6, '110',
+               $7::DATE, '00000000', $8,
+               $9, $10, $11, $12, $13, $14,
+               'CONTADO', TRUE, TRUE, FALSE, 'ERP', 'VALIDATED'
              )
              ON CONFLICT (company_id, book_type, timbrado_number, voucher_number, counterparty_tax_id)
              DO NOTHING`,
@@ -447,15 +646,74 @@ export class Mod02PyTaxPgService {
               taxId,
               String(r.bp_name),
               isoDate(r.posting_date),
-              String(r.vendor_timbrado || '00000000'),
-              String(r.bp_ref_num || `001-001-${String(r.doc_num).padStart(7, '0')}`),
+              String(r.bp_ref_num || `001-002-${String(r.doc_num).padStart(7, '0')}`),
               ErpDecimal.from(String(r.grav10), 0).toFixed(0),
               ErpDecimal.from(String(r.iva10), 0).toFixed(0),
               ErpDecimal.from(String(r.grav5), 0).toFixed(0),
               ErpDecimal.from(String(r.iva5), 0).toFixed(0),
               ErpDecimal.from(String(r.exento), 0).toFixed(0),
               ErpDecimal.from(String(r.total_lc), 0).toFixed(0),
-              isoDate(r.due_date) > isoDate(r.posting_date) ? 'CREDITO' : 'CONTADO',
+            ]
+          );
+          if ((ins.rowCount ?? 0) > 0) importedPurchases += 1;
+        }
+      }
+
+      if (await tableExistsInTx(client, 'sifen_inbox_documents')) {
+        const inboxRes = await client.query(
+          `SELECT * FROM sifen_inbox_documents
+           WHERE company_id = $1
+             AND doc_type_code IN ('FE', 'NCE', 'NDE')
+             AND EXTRACT(YEAR FROM issue_timestamp) = $2
+             AND EXTRACT(MONTH FROM issue_timestamp) = $3`,
+          [ctx.companyId, params.year, params.month]
+        );
+        for (const r of inboxRes.rows) {
+          const cdc = String(r.cdc_44).trim();
+          const alreadyByCdc = await client.query(
+            `SELECT 1 FROM fin_py_rg90_ledger
+             WHERE company_id = $1 AND book_type = 'COMPRAS' AND cdc_44 = $2 LIMIT 1`,
+            [ctx.companyId, cdc]
+          );
+          if (alreadyByCdc.rows.length > 0) continue;
+
+          const docType = String(r.doc_type_code);
+          const vCode = docType === 'NCE' ? '110' : docType === 'NDE' ? '111' : '109';
+          const issueDt = isoDate(r.issue_timestamp);
+          const totalGsVal = ErpDecimal.from(String(r.total_gs ?? r.total_ope_lc ?? '0'), 0);
+          const ivaVal = ErpDecimal.from(String(r.total_iva_lc ?? '0'), 0);
+          const grav10 = totalGsVal.gt(ivaVal) ? totalGsVal.sub(ivaVal) : ErpDecimal.zero(0);
+
+          const ins = await client.query(
+            `INSERT INTO fin_py_rg90_ledger (
+               company_id, period_year, period_month, book_type, source_type,
+               id_type_code, counterparty_tax_id, counterparty_name, voucher_type_code,
+               issue_date, timbrado_number, voucher_number,
+               gravado_10_lc, iva_10_lc, gravado_5_lc, iva_5_lc, exento_lc, total_lc,
+               sale_condition, imputa_iva, imputa_ire, imputa_irp, source_origin, cdc_44, status
+             ) VALUES (
+               $1, $2, $3, 'COMPRAS', 'SIFEN_INBOX',
+               '11', $4, $5, $6,
+               $7::DATE, $8, $9,
+               $10, $11, 0, 0, 0, $12,
+               'CONTADO', TRUE, TRUE, FALSE, 'SIFEN_INBOX', $13, 'VALIDATED'
+             )
+             ON CONFLICT (company_id, book_type, timbrado_number, voucher_number, counterparty_tax_id)
+             DO NOTHING`,
+            [
+              ctx.companyId,
+              params.year,
+              params.month,
+              String(r.issuer_ruc),
+              String(r.issuer_name),
+              vCode,
+              issueDt,
+              String(r.timbrado_number),
+              String(r.voucher_number),
+              grav10.toFixed(0),
+              ivaVal.toFixed(0),
+              totalGsVal.toFixed(0),
+              cdc,
             ]
           );
           if ((ins.rowCount ?? 0) > 0) importedPurchases += 1;
@@ -472,12 +730,12 @@ export class Mod02PyTaxPgService {
       year: number;
       month: number;
       bookType?: 'ALL' | 'VENTAS' | 'COMPRAS' | 'INGRESOS' | 'EGRESOS';
-      format?: 'JSON' | 'CSV' | 'TSV';
+      format?: 'JSON' | 'CSV' | 'TSV' | 'MARANGATU_TXT';
     }
   ): Promise<{
     periodYear: number;
     periodMonth: number;
-    format: 'JSON' | 'CSV' | 'TSV';
+    format: 'JSON' | 'CSV' | 'TSV' | 'MARANGATU_TXT';
     filename: string;
     contentType: string;
     rows: Array<Record<string, unknown>>;
@@ -538,6 +796,7 @@ export class Mod02PyTaxPgService {
           imputaIva: Boolean(r.imputa_iva),
           imputaIre: Boolean(r.imputa_ire),
           imputaIrp: Boolean(r.imputa_irp),
+          creditIvaAllocation: String(r.credit_iva_allocation ?? 'DIRECT_TAXABLE'),
           cdc44: r.cdc_44 ? String(r.cdc_44) : null,
         };
       });
@@ -553,7 +812,7 @@ export class Mod02PyTaxPgService {
       };
 
       const padM = String(params.month).padStart(2, '0');
-      if (format === 'TSV') {
+      if (format === 'TSV' || format === 'MARANGATU_TXT') {
         const lines = rows.map((r) =>
           [
             r.bookType === 'VENTAS' ? '1' : r.bookType === 'COMPRAS' ? '2' : r.bookType,
@@ -561,7 +820,7 @@ export class Mod02PyTaxPgService {
             sanitizeSpreadsheetCell(r.counterpartyTaxId.split('-')[0] ?? r.counterpartyTaxId),
             sanitizeSpreadsheetCell(r.counterpartyName),
             r.voucherTypeCode,
-            r.issueDate,
+            formatIsoToParaguayDate(r.issueDate),
             r.timbradoNumber,
             sanitizeSpreadsheetCell(r.voucherNumber),
             ErpDecimal.from(r.gravado10Lc, 0).add(ErpDecimal.from(r.iva10Lc, 0)).toFixed(0),
@@ -572,14 +831,15 @@ export class Mod02PyTaxPgService {
             r.imputaIva ? 'S' : 'N',
             r.imputaIre ? 'S' : 'N',
             r.imputaIrp ? 'S' : 'N',
+            r.cdc44 ?? '',
           ].join('\t')
         );
         return {
           periodYear: params.year,
           periodMonth: params.month,
           format,
-          filename: `RG90_${params.year}_${padM}_${book}.tsv`,
-          contentType: 'text/tab-separated-values; charset=utf-8',
+          filename: `RG90_${params.year}_${padM}_${book}.${format === 'MARANGATU_TXT' ? 'txt' : 'tsv'}`,
+          contentType: format === 'MARANGATU_TXT' ? 'text/plain; charset=utf-8' : 'text/tab-separated-values; charset=utf-8',
           rows,
           totals,
           content: lines.join('\n'),
@@ -676,45 +936,127 @@ export class Mod02PyTaxPgService {
     }
 
     const baseAmt = ErpDecimal.from(input.baseAmountLc, 0);
-    const rate = ErpDecimal.from(input.ratePct, 2);
-    if (baseAmt.lt(0) || rate.lt(0)) {
-      throw new Mod02ApiError(422, 'TAX_WHT_INVALID_AMOUNT', 'Base o tasa de retención inválida.');
+    if (baseAmt.lt(0)) {
+      throw new Mod02ApiError(422, 'TAX_WHT_INVALID_AMOUNT', 'La base de retención no puede ser negativa.');
     }
 
-    const retained =
-      input.retainedAmountLc !== undefined && input.retainedAmountLc !== ''
-        ? ErpDecimal.from(input.retainedAmountLc, 0)
-        : baseAmt.mul(rate, 4, 'HALF_UP').div(100, 0, 'HALF_UP');
+    const catalogEntry = PY_WHT_CODES.find((c) => c.code === input.whtCode.trim());
+    const presumedBasePct: 30 | 50 | 70 | 100 =
+      input.taxType === 'INR'
+        ? input.presumedBasePct ?? catalogEntry?.presumedBasePct ?? 100
+        : 100;
+
+    let rate = ErpDecimal.from(input.ratePct ?? catalogEntry?.ratePct ?? 0, 2);
+    let retained: ErpDecimal;
+    if (input.taxType === 'INR') {
+      const inrCalc = computeParaguayInrWithholding({
+        grossAmountLc: baseAmt.toFixed(0),
+        presumedBasePct,
+      });
+      if (input.ratePct === undefined) {
+        rate = ErpDecimal.from(inrCalc.effectiveRatePct, 2);
+      }
+      retained =
+        input.retainedAmountLc !== undefined && input.retainedAmountLc !== ''
+          ? ErpDecimal.from(input.retainedAmountLc, 0)
+          : ErpDecimal.from(inrCalc.withheldAmountLc, 0);
+    } else {
+      if (rate.lt(0)) {
+        throw new Mod02ApiError(422, 'TAX_WHT_INVALID_AMOUNT', 'Base o tasa de retención inválida.');
+      }
+      retained =
+        input.retainedAmountLc !== undefined && input.retainedAmountLc !== ''
+          ? ErpDecimal.from(input.retainedAmountLc, 0)
+          : baseAmt.mul(rate, 4, 'HALF_UP').div(100, 0, 'HALF_UP');
+    }
 
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      let resolvedBpId: number | null = input.bpId ?? null;
+      if (!resolvedBpId && taxId) {
+        const expectedBpTypes =
+          input.direction === 'EMITIDA' ? ['VENDOR', 'BOTH'] : ['CUSTOMER', 'BOTH'];
+        const bpRes = await client.query(
+          `SELECT bp_id FROM bp_master
+           WHERE company_id = $1 AND tax_id = $2 AND bp_type = ANY($3::text[])
+           ORDER BY bp_id ASC LIMIT 1`,
+          [ctx.companyId, taxId, expectedBpTypes]
+        );
+        if (bpRes.rows.length > 0) {
+          resolvedBpId = Number(bpRes.rows[0].bp_id);
+        }
+      }
+
       let journalEntryId: number | null = null;
       if (input.postJournalEntry && retained.gt(0)) {
         const retStr = retained.toFixed(0);
+        const explicitCounterparty = input.counterpartyAccountCode?.trim() || null;
+        const liabilityAcct =
+          input.taxType === 'IVA'
+            ? '2.1.05.004'
+            : input.taxType === 'IDU'
+              ? '2.1.05.006'
+              : input.taxType === 'INR'
+                ? '2.1.05.007'
+                : '2.1.05.008';
+        const assetAcct =
+          input.taxType === 'IVA'
+            ? '1.1.05.003'
+            : input.taxType === 'IRE'
+              ? '1.1.05.005'
+              : '1.1.05.008';
+
         const lines =
           input.direction === 'EMITIDA'
-            ? input.taxType === 'IVA'
-              ? [
-                  { accountCode: '6.1.01.001', debitLC: retStr, lineMemo: `Retención IVA emitida ${input.certificateNumber}` },
-                  { accountCode: '2.1.05.004', creditLC: retStr, lineMemo: `Retención IVA a depositar Tesakã ${input.certificateNumber}` },
-                ]
-              : input.taxType === 'IDU'
-                ? [
-                    { accountCode: '3.2.01.001', debitLC: retStr, lineMemo: `Retención IDU ${input.certificateNumber}` },
-                    { accountCode: '2.1.05.006', creditLC: retStr, lineMemo: `IDU a pagar Form. 525 ${input.certificateNumber}` },
-                  ]
-                : [
-                    { accountCode: '6.1.01.001', debitLC: retStr, lineMemo: `Retención ${input.taxType} ${input.certificateNumber}` },
-                    { accountCode: '2.1.05.005', creditLC: retStr, lineMemo: `Retención ${input.taxType} a pagar ${input.certificateNumber}` },
-                  ]
-            : input.taxType === 'IVA'
-              ? [
-                  { accountCode: '1.1.05.003', debitLC: retStr, lineMemo: `Retención IVA sufrida ${input.certificateNumber}` },
-                  { accountCode: '1.1.01.001', creditLC: retStr, lineMemo: `Compensación retención IVA ${input.certificateNumber}` },
-                ]
-              : [
-                  { accountCode: '1.1.05.005', debitLC: retStr, lineMemo: `Retención IRE sufrida ${input.certificateNumber}` },
-                  { accountCode: '1.1.01.001', creditLC: retStr, lineMemo: `Compensación retención IRE ${input.certificateNumber}` },
-                ];
+            ? [
+                explicitCounterparty
+                  ? {
+                      accountCode: explicitCounterparty,
+                      debitLC: retStr,
+                      lineMemo: `Retención ${input.taxType} emitida ${input.certificateNumber}`,
+                    }
+                  : resolvedBpId
+                    ? {
+                        accountCode: '2.1.01.001',
+                        bpId: resolvedBpId,
+                        debitLC: retStr,
+                        lineMemo: `Compensación CxP Retención ${input.taxType} ${input.certificateNumber}`,
+                      }
+                    : {
+                        accountCode: '2.1.01.009',
+                        debitLC: retStr,
+                        lineMemo: `Retención ${input.taxType} emitida a aplicar ${input.certificateNumber}`,
+                      },
+                {
+                  accountCode: liabilityAcct,
+                  creditLC: retStr,
+                  lineMemo: `Retención ${input.taxType} a depositar Tesakã ${input.certificateNumber}`,
+                },
+              ]
+            : [
+                {
+                  accountCode: assetAcct,
+                  debitLC: retStr,
+                  lineMemo: `Retención ${input.taxType} sufrida ${input.certificateNumber}`,
+                },
+                explicitCounterparty
+                  ? {
+                      accountCode: explicitCounterparty,
+                      creditLC: retStr,
+                      lineMemo: `Compensación retención ${input.taxType} ${input.certificateNumber}`,
+                    }
+                  : resolvedBpId
+                    ? {
+                        accountCode: '1.1.02.001',
+                        bpId: resolvedBpId,
+                        creditLC: retStr,
+                        lineMemo: `Compensación CxC Retención ${input.taxType} ${input.certificateNumber}`,
+                      }
+                    : {
+                        accountCode: '1.1.02.009',
+                        creditLC: retStr,
+                        lineMemo: `Compensación retención ${input.taxType} ${input.certificateNumber}`,
+                      },
+              ];
 
         const je = await this.finance.postJournalEntryInTx(
           client,
@@ -734,13 +1076,15 @@ export class Mod02PyTaxPgService {
         `INSERT INTO fin_py_wht_certificates (
            company_id, direction, certificate_number, timbrado_number, issue_date,
            bp_id, bp_tax_id, bp_name, tax_type, wht_code, invoice_ref,
-           base_amount_lc, rate_pct, retained_amount_lc, currency_code, exchange_rate,
+           base_amount_lc, rate_pct, presumed_base_pct, effective_rate_pct, retained_amount_lc,
+           currency_code, exchange_rate, counterparty_account_code,
            journal_entry_id, status, remarks, created_by
          ) VALUES (
            $1, $2, $3, $4, $5::DATE,
            $6, $7, $8, $9, $10, $11,
-           $12, $13, $14, $15::erp_currency, $16,
-           $17, 'POSTED', $18, $19
+           $12, $13, $14, $15, $16,
+           $17::erp_currency, $18, $19,
+           $20, 'POSTED', $21, $22
          ) RETURNING wht_cert_id, certificate_number, retained_amount_lc`,
         [
           ctx.companyId,
@@ -748,7 +1092,7 @@ export class Mod02PyTaxPgService {
           input.certificateNumber.trim(),
           input.timbradoNumber ?? null,
           input.issueDate.slice(0, 10),
-          input.bpId ?? null,
+          resolvedBpId,
           taxId,
           input.bpName.trim(),
           input.taxType,
@@ -756,9 +1100,12 @@ export class Mod02PyTaxPgService {
           input.invoiceRef ?? null,
           baseAmt.toFixed(0),
           rate.toFixed(2),
+          presumedBasePct,
+          rate.toFixed(4),
           retained.toFixed(0),
           (input.currencyCode ?? 'PYG').toUpperCase(),
           String(input.exchangeRate ?? 1),
+          input.counterpartyAccountCode?.trim() || null,
           journalEntryId,
           input.remarks ?? null,
           ctx.userId,
@@ -770,6 +1117,134 @@ export class Mod02PyTaxPgService {
         certificateNumber: String(ins.rows[0].certificate_number),
         retainedAmountLc: String(ins.rows[0].retained_amount_lc),
         journalEntryId,
+      };
+    });
+  }
+
+  async exportTesakaWithholdings(
+    ctx: Mod02Context,
+    params: { year: number; month: number; format?: 'JSON' | 'CSV'; markExported?: boolean }
+  ): Promise<{
+    periodYear: number;
+    periodMonth: number;
+    format: 'JSON' | 'CSV';
+    filename: string;
+    contentType: string;
+    count: number;
+    totalRetainedLc: string;
+    content: string;
+    records: Array<Record<string, unknown>>;
+  }> {
+    await this.ensureSchemaInitialized();
+    const format = params.format ?? 'JSON';
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const res = await client.query(
+        `SELECT * FROM fin_py_wht_certificates
+         WHERE company_id = $1
+           AND direction = 'EMITIDA'
+           AND status = 'POSTED'
+           AND EXTRACT(YEAR FROM issue_date) = $2
+           AND EXTRACT(MONTH FROM issue_date) = $3
+         ORDER BY issue_date ASC, wht_cert_id ASC`,
+        [ctx.companyId, params.year, params.month]
+      );
+
+      let totalRet = ErpDecimal.zero(0);
+      const records = res.rows.map((r) => {
+        totalRet = totalRet.add(ErpDecimal.from(String(r.retained_amount_lc ?? '0'), 0));
+        return {
+          whtCertId: Number(r.wht_cert_id),
+          certificateNumber: String(r.certificate_number),
+          issueDate: isoDate(r.issue_date),
+          issueDatePy: formatIsoToParaguayDate(isoDate(r.issue_date)),
+          taxType: String(r.tax_type),
+          whtCode: String(r.wht_code),
+          bpTaxId: String(r.bp_tax_id),
+          bpName: String(r.bp_name),
+          invoiceRef: r.invoice_ref ? String(r.invoice_ref) : '',
+          baseAmountLc: String(r.base_amount_lc),
+          presumedBasePct: String(r.presumed_base_pct ?? '100'),
+          ratePct: String(r.rate_pct),
+          retainedAmountLc: String(r.retained_amount_lc),
+          currencyCode: String(r.currency_code ?? 'PYG'),
+          tesakaStatus: String(r.tesaka_status ?? 'PENDING_EXPORT'),
+        };
+      });
+
+      if (params.markExported && records.length > 0) {
+        const ids = records.map((x) => x.whtCertId);
+        await client.query(
+          `UPDATE fin_py_wht_certificates
+           SET tesaka_status = 'EXPORTED', tesaka_exported_at = NOW()
+           WHERE company_id = $1 AND wht_cert_id = ANY($2::bigint[])`,
+          [ctx.companyId, ids]
+        );
+      }
+
+      const padM = String(params.month).padStart(2, '0');
+      if (format === 'CSV') {
+        const header = [
+          'NRO_COMPROBANTE',
+          'FECHA',
+          'IMPUESTO',
+          'CODIGO',
+          'RUC_CI',
+          'RAZON_SOCIAL',
+          'COMPROBANTE_BASE',
+          'BASE_IMPONIBLE',
+          'BASE_PRESUNTA_PCT',
+          'TASA_EFECTIVA_PCT',
+          'MONTO_RETENIDO',
+        ].join(';');
+        const body = records.map((rec) =>
+          [
+            escapeCsvCell(rec.certificateNumber),
+            escapeCsvCell(rec.issueDatePy),
+            escapeCsvCell(rec.taxType),
+            escapeCsvCell(rec.whtCode),
+            escapeCsvCell(rec.bpTaxId),
+            escapeCsvCell(rec.bpName),
+            escapeCsvCell(rec.invoiceRef),
+            rec.baseAmountLc,
+            rec.presumedBasePct,
+            rec.ratePct,
+            rec.retainedAmountLc,
+          ].join(';')
+        );
+        return {
+          periodYear: params.year,
+          periodMonth: params.month,
+          format: 'CSV',
+          filename: `TESAKA_RETENCIONES_${params.year}_${padM}.csv`,
+          contentType: 'text/csv; charset=utf-8',
+          count: records.length,
+          totalRetainedLc: totalRet.toFixed(0),
+          content: [header, ...body].join('\n'),
+          records,
+        };
+      }
+
+      return {
+        periodYear: params.year,
+        periodMonth: params.month,
+        format: 'JSON',
+        filename: `TESAKA_RETENCIONES_${params.year}_${padM}.json`,
+        contentType: 'application/json; charset=utf-8',
+        count: records.length,
+        totalRetainedLc: totalRet.toFixed(0),
+        content: JSON.stringify(
+          {
+            schema: 'DNIT_TESAKA_RETENCIONES_PY',
+            periodYear: params.year,
+            periodMonth: params.month,
+            count: records.length,
+            totalRetainedLc: totalRet.toFixed(0),
+            records,
+          },
+          null,
+          2
+        ),
+        records,
       };
     });
   }
@@ -813,8 +1288,10 @@ export class Mod02PyTaxPgService {
         whtCode: String(r.wht_code),
         invoiceRef: r.invoice_ref ? String(r.invoice_ref) : null,
         baseAmountLc: String(r.base_amount_lc),
+        presumedBasePct: String(r.presumed_base_pct ?? '100'),
         ratePct: String(r.rate_pct),
         retainedAmountLc: String(r.retained_amount_lc),
+        tesakaStatus: String(r.tesaka_status ?? 'PENDING_EXPORT'),
         status: String(r.status),
         journalEntryId: r.journal_entry_id !== null ? Number(r.journal_entry_id) : null,
         remarks: r.remarks ? String(r.remarks) : null,
@@ -866,18 +1343,20 @@ export class Mod02PyTaxPgService {
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
       const profile = await this.getCompanyTaxProfileInTx(client, ctx.companyId);
 
-      // 1. Leer Libro RG 90 del período (Notas de Crédito '110' descuentan débito/crédito)
+      // 1. Leer Libro RG 90 del período (Notas de Crédito '110' descuentan débito/crédito + prorrateo Art. 89 Ley 6380)
       const rg90Res = await client.query(
         `SELECT book_type,
+                COALESCE(credit_iva_allocation, 'DIRECT_TAXABLE') AS credit_alloc,
                 COUNT(*)::INT AS cnt,
                 COALESCE(SUM(CASE WHEN voucher_type_code = '110' THEN -gravado_10_lc ELSE gravado_10_lc END), 0)::NUMERIC(19,0) AS grav10,
                 COALESCE(SUM(CASE WHEN voucher_type_code = '110' THEN -iva_10_lc ELSE iva_10_lc END), 0)::NUMERIC(19,0) AS iva10,
                 COALESCE(SUM(CASE WHEN voucher_type_code = '110' THEN -gravado_5_lc ELSE gravado_5_lc END), 0)::NUMERIC(19,0) AS grav5,
                 COALESCE(SUM(CASE WHEN voucher_type_code = '110' THEN -iva_5_lc ELSE iva_5_lc END), 0)::NUMERIC(19,0) AS iva5,
-                COALESCE(SUM(CASE WHEN voucher_type_code = '110' THEN -exento_lc ELSE exento_lc END), 0)::NUMERIC(19,0) AS exento
+                COALESCE(SUM(CASE WHEN voucher_type_code = '110' THEN -exento_lc ELSE exento_lc END), 0)::NUMERIC(19,0) AS exento,
+                COALESCE(SUM(CASE WHEN voucher_type_code = '110' THEN (iva_10_lc + iva_5_lc) ELSE 0 END), 0)::NUMERIC(19,0) AS nc_iva
          FROM fin_py_rg90_ledger
          WHERE company_id = $1 AND period_year = $2 AND period_month = $3 AND status = 'VALIDATED'
-         GROUP BY book_type`,
+         GROUP BY book_type, COALESCE(credit_iva_allocation, 'DIRECT_TAXABLE')`,
         [ctx.companyId, input.year, input.month]
       );
 
@@ -890,20 +1369,38 @@ export class Mod02PyTaxPgService {
       let rgExemptSales = ErpDecimal.zero(0);
       let rgCred10 = ErpDecimal.zero(0);
       let rgCred5 = ErpDecimal.zero(0);
+      let ivaCreditDirectTaxable = ErpDecimal.zero(0);
+      let ivaCreditDirectExempt = ErpDecimal.zero(0);
+      let ivaCreditIndistinctRaw = ErpDecimal.zero(0);
+      let creditNotesSalesIva = ErpDecimal.zero(0);
+      let creditNotesPurchasesIva = ErpDecimal.zero(0);
 
       for (const r of rg90Res.rows) {
         const bt = String(r.book_type);
+        const alloc = String(r.credit_alloc ?? 'DIRECT_TAXABLE');
         if (bt === 'VENTAS') {
-          rgSalesCount = Number(r.cnt);
+          rgSalesCount += Number(r.cnt);
           rgBase10 = rgBase10.add(ErpDecimal.from(String(r.grav10), 0));
           rgDeb10 = rgDeb10.add(ErpDecimal.from(String(r.iva10), 0));
           rgBase5 = rgBase5.add(ErpDecimal.from(String(r.grav5), 0));
           rgDeb5 = rgDeb5.add(ErpDecimal.from(String(r.iva5), 0));
           rgExemptSales = rgExemptSales.add(ErpDecimal.from(String(r.exento), 0));
+          creditNotesSalesIva = creditNotesSalesIva.add(ErpDecimal.from(String(r.nc_iva), 0));
         } else if (bt === 'COMPRAS') {
-          rgPurchCount = Number(r.cnt);
-          rgCred10 = rgCred10.add(ErpDecimal.from(String(r.iva10), 0));
-          rgCred5 = rgCred5.add(ErpDecimal.from(String(r.iva5), 0));
+          rgPurchCount += Number(r.cnt);
+          const rowIva10 = ErpDecimal.from(String(r.iva10), 0);
+          const rowIva5 = ErpDecimal.from(String(r.iva5), 0);
+          const rowIvaSum = rowIva10.add(rowIva5);
+          rgCred10 = rgCred10.add(rowIva10);
+          rgCred5 = rgCred5.add(rowIva5);
+          creditNotesPurchasesIva = creditNotesPurchasesIva.add(ErpDecimal.from(String(r.nc_iva), 0));
+          if (alloc === 'DIRECT_EXEMPT') {
+            ivaCreditDirectExempt = ivaCreditDirectExempt.add(rowIvaSum);
+          } else if (alloc === 'PROPORTIONAL') {
+            ivaCreditIndistinctRaw = ivaCreditIndistinctRaw.add(rowIvaSum);
+          } else {
+            ivaCreditDirectTaxable = ivaCreditDirectTaxable.add(rowIvaSum);
+          }
         }
       }
 
@@ -960,6 +1457,19 @@ export class Mod02PyTaxPgService {
       const rgNet = rgDeb10.add(rgDeb5).sub(rgCred10).sub(rgCred5);
       const reconciliationDelta = glNet.sub(rgNet);
 
+      // Prorrateo Art. 89 Ley 6380 (si existen ventas exentas y crédito indistinto o exento directo)
+      const taxableSalesTotal = taxBase10.add(taxBase5);
+      const totalPeriodSales = taxableSalesTotal.add(rgExemptSales);
+      const prorationRatioDec =
+        rgExemptSales.gt(0) && totalPeriodSales.gt(0)
+          ? taxableSalesTotal.div(totalPeriodSales, 6, 'HALF_UP')
+          : ErpDecimal.from('1', 6);
+      const ivaCreditProratedDeductible = ivaCreditIndistinctRaw
+        .mul(prorationRatioDec, 4, 'HALF_UP')
+        .round(0);
+      const indistinctNonDeductible = ivaCreditIndistinctRaw.sub(ivaCreditProratedDeductible);
+      const ivaCreditNonDeductible = ivaCreditDirectExempt.add(indistinctNonDeductible);
+
       // 3. Leer retenciones IVA sufridas del período
       const whtRes = await client.query(
         `SELECT COALESCE(SUM(retained_amount_lc), 0)::NUMERIC(19,0) AS tot
@@ -989,7 +1499,11 @@ export class Mod02PyTaxPgService {
       }
 
       const totalIvaDebit = ivaDebit10.add(ivaDebit5);
-      const totalIvaCredit = ivaCredit10.add(ivaCredit5).add(priorCarry);
+      const grossTotalIvaCredit = ivaCredit10.add(ivaCredit5);
+      const deductiblePeriodCredit = grossTotalIvaCredit.gt(ivaCreditNonDeductible)
+        ? grossTotalIvaCredit.sub(ivaCreditNonDeductible)
+        : ErpDecimal.zero(0);
+      const totalIvaCredit = deductiblePeriodCredit.add(priorCarry);
       const netAfterCredit = totalIvaDebit.sub(totalIvaCredit);
 
       let taxPayable = ErpDecimal.zero(0);
@@ -1038,6 +1552,13 @@ export class Mod02PyTaxPgService {
         }
         if (whtAppliedToPayable.gt(0)) {
           liqLines.push({ accountCode: '1.1.05.003', creditLC: whtAppliedToPayable.toFixed(0), lineMemo: 'Imputación Retención IVA sufrida' });
+        }
+        if (ivaCreditNonDeductible.gt(0)) {
+          liqLines.push({
+            accountCode: '6.1.09.002',
+            debitLC: ivaCreditNonDeductible.toFixed(0),
+            lineMemo: 'IVA Crédito No Deducible por Prorrateo Art. 89 Ley 6380',
+          });
         }
         if (taxPayable.gt(0)) {
           liqLines.push({ accountCode: '2.1.05.003', creditLC: taxPayable.toFixed(0), lineMemo: 'IVA a Pagar DNIT Form. 120' });
@@ -1094,14 +1615,22 @@ export class Mod02PyTaxPgService {
              company_id, form_code, period_year, period_month, ruc_emisor, due_date, status,
              tax_base_10_lc, iva_debit_10_lc, tax_base_5_lc, iva_debit_5_lc, exempt_sales_lc,
              iva_credit_10_lc, iva_credit_5_lc, wht_suffered_lc, prior_credit_carryforward_lc,
-             tax_payable_lc, credit_carryforward_lc, payload_json, checksum_sha256, journal_entry_id,
+             tax_payable_lc, credit_carryforward_lc,
+             iva_credit_direct_taxable_lc, iva_credit_direct_exempt_lc, iva_credit_indistinct_raw_lc,
+             iva_proration_ratio, iva_credit_prorated_deductible_lc, iva_credit_non_deductible_lc,
+             export_sales_lc, credit_notes_sales_iva_lc, credit_notes_purchases_iva_lc,
+             payload_json, checksum_sha256, journal_entry_id,
              created_by, updated_at
            ) VALUES (
              $1, 'FORM_120_IVA', $2, $3, $4, $5::DATE, $6,
              $7, $8, $9, $10, $11,
              $12, $13, $14, $15,
-             $16, $17, $18::JSONB, $19, $20,
-             $21, NOW()
+             $16, $17,
+             $18, $19, $20,
+             $21, $22, $23,
+             0, $24, $25,
+             $26::JSONB, $27, $28,
+             $29, NOW()
            )
            ON CONFLICT (company_id, form_code, period_year, period_month) DO UPDATE SET
              status = EXCLUDED.status,
@@ -1116,6 +1645,14 @@ export class Mod02PyTaxPgService {
              prior_credit_carryforward_lc = EXCLUDED.prior_credit_carryforward_lc,
              tax_payable_lc = EXCLUDED.tax_payable_lc,
              credit_carryforward_lc = EXCLUDED.credit_carryforward_lc,
+             iva_credit_direct_taxable_lc = EXCLUDED.iva_credit_direct_taxable_lc,
+             iva_credit_direct_exempt_lc = EXCLUDED.iva_credit_direct_exempt_lc,
+             iva_credit_indistinct_raw_lc = EXCLUDED.iva_credit_indistinct_raw_lc,
+             iva_proration_ratio = EXCLUDED.iva_proration_ratio,
+             iva_credit_prorated_deductible_lc = EXCLUDED.iva_credit_prorated_deductible_lc,
+             iva_credit_non_deductible_lc = EXCLUDED.iva_credit_non_deductible_lc,
+             credit_notes_sales_iva_lc = EXCLUDED.credit_notes_sales_iva_lc,
+             credit_notes_purchases_iva_lc = EXCLUDED.credit_notes_purchases_iva_lc,
              payload_json = EXCLUDED.payload_json,
              checksum_sha256 = EXCLUDED.checksum_sha256,
              journal_entry_id = COALESCE(EXCLUDED.journal_entry_id, fin_py_tax_declarations.journal_entry_id),
@@ -1139,6 +1676,14 @@ export class Mod02PyTaxPgService {
             priorCarry.toFixed(0),
             taxPayable.toFixed(0),
             creditCarryforward.toFixed(0),
+            ivaCreditDirectTaxable.toFixed(0),
+            ivaCreditDirectExempt.toFixed(0),
+            ivaCreditIndistinctRaw.toFixed(0),
+            prorationRatioDec.toFixed(6),
+            ivaCreditProratedDeductible.toFixed(0),
+            ivaCreditNonDeductible.toFixed(0),
+            creditNotesSalesIva.toFixed(0),
+            creditNotesPurchasesIva.toFixed(0),
             JSON.stringify(payload),
             checksumSha256,
             journalEntryId,
@@ -1161,9 +1706,18 @@ export class Mod02PyTaxPgService {
         taxBase5Lc: taxBase5.toFixed(0),
         ivaDebit5Lc: ivaDebit5.toFixed(0),
         exemptSalesLc: rgExemptSales.toFixed(0),
+        exportSalesLc: '0',
         totalIvaDebitLc: totalIvaDebit.toFixed(0),
         ivaCredit10Lc: ivaCredit10.toFixed(0),
         ivaCredit5Lc: ivaCredit5.toFixed(0),
+        ivaCreditDirectTaxableLc: ivaCreditDirectTaxable.toFixed(0),
+        ivaCreditDirectExemptLc: ivaCreditDirectExempt.toFixed(0),
+        ivaCreditIndistinctRawLc: ivaCreditIndistinctRaw.toFixed(0),
+        ivaProrationRatio: prorationRatioDec.toFixed(6),
+        ivaCreditProratedDeductibleLc: ivaCreditProratedDeductible.toFixed(0),
+        ivaCreditNonDeductibleLc: ivaCreditNonDeductible.toFixed(0),
+        creditNotesSalesIvaLc: creditNotesSalesIva.toFixed(0),
+        creditNotesPurchasesIvaLc: creditNotesPurchasesIva.toFixed(0),
         priorCreditCarryforwardLc: priorCarry.toFixed(0),
         whtSufferedIvaLc: whtSuffered.toFixed(0),
         taxPayableLc: taxPayable.toFixed(0),
@@ -1176,6 +1730,121 @@ export class Mod02PyTaxPgService {
     });
   }
 
+  async listTaxLossCarryforwards(ctx: Mod02Context): Promise<TaxLossCarryforwardDto[]> {
+    await this.ensureSchemaInitialized();
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      if (!(await tableExistsInTx(client, 'fin_py_tax_loss_carryforwards'))) {
+        return [];
+      }
+      const res = await client.query(
+        `SELECT carryforward_id, origin_fiscal_year, original_loss_lc, used_amount_lc,
+                remaining_loss_lc, expires_fiscal_year, status
+         FROM fin_py_tax_loss_carryforwards
+         WHERE company_id = $1
+         ORDER BY origin_fiscal_year ASC
+         LIMIT 100`,
+        [ctx.companyId]
+      );
+      return res.rows.map((r) => ({
+        carryforwardId: Number(r.carryforward_id),
+        originFiscalYear: Number(r.origin_fiscal_year),
+        originalLossLc: String(r.original_loss_lc),
+        usedAmountLc: String(r.used_amount_lc),
+        remainingLossLc: String(r.remaining_loss_lc),
+        expiresFiscalYear: Number(r.expires_fiscal_year),
+        status: String(r.status) as TaxLossCarryforwardDto['status'],
+      }));
+    });
+  }
+
+  async registerTaxLossCarryforward(
+    ctx: Mod02Context,
+    input: {
+      originFiscalYear: number;
+      originalLossLc: string | number;
+      sourceDeclarationId?: number | null;
+    }
+  ): Promise<TaxLossCarryforwardDto> {
+    await this.ensureSchemaInitialized();
+    const loss = ErpDecimal.from(input.originalLossLc, 0);
+    if (loss.lte(0)) {
+      throw new Mod02ApiError(
+        422,
+        'TAX_IRE_INVALID_LOSS',
+        'El quebranto o pérdida fiscal debe ser mayor a cero.'
+      );
+    }
+    if (!Number.isInteger(input.originFiscalYear) || input.originFiscalYear < 2015) {
+      throw new Mod02ApiError(
+        422,
+        'TAX_IRE_INVALID_YEAR',
+        'El ejercicio de origen de la pérdida fiscal es inválido.'
+      );
+    }
+    const expiresFiscalYear = input.originFiscalYear + 5;
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      if (!(await tableExistsInTx(client, 'fin_py_tax_loss_carryforwards'))) {
+        throw new Mod02ApiError(
+          503,
+          'MOD02_PY_TAX_PHASE2_NOT_BOOTSTRAPPED',
+          'Falta aplicar la migración Fase 2 (erp_mod20_py_accounting_phase2.sql).'
+        );
+      }
+      const existing = await client.query(
+        `SELECT used_amount_lc FROM fin_py_tax_loss_carryforwards
+         WHERE company_id = $1 AND origin_fiscal_year = $2`,
+        [ctx.companyId, input.originFiscalYear]
+      );
+      const usedPrev = existing.rows.length
+        ? ErpDecimal.from(String(existing.rows[0].used_amount_lc), 0)
+        : ErpDecimal.zero(0);
+      const remaining = loss.sub(usedPrev).gt(0) ? loss.sub(usedPrev) : ErpDecimal.zero(0);
+      const status = remaining.isZero() ? 'EXHAUSTED' : 'ACTIVE';
+
+      const up = await client.query(
+        `INSERT INTO fin_py_tax_loss_carryforwards (
+           company_id, origin_fiscal_year, original_loss_lc, used_amount_lc,
+           remaining_loss_lc, expires_fiscal_year, status, source_declaration_id, updated_at
+         ) VALUES (
+           $1, $2, $3, $4,
+           $5, $6, $7, $8, NOW()
+         )
+         ON CONFLICT (company_id, origin_fiscal_year) DO UPDATE SET
+           original_loss_lc = EXCLUDED.original_loss_lc,
+           remaining_loss_lc = GREATEST(0, EXCLUDED.original_loss_lc - fin_py_tax_loss_carryforwards.used_amount_lc),
+           expires_fiscal_year = EXCLUDED.expires_fiscal_year,
+           status = CASE
+             WHEN GREATEST(0, EXCLUDED.original_loss_lc - fin_py_tax_loss_carryforwards.used_amount_lc) = 0 THEN 'EXHAUSTED'
+             ELSE 'ACTIVE'
+           END,
+           source_declaration_id = COALESCE(EXCLUDED.source_declaration_id, fin_py_tax_loss_carryforwards.source_declaration_id),
+           updated_at = NOW()
+         RETURNING carryforward_id, origin_fiscal_year, original_loss_lc, used_amount_lc,
+                   remaining_loss_lc, expires_fiscal_year, status`,
+        [
+          ctx.companyId,
+          input.originFiscalYear,
+          loss.toFixed(0),
+          usedPrev.toFixed(0),
+          remaining.toFixed(0),
+          expiresFiscalYear,
+          status,
+          input.sourceDeclarationId ?? null,
+        ]
+      );
+      const r = up.rows[0];
+      return {
+        carryforwardId: Number(r.carryforward_id),
+        originFiscalYear: Number(r.origin_fiscal_year),
+        originalLossLc: String(r.original_loss_lc),
+        usedAmountLc: String(r.used_amount_lc),
+        remainingLossLc: String(r.remaining_loss_lc),
+        expiresFiscalYear: Number(r.expires_fiscal_year),
+        status: String(r.status) as TaxLossCarryforwardDto['status'],
+      };
+    });
+  }
+
   async computeIreAnnual(
     ctx: Mod02Context,
     input: {
@@ -1184,7 +1853,9 @@ export class Mod02PyTaxPgService {
       nonDeductibleExpensesLc?: string | number;
       nonTaxableIncomeLc?: string | number;
       priorYearTaxLc?: string | number;
+      applyLossCarryforward?: boolean;
       persist?: boolean;
+      postProvisionJe?: boolean;
     }
   ): Promise<IreAnnualComputationResult> {
     await this.ensureSchemaInitialized();
@@ -1206,8 +1877,35 @@ export class Mod02PyTaxPgService {
       const costOfSales = ErpDecimal.from(pnl.summary.costOfSalesLc ?? '0', 0);
       const operatingExpenses = ErpDecimal.from(pnl.summary.operatingExpensesLc ?? '0', 0);
       const accountingNet = ErpDecimal.from(pnl.summary.netIncomeBeforeTaxLc ?? '0', 0);
-      const nonDeductible = ErpDecimal.from(input.nonDeductibleExpensesLc ?? 0, 0);
+      const manualNonDeductible = ErpDecimal.from(input.nonDeductibleExpensesLc ?? 0, 0);
       const nonTaxable = ErpDecimal.from(input.nonTaxableIncomeLc ?? 0, 0);
+
+      // Detectar gastos marcados is_ire_deductible = FALSE directamente del Libro Mayor
+      const colChk = await client.query(
+        `SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'public'
+           AND table_name = 'fin_chart_of_accounts'
+           AND column_name = 'is_ire_deductible'
+         LIMIT 1`
+      );
+      let autoNonDeductibleGl = ErpDecimal.zero(0);
+      if (colChk.rows.length > 0) {
+        const ndRes = await client.query(
+          `SELECT COALESCE(SUM(jel.debit_lc - jel.credit_lc), 0)::NUMERIC(19,0) AS tot
+           FROM fin_journal_entry_lines jel
+           JOIN fin_journal_entries je ON je.trans_id = jel.trans_id AND je.company_id = jel.company_id
+           JOIN fin_chart_of_accounts coa ON coa.account_id = jel.account_id AND coa.company_id = jel.company_id
+           WHERE jel.company_id = $1
+             AND coa.account_type = 'EXPENSE'
+             AND COALESCE(coa.is_ire_deductible, TRUE) = FALSE
+             AND je.posting_date BETWEEN $2::DATE AND $3::DATE
+             AND COALESCE(je.trans_type, 30) <> -3`,
+          [ctx.companyId, fromDate, toDate]
+        );
+        const ndVal = ErpDecimal.from(String(ndRes.rows[0]?.tot ?? '0'), 0);
+        autoNonDeductibleGl = ndVal.gt(0) ? ndVal : ErpDecimal.zero(0);
+      }
+      const totalNonDeductible = autoNonDeductibleGl.add(manualNonDeductible);
 
       // Anticipos IRE pagados en cuenta 1.1.05.004 durante el ejercicio
       const advRes = await client.query(
@@ -1231,12 +1929,18 @@ export class Mod02PyTaxPgService {
       );
       const whtSuffered = ErpDecimal.from(String(whtRes.rows[0]?.tot ?? '0'), 0);
 
+      const hasLossTables =
+        (await tableExistsInTx(client, 'fin_py_tax_loss_carryforwards')) &&
+        (await tableExistsInTx(client, 'fin_py_tax_loss_applications'));
+
       let formCode: IreAnnualComputationResult['formCode'] = 'FORM_500_IRE_GENERAL';
       let taxableBase = ErpDecimal.zero(0);
       let determinedTax = ErpDecimal.zero(0);
       let taxRatePct: number = PARAGUAY_NORMATIVE_2026.ireGeneralRatePct;
       let methodUsed = 'IRE_GENERAL_CONTABLE';
       let warning: string | null = null;
+      let availableLossCarryforward = ErpDecimal.zero(0);
+      let lossCarryforwardApplied = ErpDecimal.zero(0);
 
       if (regime === 'IRE_SIMPLE') {
         formCode = 'FORM_501_IRE_SIMPLE';
@@ -1265,8 +1969,138 @@ export class Mod02PyTaxPgService {
         methodUsed = 'REGIMEN_EXONERADO';
       } else {
         formCode = 'FORM_500_IRE_GENERAL';
-        const baseCandidate = accountingNet.add(nonDeductible).sub(nonTaxable);
-        taxableBase = baseCandidate.gt(0) ? baseCandidate : ErpDecimal.zero(0);
+        const baseBeforeLoss = accountingNet.add(totalNonDeductible).sub(nonTaxable);
+
+        if (hasLossTables) {
+          // Expirar pérdidas cuyo ejercicio límite ya venció (< input.fiscalYear)
+          await client.query(
+            `UPDATE fin_py_tax_loss_carryforwards
+             SET status = 'EXPIRED', updated_at = NOW()
+             WHERE company_id = $1
+               AND status = 'ACTIVE'
+               AND expires_fiscal_year < $2`,
+            [ctx.companyId, input.fiscalYear]
+          );
+
+          // Si se persiste el cálculo del ejercicio, revertir aplicaciones previas del mismo ejercicio para mantener idempotencia
+          if (input.persist) {
+            const prevApps = await client.query(
+              `SELECT application_id, carryforward_id, applied_amount_lc
+               FROM fin_py_tax_loss_applications
+               WHERE company_id = $1 AND target_fiscal_year = $2`,
+              [ctx.companyId, input.fiscalYear]
+            );
+            for (const app of prevApps.rows) {
+              await client.query(
+                `UPDATE fin_py_tax_loss_carryforwards
+                 SET used_amount_lc = GREATEST(0, used_amount_lc - $3),
+                     remaining_loss_lc = remaining_loss_lc + $3,
+                     status = 'ACTIVE',
+                     updated_at = NOW()
+                 WHERE company_id = $1 AND carryforward_id = $2`,
+                [ctx.companyId, Number(app.carryforward_id), String(app.applied_amount_lc)]
+              );
+            }
+            await client.query(
+              `DELETE FROM fin_py_tax_loss_applications
+               WHERE company_id = $1 AND target_fiscal_year = $2`,
+              [ctx.companyId, input.fiscalYear]
+            );
+          }
+
+          // Consultar saldo disponible elegible para input.fiscalYear (sumando lo aplicado previamente en este mismo año cuando persist=false)
+          const poolRes = await client.query(
+            `SELECT c.carryforward_id, c.origin_fiscal_year, c.remaining_loss_lc,
+                    COALESCE(a.applied_amount_lc, 0) AS already_this_year_lc
+             FROM fin_py_tax_loss_carryforwards c
+             LEFT JOIN fin_py_tax_loss_applications a
+               ON a.company_id = c.company_id
+              AND a.carryforward_id = c.carryforward_id
+              AND a.target_fiscal_year = $2
+             WHERE c.company_id = $1
+               AND c.origin_fiscal_year < $2
+               AND c.expires_fiscal_year >= $2
+               AND c.status IN ('ACTIVE', 'EXHAUSTED')
+             ORDER BY c.origin_fiscal_year ASC`,
+            [ctx.companyId, input.fiscalYear]
+          );
+
+          const eligibleRows = poolRes.rows
+            .map((r) => ({
+              carryforwardId: Number(r.carryforward_id),
+              originFiscalYear: Number(r.origin_fiscal_year),
+              avail: ErpDecimal.from(String(r.remaining_loss_lc), 0).add(
+                ErpDecimal.from(String(r.already_this_year_lc), 0)
+              ),
+            }))
+            .filter((r) => r.avail.gt(0));
+
+          for (const er of eligibleRows) {
+            availableLossCarryforward = availableLossCarryforward.add(er.avail);
+          }
+
+          if (baseBeforeLoss.gt(0) && input.applyLossCarryforward !== false && availableLossCarryforward.gt(0)) {
+            const cap20 = baseBeforeLoss
+              .mul(20, 4, 'HALF_UP')
+              .div(100, 0, 'HALF_UP');
+            const targetApply = availableLossCarryforward.gt(cap20) ? cap20 : availableLossCarryforward;
+            let remainingToApply = targetApply;
+
+            for (const er of eligibleRows) {
+              if (remainingToApply.lte(0)) break;
+              const take = er.avail.gt(remainingToApply) ? remainingToApply : er.avail;
+              if (take.gt(0)) {
+                lossCarryforwardApplied = lossCarryforwardApplied.add(take);
+                remainingToApply = remainingToApply.sub(take);
+
+                if (input.persist) {
+                  await client.query(
+                    `INSERT INTO fin_py_tax_loss_applications (
+                       company_id, carryforward_id, target_fiscal_year, applied_amount_lc
+                     ) VALUES ($1, $2, $3, $4)`,
+                    [ctx.companyId, er.carryforwardId, input.fiscalYear, take.toFixed(0)]
+                  );
+                  await client.query(
+                    `UPDATE fin_py_tax_loss_carryforwards
+                     SET used_amount_lc = used_amount_lc + $3,
+                         remaining_loss_lc = GREATEST(0, remaining_loss_lc - $3),
+                         status = CASE WHEN remaining_loss_lc - $3 <= 0 THEN 'EXHAUSTED' ELSE 'ACTIVE' END,
+                         updated_at = NOW()
+                     WHERE company_id = $1 AND carryforward_id = $2`,
+                    [ctx.companyId, er.carryforwardId, take.toFixed(0)]
+                  );
+                }
+              }
+            }
+          }
+        }
+
+        if (baseBeforeLoss.lt(0)) {
+          taxableBase = ErpDecimal.zero(0);
+          if (input.persist && hasLossTables) {
+            const newLoss = baseBeforeLoss.abs();
+            await client.query(
+              `INSERT INTO fin_py_tax_loss_carryforwards (
+                 company_id, origin_fiscal_year, original_loss_lc, used_amount_lc,
+                 remaining_loss_lc, expires_fiscal_year, status, updated_at
+               ) VALUES ($1, $2, $3, 0, $3, $4, 'ACTIVE', NOW())
+               ON CONFLICT (company_id, origin_fiscal_year) DO UPDATE SET
+                 original_loss_lc = EXCLUDED.original_loss_lc,
+                 remaining_loss_lc = GREATEST(0, EXCLUDED.original_loss_lc - fin_py_tax_loss_carryforwards.used_amount_lc),
+                 expires_fiscal_year = EXCLUDED.expires_fiscal_year,
+                 status = CASE
+                   WHEN GREATEST(0, EXCLUDED.original_loss_lc - fin_py_tax_loss_carryforwards.used_amount_lc) = 0 THEN 'EXHAUSTED'
+                   ELSE 'ACTIVE'
+                 END,
+                 updated_at = NOW()`,
+              [ctx.companyId, input.fiscalYear, newLoss.toFixed(0), input.fiscalYear + 5]
+            );
+          }
+        } else {
+          const netAfterLoss = baseBeforeLoss.sub(lossCarryforwardApplied);
+          taxableBase = netAfterLoss.gt(0) ? netAfterLoss : ErpDecimal.zero(0);
+        }
+
         determinedTax = taxableBase
           .mul(PARAGUAY_NORMATIVE_2026.ireGeneralRatePct, 4, 'HALF_UP')
           .div(100, 0, 'HALF_UP');
@@ -1294,6 +2128,9 @@ export class Mod02PyTaxPgService {
         fiscalYear: input.fiscalYear,
         regime,
         grossRevenueLc: grossRevenue.toFixed(0),
+        autoNonDeductibleGlLc: autoNonDeductibleGl.toFixed(0),
+        totalNonDeductibleExpensesLc: totalNonDeductible.toFixed(0),
+        lossCarryforwardAppliedLc: lossCarryforwardApplied.toFixed(0),
         taxableBaseLc: taxableBase.toFixed(0),
         determinedTaxLc: determinedTax.toFixed(0),
         whtSufferedIreLc: whtSuffered.toFixed(0),
@@ -1304,44 +2141,156 @@ export class Mod02PyTaxPgService {
       const checksumSha256 = sha256Hex(payload);
 
       let declarationId: number | null = null;
+      let journalEntryId: number | null = null;
+
       if (input.persist) {
-        const up = await client.query(
-          `INSERT INTO fin_py_tax_declarations (
-             company_id, form_code, period_year, period_month, ruc_emisor, due_date, status,
-             tax_base_10_lc, wht_suffered_lc, prior_credit_carryforward_lc, tax_payable_lc,
-             payload_json, checksum_sha256, created_by, updated_at
-           ) VALUES (
-             $1, $2, $3, 0, $4, $5::DATE, 'VALIDATED',
-             $6, $7, $8, $9,
-             $10::JSONB, $11, $12, NOW()
-           )
-           ON CONFLICT (company_id, form_code, period_year, period_month) DO UPDATE SET
-             status = 'VALIDATED',
-             tax_base_10_lc = EXCLUDED.tax_base_10_lc,
-             wht_suffered_lc = EXCLUDED.wht_suffered_lc,
-             prior_credit_carryforward_lc = EXCLUDED.prior_credit_carryforward_lc,
-             tax_payable_lc = EXCLUDED.tax_payable_lc,
-             payload_json = EXCLUDED.payload_json,
-             checksum_sha256 = EXCLUDED.checksum_sha256,
-             updated_at = NOW()
-           RETURNING declaration_id`,
-          [
-            ctx.companyId,
-            formCode,
-            input.fiscalYear,
-            profile.ruc,
-            dueDate,
-            taxableBase.toFixed(0),
-            whtSuffered.toFixed(0),
-            advancesPaid.toFixed(0),
-            balancePayable.toFixed(0),
-            JSON.stringify(payload),
-            checksumSha256,
-            ctx.userId,
-          ]
+        const declColsChk = await client.query(
+          `SELECT 1 FROM information_schema.columns
+           WHERE table_schema = 'public'
+             AND table_name = 'fin_py_tax_declarations'
+             AND column_name = 'auto_non_deductible_gl_lc'
+           LIMIT 1`
         );
+        const hasDeclPhase2Cols = declColsChk.rows.length > 0;
+
+        const existingDecl = await client.query(
+          `SELECT declaration_id, journal_entry_id FROM fin_py_tax_declarations
+           WHERE company_id = $1 AND form_code = $2 AND period_year = $3 AND period_month = 0
+           LIMIT 1`,
+          [ctx.companyId, formCode, input.fiscalYear]
+        );
+        if (existingDecl.rows.length && existingDecl.rows[0].journal_entry_id) {
+          journalEntryId = Number(existingDecl.rows[0].journal_entry_id);
+        }
+
+        if (input.postProvisionJe && determinedTax.gt(0) && journalEntryId === null) {
+          const je = await this.finance.postJournalEntryInTx(client, ctx, {
+            postingDate: toDate,
+            memo: `Provisión ${formCode} Ejercicio ${input.fiscalYear}`,
+            ref1: `IRE-${input.fiscalYear}`,
+            lines: [
+              {
+                accountCode: '6.2.01.001',
+                debitLC: determinedTax.toFixed(0),
+                lineMemo: `Impuesto a la Renta Empresarial ${input.fiscalYear}`,
+              },
+              {
+                accountCode: '2.1.05.005',
+                creditLC: determinedTax.toFixed(0),
+                lineMemo: `IRE a Pagar DNIT Ejercicio ${input.fiscalYear}`,
+              },
+            ],
+          });
+          journalEntryId = je.transId;
+        }
+
+        const up = hasDeclPhase2Cols
+          ? await client.query(
+              `INSERT INTO fin_py_tax_declarations (
+                 company_id, form_code, period_year, period_month, ruc_emisor, due_date, status,
+                 tax_base_10_lc, wht_suffered_lc, prior_credit_carryforward_lc, tax_payable_lc,
+                 auto_non_deductible_gl_lc, loss_carryforward_applied_lc, journal_entry_id,
+                 payload_json, checksum_sha256, created_by, updated_at
+               ) VALUES (
+                 $1, $2, $3, 0, $4, $5::DATE, $6,
+                 $7, $8, $9, $10,
+                 $11, $12, $13,
+                 $14::JSONB, $15, $16, NOW()
+               )
+               ON CONFLICT (company_id, form_code, period_year, period_month) DO UPDATE SET
+                 status = EXCLUDED.status,
+                 tax_base_10_lc = EXCLUDED.tax_base_10_lc,
+                 wht_suffered_lc = EXCLUDED.wht_suffered_lc,
+                 prior_credit_carryforward_lc = EXCLUDED.prior_credit_carryforward_lc,
+                 tax_payable_lc = EXCLUDED.tax_payable_lc,
+                 auto_non_deductible_gl_lc = EXCLUDED.auto_non_deductible_gl_lc,
+                 loss_carryforward_applied_lc = EXCLUDED.loss_carryforward_applied_lc,
+                 journal_entry_id = COALESCE(fin_py_tax_declarations.journal_entry_id, EXCLUDED.journal_entry_id),
+                 payload_json = EXCLUDED.payload_json,
+                 checksum_sha256 = EXCLUDED.checksum_sha256,
+                 updated_at = NOW()
+               RETURNING declaration_id`,
+              [
+                ctx.companyId,
+                formCode,
+                input.fiscalYear,
+                profile.ruc,
+                dueDate,
+                journalEntryId ? 'FILED_LOCAL' : 'VALIDATED',
+                taxableBase.toFixed(0),
+                whtSuffered.toFixed(0),
+                advancesPaid.toFixed(0),
+                balancePayable.toFixed(0),
+                autoNonDeductibleGl.toFixed(0),
+                lossCarryforwardApplied.toFixed(0),
+                journalEntryId,
+                JSON.stringify(payload),
+                checksumSha256,
+                ctx.userId,
+              ]
+            )
+          : await client.query(
+              `INSERT INTO fin_py_tax_declarations (
+                 company_id, form_code, period_year, period_month, ruc_emisor, due_date, status,
+                 tax_base_10_lc, wht_suffered_lc, prior_credit_carryforward_lc, tax_payable_lc,
+                 journal_entry_id, payload_json, checksum_sha256, created_by, updated_at
+               ) VALUES (
+                 $1, $2, $3, 0, $4, $5::DATE, $6,
+                 $7, $8, $9, $10,
+                 $11, $12::JSONB, $13, $14, NOW()
+               )
+               ON CONFLICT (company_id, form_code, period_year, period_month) DO UPDATE SET
+                 status = EXCLUDED.status,
+                 tax_base_10_lc = EXCLUDED.tax_base_10_lc,
+                 wht_suffered_lc = EXCLUDED.wht_suffered_lc,
+                 prior_credit_carryforward_lc = EXCLUDED.prior_credit_carryforward_lc,
+                 tax_payable_lc = EXCLUDED.tax_payable_lc,
+                 journal_entry_id = COALESCE(fin_py_tax_declarations.journal_entry_id, EXCLUDED.journal_entry_id),
+                 payload_json = EXCLUDED.payload_json,
+                 checksum_sha256 = EXCLUDED.checksum_sha256,
+                 updated_at = NOW()
+               RETURNING declaration_id`,
+              [
+                ctx.companyId,
+                formCode,
+                input.fiscalYear,
+                profile.ruc,
+                dueDate,
+                journalEntryId ? 'FILED_LOCAL' : 'VALIDATED',
+                taxableBase.toFixed(0),
+                whtSuffered.toFixed(0),
+                advancesPaid.toFixed(0),
+                balancePayable.toFixed(0),
+                journalEntryId,
+                JSON.stringify(payload),
+                checksumSha256,
+                ctx.userId,
+              ]
+            );
         declarationId = Number(up.rows[0].declaration_id);
       }
+
+      const lossRows = hasLossTables
+        ? (
+            await client.query(
+              `SELECT carryforward_id, origin_fiscal_year, original_loss_lc, used_amount_lc,
+                      remaining_loss_lc, expires_fiscal_year, status
+               FROM fin_py_tax_loss_carryforwards
+               WHERE company_id = $1
+               ORDER BY origin_fiscal_year ASC
+               LIMIT 100`,
+              [ctx.companyId]
+            )
+          ).rows.map((r) => ({
+            carryforwardId: Number(r.carryforward_id),
+            originFiscalYear: Number(r.origin_fiscal_year),
+            originalLossLc: String(r.original_loss_lc),
+            usedAmountLc: String(r.used_amount_lc),
+            remainingLossLc: String(r.remaining_loss_lc),
+            expiresFiscalYear: Number(r.expires_fiscal_year),
+            status: String(r.status) as TaxLossCarryforwardDto['status'],
+          }))
+        : [];
 
       return {
         declarationId,
@@ -1354,8 +2303,12 @@ export class Mod02PyTaxPgService {
         costOfSalesLc: costOfSales.toFixed(0),
         operatingExpensesLc: operatingExpenses.toFixed(0),
         accountingNetIncomeLc: accountingNet.toFixed(0),
-        nonDeductibleExpensesLc: nonDeductible.toFixed(0),
+        autoNonDeductibleGlLc: autoNonDeductibleGl.toFixed(0),
+        nonDeductibleExpensesLc: manualNonDeductible.toFixed(0),
+        totalNonDeductibleExpensesLc: totalNonDeductible.toFixed(0),
         nonTaxableIncomeLc: nonTaxable.toFixed(0),
+        availableLossCarryforwardLc: availableLossCarryforward.toFixed(0),
+        lossCarryforwardAppliedLc: lossCarryforwardApplied.toFixed(0),
         taxableBaseLc: taxableBase.toFixed(0),
         taxRatePct,
         determinedTaxLc: determinedTax.toFixed(0),
@@ -1365,6 +2318,8 @@ export class Mod02PyTaxPgService {
         nextYearAdvances,
         methodUsed,
         warning,
+        journalEntryId,
+        lossCarryforwards: lossRows,
         checksumSha256,
       };
     });

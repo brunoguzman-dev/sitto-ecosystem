@@ -170,16 +170,33 @@ export class Mod05SalesPgService {
         { code: '4.2.01.001', name: 'Intereses Ganados, NDE y Sobrantes Caja', parentCode: '4.0.00.000', drawer: 'REVENUES', type: 'REVENUE' },
         { code: '6.2.01.001', name: 'Faltantes y Ajustes de Caja POS', parentCode: '6.0.00.000', drawer: 'EXPENSES', type: 'EXPENSE' },
       ];
+      const colChk = await client.query(
+        `SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'fin_chart_of_accounts' AND column_name = 'account_name' LIMIT 1`
+      );
+      const hasAccountName = colChk.rows.length > 0;
       for (const acc of requiredAccounts) {
-        await client.query(
-          `INSERT INTO fin_chart_of_accounts (
-             company_id, account_code, format_code, name, account_name, drawer_code, account_type,
-             parent_account_id, level_num, is_postable, currency_code,
-             created_by, updated_by
-           ) VALUES ($1, $2::erp_code, $2::VARCHAR, $3, $3, $4, $5, $6, 2, TRUE, 'ALL', $7, $7)
-           ON CONFLICT (company_id, account_code) DO NOTHING`,
-          [ctx.companyId, acc.code, acc.name, acc.drawer, acc.type, pMap.get(acc.parentCode) ?? null, ctx.userId]
-        );
+        if (hasAccountName) {
+          await client.query(
+            `INSERT INTO fin_chart_of_accounts (
+               company_id, account_code, format_code, name, account_name, drawer_code, account_type,
+               parent_account_id, level_num, is_postable, currency_code,
+               created_by, updated_by
+             ) VALUES ($1, $2::erp_code, $2::VARCHAR, $3, $3, $4, $5, $6, 2, TRUE, 'ALL', $7, $7)
+             ON CONFLICT (company_id, account_code) DO NOTHING`,
+            [ctx.companyId, acc.code, acc.name, acc.drawer, acc.type, pMap.get(acc.parentCode) ?? null, ctx.userId]
+          );
+        } else {
+          await client.query(
+            `INSERT INTO fin_chart_of_accounts (
+               company_id, account_code, format_code, name, drawer_code, account_type,
+               parent_account_id, level_num, is_postable, currency_code,
+               created_by, updated_by
+             ) VALUES ($1, $2::erp_code, $2::VARCHAR, $3, $4, $5, $6, 2, TRUE, 'ALL', $7, $7)
+             ON CONFLICT (company_id, account_code) DO NOTHING`,
+            [ctx.companyId, acc.code, acc.name, acc.drawer, acc.type, pMap.get(acc.parentCode) ?? null, ctx.userId]
+          );
+        }
       }
     });
   }
@@ -3833,15 +3850,61 @@ export class Mod05SalesPgService {
     };
   }
 
+  private async tryAutoEmitSifenPostCommit(
+    ctx: Mod02Context,
+    input: {
+      sourceObjType: 13 | 14;
+      sourceDocEntry: number;
+      docTypeCode?: 'FE' | 'NCE' | 'NDE';
+      timbradoId?: number | null;
+      timbradoNumber?: string | null;
+    }
+  ): Promise<{
+    sifenDocId: number;
+    cdc44: string;
+    status: string;
+    qrUrl: string;
+  } | null> {
+    if (!input.timbradoId && !input.timbradoNumber) return null;
+    try {
+      const { getSifenService } = await import('@/modules/sifen/sifen-http');
+      const res = await getSifenService().autoEmitSifenIfElectronic(ctx, {
+        sourceModule: 'MOD05',
+        sourceObjType: input.sourceObjType,
+        sourceDocEntry: input.sourceDocEntry,
+        docTypeCode: input.docTypeCode,
+        timbradoId: input.timbradoId,
+        timbradoNumber: input.timbradoNumber,
+      });
+      if (!res.emitted || !res.sifenDoc) return null;
+      return {
+        sifenDocId: res.sifenDoc.sifenDocId,
+        cdc44: res.sifenDoc.cdc44,
+        status: res.sifenDoc.status,
+        qrUrl: res.sifenDoc.qrUrl,
+      };
+    } catch {
+      return null;
+    }
+  }
+
   async createInvoice(
     ctx: Mod02Context,
     input: Parameters<Mod05SalesPgService['createInvoiceInTx']>[2]
   ): Promise<SalesDocHeaderSummaryDto> {
     await this.ensureCompanySalesBootstrapped(ctx);
-    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+    const created = await withMod02CompanyTx(this.pool, ctx, async (client) => {
       const res = await this.createInvoiceInTx(client, ctx, input);
       return res.dto;
     });
+    const sifenDocument = await this.tryAutoEmitSifenPostCommit(ctx, {
+      sourceObjType: 13,
+      sourceDocEntry: created.docEntry,
+      docTypeCode: created.pyDocTypeCode === 'NDE' ? 'NDE' : 'FE',
+      timbradoId: created.timbradoId,
+      timbradoNumber: created.timbradoNumber,
+    });
+    return sifenDocument ? { ...created, sifenDocument } : created;
   }
 
   async createInvoiceWithPayment(
@@ -3874,7 +3937,7 @@ export class Mod05SalesPgService {
     changeGivenLc: string;
   }> {
     await this.ensureCompanySalesBootstrapped(ctx);
-    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+    const result = await withMod02CompanyTx(this.pool, ctx, async (client) => {
       const settings = await getCompanyFinanceSettingsInTx(client, ctx.companyId);
       const posSessionId = input.payment.posSessionId ?? input.invoice.posSessionId ?? null;
       if (posSessionId) {
@@ -4267,6 +4330,17 @@ export class Mod05SalesPgService {
         changeGivenLc: changeGivenLc.toFixed(2),
       };
     });
+
+    const sifenDocument = await this.tryAutoEmitSifenPostCommit(ctx, {
+      sourceObjType: 13,
+      sourceDocEntry: result.invoice.docEntry,
+      docTypeCode: result.invoice.pyDocTypeCode === 'NDE' ? 'NDE' : 'FE',
+      timbradoId: result.invoice.timbradoId,
+      timbradoNumber: result.invoice.timbradoNumber,
+    });
+    return sifenDocument
+      ? { ...result, invoice: { ...result.invoice, sifenDocument } }
+      : result;
   }
 
   async cancelInvoice(
@@ -4462,7 +4536,7 @@ export class Mod05SalesPgService {
     }
   ): Promise<SalesDocHeaderSummaryDto> {
     await this.ensureCompanySalesBootstrapped(ctx);
-    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+    const created = await withMod02CompanyTx(this.pool, ctx, async (client) => {
       const settings = await getCompanyFinanceSettingsInTx(client, ctx.companyId);
       const bp = await this.resolveBpInTx(client, ctx, {
         bpId: input.bpId,
@@ -4807,6 +4881,15 @@ export class Mod05SalesPgService {
       );
       return this.mapHeaderDocInTx(client, 14, finalRow.rows[0], 'sls_credit_memo_lines');
     });
+
+    const sifenDocument = await this.tryAutoEmitSifenPostCommit(ctx, {
+      sourceObjType: 14,
+      sourceDocEntry: created.docEntry,
+      docTypeCode: 'NCE',
+      timbradoId: created.timbradoId,
+      timbradoNumber: created.timbradoNumber,
+    });
+    return sifenDocument ? { ...created, sifenDocument } : created;
   }
 
   async cancelCreditMemo(ctx: Mod02Context, docEntry: number): Promise<SalesDocHeaderSummaryDto> {
@@ -5478,7 +5561,7 @@ export class Mod05SalesPgService {
       throw new Mod05ApiError(400, 'SLS_EMPTY_LINES', 'La Nota de Débito requiere al menos una línea.');
     }
 
-    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+    const created = await withMod02CompanyTx(this.pool, ctx, async (client) => {
       let resolvedBpId = input.bpId;
       let resolvedBpCode = input.bpCode;
       if (input.baseInvoiceDocEntry && !resolvedBpId && !resolvedBpCode) {
@@ -5526,6 +5609,15 @@ export class Mod05SalesPgService {
       });
       return res.dto;
     });
+
+    const sifenDocument = await this.tryAutoEmitSifenPostCommit(ctx, {
+      sourceObjType: 13,
+      sourceDocEntry: created.docEntry,
+      docTypeCode: 'NDE',
+      timbradoId: created.timbradoId,
+      timbradoNumber: created.timbradoNumber,
+    });
+    return sifenDocument ? { ...created, sifenDocument } : created;
   }
 
   private mapPosSessionRow(r: Record<string, unknown>): SlsPosSessionDto {

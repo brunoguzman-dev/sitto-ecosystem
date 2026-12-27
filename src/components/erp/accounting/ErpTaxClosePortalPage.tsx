@@ -61,6 +61,10 @@ export function ErpTaxClosePortalPage() {
   >([]);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  const [fiscalRecon, setFiscalRecon] = useState<{
+    rows: Array<{ accountCode: string; name: string; totalDebitLc: string; totalCreditLc: string; netLc: string }>;
+    summary: Record<string, string>;
+  } | null>(null);
   const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
   const loadPeriodData = useCallback(async (targetPeriod: string) => {
@@ -69,18 +73,33 @@ export function ErpTaxClosePortalPage() {
     const [yearStr, monthStr] = targetPeriod.split('-');
     const year = Number(yearStr) || 2026;
     const month = Number(monthStr) || 12;
+    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const fromDate = `${yearStr}-${monthStr}-01`;
+    const toDate = `${yearStr}-${monthStr}-${String(lastDay).padStart(2, '0')}`;
 
     try {
-      const data = await sittoErpFetch<{ rows?: Rg90LedgerRowInput[] }>(
-        `/api/v1/finance/tax-py/rg90?year=${year}&month=${month}&bookType=ALL&format=JSON`,
-        { method: 'GET' }
-      );
+      const [data, recon] = await Promise.all([
+        sittoErpFetch<{ rows?: Rg90LedgerRowInput[] }>(
+          `/api/v1/finance/tax-py/rg90?year=${year}&month=${month}&bookType=ALL&format=JSON`,
+          { method: 'GET' }
+        ),
+        sittoErpFetch<{
+          rows: Array<{ accountCode: string; name: string; totalDebitLc: string; totalCreditLc: string; netLc: string }>;
+          summary: Record<string, string>;
+        }>('/api/v1/finance/reports/fiscal-reconciliation', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fromDate, toDate }),
+        }).catch(() => null),
+      ]);
       setEntries(Array.isArray(data?.rows) ? data.rows : []);
+      setFiscalRecon(recon);
       setTimbrados([]);
       setJournalEntries([]);
       setUnpostedPurchasesCount(0);
     } catch (err) {
       setEntries([]);
+      setFiscalRecon(null);
       setTimbrados([]);
       setJournalEntries([]);
       setUnpostedPurchasesCount(0);
@@ -248,6 +267,20 @@ export function ErpTaxClosePortalPage() {
             className="min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[12.5px] font-medium text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] transition-colors"
           >
             Monitor SIFEN (OFFLINE_VALIDATED)
+            <ArrowUpRight className="w-3.5 h-3.5 text-[var(--studio-muted)]" />
+          </Link>
+          <Link
+            href="/erp/finance/reports"
+            className="min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[12.5px] font-medium text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] transition-colors"
+          >
+            Estados Financieros y Obligación 948
+            <ArrowUpRight className="w-3.5 h-3.5 text-[var(--studio-muted)]" />
+          </Link>
+          <Link
+            href="/erp/finance/fixed-assets"
+            className="min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[12.5px] font-medium text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] transition-colors"
+          >
+            Cuadro RG 77 Activos Fijos
             <ArrowUpRight className="w-3.5 h-3.5 text-[var(--studio-muted)]" />
           </Link>
         </div>
@@ -532,6 +565,50 @@ export function ErpTaxClosePortalPage() {
           </div>
         )}
       </section>
+
+      {/* Conciliación Integral SIFEN <-> RG 90 <-> Libro Mayor */}
+      {fiscalRecon && (
+        <section className="space-y-3" aria-labelledby="fiscal-recon-heading">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="fiscal-recon-heading" className="text-[16px] font-semibold text-[var(--studio-ink)]">
+              Conciliación Integral (SIFEN ↔ RG 90 ↔ Libro Mayor · {period})
+            </h2>
+            <span
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-semibold border ${
+                fiscalRecon.summary.reconciliationStatus === 'MATCHED'
+                  ? 'border-[#6E8B14]/40 bg-[#6E8B14]/10 text-[#6E8B14]'
+                  : 'border-amber-500/40 bg-amber-500/10 text-amber-500'
+              }`}
+            >
+              {fiscalRecon.summary.reconciliationStatus === 'MATCHED'
+                ? 'Cuadrado sin diferencias'
+                : 'Revisar diferencias'}
+            </span>
+          </div>
+          <div className="overflow-x-auto rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-surface)]">
+            <table className="w-full text-[13px] border-collapse">
+              <thead>
+                <tr className="border-b border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[var(--studio-muted)]">
+                  <th className="text-left px-4 py-2.5 font-semibold">Cruce</th>
+                  <th className="text-right px-4 py-2.5 font-semibold">Origen</th>
+                  <th className="text-right px-4 py-2.5 font-semibold">Contrapartida</th>
+                  <th className="text-right px-4 py-2.5 font-semibold">Delta (Gs.)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {fiscalRecon.rows.map((r) => (
+                  <tr key={r.accountCode} className="border-b border-[var(--studio-border)]/60">
+                    <td className="px-4 py-2.5 font-medium text-[var(--studio-ink)]">{r.name}</td>
+                    <td className="px-4 py-2.5 text-right font-mono tabular-nums">{formatGs(r.totalDebitLc)}</td>
+                    <td className="px-4 py-2.5 text-right font-mono tabular-nums">{formatGs(r.totalCreditLc)}</td>
+                    <td className="px-4 py-2.5 text-right font-mono tabular-nums font-semibold">{formatGs(r.netLc)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       {/* Matriz RBAC Contador Externo */}
       <section

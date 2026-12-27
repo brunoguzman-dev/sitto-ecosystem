@@ -172,28 +172,51 @@ export function Mod02ChartOfAccountsScreen() {
     }
   };
 
+  const handleApplyRg49 = async () => {
+    setError(null);
+    setOk(null);
+    try {
+      const res = await mod02FetchJson<{ accountsCount: number }>(
+        '/api/v1/finance/chart-of-accounts',
+        {
+          method: 'POST',
+          body: JSON.stringify({ action: 'APPLY_RG49_TEMPLATE' }),
+        }
+      );
+      setOk(`Plan RG 49/2014 (5 niveles) aplicado correctamente (${res.accountsCount} cuentas).`);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Error aplicando Plan RG 49/2014');
+    }
+  };
+
   return (
     <div className="space-y-4">
       <Mod02Notice error={error} ok={ok} />
 
       {/* Selector 8 Cajones */}
-      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Cajones del Plan de Cuentas">
-        {FIN_DRAWERS.map((d) => (
-          <button
-            key={d.code}
-            type="button"
-            role="tab"
-            aria-selected={activeDrawer === d.code}
-            onClick={() => {
-              setActiveDrawer(d.code);
-              const list = drawers.find((x) => x.code === d.code)?.accounts ?? [];
-              setSelected(list[0] ?? null);
-            }}
-            className={activeDrawer === d.code ? MOD02_BTN_PRIMARY : MOD02_BTN_SECONDARY}
-          >
-            {d.label}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Cajones del Plan de Cuentas">
+          {FIN_DRAWERS.map((d) => (
+            <button
+              key={d.code}
+              type="button"
+              role="tab"
+              aria-selected={activeDrawer === d.code}
+              onClick={() => {
+                setActiveDrawer(d.code);
+                const list = drawers.find((x) => x.code === d.code)?.accounts ?? [];
+                setSelected(list[0] ?? null);
+              }}
+              className={activeDrawer === d.code ? MOD02_BTN_PRIMARY : MOD02_BTN_SECONDARY}
+            >
+              {d.label}
+            </button>
+          ))}
+        </div>
+        <button type="button" onClick={() => void handleApplyRg49()} className={MOD02_BTN_SECONDARY}>
+          Aplicar Plan RG 49/2014 (5 niveles)
+        </button>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -249,6 +272,11 @@ export function Mod02ChartOfAccountsScreen() {
               <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Detalle de cuenta</h2>
               <dl className="divide-y divide-[var(--studio-border)] text-[12.5px]">
                 <div className="py-1.5 flex justify-between"><dt className="text-[var(--studio-muted)]">Código</dt><dd className="font-mono font-bold">{selected.accountCode}</dd></div>
+                <div className="py-1.5 flex justify-between"><dt className="text-[var(--studio-muted)]">Nivel RG 49</dt><dd className="font-mono tabular-nums">Nivel {selected.levelNum} · {selected.rg49RubroCode ?? '—'}</dd></div>
+                <div className="py-1.5 flex justify-between"><dt className="text-[var(--studio-muted)]">Código DNIT 948</dt><dd className="font-mono">{selected.dnit948Code ?? '—'}</dd></div>
+                <div className="py-1.5 flex justify-between"><dt className="text-[var(--studio-muted)]">Sección</dt><dd>{selected.isCurrentSection ? 'Corriente' : 'No Corriente / PN'}</dd></div>
+                <div className="py-1.5 flex justify-between"><dt className="text-[var(--studio-muted)]">Deducible IRE</dt><dd>{selected.isIreDeductible ? 'Sí' : 'No deducible'}</dd></div>
+                <div className="py-1.5 flex justify-between"><dt className="text-[var(--studio-muted)]">Afectación IVA</dt><dd className="font-mono">{selected.ivaAffectationDefault}</dd></div>
                 <div className="py-1.5 flex justify-between"><dt className="text-[var(--studio-muted)]">Tipo</dt><dd>{selected.isPostable ? 'Activa (Imputable)' : 'Título (No imputable)'}</dd></div>
                 <div className="py-1.5 flex justify-between"><dt className="text-[var(--studio-muted)]">Moneda</dt><dd className="font-mono">{selected.currencyCode}</dd></div>
                 <div className="py-1.5 flex justify-between"><dt className="text-[var(--studio-muted)]">Saldo LC</dt><dd className="font-mono font-bold">{selected.balanceLc}</dd></div>

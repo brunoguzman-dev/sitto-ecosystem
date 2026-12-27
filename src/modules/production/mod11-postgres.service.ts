@@ -205,9 +205,9 @@ export class Mod11ProductionPgService {
           `INSERT INTO demo_items (
              company_id, item_code, name, unit_measure, unit_price_pyg, unit_price_usd,
              qty_on_hand, avg_cost_pyg, valuation_method, default_warehouse_code
-           ) VALUES ($1, $2, $3, 'UN', $4, ROUND($4 / 7550.0, 2), $5, $6, 'MOVING_AVERAGE', 'ALM-PLANTA-01')
+           ) VALUES ($1, $2, $3, 'UN', $4, ROUND($7::NUMERIC / 7550.0, 2), $5, $6, 'MOVING_AVERAGE', 'ALM-PLANTA-01')
            ON CONFLICT (company_id, item_code) DO NOTHING`,
-          [ctx.companyId, it.code, it.name, it.price, it.qty, it.avg]
+          [ctx.companyId, it.code, it.name, it.price, it.qty, it.avg, it.price]
         );
       }
 

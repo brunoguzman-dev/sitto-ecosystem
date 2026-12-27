@@ -500,10 +500,6 @@ export function buildXmlSignatureBlock(input: {
     `<KeyInfo>` +
     `<X509Data>` +
     `<X509Certificate>${meta.derBase64}</X509Certificate>` +
-    `<X509IssuerSerial>` +
-    `<X509IssuerName>${escapeC14nText(meta.issuerRfc2253)}</X509IssuerName>` +
-    `<X509SerialNumber>${meta.serialNumberDec}</X509SerialNumber>` +
-    `</X509IssuerSerial>` +
     `</X509Data>` +
     `</KeyInfo>` +
     `</Signature>`;

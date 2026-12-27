@@ -1671,6 +1671,11 @@ export class Mod08BankingPgService {
       fxDiffLc: ErpDecimal;
       invJeTransId: number | null;
       whtGlAcctCode: string;
+      whtCodeApplied: string;
+      whtTaxType: 'IVA' | 'IRE' | 'INR';
+      whtBaseAmountLc: ErpDecimal;
+      whtRatePct: string;
+      invoiceRef: string | null;
     }> = [];
 
     for (const invLine of input.invoices ?? []) {
@@ -1695,6 +1700,11 @@ export class Mod08BankingPgService {
       let invJeTransId: number | null = null;
       let whtDoc = ErpDecimal.from(invLine.whtAppliedDoc ?? 0, dec);
       let whtGlAcct = '2.1.06.001';
+      let whtCodeApplied = 'RET-IVA-30';
+      let whtTaxType: 'IVA' | 'IRE' | 'INR' = 'IVA';
+      let whtBaseAmountLc = appDoc;
+      let whtRatePct = '30.00';
+      let invRefStr: string | null = null;
 
       if (invLine.invObjType === 13 && (await tableExistsInTx(client, 'sls_invoices'))) {
         const invRes = await client.query(
@@ -1725,6 +1735,7 @@ export class Mod08BankingPgService {
           const r = purRes.rows[0];
           invRate = ErpDecimal.from(String(r.exchange_rate ?? 1), 8);
           invJeTransId = r.journal_entry_id !== null ? Number(r.journal_entry_id) : null;
+          invRefStr = r.bp_ref_num ? String(r.bp_ref_num) : String(r.doc_num ?? '');
 
           if (input.applyPaymentWht && whtDoc.isZero() && input.bpId) {
             const whtCfgRes = await client.query(
@@ -1739,6 +1750,13 @@ export class Mod08BankingPgService {
             if (whtCfgRes.rows.length) {
               const w = whtCfgRes.rows[0];
               whtGlAcct = String(w.gl_account_code ?? '2.1.06.001');
+              whtCodeApplied = String(w.code ?? 'RET-IVA-30');
+              whtTaxType = whtCodeApplied.includes('INR')
+                ? 'INR'
+                : whtCodeApplied.includes('IRE')
+                  ? 'IRE'
+                  : 'IVA';
+              whtRatePct = String(w.rate_pct ?? '30');
               const totalDoc = ErpDecimal.from(String(r.total_lc), dec);
               const vatDoc = ErpDecimal.from(String(r.vat_lc ?? 0), dec);
               const subDoc = ErpDecimal.from(String(r.subtotal_lc ?? r.total_lc), dec);
@@ -1749,6 +1767,7 @@ export class Mod08BankingPgService {
                 String(w.base_type) === 'VAT'
                   ? vatDoc.mul(prop, dec, 'HALF_UP')
                   : subDoc.mul(prop, dec, 'HALF_UP');
+              whtBaseAmountLc = baseAmt;
               const effRate = ErpDecimal.from(String(w.rate_pct), 4)
                 .mul(ErpDecimal.from(100, 4).sub(ErpDecimal.from(String(w.exemption_pct), 4)), 4, 'HALF_UP')
                 .div(ErpDecimal.from(100, 4), 4, 'HALF_UP');
@@ -1802,6 +1821,11 @@ export class Mod08BankingPgService {
         fxDiffLc: signedFxDiffLc,
         invJeTransId,
         whtGlAcctCode: whtGlAcct,
+        whtCodeApplied,
+        whtTaxType,
+        whtBaseAmountLc,
+        whtRatePct,
+        invoiceRef: invRefStr,
       });
     }
 
@@ -2448,8 +2472,64 @@ export class Mod08BankingPgService {
               `INSERT INTO pur_document_wht_lines (
                  company_id, obj_type, doc_entry, wht_code, category, base_type,
                  taxable_amount_lc, rate_pct, wht_amount_lc, gl_account_code
-               ) VALUES ($1, 46, $2, 'RET-PAGO', 'PAYMENT', 'VAT', $3, 30, $4, $5)`,
-              [ctx.companyId, pmtDocEntry, s.sumAppliedLc.toFixed(4), s.whtLc.toFixed(4), s.whtGlAcctCode]
+               ) VALUES ($1, 46, $2, $3, 'PAYMENT', 'VAT', $4, $5, $6, $7)`,
+              [
+                ctx.companyId,
+                pmtDocEntry,
+                s.whtCodeApplied,
+                s.whtBaseAmountLc.toFixed(4),
+                s.whtRatePct,
+                s.whtLc.toFixed(4),
+                s.whtGlAcctCode,
+              ]
+            );
+          }
+          if (
+            s.whtLc.gt(ErpDecimal.zero(dec)) &&
+            input.bpId &&
+            (await tableExistsInTx(client, 'fin_py_wht_certificates'))
+          ) {
+            const bpMetaRes = await client.query(
+              `SELECT bp_name, tax_id FROM bp_master WHERE company_id = $1 AND bp_id = $2 LIMIT 1`,
+              [ctx.companyId, input.bpId]
+            );
+            const bpName = String(bpMetaRes.rows[0]?.bp_name ?? 'Proveedor');
+            const bpTaxId = String(bpMetaRes.rows[0]?.tax_id ?? '80000001-3');
+            const certNo = `RET-PAG-${pmtDocEntry}-${s.invDocEntry}`;
+            await client.query(
+              `INSERT INTO fin_py_wht_certificates (
+                 company_id, direction, certificate_number, issue_date,
+                 bp_id, bp_tax_id, bp_name, tax_type, wht_code, invoice_ref,
+                 base_amount_lc, rate_pct, retained_amount_lc, currency_code, exchange_rate,
+                 source_obj_type, source_doc_entry, payment_obj_type, payment_doc_entry,
+                 journal_entry_id, status, remarks, created_by
+               ) VALUES (
+                 $1, 'EMITIDA', $2, $3::DATE,
+                 $4, $5, $6, $7, $8, $9,
+                 $10, $11, $12, $13::erp_currency, $14,
+                 18, $15, 46, $16,
+                 $17, 'POSTED', 'Retención automática desde Pago Efectuado Mod 08', $18
+               ) ON CONFLICT (company_id, direction, certificate_number) DO NOTHING`,
+              [
+                ctx.companyId,
+                certNo,
+                input.postingDate,
+                input.bpId,
+                bpTaxId,
+                bpName,
+                s.whtTaxType,
+                s.whtCodeApplied,
+                s.invoiceRef,
+                s.whtBaseAmountLc.toFixed(0),
+                s.whtRatePct,
+                s.whtLc.toFixed(0),
+                settings.localCurrency,
+                String(payRate.toFixed(6)),
+                s.invDocEntry,
+                pmtDocEntry,
+                postedJe.transId,
+                ctx.userId,
+              ]
             );
           }
         }

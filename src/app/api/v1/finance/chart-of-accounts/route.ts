@@ -28,10 +28,18 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const { ctx } = await resolveMod02ContextFromRequest(req);
-    const body = (await req.json()) as Parameters<
-      ReturnType<typeof getMod02FinanceService>['createAccount']
-    >[1];
-    const account = await getMod02FinanceService().createAccount(ctx, body);
+    const body = (await req.json()) as
+      | { action: 'APPLY_RG49_TEMPLATE' }
+      | Parameters<ReturnType<typeof getMod02FinanceService>['createAccount']>[1];
+    const service = getMod02FinanceService();
+    if ('action' in body && body.action === 'APPLY_RG49_TEMPLATE') {
+      const result = await service.applyParaguayRg49CoaTemplate(ctx);
+      return NextResponse.json({ applied: true, ...result }, { status: 200 });
+    }
+    const account = await service.createAccount(
+      ctx,
+      body as Parameters<ReturnType<typeof getMod02FinanceService>['createAccount']>[1]
+    );
     return NextResponse.json({ account }, { status: 201 });
   } catch (err) {
     return mod02ErrorResponse(err);

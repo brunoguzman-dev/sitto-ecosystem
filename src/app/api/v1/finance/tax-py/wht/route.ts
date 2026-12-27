@@ -11,10 +11,37 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: NextRequest) {
   try {
     const { ctx } = await resolveMod02ContextFromRequest(req);
+    const formatRaw = (req.nextUrl.searchParams.get('format') ?? '').toUpperCase();
     const yearRaw = req.nextUrl.searchParams.get('year');
     const monthRaw = req.nextUrl.searchParams.get('month');
     const taxType = req.nextUrl.searchParams.get('taxType') ?? undefined;
-    const certificates = await getMod02PyTaxService().listWhtCertificates(ctx, {
+    const svc = getMod02PyTaxService();
+
+    if (formatRaw === 'TESAKA_JSON' || formatRaw === 'TESAKA_CSV') {
+      const now = new Date();
+      const year = Number(yearRaw ?? now.getUTCFullYear());
+      const month = Number(monthRaw ?? now.getUTCMonth() + 1);
+      const markExported = req.nextUrl.searchParams.get('markExported') === '1';
+      const exported = await svc.exportTesakaWithholdings(ctx, {
+        year,
+        month,
+        format: formatRaw === 'TESAKA_CSV' ? 'CSV' : 'JSON',
+        markExported,
+      });
+      if (formatRaw === 'TESAKA_CSV' || req.nextUrl.searchParams.get('download') === '1') {
+        return new NextResponse(exported.content, {
+          status: 200,
+          headers: {
+            'Content-Type': exported.contentType,
+            'Content-Disposition': `attachment; filename="${exported.filename}"`,
+            'Cache-Control': 'no-store',
+          },
+        });
+      }
+      return NextResponse.json(exported, { status: 200, headers: { 'Cache-Control': 'no-store' } });
+    }
+
+    const certificates = await svc.listWhtCertificates(ctx, {
       year: yearRaw ? Number(yearRaw) : undefined,
       month: monthRaw ? Number(monthRaw) : undefined,
       taxType,

@@ -14,6 +14,7 @@ export const FIN_DRAWERS = [
 export type DrawerCode = (typeof FIN_DRAWERS)[number]['code'];
 export type CoaAccountType = 'REVENUE' | 'EXPENSE' | 'OTHER';
 export type ControlBpType = 'CUSTOMER' | 'VENDOR' | 'BOTH' | null;
+export type IvaAffectationDefault = 'IVA_10' | 'IVA_5' | 'EXENTO' | 'NO_DEDUCIBLE' | 'NA';
 export type BudgetDeviationAction = 'BLOCK' | 'WARN' | 'IGNORE';
 export type DepMethod =
   | 'NO_DEPRECIATION'
@@ -75,6 +76,11 @@ export interface Mod02AccountDto {
   isConfidential: boolean;
   allowManualPosting: boolean;
   isFixedAssetAccount: boolean;
+  rg49RubroCode: string | null;
+  dnit948Code: string | null;
+  isIreDeductible: boolean;
+  ivaAffectationDefault: IvaAffectationDefault;
+  isCurrentSection: boolean;
   defaultDim1Code: string | null;
   defaultDim2Code: string | null;
   defaultDim3Code: string | null;

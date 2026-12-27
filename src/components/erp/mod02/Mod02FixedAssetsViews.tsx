@@ -37,9 +37,14 @@ export function Mod02FixedAssetsScreen() {
     assets: Array<{ asset_id: number; asset_code: string; description: string; status: string; class_code: string; fiscal_values: Array<{ net_book_value_lc: string; ordinary_dep_fy_lc: string }> }>;
     runs: Array<{ run_id: number; period_to_date: string; status: string; total_depreciated_lc: string; assets_count: number }>;
   }>({ areas: [], depTypes: [], classes: [], assets: [], runs: [] });
+  const [rg77Year, setRg77Year] = useState<number>(2026);
+  const [ipcCoeffInput, setIpcCoeffInput] = useState<string>('1.000000');
+  const [applyRevalInput, setApplyRevalInput] = useState<boolean>(false);
   const [rg77, setRg77] = useState<{
     fiscalYear: number;
     legalReference: string;
+    revalCoefficient?: string;
+    applyRevaluation?: boolean;
     rows: Array<{
       assetId: number;
       assetCode: string;
@@ -47,22 +52,32 @@ export function Mod02FixedAssetsScreen() {
       classCode: string;
       acquisitionDate: string | null;
       apcLc: string;
+      revaluedApcLc?: string;
+      revaluationDeltaLc?: string;
       salvagePct: string;
       salvageValueLc: string;
       depreciableBaseLc: string;
       usefulLifeMonths: number;
+      fiscalMonthsInYear?: number;
       ordinaryDepFyLc: string;
+      fiscalOrdinaryDepFyLc?: string;
+      fiscalVsAccountingDeltaLc?: string;
       accumulatedDepLc: string;
       netBookValueLc: string;
+      fiscalNbvLc?: string;
       status: string;
     }>;
     totals: {
       totalApcLc: string;
+      totalRevaluedApcLc?: string;
       totalSalvageLc: string;
       totalDepreciableBaseLc: string;
       totalOrdinaryDepFyLc: string;
+      totalFiscalOrdinaryDepFyLc?: string;
+      totalFiscalVsAccountingDeltaLc?: string;
       totalAccumulatedDepLc: string;
       totalNetBookValueLc: string;
+      totalFiscalNbvLc?: string;
     };
   } | null>(null);
 
@@ -93,10 +108,16 @@ export function Mod02FixedAssetsScreen() {
     try {
       const [res, rgRes] = await Promise.all([
         mod02FetchJson<typeof overview>('/api/v1/finance/fixed-assets/assets'),
-        mod02FetchJson<NonNullable<typeof rg77>>('/api/v1/finance/fixed-assets/rg77-schedule?fiscalYear=2026').catch(() => null),
+        mod02FetchJson<NonNullable<typeof rg77>>(
+          `/api/v1/finance/fixed-assets/rg77-schedule?fiscalYear=${rg77Year}`
+        ).catch(() => null),
       ]);
       setOverview(res);
-      if (rgRes) setRg77(rgRes);
+      if (rgRes) {
+        setRg77(rgRes);
+        if (rgRes.revalCoefficient) setIpcCoeffInput(rgRes.revalCoefficient);
+        if (typeof rgRes.applyRevaluation === 'boolean') setApplyRevalInput(rgRes.applyRevaluation);
+      }
       if (res.classes[0]) {
         setClassCode(res.classes[0].code);
         setTargetClassCode(res.classes[0].code);
@@ -104,7 +125,7 @@ export function Mod02FixedAssetsScreen() {
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error cargando Activos Fijos');
     }
-  }, []);
+  }, [rg77Year]);
 
   useEffect(() => {
     load();
@@ -510,31 +531,82 @@ export function Mod02FixedAssetsScreen() {
 
       {tab === 'RG77_PY' && (
         <div className="space-y-4">
-          <div className="studio-card rounded-[14px] p-5 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-                Cuadro de Depreciación Fiscal Paraguay (RG N.° 77/2020 · Decreto N.° 3.182/2019)
-              </h2>
-              <p className="text-[12.5px] text-[var(--studio-muted)]">
-                Valor residual máximo legal del 20% para bienes depreciables bajo Ley N.° 6.380/2019.
-              </p>
+          <div className="studio-card rounded-[14px] p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
+                  Cuadro de Revalúo y Depreciación Fiscal Paraguay (RG N.° 77/2020 · Decreto N.° 3.182/2019)
+                </h2>
+                <p className="text-[12.5px] text-[var(--studio-muted)]">
+                  Valor residual máximo 20%, prorrata desde el mes siguiente de incorporación y conciliación Contable vs. Fiscal IRE.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  execAction(async () => {
+                    const res = await mod02FetchJson<{ seededCount: number }>(
+                      '/api/v1/finance/fixed-assets/rg77-schedule',
+                      { method: 'POST' }
+                    );
+                    return `${res.seededCount} clases oficiales Paraguay (Decreto 3.182/2019) cargadas en Activos Fijos.`;
+                  })
+                }
+                className={MOD02_BTN_PRIMARY}
+              >
+                <Plus className="w-4 h-4" />
+                <span>Cargar Clases Decreto 3.182/2019</span>
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() =>
-                execAction(async () => {
-                  const res = await mod02FetchJson<{ seededCount: number }>(
-                    '/api/v1/finance/fixed-assets/rg77-schedule',
-                    { method: 'POST' }
-                  );
-                  return `${res.seededCount} clases oficiales Paraguay (Decreto 3.182/2019) cargadas en Activos Fijos.`;
-                })
-              }
-              className={MOD02_BTN_PRIMARY}
-            >
-              <Plus className="w-4 h-4" />
-              <span>Cargar Clases Decreto 3.182/2019</span>
-            </button>
+
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end pt-2 border-t border-[var(--studio-border)]">
+              <label className="space-y-1 text-[12px] font-semibold">
+                <span>Ejercicio Fiscal</span>
+                <input
+                  type="number"
+                  value={rg77Year}
+                  onChange={(e) => setRg77Year(Number(e.target.value) || 2026)}
+                  className={`${MOD02_INPUT} tabular-nums`}
+                />
+              </label>
+              <label className="space-y-1 text-[12px] font-semibold">
+                <span>Coeficiente Revalúo IPC (RG 77)</span>
+                <input
+                  value={ipcCoeffInput}
+                  onChange={(e) => setIpcCoeffInput(e.target.value)}
+                  className={`${MOD02_INPUT} font-mono tabular-nums`}
+                  placeholder="1.000000"
+                />
+              </label>
+              <label className="inline-flex items-center gap-2 text-[12.5px] text-[var(--studio-body)] pb-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={applyRevalInput}
+                  onChange={(e) => setApplyRevalInput(e.target.checked)}
+                />
+                <span>Aplicar revalúo fiscal</span>
+              </label>
+              <button
+                type="button"
+                onClick={() =>
+                  execAction(async () => {
+                    await mod02FetchJson('/api/v1/finance/fixed-assets/rg77-schedule', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        action: 'SET_REVAL_COEFFICIENT',
+                        fiscalYear: rg77Year,
+                        ipcCoefficient: ipcCoeffInput,
+                        applyRevaluation: applyRevalInput,
+                      }),
+                    });
+                    return `Coeficiente RG 77 (${rg77Year}: ${ipcCoeffInput}) actualizado.`;
+                  })
+                }
+                className={MOD02_BTN_SECONDARY}
+              >
+                Guardar coeficiente RG 77
+              </button>
+            </div>
           </div>
 
           <div className="studio-card rounded-[14px] p-5 overflow-x-auto">
@@ -544,10 +616,12 @@ export function Mod02FixedAssetsScreen() {
                   <th className="py-2 pr-2">Activo</th>
                   <th className="py-2 pr-2">Clase</th>
                   <th className="py-2 pr-2 text-right">Valor Origen</th>
+                  <th className="py-2 pr-2 text-right">Valor Revaluado</th>
                   <th className="py-2 pr-2 text-right">VR %</th>
-                  <th className="py-2 pr-2 text-right">Base Deprec.</th>
-                  <th className="py-2 pr-2 text-right">Deprec. Ejerc.</th>
-                  <th className="py-2 pr-2 text-right">Deprec. Acum.</th>
+                  <th className="py-2 pr-2 text-right">Meses Fiscal</th>
+                  <th className="py-2 pr-2 text-right">Deprec. Contable</th>
+                  <th className="py-2 pr-2 text-right">Deprec. Fiscal</th>
+                  <th className="py-2 pr-2 text-right">Dif. Ctb/Fisc</th>
                   <th className="py-2 text-right">NBV Fiscal</th>
                 </tr>
               </thead>
@@ -559,11 +633,13 @@ export function Mod02FixedAssetsScreen() {
                     </td>
                     <td className="py-2 pr-2 font-mono">{r.classCode}</td>
                     <td className="py-2 pr-2 text-right font-mono tabular-nums">{Number(r.apcLc).toLocaleString('es-PY')}</td>
+                    <td className="py-2 pr-2 text-right font-mono tabular-nums">{Number(r.revaluedApcLc ?? r.apcLc).toLocaleString('es-PY')}</td>
                     <td className="py-2 pr-2 text-right font-mono tabular-nums">{r.salvagePct}%</td>
-                    <td className="py-2 pr-2 text-right font-mono tabular-nums">{Number(r.depreciableBaseLc).toLocaleString('es-PY')}</td>
+                    <td className="py-2 pr-2 text-right font-mono tabular-nums">{r.fiscalMonthsInYear ?? 12}</td>
                     <td className="py-2 pr-2 text-right font-mono tabular-nums">{Number(r.ordinaryDepFyLc).toLocaleString('es-PY')}</td>
-                    <td className="py-2 pr-2 text-right font-mono tabular-nums">{Number(r.accumulatedDepLc).toLocaleString('es-PY')}</td>
-                    <td className="py-2 text-right font-mono tabular-nums font-bold">{Number(r.netBookValueLc).toLocaleString('es-PY')}</td>
+                    <td className="py-2 pr-2 text-right font-mono tabular-nums">{Number(r.fiscalOrdinaryDepFyLc ?? r.ordinaryDepFyLc).toLocaleString('es-PY')}</td>
+                    <td className="py-2 pr-2 text-right font-mono tabular-nums">{Number(r.fiscalVsAccountingDeltaLc ?? 0).toLocaleString('es-PY')}</td>
+                    <td className="py-2 text-right font-mono tabular-nums font-bold">{Number(r.fiscalNbvLc ?? r.netBookValueLc).toLocaleString('es-PY')}</td>
                   </tr>
                 ))}
               </tbody>

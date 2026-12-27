@@ -25,6 +25,7 @@ import {
   type SifenDocumentDto,
   type SifenEventDto,
   type SifenEventType,
+  type SifenInboxDocumentDto,
   type SifenMonitorSummaryDto,
 } from '@/modules/sifen/sifen-shared';
 import { ErpFeedbackBanner, useErpFeedback } from '@/components/erp/ErpUiPrimitives';
@@ -64,7 +65,13 @@ export function Mod01SifenMonitorView() {
   const [summary, setSummary] = useState<SifenMonitorSummaryDto | null>(null);
   const [batches, setBatches] = useState<SifenBatchDto[]>([]);
   const [events, setEvents] = useState<SifenEventDto[]>([]);
+  const [inboxDocs, setInboxDocs] = useState<SifenInboxDocumentDto[]>([]);
   const [filterDocType, setFilterDocType] = useState<'ALL' | SifenDocTypeCode>('ALL');
+
+  // Recepción XML de proveedores
+  const [inboxXml, setInboxXml] = useState('');
+  const [inboxAlloc, setInboxAlloc] = useState<'DIRECT_TAXABLE' | 'DIRECT_EXEMPT' | 'PROPORTIONAL'>('DIRECT_TAXABLE');
+  const [inboxReason, setInboxReason] = useState('Conformidad verificada en recepción');
 
   // Formulario Bóveda & Contingencia
   const [idCsc, setIdCsc] = useState('0001');
@@ -92,13 +99,14 @@ export function Mod01SifenMonitorView() {
     try {
       setLoading(true);
       const q = filterDocType !== 'ALL' ? `?docTypeCode=${filterDocType}` : '';
-      const [cfgRes, docRes, batchRes, evtRes] = await Promise.all([
+      const [cfgRes, docRes, batchRes, evtRes, inboxRes] = await Promise.all([
         sifenFetchJson<{ config: SifenConfigDto }>('/api/v1/sifen/config'),
         sifenFetchJson<{ items: SifenDocumentDto[]; summary: SifenMonitorSummaryDto }>(
           `/api/v1/sifen/documents${q}`
         ),
         sifenFetchJson<{ batches: SifenBatchDto[] }>('/api/v1/sifen/batches'),
         sifenFetchJson<{ events: SifenEventDto[] }>('/api/v1/sifen/events'),
+        sifenFetchJson<{ items: SifenInboxDocumentDto[] }>('/api/v1/sifen/inbox'),
       ]);
       setConfig(cfgRes.config);
       setIdCsc(cfgRes.config.idCsc || '0001');
@@ -108,6 +116,7 @@ export function Mod01SifenMonitorView() {
       setSummary(docRes.summary ?? null);
       setBatches(batchRes.batches ?? []);
       setEvents(evtRes.events ?? []);
+      setInboxDocs(inboxRes.items ?? []);
     } catch (err) {
       setMensaje({
         tipo: 'error',
@@ -287,6 +296,47 @@ export function Mod01SifenMonitorView() {
     );
   };
 
+  const handleImportInboxXml = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await ejecutarConFeedback(
+      async () => {
+        await sifenFetchJson('/api/v1/sifen/inbox', {
+          method: 'POST',
+          body: JSON.stringify({
+            action: 'IMPORT_XML',
+            xmlRaw: inboxXml,
+            syncToRg90: true,
+            creditIvaAllocation: inboxAlloc,
+          }),
+        });
+        setInboxXml('');
+      },
+      'XML de proveedor validado localmente, almacenado en Recepción DTE y conciliado en Libro RG 90 Compras.',
+      loadAll
+    );
+  };
+
+  const handleInboxReceptorEvent = async (
+    inboxDocId: number,
+    eventType: 'NOTIFICACION_RECEPCION' | 'CONFORMIDAD' | 'DISCONFORMIDAD' | 'DESCONOCIMIENTO'
+  ) => {
+    await ejecutarConFeedback(
+      async () => {
+        await sifenFetchJson('/api/v1/sifen/inbox', {
+          method: 'POST',
+          body: JSON.stringify({
+            action: 'REGISTER_EVENT',
+            inboxDocId,
+            eventType,
+            reason: inboxReason.trim() || `Evento receptor ${eventType}`,
+          }),
+        });
+      },
+      `Evento de receptor ${eventType} firmado localmente en XML v150 (sin envío a DNIT).`,
+      loadAll
+    );
+  };
+
   return (
     <div className="space-y-4">
       <ErpFeedbackBanner mensaje={mensaje} onClose={() => setMensaje(null)} />
@@ -302,10 +352,10 @@ export function Mod01SifenMonitorView() {
               Pipeline completo FE (1), AFE (4), NCE (5), NDE (6) y NRE (7): XML v150, firma XMLDSig RSA-SHA256, QR AA002, KuDE PDF y lotes rLoteDE.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="px-2.5 py-1 rounded-full text-[11px] font-mono border border-[#6E8B14]/40 bg-[#6E8B14]/10 text-[#495F08] dark:text-[#CBE766]">
-              {config?.environment ?? 'OFFLINE_VALIDATED'} · Sin transmisión externa
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-mono border border-[#6E8B14]/40 bg-[#6E8B14]/10 text-[#495F08] dark:text-[#CBE766]">
+                MODO PRUEBA OFFLINE ({config?.environment ?? 'OFFLINE_VALIDATED'}) · Sin transmisión a DNIT
+              </span>
             {config?.contingencyActive && (
               <span className="px-2.5 py-1 rounded-full text-[11px] font-mono border border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300">
                 Contingencia Activa (72h)
@@ -628,7 +678,12 @@ export function Mod01SifenMonitorView() {
                 docs.map((doc) => (
                   <tr key={doc.sifenDocId} className="border-b border-[var(--studio-border)]/60">
                     <td className="py-2 pr-3 font-mono font-bold text-[var(--studio-ink)]">
-                      {doc.docTypeCode} ({doc.iTiDE})
+                      <div>{doc.docTypeCode} ({doc.iTiDE})</div>
+                      {doc.autoEmitted && (
+                        <span className="inline-block mt-0.5 text-[10px] font-normal px-1.5 py-0.5 rounded bg-[#6E8B14]/15 text-[#495F08] dark:text-[#CBE766]">
+                          Auto-emitido
+                        </span>
+                      )}
                     </td>
                     <td className="py-2 pr-3 font-mono text-[var(--studio-body)]">
                       {doc.voucherNumber}
@@ -645,7 +700,19 @@ export function Mod01SifenMonitorView() {
                       </div>
                     </td>
                     <td className="py-2 pr-3 text-right font-semibold tabular-nums text-[var(--studio-ink)]">
-                      {doc.docTypeCode === 'NRE' ? 'Traslado' : fmtMoney(doc.totalOpeLc, doc.currencyCode)}
+                      <div>
+                        {doc.docTypeCode === 'NRE' ? 'Traslado' : fmtMoney(doc.totalOpeLc, doc.currencyCode)}
+                      </div>
+                      {Number(doc.dRedonLc ?? 0) > 0 && (
+                        <div className="text-[10.5px] font-normal text-[var(--studio-muted)]">
+                          Redon. -{fmtMoney(doc.dRedonLc ?? 0, doc.currencyCode)}
+                        </div>
+                      )}
+                      {doc.currencyCode !== 'PYG' && doc.totalGs && (
+                        <div className="text-[10.5px] font-normal text-[var(--studio-muted)]">
+                          Gs. {fmtMoney(doc.totalGs, 'PYG')}
+                        </div>
+                      )}
                     </td>
                     <td className="py-2 pr-3">
                       {doc.validationOk ? (
@@ -884,6 +951,146 @@ export function Mod01SifenMonitorView() {
           </div>
         </section>
       </div>
+
+      {/* Panel 5: Recepción de DTE de Proveedores (Inbox XML + Eventos del Receptor) */}
+      <section className={`${STUDIO_CARD} space-y-3`}>
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--studio-border)]">
+          <div>
+            <h3 className="text-[14.5px] font-semibold text-[var(--studio-ink)] flex items-center gap-1.5">
+              <FileCode2 className="w-4 h-4 text-[#6E8B14]" />
+              <span>Recepción de DTE de Proveedores (Inbox SIFEN y Eventos Receptor)</span>
+            </h3>
+            <p className="text-[12px] text-[var(--studio-muted)]">
+              Validá XML recibidos, asigná imputación de crédito IVA (Art. 89) para RG 90 Compras y firmá acuses/conformidades offline.
+            </p>
+          </div>
+          <span className="text-[11px] font-mono tabular-nums text-[var(--studio-muted)]">
+            {inboxDocs.length} recibidos
+          </span>
+        </div>
+
+        <form onSubmit={(e) => void handleImportInboxXml(e)} className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-end">
+          <div className="lg:col-span-6">
+            <label htmlFor="sifen-inbox-xml" className={STUDIO_LABEL}>
+              XML SIFEN recibido (&lt;rDE&gt; con CDC de 44 dígitos)
+            </label>
+            <textarea
+              id="sifen-inbox-xml"
+              rows={2}
+              value={inboxXml}
+              onChange={(e) => setInboxXml(e.target.value)}
+              placeholder="Pegá aquí el XML de factura electrónica recibida de proveedor..."
+              className={`${STUDIO_INPUT} font-mono text-[11.5px]`}
+              required
+            />
+          </div>
+          <div className="lg:col-span-3">
+            <label htmlFor="sifen-inbox-alloc" className={STUDIO_LABEL}>
+              Crédito IVA (Art. 89 Ley 6380)
+            </label>
+            <select
+              id="sifen-inbox-alloc"
+              value={inboxAlloc}
+              onChange={(e) =>
+                setInboxAlloc(e.target.value as 'DIRECT_TAXABLE' | 'DIRECT_EXEMPT' | 'PROPORTIONAL')
+              }
+              className={STUDIO_INPUT}
+            >
+              <option value="DIRECT_TAXABLE">Directo Gravado (100%)</option>
+              <option value="PROPORTIONAL">Indistinto Prorrateado</option>
+              <option value="DIRECT_EXEMPT">Directo Exento (No deducible)</option>
+            </select>
+          </div>
+          <div className="lg:col-span-3">
+            <button type="submit" className={`${STUDIO_PRIMARY_BTN} w-full`}>
+              <FileCode2 className="w-4 h-4" />
+              <span>Importar XML y Conciliar RG 90</span>
+            </button>
+          </div>
+        </form>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div>
+            <label htmlFor="sifen-inbox-reason" className={STUDIO_LABEL}>
+              Motivo por defecto para eventos de receptor
+            </label>
+            <input
+              id="sifen-inbox-reason"
+              type="text"
+              value={inboxReason}
+              onChange={(e) => setInboxReason(e.target.value)}
+              className={STUDIO_INPUT}
+            />
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-[12px] text-left">
+            <thead>
+              <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                <th className="py-2 pr-2">Emisor</th>
+                <th className="py-2 pr-2">Comprobante / CDC</th>
+                <th className="py-2 pr-2 text-right">Total</th>
+                <th className="py-2 pr-2">Estado</th>
+                <th className="py-2 pl-2 text-right">Eventos Receptor</th>
+              </tr>
+            </thead>
+            <tbody>
+              {inboxDocs.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-4 text-center text-[var(--studio-muted)]">
+                    Sin DTE de proveedores importados aún.
+                  </td>
+                </tr>
+              ) : (
+                inboxDocs.map((bx) => (
+                  <tr key={bx.inboxDocId} className="border-b border-[var(--studio-border)]/60">
+                    <td className="py-2 pr-2">
+                      <div className="font-medium text-[var(--studio-ink)]">{bx.issuerName}</div>
+                      <div className="font-mono text-[11px] text-[var(--studio-muted)]">RUC {bx.issuerRuc}</div>
+                    </td>
+                    <td className="py-2 pr-2 font-mono text-[11px]">
+                      <div>{bx.docTypeCode} · {bx.voucherNumber}</div>
+                      <div className="text-[var(--studio-muted)]">{bx.cdc44}</div>
+                    </td>
+                    <td className="py-2 pr-2 text-right tabular-nums font-semibold">
+                      {fmtMoney(bx.totalOpeLc, bx.currencyCode)}
+                    </td>
+                    <td className="py-2 pr-2 font-mono text-[11px]">
+                      {bx.status}
+                    </td>
+                    <td className="py-2 pl-2">
+                      <div className="flex flex-wrap justify-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() => void handleInboxReceptorEvent(bx.inboxDocId, 'NOTIFICACION_RECEPCION')}
+                          className="px-2 py-1 rounded-[6px] border border-[var(--studio-border)] text-[11px] cursor-pointer"
+                        >
+                          Acuse (10)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleInboxReceptorEvent(bx.inboxDocId, 'CONFORMIDAD')}
+                          className="px-2 py-1 rounded-[6px] border border-[#6E8B14]/40 text-[#495F08] dark:text-[#CBE766] text-[11px] cursor-pointer"
+                        >
+                          Conforme (11)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleInboxReceptorEvent(bx.inboxDocId, 'DISCONFORMIDAD')}
+                          className="px-2 py-1 rounded-[6px] border border-amber-500/40 text-amber-700 dark:text-amber-300 text-[11px] cursor-pointer"
+                        >
+                          Disconforme (12)
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </div>
   );
 }

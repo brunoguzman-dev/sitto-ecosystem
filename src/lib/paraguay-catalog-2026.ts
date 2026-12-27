@@ -6,6 +6,8 @@
  * servidor PostgreSQL y componentes cliente React.
  */
 
+import { ErpDecimal } from '@/erp/kernel/core-engines/decimal';
+
 export const PARAGUAY_NORMATIVE_2026 = {
   effectiveFrom: '2026-07-01',
   legalReference: 'Decreto N.° 6.225/2026 · Res. MTESS N.° 670/2026 · Ley N.° 6.380/2019',
@@ -163,8 +165,9 @@ export const PY_DEPARTMENTS_SIFEN: readonly PyDepartmentSifen[] = [
 export interface PyWhtCatalogEntry {
   code: string;
   label: string;
-  taxType: 'IVA' | 'IRE' | 'IDU';
+  taxType: 'IVA' | 'IRE' | 'IDU' | 'INR';
   ratePct: number;
+  presumedBasePct?: 30 | 50 | 70 | 100;
   legalNote: string;
 }
 
@@ -185,10 +188,17 @@ export const PY_WHT_CODES: readonly PyWhtCatalogEntry[] = [
   },
   {
     code: 'RET-IVA-100',
-    label: 'Retención IVA 100% (No domiciliados / Especial)',
+    label: 'Retención IVA 100% (No domiciliados / Digitales)',
     taxType: 'IVA',
     ratePct: 100,
     legalNote: 'Servicios digitales/técnicos del exterior o retención total.',
+  },
+  {
+    code: 'RET-IRE-2',
+    label: 'Retención IRE 2% sobre Neto Gravado',
+    taxType: 'IRE',
+    ratePct: 2,
+    legalNote: 'Ley N.° 6.380/2019 — retención en fuente sobre operaciones designadas.',
   },
   {
     code: 'RET-IRE-10',
@@ -196,6 +206,38 @@ export const PY_WHT_CODES: readonly PyWhtCatalogEntry[] = [
     taxType: 'IRE',
     ratePct: 10,
     legalNote: 'Ley N.° 6.380/2019 — retención en fuente sobre renta imponible.',
+  },
+  {
+    code: 'RET-INR-30',
+    label: 'Retención INR 4,5% efectivo (Base presunta 30% × 15%)',
+    taxType: 'INR',
+    ratePct: 4.5,
+    presumedBasePct: 30,
+    legalNote: 'Decreto N.° 3.181/2019 Art. 73 — servicios digitales, seguros o transporte internacional.',
+  },
+  {
+    code: 'RET-INR-50',
+    label: 'Retención INR 7,5% efectivo (Base presunta 50% × 15%)',
+    taxType: 'INR',
+    ratePct: 7.5,
+    presumedBasePct: 50,
+    legalNote: 'Decreto N.° 3.181/2019 — cesión de uso de bienes muebles o derechos.',
+  },
+  {
+    code: 'RET-INR-70',
+    label: 'Retención INR 10,5% efectivo (Base presunta 70% × 15%)',
+    taxType: 'INR',
+    ratePct: 10.5,
+    presumedBasePct: 70,
+    legalNote: 'Decreto N.° 3.181/2019 — arrendamiento de inmuebles en Paraguay por no residentes.',
+  },
+  {
+    code: 'RET-INR-100',
+    label: 'Retención INR 15% efectivo (Base presunta 100% × 15%)',
+    taxType: 'INR',
+    ratePct: 15,
+    presumedBasePct: 100,
+    legalNote: 'Decreto N.° 3.181/2019 — honorarios, regalías, asesorías y remesas generales.',
   },
   {
     code: 'RET-IDU-8',
@@ -212,6 +254,44 @@ export const PY_WHT_CODES: readonly PyWhtCatalogEntry[] = [
     legalNote: 'Remesas de utilidades a beneficiarios domiciliados en el exterior.',
   },
 ];
+
+export function formatIsoToParaguayDate(isoDateStr: string): string {
+  const clean = isoDateStr.trim().slice(0, 10);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(clean);
+  if (!m) return clean;
+  return `${m[3]}/${m[2]}/${m[1]}`;
+}
+
+export function computeParaguayInrWithholding(input: {
+  grossAmountLc: string | number;
+  presumedBasePct: 30 | 50 | 70 | 100;
+}): {
+  grossAmountLc: string;
+  presumedBasePct: 30 | 50 | 70 | 100;
+  taxableBaseLc: string;
+  statutoryRatePct: string;
+  effectiveRatePct: string;
+  withheldAmountLc: string;
+  netPayableLc: string;
+} {
+  const gross = ErpDecimal.from(input.grossAmountLc || 0, 0);
+  const presumed = ErpDecimal.from(input.presumedBasePct, 2);
+  const statutory = ErpDecimal.from('15', 2);
+  const hundred = ErpDecimal.from('100', 4);
+  const taxableBase = gross.mul(presumed, 4, 'HALF_UP').div(hundred, 0, 'HALF_UP');
+  const effectiveRate = statutory.mul(presumed, 4, 'HALF_UP').div(hundred, 4, 'HALF_UP');
+  const withheld = taxableBase.mul(statutory, 4, 'HALF_UP').div(hundred, 0, 'HALF_UP');
+  const netPayable = gross.sub(withheld);
+  return {
+    grossAmountLc: gross.toFixed(0),
+    presumedBasePct: input.presumedBasePct,
+    taxableBaseLc: taxableBase.toFixed(0),
+    statutoryRatePct: '15.00',
+    effectiveRatePct: effectiveRate.toFixed(2),
+    withheldAmountLc: withheld.toFixed(0),
+    netPayableLc: netPayable.toFixed(0),
+  };
+}
 
 export interface ParaguayIdentityValidation {
   valid: boolean;
@@ -593,7 +673,8 @@ export function calculateIreAdvances2026(
   ruc: string,
   targetYear: number
 ): PyIreAdvancesCalculation {
-  const baseTax = Math.max(0, Math.round(previousYearIreTaxPyg));
+  const baseTaxDec = ErpDecimal.from(previousYearIreTaxPyg || 0, 0);
+  const baseTax = baseTaxDec.gt(0) ? Number(baseTaxDec.toFixed(0)) : 0;
   if (baseTax <= PY_IRE_ADVANCE_EXEMPTION_THRESHOLD_PYG) {
     return {
       exempt: true,
@@ -604,8 +685,11 @@ export function calculateIreAdvances2026(
     };
   }
 
-  const quarter = Math.round(baseTax * 0.25);
-  const fourthQuarter = baseTax - quarter * 3;
+  const hundred = ErpDecimal.from('100', 4);
+  const quarterDec = ErpDecimal.from(baseTax, 0).mul(25, 4, 'HALF_UP').div(hundred, 0, 'HALF_UP');
+  const fourthDec = ErpDecimal.from(baseTax, 0).sub(quarterDec.mul(3, 0, 'HALF_UP'));
+  const quarter = Number(quarterDec.toFixed(0));
+  const fourthQuarter = Number(fourthDec.toFixed(0));
   const schedule: ReadonlyArray<{ number: 1 | 2 | 3 | 4; month: 5 | 7 | 9 | 11; label: string; amt: number }> = [
     { number: 1, month: 5, label: 'Mayo', amt: quarter },
     { number: 2, month: 7, label: 'Julio', amt: quarter },
@@ -644,25 +728,30 @@ export function computeIreSimpleTax2026(
   grossRevenuePyg: number,
   documentedExpensesPyg: number
 ): PyIreSimpleResult {
-  const gross = Math.max(0, Math.round(grossRevenuePyg));
-  const expenses = Math.max(0, Math.round(documentedExpensesPyg));
-  const realNetPyg = Math.max(0, gross - expenses);
-  const presumedNetPyg = Math.round(gross * 0.3);
+  const grossDec = ErpDecimal.from(grossRevenuePyg || 0, 0);
+  const grossSafe = grossDec.gt(0) ? grossDec : ErpDecimal.zero(0);
+  const expDec = ErpDecimal.from(documentedExpensesPyg || 0, 0);
+  const expSafe = expDec.gt(0) ? expDec : ErpDecimal.zero(0);
+  const realNetRaw = grossSafe.sub(expSafe);
+  const realNetDec = realNetRaw.gt(0) ? realNetRaw : ErpDecimal.zero(0);
+  const hundred = ErpDecimal.from('100', 4);
+  const presumedNetDec = grossSafe.mul(30, 4, 'HALF_UP').div(hundred, 0, 'HALF_UP');
   const methodUsed: 'REAL' | 'PRESUNTA_30' =
-    realNetPyg <= presumedNetPyg ? 'REAL' : 'PRESUNTA_30';
-  const taxableBasePyg = Math.min(realNetPyg, presumedNetPyg);
-  const ireTaxPyg = Math.round(taxableBasePyg * 0.1);
-  const exceedsLimit = gross > PARAGUAY_NORMATIVE_2026.ireSimpleMaxAnnualRevenuePyg;
+    realNetDec.lte(presumedNetDec) ? 'REAL' : 'PRESUNTA_30';
+  const taxableBaseDec = realNetDec.lte(presumedNetDec) ? realNetDec : presumedNetDec;
+  const ireTaxDec = taxableBaseDec.mul(10, 4, 'HALF_UP').div(hundred, 0, 'HALF_UP');
+  const grossNum = Number(grossSafe.toFixed(0));
+  const exceedsLimit = grossNum > PARAGUAY_NORMATIVE_2026.ireSimpleMaxAnnualRevenuePyg;
 
   return {
-    grossRevenuePyg: gross,
-    documentedExpensesPyg: expenses,
-    realNetPyg,
-    presumedNetPyg,
+    grossRevenuePyg: grossNum,
+    documentedExpensesPyg: Number(expSafe.toFixed(0)),
+    realNetPyg: Number(realNetDec.toFixed(0)),
+    presumedNetPyg: Number(presumedNetDec.toFixed(0)),
     methodUsed,
-    taxableBasePyg,
+    taxableBasePyg: Number(taxableBaseDec.toFixed(0)),
     taxRatePct: 10,
-    ireTaxPyg,
+    ireTaxPyg: Number(ireTaxDec.toFixed(0)),
     exceedsLimit,
     warning: exceedsLimit
       ? 'Ingresos brutos anuales superan el tope de Gs. 2.000.000.000 para IRE Simple (Ley N.° 6.380/2019).'
@@ -681,7 +770,8 @@ export interface PyIreResimpleResult {
 }
 
 export function computeIreResimpleTax2026(annualGrossRevenuePyg: number): PyIreResimpleResult {
-  const gross = Math.max(0, Math.round(annualGrossRevenuePyg));
+  const grossDec = ErpDecimal.from(annualGrossRevenuePyg || 0, 0);
+  const gross = grossDec.gt(0) ? Number(grossDec.toFixed(0)) : 0;
   const exceedsLimit = gross > PARAGUAY_NORMATIVE_2026.ireResimpleMaxAnnualRevenuePyg;
   const matched =
     PY_IRE_RESIMPLE_BRACKETS_2026.find((b) => gross <= b.maxAnnualRevenuePyg) ??

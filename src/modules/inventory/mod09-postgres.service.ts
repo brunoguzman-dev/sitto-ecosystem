@@ -139,16 +139,33 @@ export class Mod09InventoryPgService {
         { code: '5.1.09.002', name: 'Diferencias y Ajustes de Inventario', parentId: pCogs, drawer: 'COST_OF_SALES', type: 'EXPENSE' },
       ];
 
+      const colChk = await client.query(
+        `SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'fin_chart_of_accounts' AND column_name = 'account_name' LIMIT 1`
+      );
+      const hasAccountName = colChk.rows.length > 0;
       for (const acc of requiredAccounts) {
-        await client.query(
-          `INSERT INTO fin_chart_of_accounts (
-             company_id, account_code, format_code, name, account_name, drawer_code, account_type,
-             parent_account_id, level_num, is_postable, currency_code,
-             created_by, updated_by
-           ) VALUES ($1, $2::erp_code, $2::VARCHAR, $3, $3, $4, $5, $6, 2, TRUE, 'ALL', $7, $7)
-           ON CONFLICT (company_id, account_code) DO NOTHING`,
-          [ctx.companyId, acc.code, acc.name, acc.drawer, acc.type, acc.parentId, ctx.userId]
-        );
+        if (hasAccountName) {
+          await client.query(
+            `INSERT INTO fin_chart_of_accounts (
+               company_id, account_code, format_code, name, account_name, drawer_code, account_type,
+               parent_account_id, level_num, is_postable, currency_code,
+               created_by, updated_by
+             ) VALUES ($1, $2::erp_code, $2::VARCHAR, $3, $3, $4, $5, $6, 2, TRUE, 'ALL', $7, $7)
+             ON CONFLICT (company_id, account_code) DO NOTHING`,
+            [ctx.companyId, acc.code, acc.name, acc.drawer, acc.type, acc.parentId, ctx.userId]
+          );
+        } else {
+          await client.query(
+            `INSERT INTO fin_chart_of_accounts (
+               company_id, account_code, format_code, name, drawer_code, account_type,
+               parent_account_id, level_num, is_postable, currency_code,
+               created_by, updated_by
+             ) VALUES ($1, $2::erp_code, $2::VARCHAR, $3, $4, $5, $6, 2, TRUE, 'ALL', $7, $7)
+             ON CONFLICT (company_id, account_code) DO NOTHING`,
+            [ctx.companyId, acc.code, acc.name, acc.drawer, acc.type, acc.parentId, ctx.userId]
+          );
+        }
       }
     });
   }
@@ -5238,7 +5255,7 @@ export class Mod09InventoryPgService {
     }
   ): Promise<InvPyRemisionNoteDto> {
     await this.ensureSeedData(ctx);
-    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+    const created = await withMod02CompanyTx(this.pool, ctx, async (client) => {
       const today = new Date().toISOString().slice(0, 10);
       const issueDate = (input.issueDate ?? today).slice(0, 10);
       const transferStartDate = (input.transferStartDate ?? issueDate).slice(0, 10);
@@ -5492,6 +5509,21 @@ export class Mod09InventoryPgService {
 
       return this.mapRemisionNotes([hdrIns.rows[0]], insertedLines)[0];
     });
+
+    try {
+      const { getSifenService } = await import('@/modules/sifen/sifen-http');
+      await getSifenService().autoEmitSifenIfElectronic(ctx, {
+        sourceModule: 'MOD09',
+        sourceObjType: 67,
+        sourceDocEntry: created.remisionId,
+        docTypeCode: 'NRE',
+        timbradoId: created.timbradoId,
+        timbradoNumber: created.timbradoNumber,
+      });
+    } catch {
+      // No bloquea la remisión si el certificado offline no está disponible
+    }
+    return created;
   }
 
   async updateRemisionStatus(

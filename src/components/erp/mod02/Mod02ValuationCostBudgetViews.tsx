@@ -9,6 +9,7 @@ import {
   Download,
   FileText,
   Play,
+  Printer,
   Sliders,
 } from 'lucide-react';
 import { GoldenArrowLink } from '@/components/erp/core';
@@ -308,7 +309,15 @@ export function Mod02PeriodClosingScreen() {
   const [periodFrom, setPeriodFrom] = useState('2026-01-01');
   const [periodTo, setPeriodTo] = useState('2026-12-31');
   const [postingDate, setPostingDate] = useState('2026-12-31');
-  const [result, setResult] = useState<{ closedAccountsCount: number; netIncomeLc: string; netIncomeSc: string; transferTransId: number | null } | null>(null);
+  const [applyLegalReserve5Pct, setApplyLegalReserve5Pct] = useState(true);
+  const [result, setResult] = useState<{
+    closedAccountsCount: number;
+    netIncomeLc: string;
+    netIncomeSc: string;
+    legalReserveAllocatedLc?: string;
+    retainedEarningsAllocatedLc?: string;
+    transferTransId: number | null;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
 
@@ -318,7 +327,13 @@ export function Mod02PeriodClosingScreen() {
     try {
       const res = await mod02FetchJson<NonNullable<typeof result>>('/api/v1/finance/period-end-closing', {
         method: 'POST',
-        body: JSON.stringify({ periodFrom, periodTo, postingDate, dryRun }),
+        body: JSON.stringify({
+          periodFrom,
+          periodTo,
+          postingDate,
+          applyLegalReserve5Pct,
+          dryRun,
+        }),
       });
       setResult(res);
       setOk(dryRun ? `Simulación: ${res.closedAccountsCount} cuentas de resultados a cerrar.` : `Cierre de período (TransType -3) ejecutado correctamente.`);
@@ -330,28 +345,45 @@ export function Mod02PeriodClosingScreen() {
   return (
     <div className="space-y-4">
       <Mod02Notice error={error} ok={ok} />
-      <div className="studio-card rounded-[14px] p-5 grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
-        <label className="space-y-1 text-[12px] font-semibold text-[var(--studio-body)]">
-          <span>Desde fecha</span>
-          <input type="date" value={periodFrom} onChange={(e) => setPeriodFrom(e.target.value)} className={MOD02_INPUT} />
-        </label>
-        <label className="space-y-1 text-[12px] font-semibold text-[var(--studio-body)]">
-          <span>Hasta fecha</span>
-          <input type="date" value={periodTo} onChange={(e) => setPeriodTo(e.target.value)} className={MOD02_INPUT} />
-        </label>
-        <label className="space-y-1 text-[12px] font-semibold text-[var(--studio-body)]">
-          <span>Fecha asiento cierre</span>
-          <input type="date" value={postingDate} onChange={(e) => setPostingDate(e.target.value)} className={MOD02_INPUT} />
-        </label>
-        <div className="flex gap-2">
-          <button type="button" onClick={() => runClosing(true)} className={MOD02_BTN_SECONDARY}>Previsualizar</button>
-          <button type="button" onClick={() => runClosing(false)} className={MOD02_BTN_PRIMARY}>Ejecutar Cierre</button>
+      <div className="studio-card rounded-[14px] p-5 space-y-3">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+          <label className="space-y-1 text-[12px] font-semibold text-[var(--studio-body)]">
+            <span>Desde fecha</span>
+            <input type="date" value={periodFrom} onChange={(e) => setPeriodFrom(e.target.value)} className={MOD02_INPUT} />
+          </label>
+          <label className="space-y-1 text-[12px] font-semibold text-[var(--studio-body)]">
+            <span>Hasta fecha</span>
+            <input type="date" value={periodTo} onChange={(e) => setPeriodTo(e.target.value)} className={MOD02_INPUT} />
+          </label>
+          <label className="space-y-1 text-[12px] font-semibold text-[var(--studio-body)]">
+            <span>Fecha asiento cierre</span>
+            <input type="date" value={postingDate} onChange={(e) => setPostingDate(e.target.value)} className={MOD02_INPUT} />
+          </label>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => runClosing(true)} className={MOD02_BTN_SECONDARY}>Previsualizar</button>
+            <button type="button" onClick={() => runClosing(false)} className={MOD02_BTN_PRIMARY}>Ejecutar Cierre</button>
+          </div>
         </div>
+        <label className="inline-flex items-center gap-2 text-[12.5px] text-[var(--studio-body)] cursor-pointer">
+          <input
+            type="checkbox"
+            checked={applyLegalReserve5Pct}
+            onChange={(e) => setApplyLegalReserve5Pct(e.target.checked)}
+            className="rounded border-[var(--studio-border)]"
+          />
+          <span>Aplicar Reserva Legal 5% (Art. 91 Ley N.° 1.034/83, tope 20% del Capital Social)</span>
+        </label>
       </div>
       {result && (
-        <div className="studio-card rounded-[14px] p-5 space-y-1 text-[13px]">
-          <p><strong>Cuentas de Resultados cerradas:</strong> {result.closedAccountsCount}</p>
-          <p className="font-mono"><strong>Resultado Neto LC:</strong> {result.netIncomeLc} · <strong>SC:</strong> {result.netIncomeSc}</p>
+        <div className="studio-card rounded-[14px] p-5 space-y-1.5 text-[13px]">
+          <p><strong>Cuentas de Resultados cerradas:</strong> <span className="tabular-nums">{result.closedAccountsCount}</span></p>
+          <p className="font-mono tabular-nums"><strong>Resultado Neto LC:</strong> {result.netIncomeLc} · <strong>SC:</strong> {result.netIncomeSc}</p>
+          {result.legalReserveAllocatedLc !== undefined && (
+            <p className="font-mono tabular-nums">
+              <strong>Reserva Legal 5% asignada (3.1.02.001):</strong> Gs. {Number(result.legalReserveAllocatedLc).toLocaleString('es-PY')} ·{' '}
+              <strong>Resultados Acumulados (3.2.01.001):</strong> Gs. {Number(result.retainedEarningsAllocatedLc ?? 0).toLocaleString('es-PY')}
+            </p>
+          )}
           {result.transferTransId && (
             <p><GoldenArrowLink code={`JDT-${result.transferTransId}`} label={`Asiento traslado #${result.transferTransId}`} entityType="DOCUMENT" /></p>
           )}
@@ -656,9 +688,13 @@ export function Mod02FinancialReportsScreen() {
     | 'trial-balance'
     | 'balance-sheet'
     | 'profit-loss'
-    | 'general-ledger'
+    | 'equity-changes'
     | 'cash-flow'
     | 'diario-legal'
+    | 'general-ledger'
+    | 'libro-inventario'
+    | 'obligacion-948'
+    | 'fiscal-reconciliation'
     | 'consolidation'
   >('trial-balance');
   const [fromDate, setFromDate] = useState('2026-01-01');
@@ -719,6 +755,23 @@ export function Mod02FinancialReportsScreen() {
     URL.revokeObjectURL(url);
   };
 
+  const exportJson948 = () => {
+    const payload = {
+      reportType,
+      fromDate,
+      toDate,
+      summary,
+      rows,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `dnit-obligacion-948-${fromDate}-${toDate}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="space-y-4">
       <Mod02Notice error={error} ok={null} />
@@ -729,9 +782,13 @@ export function Mod02FinancialReportsScreen() {
               ['trial-balance', 'Sumas y Saldos'],
               ['balance-sheet', 'Balance General'],
               ['profit-loss', 'Estado de Resultados'],
+              ['equity-changes', 'EEPN (Patrimonio Neto)'],
               ['cash-flow', 'Flujo de Efectivo (NIC 7)'],
               ['diario-legal', 'Libro Diario Legal'],
               ['general-ledger', 'Libro Mayor'],
+              ['libro-inventario', 'Libro Inventario'],
+              ['obligacion-948', 'Obligación 948 DNIT'],
+              ['fiscal-reconciliation', 'Conciliación Fiscal'],
               ['consolidation', 'Consolidación y Trazabilidad'],
             ] as const
           ).map(([key, label]) => (
@@ -768,6 +825,16 @@ export function Mod02FinancialReportsScreen() {
             <Download className="w-3.5 h-3.5" />
             <span>CSV</span>
           </button>
+          {reportType === 'obligacion-948' && (
+            <button type="button" onClick={exportJson948} className={MOD02_BTN_SECONDARY}>
+              <Download className="w-3.5 h-3.5" />
+              <span>JSON 948</span>
+            </button>
+          )}
+          <button type="button" onClick={() => window.print()} className={MOD02_BTN_SECONDARY}>
+            <Printer className="w-3.5 h-3.5" />
+            <span>Imprimir / PDF</span>
+          </button>
         </div>
       </div>
 
@@ -780,14 +847,22 @@ export function Mod02FinancialReportsScreen() {
             {reportType === 'consolidation'
               ? `Operaciones=${summary.totalOperationalCount ?? 0} · Enlazadas=${summary.linkedCount ?? 0} · Sin Asiento=${summary.unlinkedCount ?? 0}`
               : reportType === 'balance-sheet' && summary.assetsTotalLc
-                ? `Activo=${fmtRep(summary.assetsTotalLc)} · Pasivo+PN+Res=${fmtRep(summary.liabilitiesPlusEquityLc)} · Ecuación=${summary.equationBalanced === 'true' ? 'Cuadrada' : 'Revisar'}`
-                : reportType === 'cash-flow' && summary.endingCashLc
-                  ? `Inicio=${fmtRep(summary.openingCashLc)} · Oper=${fmtRep(summary.operatingNetLc)} · Inv=${fmtRep(summary.investingNetLc)} · Fin=${fmtRep(summary.financingNetLc)} · Cierre=${fmtRep(summary.endingCashLc)}`
-                  : reportType === 'profit-loss' && summary.netIncomeBeforeTaxLc
-                    ? `Ingresos=${fmtRep(summary.grossRevenueLc)} · Resultado=${fmtRep(summary.netIncomeBeforeTaxLc)} · IRE Est. 10%=${fmtRep(summary.estimatedIre10Lc)}`
-                    : summary.totalDebitLc
-                      ? `Debe=${fmtRep(summary.totalDebitLc)} · Haber=${fmtRep(summary.totalCreditLc)} · Resultado=${fmtRep(summary.netResultLc ?? '0')}`
-                      : `Movimientos: ${summary.lineCount ?? 0}`}
+                ? `Activo=${fmtRep(summary.assetsTotalLc)} (Cte ${fmtRep(summary.currentAssetsTotalLc)} / No Cte ${fmtRep(summary.nonCurrentAssetsTotalLc)}) · P+PN=${fmtRep(summary.liabilitiesPlusEquityLc)} · ${summary.equationBalanced === 'true' ? 'Cuadrada' : 'Revisar'}`
+                : reportType === 'equity-changes' && summary.closingEquityLc
+                  ? `PN Inicial=${fmtRep(summary.openingEquityLc)} · Variación=${fmtRep(summary.periodNetVariationLc)} · PN Cierre=${fmtRep(summary.closingEquityLc)} · ${summary.reconciled === 'true' ? 'Cuadrado' : 'Revisar'}`
+                  : reportType === 'libro-inventario' && summary.assetsTotalLc
+                    ? `Activo=${fmtRep(summary.assetsTotalLc)} · Existencias=${fmtRep(summary.inventoryValuationLc)} · Activos Fijos=${fmtRep(summary.fixedAssetsNbvLc)}`
+                    : reportType === 'obligacion-948' && summary.checksumSha256
+                      ? `Balance=${summary.balanceBalanced === 'true' ? 'OK' : 'Revisar'} · EEPN=${summary.eepnReconciled === 'true' ? 'OK' : 'Revisar'} · Flujo=${summary.cashFlowReconciled === 'true' ? 'OK' : 'Revisar'} · Hash=${summary.checksumSha256.slice(0, 12)}`
+                      : reportType === 'fiscal-reconciliation' && summary.reconciliationStatus
+                        ? `Estado=${summary.reconciliationStatus} · Delta SIFEN/RG90=${fmtRep(summary.deltaSifenVsRg90SalesLc)} · Delta IVA Déb=${fmtRep(summary.deltaRg90VsGlIvaDebitLc)} · Delta IVA Créd=${fmtRep(summary.deltaRg90VsGlIvaCreditLc)}`
+                        : reportType === 'cash-flow' && summary.endingCashLc
+                          ? `Inicio=${fmtRep(summary.openingCashLc)} · Oper=${fmtRep(summary.operatingNetLc)} · Inv=${fmtRep(summary.investingNetLc)} · Fin=${fmtRep(summary.financingNetLc)} · Cierre=${fmtRep(summary.endingCashLc)}`
+                          : reportType === 'profit-loss' && summary.netIncomeBeforeTaxLc
+                            ? `Ingresos=${fmtRep(summary.grossRevenueLc)} · Resultado=${fmtRep(summary.netIncomeBeforeTaxLc)} · No Ded GL=${fmtRep(summary.nonDeductibleExpensesGlLc ?? '0')} · IRE Est. 10%=${fmtRep(summary.estimatedIre10Lc)}`
+                            : summary.totalDebitLc
+                              ? `Debe=${fmtRep(summary.totalDebitLc)} · Haber=${fmtRep(summary.totalCreditLc)} · Resultado=${fmtRep(summary.netResultLc ?? '0')}`
+                              : `Movimientos: ${summary.lineCount ?? 0}`}
           </span>
         </div>
 
@@ -881,10 +956,18 @@ export function Mod02FinancialReportsScreen() {
               <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
                 <th className="py-2 pr-3">Cuenta</th>
                 <th className="py-2 pr-3">Descripción</th>
-                {reportType === 'trial-balance' && <th className="py-2 pr-3 text-right">Saldo Inicial</th>}
+                {(reportType === 'trial-balance' || reportType === 'equity-changes') && (
+                  <th className="py-2 pr-3 text-right">Saldo Inicial</th>
+                )}
                 <th className="py-2 pr-3 text-right">Debe LC</th>
-                {reportType === 'trial-balance' && <th className="py-2 pr-3 text-right">Haber LC</th>}
-                <th className="py-2 text-right">{reportType === 'trial-balance' ? 'Saldo Cierre' : 'Haber LC / Saldo'}</th>
+                {(reportType === 'trial-balance' || reportType === 'equity-changes') && (
+                  <th className="py-2 pr-3 text-right">Haber LC</th>
+                )}
+                <th className="py-2 text-right">
+                  {reportType === 'trial-balance' || reportType === 'equity-changes'
+                    ? 'Saldo Cierre'
+                    : 'Haber LC / Saldo'}
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -892,11 +975,11 @@ export function Mod02FinancialReportsScreen() {
                 <tr key={i} className="border-b border-[var(--studio-border)]/50">
                   <td className="py-2 pr-3 font-mono font-bold">{String(r.accountCode ?? r.account_code)}</td>
                   <td className="py-2 pr-3">{String(r.name ?? r.accountName ?? r.account_name ?? r.memo ?? '')}</td>
-                  {reportType === 'trial-balance' && (
+                  {(reportType === 'trial-balance' || reportType === 'equity-changes') && (
                     <td className="py-2 pr-3 font-mono tabular-nums text-right">{fmtRep(r.openingBalanceLc)}</td>
                   )}
                   <td className="py-2 pr-3 font-mono tabular-nums text-right">{fmtRep(r.totalDebitLc ?? r.debit_lc ?? '0')}</td>
-                  {reportType === 'trial-balance' && (
+                  {(reportType === 'trial-balance' || reportType === 'equity-changes') && (
                     <td className="py-2 pr-3 font-mono tabular-nums text-right">{fmtRep(r.totalCreditLc ?? '0')}</td>
                   )}
                   <td className="py-2 font-mono tabular-nums text-right">{fmtRep(r.netLc ?? r.credit_lc ?? '0')}</td>

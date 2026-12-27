@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { ErpDecimal } from '@/erp/kernel/core-engines/decimal';
 import {
@@ -18,6 +19,7 @@ import {
   type ControlBpType,
   type CreateJournalEntryInput,
   type DrawerCode,
+  type IvaAffectationDefault,
   type Mod02AccountDto,
   Mod02ApiError,
   distributeBudgetAnnualAmount,
@@ -179,10 +181,26 @@ export class Mod02FinancePgService {
     });
   }
 
+  async applyParaguayRg49CoaTemplate(
+    ctx: Mod02Context
+  ): Promise<{ accountsCount: number; updatedMappingCount: number }> {
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const updatedMappingCount = await this.seedStandard8DrawerAccountsInTx(client, ctx);
+      const cntRes = await client.query(
+        `SELECT COUNT(*)::INT AS cnt FROM fin_chart_of_accounts WHERE company_id = $1`,
+        [ctx.companyId]
+      );
+      return {
+        accountsCount: Number(cntRes.rows[0]?.cnt ?? 0),
+        updatedMappingCount,
+      };
+    });
+  }
+
   async seedStandard8DrawerAccountsInTx(
     client: PoolClient,
     ctx: Mod02Context
-  ): Promise<void> {
+  ): Promise<number> {
     const accounts: Array<{
       code: string;
       name: string;
@@ -199,114 +217,264 @@ export class Mod02FinancePgService {
       isReval?: boolean;
       isTax?: boolean;
       isFixedAsset?: boolean;
+      rg49RubroCode: string;
+      dnit948Code: string;
+      isIreDeductible?: boolean;
+      ivaAffectationDefault?: IvaAffectationDefault;
+      isCurrentSection?: boolean;
     }> = [
-      // Cajones 1..8 Título + Cuentas operativas clave Paraguay 2026
-      { code: '1.0.00.000', name: 'ACTIVO', drawer: 'ASSETS', type: 'OTHER', isPostable: false, level: 1 },
-      { code: '1.1.01.001', name: 'Caja y Bancos PYG', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.0.00.000', level: 2, isCash: true },
-      { code: '1.1.01.002', name: 'Banco USD Cuenta Corriente', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.0.00.000', level: 2, currency: 'ALL', isCash: true, isReval: true },
-      { code: '1.1.01.003', name: 'Cheques a Depositar / Valores en Cartera', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.0.00.000', level: 2, isCash: true, isReval: false },
-      { code: '1.1.01.004', name: 'Tesorería / Caja en Tránsito PDV', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.0.00.000', level: 2, isCash: true, isReval: false },
-      { code: '1.1.02.001', name: 'Clientes Nacionales Control', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.0.00.000', level: 2, currency: 'ALL', isControl: true, controlBpType: 'CUSTOMER', isReval: true },
-      { code: '1.1.04.001', name: 'Mercaderías / Inventario General', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.0.00.000', level: 2, isReval: false },
-      { code: '1.1.09.001', name: 'Compensación Multi-Sucursal', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.0.00.000', level: 2 },
-      { code: '1.2.01.001', name: 'Activos Fijos Rodados y Maquinaria', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.0.00.000', level: 2, isFixedAsset: true },
-      { code: '1.2.01.002', name: 'Equipos Informáticos y Hardware', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.0.00.000', level: 2, isFixedAsset: true, isReval: false },
-      { code: '1.2.01.003', name: 'Muebles y Útiles de Oficina', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.0.00.000', level: 2, isFixedAsset: true, isReval: false },
-      { code: '1.2.01.004', name: 'Edificios y Construcciones', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.0.00.000', level: 2, isFixedAsset: true, isReval: false },
-      { code: '1.2.01.099', name: 'Depreciación Acumulada Activos Fijos', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.0.00.000', level: 2, isFixedAsset: true },
-      { code: '1.2.09.001', name: 'Puente Capitalización Activos Fijos', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.0.00.000', level: 2 },
-      { code: '1.1.05.001', name: 'IVA Crédito Fiscal 10%', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.0.00.000', level: 2, isTax: true },
-      { code: '1.1.05.002', name: 'IVA Crédito Fiscal 5%', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.0.00.000', level: 2, isTax: true, isReval: false },
-      { code: '1.1.05.003', name: 'Retenciones de IVA Sufridas (Form. 120)', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.0.00.000', level: 2, isTax: true, isReval: false },
-      { code: '1.1.05.004', name: 'Anticipos de IRE Pagados', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.0.00.000', level: 2, isTax: true, isReval: false },
-      { code: '1.1.05.005', name: 'Retenciones de IRE Sufridas', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.0.00.000', level: 2, isTax: true, isReval: false },
-      { code: '1.1.05.006', name: 'Saldo Técnico IVA a Favor del Contribuyente', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.0.00.000', level: 2, isTax: true, isReval: false },
-      { code: '2.0.00.000', name: 'PASIVO', drawer: 'LIABILITIES', type: 'OTHER', isPostable: false, level: 1 },
-      { code: '2.1.01.001', name: 'Proveedores Control', drawer: 'LIABILITIES', type: 'OTHER', isPostable: true, parentCode: '2.0.00.000', level: 2, currency: 'ALL', isControl: true, controlBpType: 'VENDOR', isReval: true },
-      { code: '2.1.04.001', name: 'Aportes y Retenciones IPS a Pagar (25,5%)', drawer: 'LIABILITIES', type: 'OTHER', isPostable: true, parentCode: '2.0.00.000', level: 2, isReval: false },
-      { code: '2.1.04.002', name: 'Sueldos y Aguinaldos a Pagar', drawer: 'LIABILITIES', type: 'OTHER', isPostable: true, parentCode: '2.0.00.000', level: 2, isReval: false },
-      { code: '2.1.05.001', name: 'IVA Débito Fiscal 10%', drawer: 'LIABILITIES', type: 'OTHER', isPostable: true, parentCode: '2.0.00.000', level: 2, isTax: true },
-      { code: '2.1.05.002', name: 'IVA Débito Fiscal 5%', drawer: 'LIABILITIES', type: 'OTHER', isPostable: true, parentCode: '2.0.00.000', level: 2, isTax: true, isReval: false },
-      { code: '2.1.05.003', name: 'IVA a Pagar DNIT (Form. 120)', drawer: 'LIABILITIES', type: 'OTHER', isPostable: true, parentCode: '2.0.00.000', level: 2, isTax: true, isReval: false },
-      { code: '2.1.05.004', name: 'Retenciones de IVA a Depositar (Tesakã)', drawer: 'LIABILITIES', type: 'OTHER', isPostable: true, parentCode: '2.0.00.000', level: 2, isTax: true, isReval: false },
-      { code: '2.1.05.005', name: 'IRE a Pagar DNIT (Form. 500/501)', drawer: 'LIABILITIES', type: 'OTHER', isPostable: true, parentCode: '2.0.00.000', level: 2, isTax: true, isReval: false },
-      { code: '2.1.05.006', name: 'IDU Retenido a Pagar (Form. 525)', drawer: 'LIABILITIES', type: 'OTHER', isPostable: true, parentCode: '2.0.00.000', level: 2, isTax: true, isReval: false },
-      { code: '3.0.00.000', name: 'PATRIMONIO NETO', drawer: 'EQUITY', type: 'OTHER', isPostable: false, level: 1 },
-      { code: '3.1.01.001', name: 'Capital Social Integrado', drawer: 'EQUITY', type: 'OTHER', isPostable: true, parentCode: '3.0.00.000', level: 2, isReval: false },
-      { code: '3.1.02.001', name: 'Reserva Legal (Art. 91 Ley 1034/83)', drawer: 'EQUITY', type: 'OTHER', isPostable: true, parentCode: '3.0.00.000', level: 2, isReval: false },
-      { code: '3.2.01.001', name: 'Resultados Acumulados', drawer: 'EQUITY', type: 'OTHER', isPostable: true, parentCode: '3.0.00.000', level: 2 },
-      { code: '3.2.09.001', name: 'Puente Cierre de Período', drawer: 'EQUITY', type: 'OTHER', isPostable: true, parentCode: '3.0.00.000', level: 2 },
-      { code: '3.3.01.001', name: 'Reserva de Revaluación NIC 16', drawer: 'EQUITY', type: 'OTHER', isPostable: true, parentCode: '3.0.00.000', level: 2 },
-      { code: '4.0.00.000', name: 'INGRESOS', drawer: 'REVENUES', type: 'REVENUE', isPostable: false, level: 1 },
-      { code: '4.1.01.001', name: 'Ingresos por Ventas y Servicios', drawer: 'REVENUES', type: 'REVENUE', isPostable: true, parentCode: '4.0.00.000', level: 2 },
-      { code: '4.1.01.002', name: 'Ingresos por Ventas Gravadas IVA 5%', drawer: 'REVENUES', type: 'REVENUE', isPostable: true, parentCode: '4.0.00.000', level: 2, isReval: false },
-      { code: '4.1.01.003', name: 'Ingresos por Ventas Exentas / Exportaciones', drawer: 'REVENUES', type: 'REVENUE', isPostable: true, parentCode: '4.0.00.000', level: 2, isReval: false },
-      { code: '4.2.01.001', name: 'Diferencia de Cambio Ganancia', drawer: 'REVENUES', type: 'REVENUE', isPostable: true, parentCode: '4.0.00.000', level: 2 },
-      { code: '4.2.01.002', name: 'Diferencia de Conversión Ganancia (SC)', drawer: 'REVENUES', type: 'REVENUE', isPostable: true, parentCode: '4.0.00.000', level: 2 },
-      { code: '4.2.09.001', name: 'Ganancia en Venta de Activos Fijos', drawer: 'REVENUES', type: 'REVENUE', isPostable: true, parentCode: '4.0.00.000', level: 2 },
-      { code: '5.0.00.000', name: 'COSTO DE VENTAS', drawer: 'COST_OF_SALES', type: 'EXPENSE', isPostable: false, level: 1 },
-      { code: '5.1.01.001', name: 'Costo de Mercaderías Vendidas', drawer: 'COST_OF_SALES', type: 'EXPENSE', isPostable: true, parentCode: '5.0.00.000', level: 2 },
-      { code: '6.0.00.000', name: 'GASTOS OPERATIVOS', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: false, level: 1 },
-      { code: '6.1.01.001', name: 'Honorarios y Gastos Generales', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: true, parentCode: '6.0.00.000', level: 2, isBudget: true },
-      { code: '6.1.02.001', name: 'Depreciación del Ejercicio', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: true, parentCode: '6.0.00.000', level: 2 },
-      { code: '6.1.03.001', name: 'Sueldos y Jornales', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: true, parentCode: '6.0.00.000', level: 2, isReval: false },
-      { code: '6.1.03.002', name: 'Aporte Patronal IPS (16,5%)', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: true, parentCode: '6.0.00.000', level: 2, isReval: false },
-      { code: '6.1.03.003', name: 'Aguinaldo Legal (1/12 Anual)', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: true, parentCode: '6.0.00.000', level: 2, isReval: false },
-      { code: '6.1.05.001', name: 'Comisiones Bancarias y Procesadoras POS', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: true, parentCode: '6.0.00.000', level: 2, isReval: false },
-      { code: '6.2.01.001', name: 'Impuesto a la Renta Empresarial (IRE 10%)', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: true, parentCode: '6.0.00.000', level: 2, isReval: false },
-      { code: '6.2.09.001', name: 'Valor Neto / Pérdida Baja Activos Fijos', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: true, parentCode: '6.0.00.000', level: 2 },
-      { code: '7.0.00.000', name: 'FINANZAS', drawer: 'FINANCING', type: 'EXPENSE', isPostable: false, level: 1 },
-      { code: '7.1.01.001', name: 'Diferencia de Cambio Pérdida', drawer: 'FINANCING', type: 'EXPENSE', isPostable: true, parentCode: '7.0.00.000', level: 2 },
-      { code: '7.1.01.002', name: 'Diferencia de Conversión Pérdida (SC)', drawer: 'FINANCING', type: 'EXPENSE', isPostable: true, parentCode: '7.0.00.000', level: 2 },
-      { code: '8.0.00.000', name: 'OTROS INGRESOS Y GASTOS', drawer: 'OTHER_REV_EXP', type: 'OTHER', isPostable: false, level: 1 },
-      { code: '8.1.01.001', name: 'Ingresos por Venta Bruta AF', drawer: 'OTHER_REV_EXP', type: 'OTHER', isPostable: true, parentCode: '8.0.00.000', level: 2 },
+      // Nivel 1: Cajones principales (RG N.° 49/2014)
+      { code: '1.0.00.000', name: 'ACTIVO', drawer: 'ASSETS', type: 'OTHER', isPostable: false, level: 1, rg49RubroCode: 'RG49-1', dnit948Code: '948-1000', isCurrentSection: true },
+      { code: '1.1.00.000', name: 'ACTIVO CORRIENTE', drawer: 'ASSETS', type: 'OTHER', isPostable: false, parentCode: '1.0.00.000', level: 2, rg49RubroCode: 'RG49-1.1', dnit948Code: '948-1100', isCurrentSection: true },
+      { code: '1.1.01.000', name: 'Disponibilidades', drawer: 'ASSETS', type: 'OTHER', isPostable: false, parentCode: '1.1.00.000', level: 3, rg49RubroCode: 'RG49-1.1.01', dnit948Code: '948-1101', isCurrentSection: true },
+      { code: '1.1.01.100', name: 'Caja, Bancos y Valores', drawer: 'ASSETS', type: 'OTHER', isPostable: false, parentCode: '1.1.01.000', level: 4, rg49RubroCode: 'RG49-1.1.01', dnit948Code: '948-1101', isCurrentSection: true },
+      { code: '1.1.01.001', name: 'Caja y Bancos PYG', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.1.01.100', level: 5, isCash: true, rg49RubroCode: 'RG49-1.1.01', dnit948Code: '948-1101', isCurrentSection: true },
+      { code: '1.1.01.002', name: 'Banco USD Cuenta Corriente', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.1.01.100', level: 5, currency: 'ALL', isCash: true, isReval: true, rg49RubroCode: 'RG49-1.1.01', dnit948Code: '948-1101', isCurrentSection: true },
+      { code: '1.1.01.003', name: 'Cheques a Depositar / Valores en Cartera', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.1.01.100', level: 5, isCash: true, isReval: false, rg49RubroCode: 'RG49-1.1.01', dnit948Code: '948-1101', isCurrentSection: true },
+      { code: '1.1.01.004', name: 'Tesorería / Caja en Tránsito PDV', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.1.01.100', level: 5, isCash: true, isReval: false, rg49RubroCode: 'RG49-1.1.01', dnit948Code: '948-1101', isCurrentSection: true },
+      { code: '1.1.02.000', name: 'Créditos por Ventas', drawer: 'ASSETS', type: 'OTHER', isPostable: false, parentCode: '1.1.00.000', level: 3, rg49RubroCode: 'RG49-1.1.02', dnit948Code: '948-1102', isCurrentSection: true },
+      { code: '1.1.02.100', name: 'Clientes y Retenciones a Compensar', drawer: 'ASSETS', type: 'OTHER', isPostable: false, parentCode: '1.1.02.000', level: 4, rg49RubroCode: 'RG49-1.1.02', dnit948Code: '948-1102', isCurrentSection: true },
+      { code: '1.1.02.001', name: 'Clientes Nacionales Control', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.1.02.100', level: 5, currency: 'ALL', isControl: true, controlBpType: 'CUSTOMER', isReval: true, rg49RubroCode: 'RG49-1.1.02', dnit948Code: '948-1102', isCurrentSection: true },
+      { code: '1.1.02.009', name: 'Clientes / Retenciones a Compensar', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.1.02.100', level: 5, isReval: true, rg49RubroCode: 'RG49-1.1.02', dnit948Code: '948-1102', isCurrentSection: true },
+      { code: '1.1.04.000', name: 'Bienes de Cambio / Existencias', drawer: 'ASSETS', type: 'OTHER', isPostable: false, parentCode: '1.1.00.000', level: 3, rg49RubroCode: 'RG49-1.1.04', dnit948Code: '948-1104', isCurrentSection: true },
+      { code: '1.1.04.100', name: 'Mercaderías en Stock', drawer: 'ASSETS', type: 'OTHER', isPostable: false, parentCode: '1.1.04.000', level: 4, rg49RubroCode: 'RG49-1.1.04', dnit948Code: '948-1104', isCurrentSection: true },
+      { code: '1.1.04.001', name: 'Mercaderías / Inventario General', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.1.04.100', level: 5, isReval: false, rg49RubroCode: 'RG49-1.1.04', dnit948Code: '948-1104', isCurrentSection: true },
+      { code: '1.1.05.000', name: 'Créditos Fiscales y Anticipos', drawer: 'ASSETS', type: 'OTHER', isPostable: false, parentCode: '1.1.00.000', level: 3, isTax: true, rg49RubroCode: 'RG49-1.1.05', dnit948Code: '948-1105', isCurrentSection: true },
+      { code: '1.1.05.100', name: 'IVA Crédito, Anticipos y Retenciones', drawer: 'ASSETS', type: 'OTHER', isPostable: false, parentCode: '1.1.05.000', level: 4, isTax: true, rg49RubroCode: 'RG49-1.1.05', dnit948Code: '948-1105', isCurrentSection: true },
+      { code: '1.1.05.001', name: 'IVA Crédito Fiscal 10%', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.1.05.100', level: 5, isTax: true, rg49RubroCode: 'RG49-1.1.05', dnit948Code: '948-1105', ivaAffectationDefault: 'IVA_10', isCurrentSection: true },
+      { code: '1.1.05.002', name: 'IVA Crédito Fiscal 5%', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.1.05.100', level: 5, isTax: true, isReval: false, rg49RubroCode: 'RG49-1.1.05', dnit948Code: '948-1105', ivaAffectationDefault: 'IVA_5', isCurrentSection: true },
+      { code: '1.1.05.003', name: 'Retenciones de IVA Sufridas (Form. 120)', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.1.05.100', level: 5, isTax: true, isReval: false, rg49RubroCode: 'RG49-1.1.05', dnit948Code: '948-1105', isCurrentSection: true },
+      { code: '1.1.05.004', name: 'Anticipos de IRE Pagados', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.1.05.100', level: 5, isTax: true, isReval: false, rg49RubroCode: 'RG49-1.1.05', dnit948Code: '948-1105', isCurrentSection: true },
+      { code: '1.1.05.005', name: 'Retenciones de IRE Sufridas', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.1.05.100', level: 5, isTax: true, isReval: false, rg49RubroCode: 'RG49-1.1.05', dnit948Code: '948-1105', isCurrentSection: true },
+      { code: '1.1.05.006', name: 'Saldo Técnico IVA a Favor del Contribuyente', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.1.05.100', level: 5, isTax: true, isReval: false, rg49RubroCode: 'RG49-1.1.05', dnit948Code: '948-1105', isCurrentSection: true },
+      { code: '1.1.05.007', name: 'IVA Crédito Fiscal Indistinto (Art. 89)', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.1.05.100', level: 5, isTax: true, isReval: false, rg49RubroCode: 'RG49-1.1.05', dnit948Code: '948-1105', isCurrentSection: true },
+      { code: '1.1.05.008', name: 'Retenciones de INR / Otros Créditos Fiscales', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.1.05.100', level: 5, isTax: true, isReval: false, rg49RubroCode: 'RG49-1.1.05', dnit948Code: '948-1105', isCurrentSection: true },
+      { code: '1.1.05.009', name: 'Crédito Fiscal Importaciones DNA/SOFIA', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.1.05.100', level: 5, isTax: true, isReval: false, rg49RubroCode: 'RG49-1.1.05', dnit948Code: '948-1105', ivaAffectationDefault: 'IVA_10', isCurrentSection: true },
+      { code: '1.1.06.000', name: 'Otros Créditos y Previsiones', drawer: 'ASSETS', type: 'OTHER', isPostable: false, parentCode: '1.1.00.000', level: 3, rg49RubroCode: 'RG49-1.1.06', dnit948Code: '948-1106', isCurrentSection: true },
+      { code: '1.1.06.100', name: 'Previsiones sobre Créditos', drawer: 'ASSETS', type: 'OTHER', isPostable: false, parentCode: '1.1.06.000', level: 4, rg49RubroCode: 'RG49-1.1.06', dnit948Code: '948-1106', isIreDeductible: false, isCurrentSection: true },
+      { code: '1.1.06.001', name: 'Previsión para Incobrables', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.1.06.100', level: 5, isReval: false, rg49RubroCode: 'RG49-1.1.06', dnit948Code: '948-1106', isIreDeductible: false, isCurrentSection: true },
+      { code: '1.1.09.000', name: 'Cuentas Puente y Compensación', drawer: 'ASSETS', type: 'OTHER', isPostable: false, parentCode: '1.1.00.000', level: 3, rg49RubroCode: 'RG49-1.1.09', dnit948Code: '948-1109', isCurrentSection: true },
+      { code: '1.1.09.100', name: 'Puentes Operativos Sucursales', drawer: 'ASSETS', type: 'OTHER', isPostable: false, parentCode: '1.1.09.000', level: 4, rg49RubroCode: 'RG49-1.1.09', dnit948Code: '948-1109', isCurrentSection: true },
+      { code: '1.1.09.001', name: 'Compensación Multi-Sucursal', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.1.09.100', level: 5, rg49RubroCode: 'RG49-1.1.09', dnit948Code: '948-1109', isCurrentSection: true },
+      { code: '1.2.00.000', name: 'ACTIVO NO CORRIENTE', drawer: 'ASSETS', type: 'OTHER', isPostable: false, parentCode: '1.0.00.000', level: 2, rg49RubroCode: 'RG49-1.2', dnit948Code: '948-1200', isCurrentSection: false },
+      { code: '1.2.01.000', name: 'Bienes de Uso (Activo Fijo)', drawer: 'ASSETS', type: 'OTHER', isPostable: false, parentCode: '1.2.00.000', level: 3, isFixedAsset: true, rg49RubroCode: 'RG49-1.2.01', dnit948Code: '948-1201', isCurrentSection: false },
+      { code: '1.2.01.100', name: 'Propiedad, Planta y Equipo', drawer: 'ASSETS', type: 'OTHER', isPostable: false, parentCode: '1.2.01.000', level: 4, isFixedAsset: true, rg49RubroCode: 'RG49-1.2.01', dnit948Code: '948-1201', isCurrentSection: false },
+      { code: '1.2.01.001', name: 'Activos Fijos Rodados y Maquinaria', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.2.01.100', level: 5, isFixedAsset: true, rg49RubroCode: 'RG49-1.2.01', dnit948Code: '948-1201', isCurrentSection: false },
+      { code: '1.2.01.002', name: 'Equipos Informáticos y Hardware', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.2.01.100', level: 5, isFixedAsset: true, isReval: false, rg49RubroCode: 'RG49-1.2.01', dnit948Code: '948-1201', isCurrentSection: false },
+      { code: '1.2.01.003', name: 'Muebles y Útiles de Oficina', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.2.01.100', level: 5, isFixedAsset: true, isReval: false, rg49RubroCode: 'RG49-1.2.01', dnit948Code: '948-1201', isCurrentSection: false },
+      { code: '1.2.01.004', name: 'Edificios y Construcciones', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.2.01.100', level: 5, isFixedAsset: true, isReval: false, rg49RubroCode: 'RG49-1.2.01', dnit948Code: '948-1201', isCurrentSection: false },
+      { code: '1.2.01.099', name: 'Depreciación Acumulada Activos Fijos', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.2.01.100', level: 5, isFixedAsset: true, rg49RubroCode: 'RG49-1.2.01', dnit948Code: '948-1201', isCurrentSection: false },
+      { code: '1.2.09.000', name: 'Capitalizaciones en Curso', drawer: 'ASSETS', type: 'OTHER', isPostable: false, parentCode: '1.2.00.000', level: 3, rg49RubroCode: 'RG49-1.2.09', dnit948Code: '948-1209', isCurrentSection: false },
+      { code: '1.2.09.100', name: 'Puente Alta Activos Fijos', drawer: 'ASSETS', type: 'OTHER', isPostable: false, parentCode: '1.2.09.000', level: 4, rg49RubroCode: 'RG49-1.2.09', dnit948Code: '948-1209', isCurrentSection: false },
+      { code: '1.2.09.001', name: 'Puente Capitalización Activos Fijos', drawer: 'ASSETS', type: 'OTHER', isPostable: true, parentCode: '1.2.09.100', level: 5, rg49RubroCode: 'RG49-1.2.09', dnit948Code: '948-1209', isCurrentSection: false },
+
+      { code: '2.0.00.000', name: 'PASIVO', drawer: 'LIABILITIES', type: 'OTHER', isPostable: false, level: 1, rg49RubroCode: 'RG49-2', dnit948Code: '948-2000', isCurrentSection: true },
+      { code: '2.1.00.000', name: 'PASIVO CORRIENTE', drawer: 'LIABILITIES', type: 'OTHER', isPostable: false, parentCode: '2.0.00.000', level: 2, rg49RubroCode: 'RG49-2.1', dnit948Code: '948-2100', isCurrentSection: true },
+      { code: '2.1.01.000', name: 'Deudas Comerciales', drawer: 'LIABILITIES', type: 'OTHER', isPostable: false, parentCode: '2.1.00.000', level: 3, rg49RubroCode: 'RG49-2.1.01', dnit948Code: '948-2101', isCurrentSection: true },
+      { code: '2.1.01.100', name: 'Proveedores y Retenciones Aplicadas', drawer: 'LIABILITIES', type: 'OTHER', isPostable: false, parentCode: '2.1.01.000', level: 4, rg49RubroCode: 'RG49-2.1.01', dnit948Code: '948-2101', isCurrentSection: true },
+      { code: '2.1.01.001', name: 'Proveedores Control', drawer: 'LIABILITIES', type: 'OTHER', isPostable: true, parentCode: '2.1.01.100', level: 5, currency: 'ALL', isControl: true, controlBpType: 'VENDOR', isReval: true, rg49RubroCode: 'RG49-2.1.01', dnit948Code: '948-2101', isCurrentSection: true },
+      { code: '2.1.01.009', name: 'Proveedores / Retenciones a Aplicar', drawer: 'LIABILITIES', type: 'OTHER', isPostable: true, parentCode: '2.1.01.100', level: 5, isReval: false, rg49RubroCode: 'RG49-2.1.01', dnit948Code: '948-2101', isCurrentSection: true },
+      { code: '2.1.04.000', name: 'Remuneraciones y Cargas Sociales', drawer: 'LIABILITIES', type: 'OTHER', isPostable: false, parentCode: '2.1.00.000', level: 3, rg49RubroCode: 'RG49-2.1.04', dnit948Code: '948-2104', isCurrentSection: true },
+      { code: '2.1.04.100', name: 'Sueldos, IPS y Provisiones Sociales', drawer: 'LIABILITIES', type: 'OTHER', isPostable: false, parentCode: '2.1.04.000', level: 4, rg49RubroCode: 'RG49-2.1.04', dnit948Code: '948-2104', isCurrentSection: true },
+      { code: '2.1.04.001', name: 'Aportes y Retenciones IPS a Pagar (25,5%)', drawer: 'LIABILITIES', type: 'OTHER', isPostable: true, parentCode: '2.1.04.100', level: 5, isReval: false, rg49RubroCode: 'RG49-2.1.04', dnit948Code: '948-2104', isCurrentSection: true },
+      { code: '2.1.04.002', name: 'Sueldos y Aguinaldos a Pagar', drawer: 'LIABILITIES', type: 'OTHER', isPostable: true, parentCode: '2.1.04.100', level: 5, isReval: false, rg49RubroCode: 'RG49-2.1.04', dnit948Code: '948-2104', isCurrentSection: true },
+      { code: '2.1.04.003', name: 'Provisión de Aguinaldo y Vacaciones', drawer: 'LIABILITIES', type: 'OTHER', isPostable: true, parentCode: '2.1.04.100', level: 5, isReval: false, rg49RubroCode: 'RG49-2.1.04', dnit948Code: '948-2104', isCurrentSection: true },
+      { code: '2.1.05.000', name: 'Cargas Fiscales y Retenciones', drawer: 'LIABILITIES', type: 'OTHER', isPostable: false, parentCode: '2.1.00.000', level: 3, isTax: true, rg49RubroCode: 'RG49-2.1.05', dnit948Code: '948-2105', isCurrentSection: true },
+      { code: '2.1.05.100', name: 'IVA Débito y Retenciones DNIT', drawer: 'LIABILITIES', type: 'OTHER', isPostable: false, parentCode: '2.1.05.000', level: 4, isTax: true, rg49RubroCode: 'RG49-2.1.05', dnit948Code: '948-2105', isCurrentSection: true },
+      { code: '2.1.05.001', name: 'IVA Débito Fiscal 10%', drawer: 'LIABILITIES', type: 'OTHER', isPostable: true, parentCode: '2.1.05.100', level: 5, isTax: true, rg49RubroCode: 'RG49-2.1.05', dnit948Code: '948-2105', ivaAffectationDefault: 'IVA_10', isCurrentSection: true },
+      { code: '2.1.05.002', name: 'IVA Débito Fiscal 5%', drawer: 'LIABILITIES', type: 'OTHER', isPostable: true, parentCode: '2.1.05.100', level: 5, isTax: true, isReval: false, rg49RubroCode: 'RG49-2.1.05', dnit948Code: '948-2105', ivaAffectationDefault: 'IVA_5', isCurrentSection: true },
+      { code: '2.1.05.003', name: 'IVA a Pagar DNIT (Form. 120)', drawer: 'LIABILITIES', type: 'OTHER', isPostable: true, parentCode: '2.1.05.100', level: 5, isTax: true, isReval: false, rg49RubroCode: 'RG49-2.1.05', dnit948Code: '948-2105', isCurrentSection: true },
+      { code: '2.1.05.004', name: 'Retenciones de IVA a Depositar (Tesakã)', drawer: 'LIABILITIES', type: 'OTHER', isPostable: true, parentCode: '2.1.05.100', level: 5, isTax: true, isReval: false, rg49RubroCode: 'RG49-2.1.05', dnit948Code: '948-2105', isCurrentSection: true },
+      { code: '2.1.05.005', name: 'IRE a Pagar DNIT (Form. 500/501)', drawer: 'LIABILITIES', type: 'OTHER', isPostable: true, parentCode: '2.1.05.100', level: 5, isTax: true, isReval: false, rg49RubroCode: 'RG49-2.1.05', dnit948Code: '948-2105', isCurrentSection: true },
+      { code: '2.1.05.006', name: 'IDU Retenido a Pagar (Form. 525)', drawer: 'LIABILITIES', type: 'OTHER', isPostable: true, parentCode: '2.1.05.100', level: 5, isTax: true, isReval: false, rg49RubroCode: 'RG49-2.1.05', dnit948Code: '948-2105', isCurrentSection: true },
+      { code: '2.1.05.007', name: 'Retenciones INR a Depositar (No Residentes)', drawer: 'LIABILITIES', type: 'OTHER', isPostable: true, parentCode: '2.1.05.100', level: 5, isTax: true, isReval: false, rg49RubroCode: 'RG49-2.1.05', dnit948Code: '948-2105', isCurrentSection: true },
+      { code: '2.1.05.008', name: 'Retenciones de IRE a Depositar (Tesakã)', drawer: 'LIABILITIES', type: 'OTHER', isPostable: true, parentCode: '2.1.05.100', level: 5, isTax: true, isReval: false, rg49RubroCode: 'RG49-2.1.05', dnit948Code: '948-2105', isCurrentSection: true },
+      { code: '2.1.05.009', name: 'ISC a Pagar DNIT', drawer: 'LIABILITIES', type: 'OTHER', isPostable: true, parentCode: '2.1.05.100', level: 5, isTax: true, isReval: false, rg49RubroCode: 'RG49-2.1.05', dnit948Code: '948-2105', isCurrentSection: true },
+      { code: '2.1.06.000', name: 'Retenciones Fiscales Legacy', drawer: 'LIABILITIES', type: 'OTHER', isPostable: false, parentCode: '2.1.00.000', level: 3, isTax: true, rg49RubroCode: 'RG49-2.1.06', dnit948Code: '948-2105', isCurrentSection: true },
+      { code: '2.1.06.100', name: 'Retenciones Legacy P2P', drawer: 'LIABILITIES', type: 'OTHER', isPostable: false, parentCode: '2.1.06.000', level: 4, isTax: true, rg49RubroCode: 'RG49-2.1.06', dnit948Code: '948-2105', isCurrentSection: true },
+      { code: '2.1.06.001', name: 'Retenciones Fiscales a Pagar (Legacy P2P)', drawer: 'LIABILITIES', type: 'OTHER', isPostable: true, parentCode: '2.1.06.100', level: 5, isTax: true, isReval: false, rg49RubroCode: 'RG49-2.1.06', dnit948Code: '948-2105', isCurrentSection: true },
+      { code: '2.1.06.002', name: 'Retenciones IRE por Pagar (Legacy Autofactura)', drawer: 'LIABILITIES', type: 'OTHER', isPostable: true, parentCode: '2.1.06.100', level: 5, isTax: true, isReval: false, rg49RubroCode: 'RG49-2.1.06', dnit948Code: '948-2105', isCurrentSection: true },
+      { code: '2.2.00.000', name: 'PASIVO NO CORRIENTE', drawer: 'LIABILITIES', type: 'OTHER', isPostable: false, parentCode: '2.0.00.000', level: 2, rg49RubroCode: 'RG49-2.2', dnit948Code: '948-2200', isCurrentSection: false },
+      { code: '2.2.01.000', name: 'Deudas Financieras a Largo Plazo', drawer: 'LIABILITIES', type: 'OTHER', isPostable: false, parentCode: '2.2.00.000', level: 3, rg49RubroCode: 'RG49-2.2.01', dnit948Code: '948-2201', isCurrentSection: false },
+      { code: '2.2.01.100', name: 'Obligaciones Financieras L.P.', drawer: 'LIABILITIES', type: 'OTHER', isPostable: false, parentCode: '2.2.01.000', level: 4, rg49RubroCode: 'RG49-2.2.01', dnit948Code: '948-2201', isCurrentSection: false },
+      { code: '2.2.01.001', name: 'Préstamos Bancarios a Largo Plazo', drawer: 'LIABILITIES', type: 'OTHER', isPostable: true, parentCode: '2.2.01.100', level: 5, isReval: true, rg49RubroCode: 'RG49-2.2.01', dnit948Code: '948-2201', isCurrentSection: false },
+
+      { code: '3.0.00.000', name: 'PATRIMONIO NETO', drawer: 'EQUITY', type: 'OTHER', isPostable: false, level: 1, rg49RubroCode: 'RG49-3', dnit948Code: '948-3000', isCurrentSection: false },
+      { code: '3.1.00.000', name: 'CAPITAL Y RESERVAS', drawer: 'EQUITY', type: 'OTHER', isPostable: false, parentCode: '3.0.00.000', level: 2, rg49RubroCode: 'RG49-3.1', dnit948Code: '948-3100', isCurrentSection: false },
+      { code: '3.1.01.000', name: 'Capital Social y Aportes', drawer: 'EQUITY', type: 'OTHER', isPostable: false, parentCode: '3.1.00.000', level: 3, rg49RubroCode: 'RG49-3.1.01', dnit948Code: '948-3101', isCurrentSection: false },
+      { code: '3.1.01.100', name: 'Capital Integrado y Aportes', drawer: 'EQUITY', type: 'OTHER', isPostable: false, parentCode: '3.1.01.000', level: 4, rg49RubroCode: 'RG49-3.1.01', dnit948Code: '948-3101', isCurrentSection: false },
+      { code: '3.1.01.001', name: 'Capital Social Integrado', drawer: 'EQUITY', type: 'OTHER', isPostable: true, parentCode: '3.1.01.100', level: 5, isReval: false, rg49RubroCode: 'RG49-3.1.01', dnit948Code: '948-3101', isCurrentSection: false },
+      { code: '3.1.01.002', name: 'Aportes Irrevocables a Capitalizar', drawer: 'EQUITY', type: 'OTHER', isPostable: true, parentCode: '3.1.01.100', level: 5, isReval: false, rg49RubroCode: 'RG49-3.1.01', dnit948Code: '948-3101', isCurrentSection: false },
+      { code: '3.1.02.000', name: 'Reservas Legales', drawer: 'EQUITY', type: 'OTHER', isPostable: false, parentCode: '3.1.00.000', level: 3, rg49RubroCode: 'RG49-3.1.02', dnit948Code: '948-3102', isCurrentSection: false },
+      { code: '3.1.02.100', name: 'Reserva Legal Art. 91 Ley 1034/83', drawer: 'EQUITY', type: 'OTHER', isPostable: false, parentCode: '3.1.02.000', level: 4, rg49RubroCode: 'RG49-3.1.02', dnit948Code: '948-3102', isCurrentSection: false },
+      { code: '3.1.02.001', name: 'Reserva Legal (Art. 91 Ley 1034/83)', drawer: 'EQUITY', type: 'OTHER', isPostable: true, parentCode: '3.1.02.100', level: 5, isReval: false, rg49RubroCode: 'RG49-3.1.02', dnit948Code: '948-3102', isCurrentSection: false },
+      { code: '3.2.00.000', name: 'RESULTADOS ACUMULADOS Y DEL EJERCICIO', drawer: 'EQUITY', type: 'OTHER', isPostable: false, parentCode: '3.0.00.000', level: 2, rg49RubroCode: 'RG49-3.2', dnit948Code: '948-3200', isCurrentSection: false },
+      { code: '3.2.01.000', name: 'Resultados Acumulados', drawer: 'EQUITY', type: 'OTHER', isPostable: false, parentCode: '3.2.00.000', level: 3, rg49RubroCode: 'RG49-3.2.01', dnit948Code: '948-3201', isCurrentSection: false },
+      { code: '3.2.01.100', name: 'Resultados Acumulados', drawer: 'EQUITY', type: 'OTHER', isPostable: false, parentCode: '3.2.01.000', level: 4, rg49RubroCode: 'RG49-3.2.01', dnit948Code: '948-3201', isCurrentSection: false },
+      { code: '3.2.01.001', name: 'Resultados Acumulados', drawer: 'EQUITY', type: 'OTHER', isPostable: true, parentCode: '3.2.01.100', level: 5, rg49RubroCode: 'RG49-3.2.01', dnit948Code: '948-3201', isCurrentSection: false },
+      { code: '3.2.09.001', name: 'Puente Cierre de Período', drawer: 'EQUITY', type: 'OTHER', isPostable: true, parentCode: '3.2.01.100', level: 5, rg49RubroCode: 'RG49-3.2.01', dnit948Code: '948-3201', isCurrentSection: false },
+      { code: '3.2.02.000', name: 'Resultado del Ejercicio', drawer: 'EQUITY', type: 'OTHER', isPostable: false, parentCode: '3.2.00.000', level: 3, rg49RubroCode: 'RG49-3.2.02', dnit948Code: '948-3202', isCurrentSection: false },
+      { code: '3.2.02.100', name: 'Resultado del Ejercicio', drawer: 'EQUITY', type: 'OTHER', isPostable: false, parentCode: '3.2.02.000', level: 4, rg49RubroCode: 'RG49-3.2.02', dnit948Code: '948-3202', isCurrentSection: false },
+      { code: '3.2.02.001', name: 'Resultado del Ejercicio', drawer: 'EQUITY', type: 'OTHER', isPostable: true, parentCode: '3.2.02.100', level: 5, isReval: false, rg49RubroCode: 'RG49-3.2.02', dnit948Code: '948-3202', isCurrentSection: false },
+      { code: '3.3.00.000', name: 'AJUSTES AL PATRIMONIO Y REVALÚO', drawer: 'EQUITY', type: 'OTHER', isPostable: false, parentCode: '3.0.00.000', level: 2, rg49RubroCode: 'RG49-3.3', dnit948Code: '948-3300', isCurrentSection: false },
+      { code: '3.3.01.000', name: 'Reserva de Revaluación', drawer: 'EQUITY', type: 'OTHER', isPostable: false, parentCode: '3.3.00.000', level: 3, rg49RubroCode: 'RG49-3.3.01', dnit948Code: '948-3301', isCurrentSection: false },
+      { code: '3.3.01.100', name: 'Reserva de Revalúo', drawer: 'EQUITY', type: 'OTHER', isPostable: false, parentCode: '3.3.01.000', level: 4, rg49RubroCode: 'RG49-3.3.01', dnit948Code: '948-3301', isCurrentSection: false },
+      { code: '3.3.01.001', name: 'Reserva de Revaluación NIC 16', drawer: 'EQUITY', type: 'OTHER', isPostable: true, parentCode: '3.3.01.100', level: 5, rg49RubroCode: 'RG49-3.3.01', dnit948Code: '948-3301', isCurrentSection: false },
+
+      { code: '4.0.00.000', name: 'INGRESOS', drawer: 'REVENUES', type: 'REVENUE', isPostable: false, level: 1, rg49RubroCode: 'RG49-4', dnit948Code: '948-4000', isCurrentSection: true },
+      { code: '4.1.00.000', name: 'INGRESOS OPERATIVOS', drawer: 'REVENUES', type: 'REVENUE', isPostable: false, parentCode: '4.0.00.000', level: 2, rg49RubroCode: 'RG49-4.1', dnit948Code: '948-4100', isCurrentSection: true },
+      { code: '4.1.01.000', name: 'Ventas de Bienes y Servicios', drawer: 'REVENUES', type: 'REVENUE', isPostable: false, parentCode: '4.1.00.000', level: 3, rg49RubroCode: 'RG49-4.1.01', dnit948Code: '948-4101', isCurrentSection: true },
+      { code: '4.1.01.100', name: 'Ingresos Operativos por Tasa IVA', drawer: 'REVENUES', type: 'REVENUE', isPostable: false, parentCode: '4.1.01.000', level: 4, rg49RubroCode: 'RG49-4.1.01', dnit948Code: '948-4101', isCurrentSection: true },
+      { code: '4.1.01.001', name: 'Ingresos por Ventas y Servicios', drawer: 'REVENUES', type: 'REVENUE', isPostable: true, parentCode: '4.1.01.100', level: 5, rg49RubroCode: 'RG49-4.1.01', dnit948Code: '948-4101', ivaAffectationDefault: 'IVA_10', isCurrentSection: true },
+      { code: '4.1.01.002', name: 'Ingresos por Ventas Gravadas IVA 5%', drawer: 'REVENUES', type: 'REVENUE', isPostable: true, parentCode: '4.1.01.100', level: 5, isReval: false, rg49RubroCode: 'RG49-4.1.01', dnit948Code: '948-4101', ivaAffectationDefault: 'IVA_5', isCurrentSection: true },
+      { code: '4.1.01.003', name: 'Ingresos por Ventas Exentas / Exportaciones', drawer: 'REVENUES', type: 'REVENUE', isPostable: true, parentCode: '4.1.01.100', level: 5, isReval: false, rg49RubroCode: 'RG49-4.1.01', dnit948Code: '948-4101', ivaAffectationDefault: 'EXENTO', isCurrentSection: true },
+      { code: '4.2.00.000', name: 'INGRESOS NO OPERATIVOS Y FINANCIEROS', drawer: 'REVENUES', type: 'REVENUE', isPostable: false, parentCode: '4.0.00.000', level: 2, rg49RubroCode: 'RG49-4.2', dnit948Code: '948-4200', isCurrentSection: true },
+      { code: '4.2.01.000', name: 'Otros Ingresos y Dif. Cambio', drawer: 'REVENUES', type: 'REVENUE', isPostable: false, parentCode: '4.2.00.000', level: 3, rg49RubroCode: 'RG49-4.2.01', dnit948Code: '948-4201', isCurrentSection: true },
+      { code: '4.2.01.100', name: 'Diferencia Cambio y Venta AF', drawer: 'REVENUES', type: 'REVENUE', isPostable: false, parentCode: '4.2.01.000', level: 4, rg49RubroCode: 'RG49-4.2.01', dnit948Code: '948-4201', isCurrentSection: true },
+      { code: '4.2.01.001', name: 'Diferencia de Cambio Ganancia', drawer: 'REVENUES', type: 'REVENUE', isPostable: true, parentCode: '4.2.01.100', level: 5, rg49RubroCode: 'RG49-4.2.01', dnit948Code: '948-4201', isCurrentSection: true },
+      { code: '4.2.01.002', name: 'Diferencia de Conversión Ganancia (SC)', drawer: 'REVENUES', type: 'REVENUE', isPostable: true, parentCode: '4.2.01.100', level: 5, rg49RubroCode: 'RG49-4.2.01', dnit948Code: '948-4201', isCurrentSection: true },
+      { code: '4.2.09.001', name: 'Ganancia en Venta de Activos Fijos', drawer: 'REVENUES', type: 'REVENUE', isPostable: true, parentCode: '4.2.01.100', level: 5, rg49RubroCode: 'RG49-4.2.09', dnit948Code: '948-4209', isCurrentSection: true },
+
+      { code: '5.0.00.000', name: 'COSTO DE VENTAS', drawer: 'COST_OF_SALES', type: 'EXPENSE', isPostable: false, level: 1, rg49RubroCode: 'RG49-5', dnit948Code: '948-5000', isCurrentSection: true },
+      { code: '5.1.00.000', name: 'COSTOS OPERATIVOS', drawer: 'COST_OF_SALES', type: 'EXPENSE', isPostable: false, parentCode: '5.0.00.000', level: 2, rg49RubroCode: 'RG49-5.1', dnit948Code: '948-5100', isCurrentSection: true },
+      { code: '5.1.01.000', name: 'Costo de Mercaderías y Servicios', drawer: 'COST_OF_SALES', type: 'EXPENSE', isPostable: false, parentCode: '5.1.00.000', level: 3, rg49RubroCode: 'RG49-5.1.01', dnit948Code: '948-5101', isCurrentSection: true },
+      { code: '5.1.01.100', name: 'Costo de Ventas', drawer: 'COST_OF_SALES', type: 'EXPENSE', isPostable: false, parentCode: '5.1.01.000', level: 4, rg49RubroCode: 'RG49-5.1.01', dnit948Code: '948-5101', isCurrentSection: true },
+      { code: '5.1.01.001', name: 'Costo de Mercaderías Vendidas', drawer: 'COST_OF_SALES', type: 'EXPENSE', isPostable: true, parentCode: '5.1.01.100', level: 5, rg49RubroCode: 'RG49-5.1.01', dnit948Code: '948-5101', isCurrentSection: true },
+
+      { code: '6.0.00.000', name: 'GASTOS OPERATIVOS', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: false, level: 1, rg49RubroCode: 'RG49-6', dnit948Code: '948-6000', isCurrentSection: true },
+      { code: '6.1.00.000', name: 'GASTOS DE ADMINISTRACIÓN Y VENTAS', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: false, parentCode: '6.0.00.000', level: 2, rg49RubroCode: 'RG49-6.1', dnit948Code: '948-6100', isCurrentSection: true },
+      { code: '6.1.01.000', name: 'Gastos Generales y Honorarios', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: false, parentCode: '6.1.00.000', level: 3, rg49RubroCode: 'RG49-6.1.01', dnit948Code: '948-6101', isCurrentSection: true },
+      { code: '6.1.01.100', name: 'Gastos Administrativos y Servicios', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: false, parentCode: '6.1.01.000', level: 4, rg49RubroCode: 'RG49-6.1.01', dnit948Code: '948-6101', isCurrentSection: true },
+      { code: '6.1.01.001', name: 'Honorarios y Gastos Generales', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: true, parentCode: '6.1.01.100', level: 5, isBudget: true, rg49RubroCode: 'RG49-6.1.01', dnit948Code: '948-6101', isCurrentSection: true },
+      { code: '6.1.02.000', name: 'Depreciaciones y Amortizaciones', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: false, parentCode: '6.1.00.000', level: 3, rg49RubroCode: 'RG49-6.1.02', dnit948Code: '948-6102', isCurrentSection: true },
+      { code: '6.1.02.100', name: 'Depreciación Contable del Ejercicio', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: false, parentCode: '6.1.02.000', level: 4, rg49RubroCode: 'RG49-6.1.02', dnit948Code: '948-6102', isCurrentSection: true },
+      { code: '6.1.02.001', name: 'Depreciación del Ejercicio', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: true, parentCode: '6.1.02.100', level: 5, rg49RubroCode: 'RG49-6.1.02', dnit948Code: '948-6102', isCurrentSection: true },
+      { code: '6.1.03.000', name: 'Remuneraciones y Aportes Patronales', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: false, parentCode: '6.1.00.000', level: 3, rg49RubroCode: 'RG49-6.1.03', dnit948Code: '948-6103', isCurrentSection: true },
+      { code: '6.1.03.100', name: 'Sueldos, IPS y Aguinaldo', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: false, parentCode: '6.1.03.000', level: 4, rg49RubroCode: 'RG49-6.1.03', dnit948Code: '948-6103', isCurrentSection: true },
+      { code: '6.1.03.001', name: 'Sueldos y Jornales', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: true, parentCode: '6.1.03.100', level: 5, isReval: false, rg49RubroCode: 'RG49-6.1.03', dnit948Code: '948-6103', isCurrentSection: true },
+      { code: '6.1.03.002', name: 'Aporte Patronal IPS (16,5%)', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: true, parentCode: '6.1.03.100', level: 5, isReval: false, rg49RubroCode: 'RG49-6.1.03', dnit948Code: '948-6103', isCurrentSection: true },
+      { code: '6.1.03.003', name: 'Aguinaldo Legal (1/12 Anual)', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: true, parentCode: '6.1.03.100', level: 5, isReval: false, rg49RubroCode: 'RG49-6.1.03', dnit948Code: '948-6103', isCurrentSection: true },
+      { code: '6.1.05.000', name: 'Comisiones y Gastos Bancarios', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: false, parentCode: '6.1.00.000', level: 3, rg49RubroCode: 'RG49-6.1.05', dnit948Code: '948-6105', isCurrentSection: true },
+      { code: '6.1.05.100', name: 'Comisiones y Posnet', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: false, parentCode: '6.1.05.000', level: 4, rg49RubroCode: 'RG49-6.1.05', dnit948Code: '948-6105', isCurrentSection: true },
+      { code: '6.1.05.001', name: 'Comisiones Bancarias y Procesadoras POS', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: true, parentCode: '6.1.05.100', level: 5, isReval: false, rg49RubroCode: 'RG49-6.1.05', dnit948Code: '948-6105', isCurrentSection: true },
+      { code: '6.1.09.000', name: 'Gastos No Deducibles IRE', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: false, parentCode: '6.1.00.000', level: 3, isTax: true, rg49RubroCode: 'RG49-6.1.09', dnit948Code: '948-6109', isIreDeductible: false, ivaAffectationDefault: 'NO_DEDUCIBLE', isCurrentSection: true },
+      { code: '6.1.09.100', name: 'Partidas No Deducibles IRE', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: false, parentCode: '6.1.09.000', level: 4, isTax: true, rg49RubroCode: 'RG49-6.1.09', dnit948Code: '948-6109', isIreDeductible: false, ivaAffectationDefault: 'NO_DEDUCIBLE', isCurrentSection: true },
+      { code: '6.1.09.001', name: 'Multas, Recargos y Gastos No Deducibles IRE', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: true, parentCode: '6.1.09.100', level: 5, isTax: true, isReval: false, rg49RubroCode: 'RG49-6.1.09', dnit948Code: '948-6109', isIreDeductible: false, ivaAffectationDefault: 'NO_DEDUCIBLE', isCurrentSection: true },
+      { code: '6.1.09.002', name: 'IVA No Deducible (Prorrateo Art. 89)', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: true, parentCode: '6.1.09.100', level: 5, isTax: true, isReval: false, rg49RubroCode: 'RG49-6.1.09', dnit948Code: '948-6109', isIreDeductible: false, ivaAffectationDefault: 'NO_DEDUCIBLE', isCurrentSection: true },
+      { code: '6.1.09.003', name: 'Retenciones Asumidas No Deducibles IRE', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: true, parentCode: '6.1.09.100', level: 5, isTax: true, isReval: false, rg49RubroCode: 'RG49-6.1.09', dnit948Code: '948-6109', isIreDeductible: false, ivaAffectationDefault: 'NO_DEDUCIBLE', isCurrentSection: true },
+      { code: '6.2.00.000', name: 'IMPUESTOS A LA RENTA Y BAJAS', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: false, parentCode: '6.0.00.000', level: 2, rg49RubroCode: 'RG49-6.2', dnit948Code: '948-6200', isCurrentSection: true },
+      { code: '6.2.01.000', name: 'Impuesto a la Renta Empresarial (IRE)', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: false, parentCode: '6.2.00.000', level: 3, isTax: true, rg49RubroCode: 'RG49-6.2.01', dnit948Code: '948-6201', isIreDeductible: false, ivaAffectationDefault: 'NO_DEDUCIBLE', isCurrentSection: true },
+      { code: '6.2.01.100', name: 'Provisión Impuesto a la Renta', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: false, parentCode: '6.2.01.000', level: 4, isTax: true, rg49RubroCode: 'RG49-6.2.01', dnit948Code: '948-6201', isIreDeductible: false, ivaAffectationDefault: 'NO_DEDUCIBLE', isCurrentSection: true },
+      { code: '6.2.01.001', name: 'Impuesto a la Renta Empresarial (IRE 10%)', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: true, parentCode: '6.2.01.100', level: 5, isReval: false, rg49RubroCode: 'RG49-6.2.01', dnit948Code: '948-6201', isIreDeductible: false, ivaAffectationDefault: 'NO_DEDUCIBLE', isCurrentSection: true },
+      { code: '6.2.09.000', name: 'Pérdida en Baja de Activos Fijos', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: false, parentCode: '6.2.00.000', level: 3, rg49RubroCode: 'RG49-6.2.09', dnit948Code: '948-6209', isCurrentSection: true },
+      { code: '6.2.09.100', name: 'Pérdidas Baja AF', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: false, parentCode: '6.2.09.000', level: 4, rg49RubroCode: 'RG49-6.2.09', dnit948Code: '948-6209', isCurrentSection: true },
+      { code: '6.2.09.001', name: 'Valor Neto / Pérdida Baja Activos Fijos', drawer: 'EXPENSES', type: 'EXPENSE', isPostable: true, parentCode: '6.2.09.100', level: 5, rg49RubroCode: 'RG49-6.2.09', dnit948Code: '948-6209', isCurrentSection: true },
+
+      { code: '7.0.00.000', name: 'FINANZAS', drawer: 'FINANCING', type: 'EXPENSE', isPostable: false, level: 1, rg49RubroCode: 'RG49-7', dnit948Code: '948-7000', isCurrentSection: true },
+      { code: '7.1.00.000', name: 'GASTOS FINANCIEROS Y CAMBIARIOS', drawer: 'FINANCING', type: 'EXPENSE', isPostable: false, parentCode: '7.0.00.000', level: 2, rg49RubroCode: 'RG49-7.1', dnit948Code: '948-7100', isCurrentSection: true },
+      { code: '7.1.01.000', name: 'Diferencias de Cambio Negativas', drawer: 'FINANCING', type: 'EXPENSE', isPostable: false, parentCode: '7.1.00.000', level: 3, rg49RubroCode: 'RG49-7.1.01', dnit948Code: '948-7101', isCurrentSection: true },
+      { code: '7.1.01.100', name: 'Pérdidas Cambiarias y Conversión', drawer: 'FINANCING', type: 'EXPENSE', isPostable: false, parentCode: '7.1.01.000', level: 4, rg49RubroCode: 'RG49-7.1.01', dnit948Code: '948-7101', isCurrentSection: true },
+      { code: '7.1.01.001', name: 'Diferencia de Cambio Pérdida', drawer: 'FINANCING', type: 'EXPENSE', isPostable: true, parentCode: '7.1.01.100', level: 5, rg49RubroCode: 'RG49-7.1.01', dnit948Code: '948-7101', isCurrentSection: true },
+      { code: '7.1.01.002', name: 'Diferencia de Conversión Pérdida (SC)', drawer: 'FINANCING', type: 'EXPENSE', isPostable: true, parentCode: '7.1.01.100', level: 5, rg49RubroCode: 'RG49-7.1.01', dnit948Code: '948-7101', isCurrentSection: true },
+
+      { code: '8.0.00.000', name: 'OTROS INGRESOS Y GASTOS', drawer: 'OTHER_REV_EXP', type: 'OTHER', isPostable: false, level: 1, rg49RubroCode: 'RG49-8', dnit948Code: '948-8000', isCurrentSection: true },
+      { code: '8.1.00.000', name: 'OTROS INGRESOS Y RESULTADOS', drawer: 'OTHER_REV_EXP', type: 'OTHER', isPostable: false, parentCode: '8.0.00.000', level: 2, rg49RubroCode: 'RG49-8.1', dnit948Code: '948-8100', isCurrentSection: true },
+      { code: '8.1.01.000', name: 'Enajenación Bruta Activos Fijos', drawer: 'OTHER_REV_EXP', type: 'OTHER', isPostable: false, parentCode: '8.1.00.000', level: 3, rg49RubroCode: 'RG49-8.1.01', dnit948Code: '948-8101', isCurrentSection: true },
+      { code: '8.1.01.100', name: 'Venta Bruta AF', drawer: 'OTHER_REV_EXP', type: 'OTHER', isPostable: false, parentCode: '8.1.01.000', level: 4, rg49RubroCode: 'RG49-8.1.01', dnit948Code: '948-8101', isCurrentSection: true },
+      { code: '8.1.01.001', name: 'Ingresos por Venta Bruta AF', drawer: 'OTHER_REV_EXP', type: 'OTHER', isPostable: true, parentCode: '8.1.01.100', level: 5, rg49RubroCode: 'RG49-8.1.01', dnit948Code: '948-8101', isCurrentSection: true },
     ];
+
+    const colChk = await client.query(
+      `SELECT column_name
+       FROM information_schema.columns
+       WHERE table_schema = 'public'
+         AND table_name = 'fin_chart_of_accounts'
+         AND column_name IN ('account_name', 'rg49_rubro_code')`
+    );
+    const colsSet = new Set(colChk.rows.map((r) => String(r.column_name)));
+    const hasAccountName = colsSet.has('account_name');
+    const hasRg49Cols = colsSet.has('rg49_rubro_code');
 
     const idByCode = new Map<string, number>();
     for (const a of accounts) {
       const parentId = a.parentCode ? idByCode.get(a.parentCode) ?? null : null;
-      const ins = await client.query(
-        `INSERT INTO fin_chart_of_accounts (
-           company_id, account_code, format_code, name, account_name, drawer_code, account_type,
+      const baseCols = hasAccountName
+        ? `company_id, account_code, format_code, name, account_name, drawer_code, account_type,
            parent_account_id, level_num, is_postable, currency_code,
            is_control_account, control_bp_type, is_cash_account, is_budget_relevant,
            is_reval_currency, is_tax_account, is_fixed_asset_account,
-           created_by, updated_by
+           created_by, updated_by`
+        : `company_id, account_code, format_code, name, drawer_code, account_type,
+           parent_account_id, level_num, is_postable, currency_code,
+           is_control_account, control_bp_type, is_cash_account, is_budget_relevant,
+           is_reval_currency, is_tax_account, is_fixed_asset_account,
+           created_by, updated_by`;
+
+      const rgCols = hasRg49Cols
+        ? `, rg49_rubro_code, dnit_948_code, is_ire_deductible, iva_affectation_default, is_current_section`
+        : '';
+
+      const baseValues = hasAccountName
+        ? `$1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $18`
+        : `$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $18`;
+
+      const rgValues = hasRg49Cols ? `, $19, $20, $21, $22, $23` : '';
+
+      const params: unknown[] = [
+        ctx.companyId,
+        a.code,
+        a.code,
+        a.name,
+        a.drawer,
+        a.type,
+        parentId,
+        a.level,
+        a.isPostable,
+        a.currency ?? 'LOCAL',
+        Boolean(a.isControl),
+        a.controlBpType ?? null,
+        Boolean(a.isCash),
+        Boolean(a.isBudget),
+        a.isReval ?? true,
+        Boolean(a.isTax),
+        Boolean(a.isFixedAsset),
+        ctx.userId,
+      ];
+      if (hasRg49Cols) {
+        params.push(
+          a.rg49RubroCode,
+          a.dnit948Code,
+          a.isIreDeductible ?? true,
+          a.ivaAffectationDefault ?? 'NA',
+          a.isCurrentSection ?? true
+        );
+      }
+
+      const ins = await client.query(
+        `INSERT INTO fin_chart_of_accounts (
+           ${baseCols}${rgCols}
          ) VALUES (
-           $1, $2, $3, $4, $4, $5, $6,
-           $7, $8, $9, $10,
-           $11, $12, $13, $14,
-           $15, $16, $17,
-           $18, $18
+           ${baseValues}${rgValues}
          )
          ON CONFLICT (company_id, account_code) DO UPDATE SET
            name = EXCLUDED.name,
-           account_name = EXCLUDED.account_name,
+           ${hasAccountName ? 'account_name = EXCLUDED.account_name,' : ''}
            drawer_code = EXCLUDED.drawer_code,
            account_type = EXCLUDED.account_type,
+           parent_account_id = COALESCE(EXCLUDED.parent_account_id, fin_chart_of_accounts.parent_account_id),
+           level_num = EXCLUDED.level_num,
            is_cash_account = EXCLUDED.is_cash_account,
-           is_budget_relevant = EXCLUDED.is_budget_relevant
+           is_budget_relevant = EXCLUDED.is_budget_relevant${
+             hasRg49Cols
+               ? `, rg49_rubro_code = EXCLUDED.rg49_rubro_code,
+                  dnit_948_code = EXCLUDED.dnit_948_code,
+                  is_ire_deductible = EXCLUDED.is_ire_deductible,
+                  iva_affectation_default = EXCLUDED.iva_affectation_default,
+                  is_current_section = EXCLUDED.is_current_section`
+               : ''
+           }
          RETURNING account_id`,
-        [
-          ctx.companyId,
-          a.code,
-          a.code,
-          a.name,
-          a.drawer,
-          a.type,
-          parentId,
-          a.level,
-          a.isPostable,
-          a.currency ?? 'LOCAL',
-          Boolean(a.isControl),
-          a.controlBpType ?? null,
-          Boolean(a.isCash),
-          Boolean(a.isBudget),
-          a.isReval ?? true,
-          Boolean(a.isTax),
-          Boolean(a.isFixedAsset),
-          ctx.userId,
-        ]
+        params
       );
       idByCode.set(a.code, Number(ins.rows[0].account_id));
     }
@@ -335,6 +503,7 @@ export class Mod02FinancePgService {
        ON CONFLICT (company_id, tax_code) DO NOTHING`,
       [ctx.companyId]
     );
+    return idByCode.size;
   }
 
   async setCompanySettings(
@@ -615,6 +784,11 @@ export class Mod02FinancePgService {
       allowManualPosting?: boolean;
       isTaxAccount?: boolean;
       isFixedAssetAccount?: boolean;
+      rg49RubroCode?: string | null;
+      dnit948Code?: string | null;
+      isIreDeductible?: boolean;
+      ivaAffectationDefault?: IvaAffectationDefault;
+      isCurrentSection?: boolean;
       defaultDim1Code?: string | null;
       defaultDim2Code?: string | null;
       mandatoryDims?: number[];
@@ -628,9 +802,65 @@ export class Mod02FinancePgService {
     }
   ): Promise<Mod02AccountDto> {
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const colChk = await client.query(
+        `SELECT column_name
+         FROM information_schema.columns
+         WHERE table_schema = 'public'
+           AND table_name = 'fin_chart_of_accounts'
+           AND column_name IN ('account_name', 'rg49_rubro_code')`
+      );
+      const colsSet = new Set(colChk.rows.map((r) => String(r.column_name)));
+      const hasAccountName = colsSet.has('account_name');
+      const hasRg49Cols = colsSet.has('rg49_rubro_code');
+
+      const params: unknown[] = [
+        ctx.companyId,
+        input.accountCode.trim(),
+        (input.formatCode ?? input.accountCode).trim(),
+        input.externalCode ?? null,
+        input.name.trim(),
+        input.drawerCode,
+        input.accountType,
+        input.parentAccountId ?? null,
+        input.levelNum ?? 5,
+        input.sortOrder ?? 0,
+        input.isPostable ?? true,
+        input.currencyCode ?? 'LOCAL',
+        input.isControlAccount ?? false,
+        input.controlBpType ?? null,
+        input.isCashAccount ?? false,
+        input.isCashFlowRelevant ?? false,
+        input.isRevalCurrency ?? true,
+        input.isBudgetRelevant ?? false,
+        input.isConfidential ?? false,
+        input.allowManualPosting ?? true,
+        input.isTaxAccount ?? false,
+        input.isFixedAssetAccount ?? false,
+        input.defaultDim1Code ?? null,
+        input.defaultDim2Code ?? null,
+        input.mandatoryDims ?? [],
+        input.isActive ?? true,
+        input.activeFrom ?? null,
+        input.activeTo ?? null,
+        input.isFrozen ?? false,
+        input.frozenFrom ?? null,
+        input.frozenTo ?? null,
+        input.branchId ?? null,
+        ctx.userId,
+      ];
+      if (hasRg49Cols) {
+        params.push(
+          input.rg49RubroCode ?? null,
+          input.dnit948Code ?? null,
+          input.isIreDeductible ?? true,
+          input.ivaAffectationDefault ?? 'NA',
+          input.isCurrentSection ?? true
+        );
+      }
+
       const res = await client.query(
         `INSERT INTO fin_chart_of_accounts (
-           company_id, account_code, format_code, external_code, name,
+           company_id, account_code, format_code, external_code, name, ${hasAccountName ? 'account_name,' : ''}
            drawer_code, account_type, parent_account_id, level_num, sort_order,
            is_postable, currency_code, is_control_account, control_bp_type,
            is_cash_account, is_cash_flow_relevant, is_reval_currency,
@@ -638,8 +868,9 @@ export class Mod02FinancePgService {
            is_tax_account, is_fixed_asset_account, default_dim1_code, default_dim2_code,
            mandatory_dims, is_active, active_from, active_to,
            is_frozen, frozen_from, frozen_to, branch_id, created_by, updated_by
+           ${hasRg49Cols ? ', rg49_rubro_code, dnit_948_code, is_ire_deductible, iva_affectation_default, is_current_section' : ''}
          ) VALUES (
-           $1, $2, $3, $4, $5,
+           $1, $2, $3, $4, $5, ${hasAccountName ? '$5,' : ''}
            $6, $7, $8, $9, $10,
            $11, $12, $13, $14,
            $15, $16, $17,
@@ -647,48 +878,27 @@ export class Mod02FinancePgService {
            $21, $22, $23, $24,
            $25, $26, $27::DATE, $28::DATE,
            $29, $30::DATE, $31::DATE, $32, $33, $33
+           ${hasRg49Cols ? ', $34, $35, $36, $37, $38' : ''}
          )
          ON CONFLICT (company_id, account_code) DO UPDATE SET
            name = EXCLUDED.name,
+           ${hasAccountName ? 'account_name = EXCLUDED.account_name,' : ''}
            is_frozen = EXCLUDED.is_frozen,
            is_confidential = EXCLUDED.is_confidential,
-           is_budget_relevant = EXCLUDED.is_budget_relevant
+           is_budget_relevant = EXCLUDED.is_budget_relevant,
+           mandatory_dims = EXCLUDED.mandatory_dims,
+           default_dim1_code = COALESCE(EXCLUDED.default_dim1_code, fin_chart_of_accounts.default_dim1_code),
+           default_dim2_code = COALESCE(EXCLUDED.default_dim2_code, fin_chart_of_accounts.default_dim2_code)${
+             hasRg49Cols
+               ? `, rg49_rubro_code = COALESCE(EXCLUDED.rg49_rubro_code, fin_chart_of_accounts.rg49_rubro_code),
+                  dnit_948_code = COALESCE(EXCLUDED.dnit_948_code, fin_chart_of_accounts.dnit_948_code),
+                  is_ire_deductible = EXCLUDED.is_ire_deductible,
+                  iva_affectation_default = EXCLUDED.iva_affectation_default,
+                  is_current_section = EXCLUDED.is_current_section`
+               : ''
+           }
          RETURNING *`,
-        [
-          ctx.companyId,
-          input.accountCode.trim(),
-          (input.formatCode ?? input.accountCode).trim(),
-          input.externalCode ?? null,
-          input.name.trim(),
-          input.drawerCode,
-          input.accountType,
-          input.parentAccountId ?? null,
-          input.levelNum ?? 2,
-          input.sortOrder ?? 0,
-          input.isPostable ?? true,
-          input.currencyCode ?? 'LOCAL',
-          input.isControlAccount ?? false,
-          input.controlBpType ?? null,
-          input.isCashAccount ?? false,
-          input.isCashFlowRelevant ?? false,
-          input.isRevalCurrency ?? true,
-          input.isBudgetRelevant ?? false,
-          input.isConfidential ?? false,
-          input.allowManualPosting ?? true,
-          input.isTaxAccount ?? false,
-          input.isFixedAssetAccount ?? false,
-          input.defaultDim1Code ?? null,
-          input.defaultDim2Code ?? null,
-          input.mandatoryDims ?? [],
-          input.isActive ?? true,
-          input.activeFrom ?? null,
-          input.activeTo ?? null,
-          input.isFrozen ?? false,
-          input.frozenFrom ?? null,
-          input.frozenTo ?? null,
-          input.branchId ?? null,
-          ctx.userId,
-        ]
+        params
       );
       return mapCoaRow(res.rows[0], false);
     });
@@ -709,6 +919,11 @@ export class Mod02FinancePgService {
       isBudgetRelevant: boolean;
       isConfidential: boolean;
       mandatoryDims: number[];
+      rg49RubroCode: string | null;
+      dnit948Code: string | null;
+      isIreDeductible: boolean;
+      ivaAffectationDefault: IvaAffectationDefault;
+      isCurrentSection: boolean;
     }>
   ): Promise<Mod02AccountDto> {
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
@@ -739,41 +954,96 @@ export class Mod02FinancePgService {
         }
       }
 
-      const upd = await client.query(
-        `UPDATE fin_chart_of_accounts
-         SET name = $3,
-             parent_account_id = $4,
-             drawer_code = $5,
-             level_num = $6,
-             sort_order = $7,
-             currency_code = $8,
-             is_frozen = $9,
-             is_active = $10,
-             is_budget_relevant = $11,
-             is_confidential = $12,
-             mandatory_dims = $13,
-             updated_at = NOW(),
-             updated_by = $14,
-             version = version + 1
-         WHERE company_id = $1 AND account_id = $2
-         RETURNING *`,
-        [
-          ctx.companyId,
-          accountId,
-          patch.name ?? cur.name,
-          patch.parentAccountId !== undefined ? patch.parentAccountId : cur.parentAccountId,
-          patch.drawerCode ?? cur.drawerCode,
-          patch.levelNum ?? cur.levelNum,
-          patch.sortOrder ?? cur.sortOrder,
-          patch.currencyCode ?? cur.currencyCode,
-          patch.isFrozen ?? cur.isFrozen,
-          patch.isActive ?? cur.isActive,
-          patch.isBudgetRelevant ?? cur.isBudgetRelevant,
-          patch.isConfidential ?? cur.isConfidential,
-          patch.mandatoryDims ?? cur.mandatoryDims,
-          ctx.userId,
-        ]
+      const colChk = await client.query(
+        `SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'public'
+           AND table_name = 'fin_chart_of_accounts'
+           AND column_name = 'rg49_rubro_code'
+         LIMIT 1`
       );
+      const hasRg49Cols = colChk.rows.length > 0;
+
+      const upd = hasRg49Cols
+        ? await client.query(
+            `UPDATE fin_chart_of_accounts
+             SET name = $3,
+                 parent_account_id = $4,
+                 drawer_code = $5,
+                 level_num = $6,
+                 sort_order = $7,
+                 currency_code = $8,
+                 is_frozen = $9,
+                 is_active = $10,
+                 is_budget_relevant = $11,
+                 is_confidential = $12,
+                 mandatory_dims = $13,
+                 rg49_rubro_code = $15,
+                 dnit_948_code = $16,
+                 is_ire_deductible = $17,
+                 iva_affectation_default = $18,
+                 is_current_section = $19,
+                 updated_at = NOW(),
+                 updated_by = $14,
+                 version = version + 1
+             WHERE company_id = $1 AND account_id = $2
+             RETURNING *`,
+            [
+              ctx.companyId,
+              accountId,
+              patch.name ?? cur.name,
+              patch.parentAccountId !== undefined ? patch.parentAccountId : cur.parentAccountId,
+              patch.drawerCode ?? cur.drawerCode,
+              patch.levelNum ?? cur.levelNum,
+              patch.sortOrder ?? cur.sortOrder,
+              patch.currencyCode ?? cur.currencyCode,
+              patch.isFrozen ?? cur.isFrozen,
+              patch.isActive ?? cur.isActive,
+              patch.isBudgetRelevant ?? cur.isBudgetRelevant,
+              patch.isConfidential ?? cur.isConfidential,
+              patch.mandatoryDims ?? cur.mandatoryDims,
+              ctx.userId,
+              patch.rg49RubroCode !== undefined ? patch.rg49RubroCode : cur.rg49RubroCode,
+              patch.dnit948Code !== undefined ? patch.dnit948Code : cur.dnit948Code,
+              patch.isIreDeductible ?? cur.isIreDeductible,
+              patch.ivaAffectationDefault ?? cur.ivaAffectationDefault,
+              patch.isCurrentSection ?? cur.isCurrentSection,
+            ]
+          )
+        : await client.query(
+            `UPDATE fin_chart_of_accounts
+             SET name = $3,
+                 parent_account_id = $4,
+                 drawer_code = $5,
+                 level_num = $6,
+                 sort_order = $7,
+                 currency_code = $8,
+                 is_frozen = $9,
+                 is_active = $10,
+                 is_budget_relevant = $11,
+                 is_confidential = $12,
+                 mandatory_dims = $13,
+                 updated_at = NOW(),
+                 updated_by = $14,
+                 version = version + 1
+             WHERE company_id = $1 AND account_id = $2
+             RETURNING *`,
+            [
+              ctx.companyId,
+              accountId,
+              patch.name ?? cur.name,
+              patch.parentAccountId !== undefined ? patch.parentAccountId : cur.parentAccountId,
+              patch.drawerCode ?? cur.drawerCode,
+              patch.levelNum ?? cur.levelNum,
+              patch.sortOrder ?? cur.sortOrder,
+              patch.currencyCode ?? cur.currencyCode,
+              patch.isFrozen ?? cur.isFrozen,
+              patch.isActive ?? cur.isActive,
+              patch.isBudgetRelevant ?? cur.isBudgetRelevant,
+              patch.isConfidential ?? cur.isConfidential,
+              patch.mandatoryDims ?? cur.mandatoryDims,
+              ctx.userId,
+            ]
+          );
       return mapCoaRow(upd.rows[0], false);
     });
   }
@@ -2532,12 +2802,16 @@ export class Mod02FinancePgService {
       postingDate: string;
       retainedEarningsAcctCode?: string;
       periodClosingAcctCode?: string;
+      applyLegalReserve5Pct?: boolean;
+      legalReserveAcctCode?: string;
       dryRun?: boolean;
     }
   ): Promise<{
     closedAccountsCount: number;
     netIncomeLc: string;
     netIncomeSc: string;
+    legalReserveAllocatedLc: string;
+    retainedEarningsAllocatedLc: string;
     closingTransIds: number[];
     transferTransId: number | null;
   }> {
@@ -2545,6 +2819,7 @@ export class Mod02FinancePgService {
       const settings = await getCompanyFinanceSettingsInTx(client, ctx.companyId);
       const retainedAcct = input.retainedEarningsAcctCode ?? settings.retainedEarningsAcctCode;
       const bridgeAcct = input.periodClosingAcctCode ?? settings.periodClosingAcctCode;
+      const legalReserveAcct = input.legalReserveAcctCode ?? '3.1.02.001';
 
       // Evaluar saldo remanente no cerrado de todas las cuentas de resultados (REVENUE/EXPENSE) en [periodFrom, periodTo]
       const res = await client.query(
@@ -2622,16 +2897,65 @@ export class Mod02FinancePgService {
         }
       }
 
+      const netIncomeLcDec = netBridgeDeltaLc.negate();
+      let legalReserveAllocLc = ErpDecimal.zero(4);
+      let retainedAllocLc = netIncomeLcDec;
+
+      if (input.applyLegalReserve5Pct && netIncomeLcDec.gt(0)) {
+        const capRes = await client.query(
+          `SELECT
+             COALESCE(SUM(CASE WHEN coa.account_code = '3.1.01.001' THEN jel.credit_lc - jel.debit_lc ELSE 0 END), 0)::NUMERIC(19,4) AS capital_lc,
+             COALESCE(SUM(CASE WHEN coa.account_code = $3 THEN jel.credit_lc - jel.debit_lc ELSE 0 END), 0)::NUMERIC(19,4) AS existing_reserve_lc
+           FROM fin_journal_entry_lines jel
+           JOIN fin_journal_entries je ON je.trans_id = jel.trans_id AND je.company_id = jel.company_id
+           JOIN fin_chart_of_accounts coa ON coa.account_id = jel.account_id AND coa.company_id = jel.company_id
+           WHERE jel.company_id = $1
+             AND je.posting_date <= $2::DATE
+             AND coa.account_code IN ('3.1.01.001', $3)`,
+          [ctx.companyId, input.postingDate, legalReserveAcct]
+        );
+        const capitalSocial = ErpDecimal.from(String(capRes.rows[0]?.capital_lc ?? '0'), 4);
+        const existingReserve = ErpDecimal.from(String(capRes.rows[0]?.existing_reserve_lc ?? '0'), 4);
+        const cap20 = capitalSocial.mul(20, 4, 'HALF_UP').div(100, settings.decimalsAmounts, 'HALF_UP');
+        const roomRaw = cap20.sub(existingReserve);
+        const room = roomRaw.gt(0) ? roomRaw : ErpDecimal.zero(4);
+        const reserve5 = netIncomeLcDec.mul(5, 4, 'HALF_UP').div(100, settings.decimalsAmounts, 'HALF_UP');
+        // Si Capital Social > 0, respetar el tope legal del 20% (Art. 91 Ley 1034/83); si Capital es 0 aún, calcular 5% directo
+        const candidate = capitalSocial.gt(0) ? (reserve5.gt(room) ? room : reserve5) : reserve5;
+        legalReserveAllocLc = ErpDecimal.from(candidate.toFixed(settings.decimalsAmounts), 4);
+        retainedAllocLc = netIncomeLcDec.sub(legalReserveAllocLc);
+      }
+
       let transferTransId: number | null = null;
       if (!input.dryRun && (!netBridgeDeltaLc.isZero() || !netBridgeDeltaSc.isZero())) {
-        // netBridgeDeltaLc < 0 => saldo acreedor en puente => UTILIDAD -> DR Puente / CR Resultados Acumulados
+        // netBridgeDeltaLc < 0 => saldo acreedor en puente => UTILIDAD -> DR Puente / CR Reserva Legal (5%) + Resultados Acumulados
         const absLc = netBridgeDeltaLc.abs().toFixed(4);
         const absSc = netBridgeDeltaSc.abs().toFixed(4);
         const trfLines: CreateJournalEntryInput['lines'] = [];
 
         if (netBridgeDeltaLc.lt(0)) {
           trfLines.push({ accountCode: bridgeAcct, debitLC: absLc, debitSC: absSc });
-          trfLines.push({ accountCode: retainedAcct, creditLC: absLc, creditSC: absSc });
+          if (legalReserveAllocLc.gt(0)) {
+            const scLegal = netIncomeLcDec.gt(0)
+              ? ErpDecimal.from(absSc, 4).mul(legalReserveAllocLc, 4, 'HALF_UP').div(netIncomeLcDec, 4, 'HALF_UP')
+              : ErpDecimal.zero(4);
+            const scRetained = ErpDecimal.from(absSc, 4).sub(scLegal);
+            trfLines.push({
+              accountCode: legalReserveAcct,
+              creditLC: legalReserveAllocLc.toFixed(4),
+              creditSC: scLegal.toFixed(4),
+              lineMemo: 'Reserva Legal 5% Art. 91 Ley N.° 1.034/1983',
+            });
+            if (retainedAllocLc.gt(0) || scRetained.gt(0)) {
+              trfLines.push({
+                accountCode: retainedAcct,
+                creditLC: retainedAllocLc.toFixed(4),
+                creditSC: scRetained.toFixed(4),
+              });
+            }
+          } else {
+            trfLines.push({ accountCode: retainedAcct, creditLC: absLc, creditSC: absSc });
+          }
         } else {
           trfLines.push({ accountCode: retainedAcct, debitLC: absLc, debitSC: absSc });
           trfLines.push({ accountCode: bridgeAcct, creditLC: absLc, creditSC: absSc });
@@ -2654,8 +2978,10 @@ export class Mod02FinancePgService {
 
       return {
         closedAccountsCount: res.rows.length,
-        netIncomeLc: netBridgeDeltaLc.negate().toFixed(4),
+        netIncomeLc: netIncomeLcDec.toFixed(4),
         netIncomeSc: netBridgeDeltaSc.negate().toFixed(4),
+        legalReserveAllocatedLc: legalReserveAllocLc.toFixed(4),
+        retainedEarningsAllocatedLc: retainedAllocLc.toFixed(4),
         closingTransIds,
         transferTransId,
       };
@@ -3204,7 +3530,11 @@ export class Mod02FinancePgService {
         | 'PROFIT_AND_LOSS'
         | 'GENERAL_LEDGER'
         | 'CASH_FLOW_STATEMENT'
-        | 'DIARIO_LEGAL';
+        | 'DIARIO_LEGAL'
+        | 'EQUITY_CHANGES'
+        | 'LIBRO_INVENTARIO'
+        | 'OBLIGACION_948'
+        | 'FISCAL_RECONCILIATION';
       fromDate: string;
       toDate: string;
       actorUserId?: number;
@@ -3222,13 +3552,7 @@ export class Mod02FinancePgService {
       toDate: string;
       rows: Array<Record<string, unknown>>;
       summary: Record<string, string>;
-    }>(this.pool, ctx, async (client): Promise<{
-      reportType: string;
-      fromDate: string;
-      toDate: string;
-      rows: Array<Record<string, unknown>>;
-      summary: Record<string, string>;
-    }> => {
+    }>(this.pool, ctx, async (client) => {
       const uid = input.actorUserId ?? ctx.userId;
       const perm = await checkUserPermissionInTx(
         client,
@@ -3237,6 +3561,45 @@ export class Mod02FinancePgService {
         'FIN.COA.ACCESS_CONFIDENTIAL'
       );
       const canSeeConf = perm === 'FULL';
+      return this.generateFinancialReportInTx(client, ctx, input, canSeeConf);
+    });
+  }
+
+  private async generateFinancialReportInTx(
+    client: PoolClient,
+    ctx: Mod02Context,
+    input: {
+      reportType:
+        | 'TRIAL_BALANCE'
+        | 'BALANCE_SHEET'
+        | 'PROFIT_AND_LOSS'
+        | 'GENERAL_LEDGER'
+        | 'CASH_FLOW_STATEMENT'
+        | 'DIARIO_LEGAL'
+        | 'EQUITY_CHANGES'
+        | 'LIBRO_INVENTARIO'
+        | 'OBLIGACION_948'
+        | 'FISCAL_RECONCILIATION';
+      fromDate: string;
+      toDate: string;
+      actorUserId?: number;
+    },
+    canSeeConf: boolean
+  ): Promise<{
+    reportType: string;
+    fromDate: string;
+    toDate: string;
+    rows: Array<Record<string, unknown>>;
+    summary: Record<string, string>;
+  }> {
+    const colChk = await client.query(
+      `SELECT column_name
+       FROM information_schema.columns
+       WHERE table_schema = 'public'
+         AND table_name = 'fin_chart_of_accounts'
+         AND column_name IN ('rg49_rubro_code', 'dnit_948_code', 'is_ire_deductible', 'is_current_section')`
+    );
+    const hasRg49Cols = colChk.rows.length >= 4;
 
       if (input.reportType === 'GENERAL_LEDGER' || input.reportType === 'DIARIO_LEGAL') {
         const gl = await client.query(
@@ -3417,24 +3780,40 @@ export class Mod02FinancePgService {
       if (input.reportType === 'BALANCE_SHEET') {
         const bsAgg = await client.query(
           `SELECT coa.account_code, coa.name, coa.drawer_code, coa.account_type, coa.is_confidential,
-                  COALESCE(SUM(CASE WHEN je.posting_date <= $2::DATE THEN jel.debit_lc ELSE 0 END), 0)::NUMERIC(19,4) AS total_debit_lc,
-                  COALESCE(SUM(CASE WHEN je.posting_date <= $2::DATE THEN jel.credit_lc ELSE 0 END), 0)::NUMERIC(19,4) AS total_credit_lc,
-                  COALESCE(SUM(CASE WHEN je.posting_date <= $2::DATE THEN jel.debit_lc - jel.credit_lc ELSE 0 END), 0)::NUMERIC(19,4) AS net_lc,
-                  COALESCE(SUM(CASE WHEN je.posting_date <= $2::DATE THEN jel.debit_sc - jel.credit_sc ELSE 0 END), 0)::NUMERIC(19,4) AS net_sc
+                  ${
+                    hasRg49Cols
+                      ? 'coa.rg49_rubro_code, coa.dnit_948_code, COALESCE(coa.is_current_section, TRUE) AS is_current_section,'
+                      : 'NULL::VARCHAR AS rg49_rubro_code, NULL::VARCHAR AS dnit_948_code, TRUE AS is_current_section,'
+                  }
+                  COALESCE(SUM(CASE WHEN je.posting_date <= $3::DATE THEN jel.debit_lc ELSE 0 END), 0)::NUMERIC(19,4) AS total_debit_lc,
+                  COALESCE(SUM(CASE WHEN je.posting_date <= $3::DATE THEN jel.credit_lc ELSE 0 END), 0)::NUMERIC(19,4) AS total_credit_lc,
+                  COALESCE(SUM(CASE WHEN je.posting_date <= $3::DATE THEN jel.debit_lc - jel.credit_lc ELSE 0 END), 0)::NUMERIC(19,4) AS net_lc,
+                  COALESCE(SUM(CASE WHEN je.posting_date < $2::DATE THEN jel.debit_lc - jel.credit_lc ELSE 0 END), 0)::NUMERIC(19,4) AS prior_net_lc,
+                  COALESCE(SUM(CASE WHEN je.posting_date BETWEEN $2::DATE AND $3::DATE THEN jel.debit_lc - jel.credit_lc ELSE 0 END), 0)::NUMERIC(19,4) AS period_net_lc,
+                  COALESCE(SUM(CASE WHEN je.posting_date <= $3::DATE THEN jel.debit_sc - jel.credit_sc ELSE 0 END), 0)::NUMERIC(19,4) AS net_sc
            FROM fin_chart_of_accounts coa
            LEFT JOIN (
              fin_journal_entry_lines jel
              JOIN fin_journal_entries je ON je.trans_id = jel.trans_id AND je.company_id = jel.company_id
            ) ON jel.account_id = coa.account_id AND jel.company_id = coa.company_id
            WHERE coa.company_id = $1 AND coa.is_postable = TRUE
-           GROUP BY coa.account_code, coa.name, coa.drawer_code, coa.account_type, coa.is_confidential
+           GROUP BY coa.account_code, coa.name, coa.drawer_code, coa.account_type, coa.is_confidential${
+             hasRg49Cols
+               ? ', coa.rg49_rubro_code, coa.dnit_948_code, coa.is_current_section'
+               : ''
+           }
            ORDER BY coa.account_code ASC`,
-          [ctx.companyId, input.toDate]
+          [ctx.companyId, input.fromDate, input.toDate]
         );
 
         let assetsTotal = ErpDecimal.zero(4);
+        let currentAssetsTotal = ErpDecimal.zero(4);
+        let nonCurrentAssetsTotal = ErpDecimal.zero(4);
         let liabilitiesTotal = ErpDecimal.zero(4);
+        let currentLiabilitiesTotal = ErpDecimal.zero(4);
+        let nonCurrentLiabilitiesTotal = ErpDecimal.zero(4);
         let equityTotal = ErpDecimal.zero(4);
+        let priorUnclosedNetIncome = ErpDecimal.zero(4);
         let currentPeriodNetIncome = ErpDecimal.zero(4);
         let totDebit = ErpDecimal.zero(4);
         let totCredit = ErpDecimal.zero(4);
@@ -3443,20 +3822,40 @@ export class Mod02FinancePgService {
         for (const r of bsAgg.rows) {
           const masked = Boolean(r.is_confidential) && !canSeeConf;
           const net = ErpDecimal.from(String(r.net_lc), 4);
+          const priorNet = ErpDecimal.from(String(r.prior_net_lc), 4);
+          const periodNet = ErpDecimal.from(String(r.period_net_lc), 4);
           const drawer = String(r.drawer_code);
+          const isCurrent =
+            r.is_current_section !== null && r.is_current_section !== undefined
+              ? Boolean(r.is_current_section)
+              : !String(r.account_code).startsWith('1.2.') &&
+                !String(r.account_code).startsWith('2.2.') &&
+                drawer !== 'EQUITY';
           if (['ASSETS', 'LIABILITIES', 'EQUITY'].includes(drawer)) {
             if (!masked) {
               totDebit = totDebit.add(ErpDecimal.from(String(r.total_debit_lc), 4));
               totCredit = totCredit.add(ErpDecimal.from(String(r.total_credit_lc), 4));
-              if (drawer === 'ASSETS') assetsTotal = assetsTotal.add(net);
-              else if (drawer === 'LIABILITIES') liabilitiesTotal = liabilitiesTotal.add(net.negate());
-              else if (drawer === 'EQUITY') equityTotal = equityTotal.add(net.negate());
+              if (drawer === 'ASSETS') {
+                assetsTotal = assetsTotal.add(net);
+                if (isCurrent) currentAssetsTotal = currentAssetsTotal.add(net);
+                else nonCurrentAssetsTotal = nonCurrentAssetsTotal.add(net);
+              } else if (drawer === 'LIABILITIES') {
+                const liabVal = net.negate();
+                liabilitiesTotal = liabilitiesTotal.add(liabVal);
+                if (isCurrent) currentLiabilitiesTotal = currentLiabilitiesTotal.add(liabVal);
+                else nonCurrentLiabilitiesTotal = nonCurrentLiabilitiesTotal.add(liabVal);
+              } else if (drawer === 'EQUITY') {
+                equityTotal = equityTotal.add(net.negate());
+              }
             }
             bsRows.push({
               accountCode: r.account_code,
               name: r.name,
               drawerCode: r.drawer_code,
               accountType: r.account_type,
+              rg49RubroCode: r.rg49_rubro_code ?? null,
+              dnit948Code: r.dnit_948_code ?? null,
+              isCurrentSection: isCurrent,
               totalDebitLc: masked ? '***' : r.total_debit_lc,
               totalCreditLc: masked ? '***' : r.total_credit_lc,
               netLc: masked
@@ -3467,11 +3866,13 @@ export class Mod02FinancePgService {
               netSc: masked ? '***' : r.net_sc,
             });
           } else {
-            currentPeriodNetIncome = currentPeriodNetIncome.add(net.negate());
+            priorUnclosedNetIncome = priorUnclosedNetIncome.add(priorNet.negate());
+            currentPeriodNetIncome = currentPeriodNetIncome.add(periodNet.negate());
           }
         }
 
-        const liabilitiesPlusEquity = liabilitiesTotal.add(equityTotal).add(currentPeriodNetIncome);
+        const totalNetIncomeUnclosed = priorUnclosedNetIncome.add(currentPeriodNetIncome);
+        const liabilitiesPlusEquity = liabilitiesTotal.add(equityTotal).add(totalNetIncomeUnclosed);
         return {
           reportType: input.reportType,
           fromDate: input.fromDate,
@@ -3480,10 +3881,15 @@ export class Mod02FinancePgService {
           summary: {
             totalDebitLc: totDebit.toFixed(4),
             totalCreditLc: totCredit.toFixed(4),
-            netResultLc: currentPeriodNetIncome.toFixed(4),
+            netResultLc: totalNetIncomeUnclosed.toFixed(4),
             assetsTotalLc: assetsTotal.toFixed(4),
+            currentAssetsTotalLc: currentAssetsTotal.toFixed(4),
+            nonCurrentAssetsTotalLc: nonCurrentAssetsTotal.toFixed(4),
             liabilitiesTotalLc: liabilitiesTotal.toFixed(4),
+            currentLiabilitiesTotalLc: currentLiabilitiesTotal.toFixed(4),
+            nonCurrentLiabilitiesTotalLc: nonCurrentLiabilitiesTotal.toFixed(4),
             equityTotalLc: equityTotal.toFixed(4),
+            priorUnclosedNetIncomeLc: priorUnclosedNetIncome.toFixed(4),
             currentPeriodNetIncomeLc: currentPeriodNetIncome.toFixed(4),
             liabilitiesPlusEquityLc: liabilitiesPlusEquity.toFixed(4),
             equationBalanced: String(assetsTotal.eq(liabilitiesPlusEquity)),
@@ -3494,6 +3900,11 @@ export class Mod02FinancePgService {
       if (input.reportType === 'PROFIT_AND_LOSS') {
         const pnlAgg = await client.query(
           `SELECT coa.account_code, coa.name, coa.drawer_code, coa.account_type, coa.is_confidential,
+                  ${
+                    hasRg49Cols
+                      ? 'coa.rg49_rubro_code, coa.dnit_948_code, COALESCE(coa.is_ire_deductible, TRUE) AS is_ire_deductible,'
+                      : 'NULL::VARCHAR AS rg49_rubro_code, NULL::VARCHAR AS dnit_948_code, TRUE AS is_ire_deductible,'
+                  }
                   COALESCE(SUM(CASE WHEN je.posting_date BETWEEN $2::DATE AND $3::DATE AND COALESCE(je.trans_type, 30) <> -3 THEN jel.debit_lc ELSE 0 END), 0)::NUMERIC(19,4) AS total_debit_lc,
                   COALESCE(SUM(CASE WHEN je.posting_date BETWEEN $2::DATE AND $3::DATE AND COALESCE(je.trans_type, 30) <> -3 THEN jel.credit_lc ELSE 0 END), 0)::NUMERIC(19,4) AS total_credit_lc,
                   COALESCE(SUM(CASE WHEN je.posting_date BETWEEN $2::DATE AND $3::DATE AND COALESCE(je.trans_type, 30) <> -3 THEN jel.debit_lc - jel.credit_lc ELSE 0 END), 0)::NUMERIC(19,4) AS net_lc,
@@ -3504,7 +3915,11 @@ export class Mod02FinancePgService {
              JOIN fin_journal_entries je ON je.trans_id = jel.trans_id AND je.company_id = jel.company_id
            ) ON jel.account_id = coa.account_id AND jel.company_id = coa.company_id
            WHERE coa.company_id = $1 AND coa.is_postable = TRUE AND coa.account_type IN ('REVENUE', 'EXPENSE')
-           GROUP BY coa.account_code, coa.name, coa.drawer_code, coa.account_type, coa.is_confidential
+           GROUP BY coa.account_code, coa.name, coa.drawer_code, coa.account_type, coa.is_confidential${
+             hasRg49Cols
+               ? ', coa.rg49_rubro_code, coa.dnit_948_code, coa.is_ire_deductible'
+               : ''
+           }
            ORDER BY coa.account_code ASC`,
           [ctx.companyId, input.fromDate, input.toDate]
         );
@@ -3512,6 +3927,7 @@ export class Mod02FinancePgService {
         let grossRevenue = ErpDecimal.zero(4);
         let costOfSales = ErpDecimal.zero(4);
         let operatingExpenses = ErpDecimal.zero(4);
+        let nonDeductibleExpensesGl = ErpDecimal.zero(4);
         let financialNet = ErpDecimal.zero(4);
         let totDebit = ErpDecimal.zero(4);
         let totCredit = ErpDecimal.zero(4);
@@ -3521,20 +3937,32 @@ export class Mod02FinancePgService {
           const masked = Boolean(r.is_confidential) && !canSeeConf;
           const net = ErpDecimal.from(String(r.net_lc), 4);
           const drawer = String(r.drawer_code);
+          const isIreDed = r.is_ire_deductible === undefined || r.is_ire_deductible === null
+            ? true
+            : Boolean(r.is_ire_deductible);
           if (!masked) {
             totDebit = totDebit.add(ErpDecimal.from(String(r.total_debit_lc), 4));
             totCredit = totCredit.add(ErpDecimal.from(String(r.total_credit_lc), 4));
             totNetPnl = totNetPnl.add(net);
             if (drawer === 'REVENUES') grossRevenue = grossRevenue.add(net.negate());
             else if (drawer === 'COST_OF_SALES') costOfSales = costOfSales.add(net);
-            else if (drawer === 'EXPENSES') operatingExpenses = operatingExpenses.add(net);
-            else financialNet = financialNet.add(net.negate());
+            else if (drawer === 'EXPENSES') {
+              operatingExpenses = operatingExpenses.add(net);
+              if (!isIreDed && net.gt(0)) {
+                nonDeductibleExpensesGl = nonDeductibleExpensesGl.add(net);
+              }
+            } else {
+              financialNet = financialNet.add(net.negate());
+            }
           }
           return {
             accountCode: r.account_code,
             name: r.name,
             drawerCode: r.drawer_code,
             accountType: r.account_type,
+            rg49RubroCode: r.rg49_rubro_code ?? null,
+            dnit948Code: r.dnit_948_code ?? null,
+            isIreDeductible: isIreDed,
             totalDebitLc: masked ? '***' : r.total_debit_lc,
             totalCreditLc: masked ? '***' : r.total_credit_lc,
             netLc: masked ? '***' : r.net_lc,
@@ -3545,8 +3973,12 @@ export class Mod02FinancePgService {
         const grossProfit = grossRevenue.sub(costOfSales);
         const operatingResult = grossProfit.sub(operatingExpenses);
         const netIncomeBeforeTax = operatingResult.add(financialNet);
-        const estimatedIre10 = netIncomeBeforeTax.gt(0)
-          ? netIncomeBeforeTax.mul(10, 4, 'HALF_UP').div(100, 0, 'HALF_UP')
+        const taxableIreCandidate = netIncomeBeforeTax.add(nonDeductibleExpensesGl);
+        const estimatedTaxableIreBase = taxableIreCandidate.gt(0)
+          ? taxableIreCandidate
+          : ErpDecimal.zero(4);
+        const estimatedIre10 = estimatedTaxableIreBase.gt(0)
+          ? estimatedTaxableIreBase.mul(10, 4, 'HALF_UP').div(100, 0, 'HALF_UP')
           : ErpDecimal.zero(0);
         const netIncomeAfterTax = netIncomeBeforeTax.sub(estimatedIre10);
 
@@ -3563,11 +3995,487 @@ export class Mod02FinancePgService {
             costOfSalesLc: costOfSales.toFixed(4),
             grossProfitLc: grossProfit.toFixed(4),
             operatingExpensesLc: operatingExpenses.toFixed(4),
+            nonDeductibleExpensesGlLc: nonDeductibleExpensesGl.toFixed(4),
             operatingResultLc: operatingResult.toFixed(4),
             financialResultLc: financialNet.toFixed(4),
             netIncomeBeforeTaxLc: netIncomeBeforeTax.toFixed(4),
+            estimatedTaxableIreBaseLc: estimatedTaxableIreBase.toFixed(4),
             estimatedIre10Lc: estimatedIre10.toFixed(0),
             netIncomeAfterTaxLc: netIncomeAfterTax.toFixed(4),
+          },
+        };
+      }
+
+      if (input.reportType === 'EQUITY_CHANGES') {
+        const eqAgg = await client.query(
+          `SELECT coa.account_code, coa.name, coa.is_confidential,
+                  ${
+                    hasRg49Cols
+                      ? 'coa.rg49_rubro_code, coa.dnit_948_code,'
+                      : 'NULL::VARCHAR AS rg49_rubro_code, NULL::VARCHAR AS dnit_948_code,'
+                  }
+                  COALESCE(SUM(CASE WHEN je.posting_date < $2::DATE THEN jel.credit_lc - jel.debit_lc ELSE 0 END), 0)::NUMERIC(19,4) AS opening_net_lc,
+                  COALESCE(SUM(CASE WHEN je.posting_date BETWEEN $2::DATE AND $3::DATE THEN jel.debit_lc ELSE 0 END), 0)::NUMERIC(19,4) AS period_debit_lc,
+                  COALESCE(SUM(CASE WHEN je.posting_date BETWEEN $2::DATE AND $3::DATE THEN jel.credit_lc ELSE 0 END), 0)::NUMERIC(19,4) AS period_credit_lc,
+                  COALESCE(SUM(CASE WHEN je.posting_date <= $3::DATE THEN jel.credit_lc - jel.debit_lc ELSE 0 END), 0)::NUMERIC(19,4) AS closing_net_lc
+           FROM fin_chart_of_accounts coa
+           LEFT JOIN (
+             fin_journal_entry_lines jel
+             JOIN fin_journal_entries je ON je.trans_id = jel.trans_id AND je.company_id = jel.company_id
+           ) ON jel.account_id = coa.account_id AND jel.company_id = coa.company_id
+           WHERE coa.company_id = $1 AND coa.is_postable = TRUE AND coa.drawer_code = 'EQUITY'
+           GROUP BY coa.account_code, coa.name, coa.is_confidential${
+             hasRg49Cols ? ', coa.rg49_rubro_code, coa.dnit_948_code' : ''
+           }
+           ORDER BY coa.account_code ASC`,
+          [ctx.companyId, input.fromDate, input.toDate]
+        );
+
+        const unclosedRes = await client.query(
+          `SELECT
+             COALESCE(SUM(CASE WHEN je.posting_date < $2::DATE THEN jel.credit_lc - jel.debit_lc ELSE 0 END), 0)::NUMERIC(19,4) AS prior_unclosed_lc,
+             COALESCE(SUM(CASE WHEN je.posting_date BETWEEN $2::DATE AND $3::DATE THEN jel.credit_lc - jel.debit_lc ELSE 0 END), 0)::NUMERIC(19,4) AS period_unclosed_lc
+           FROM fin_journal_entry_lines jel
+           JOIN fin_journal_entries je ON je.trans_id = jel.trans_id AND je.company_id = jel.company_id
+           JOIN fin_chart_of_accounts coa ON coa.account_id = jel.account_id AND coa.company_id = jel.company_id
+           WHERE jel.company_id = $1
+             AND coa.account_type IN ('REVENUE', 'EXPENSE')
+             AND coa.is_postable = TRUE`,
+          [ctx.companyId, input.fromDate, input.toDate]
+        );
+        const priorUnclosed = ErpDecimal.from(String(unclosedRes.rows[0]?.prior_unclosed_lc ?? '0'), 4);
+        const periodUnclosed = ErpDecimal.from(String(unclosedRes.rows[0]?.period_unclosed_lc ?? '0'), 4);
+
+        let totalOpening = priorUnclosed;
+        let totalDebit = ErpDecimal.zero(4);
+        let totalCredit = ErpDecimal.zero(4);
+        let totalPeriodMovements = periodUnclosed;
+        let totalClosing = priorUnclosed.add(periodUnclosed);
+
+        const eepnRows: Array<Record<string, unknown>> = eqAgg.rows.map((r) => {
+          const masked = Boolean(r.is_confidential) && !canSeeConf;
+          const opening = ErpDecimal.from(String(r.opening_net_lc), 4);
+          const pDebit = ErpDecimal.from(String(r.period_debit_lc), 4);
+          const pCredit = ErpDecimal.from(String(r.period_credit_lc), 4);
+          const pNet = pCredit.sub(pDebit);
+          const closing = ErpDecimal.from(String(r.closing_net_lc), 4);
+          if (!masked) {
+            totalOpening = totalOpening.add(opening);
+            totalDebit = totalDebit.add(pDebit);
+            totalCredit = totalCredit.add(pCredit);
+            totalPeriodMovements = totalPeriodMovements.add(pNet);
+            totalClosing = totalClosing.add(closing);
+          }
+          return {
+            accountCode: r.account_code,
+            name: r.name,
+            rg49RubroCode: r.rg49_rubro_code ?? null,
+            dnit948Code: r.dnit_948_code ?? null,
+            openingBalanceLc: masked ? '***' : opening.toFixed(4),
+            totalDebitLc: masked ? '***' : pDebit.toFixed(4),
+            totalCreditLc: masked ? '***' : pCredit.toFixed(4),
+            periodNetMovementLc: masked ? '***' : pNet.toFixed(4),
+            netLc: masked ? '***' : closing.toFixed(4),
+          };
+        });
+
+        eepnRows.push({
+          accountCode: '3.2.02.999',
+          name: 'Resultado Neto del Período (P&L pendiente de cierre)',
+          rg49RubroCode: 'RG49-3.2.02',
+          dnit948Code: '948-3202',
+          openingBalanceLc: priorUnclosed.toFixed(4),
+          totalDebitLc: periodUnclosed.lt(0) ? periodUnclosed.abs().toFixed(4) : '0.0000',
+          totalCreditLc: periodUnclosed.gt(0) ? periodUnclosed.toFixed(4) : '0.0000',
+          periodNetMovementLc: periodUnclosed.toFixed(4),
+          netLc: priorUnclosed.add(periodUnclosed).toFixed(4),
+        });
+
+        return {
+          reportType: input.reportType,
+          fromDate: input.fromDate,
+          toDate: input.toDate,
+          rows: eepnRows,
+          summary: {
+            openingEquityLc: totalOpening.toFixed(4),
+            totalDebitLc: totalDebit.toFixed(4),
+            totalCreditLc: totalCredit.toFixed(4),
+            periodNetVariationLc: totalPeriodMovements.toFixed(4),
+            currentPeriodUnclosedLc: periodUnclosed.toFixed(4),
+            closingEquityLc: totalClosing.toFixed(4),
+            netResultLc: periodUnclosed.toFixed(4),
+            reconciled: String(totalOpening.add(totalPeriodMovements).eq(totalClosing)),
+          },
+        };
+      }
+
+      if (input.reportType === 'LIBRO_INVENTARIO') {
+        const bs = await this.generateFinancialReportInTx(
+          client,
+          ctx,
+          { reportType: 'BALANCE_SHEET', fromDate: input.fromDate, toDate: input.toDate },
+          canSeeConf
+        );
+        const rows: Array<Record<string, unknown>> = bs.rows.map((r) => ({
+          ...r,
+          section: 'PATRIMONIAL',
+        }));
+
+        const tblRes = await client.query(
+          `SELECT table_name FROM information_schema.tables
+           WHERE table_schema = 'public'
+             AND table_name IN ('inv_item_warehouse_stock', 'inv_items', 'fa_assets', 'fa_asset_fiscal_values')`
+        );
+        const tblSet = new Set(tblRes.rows.map((r) => String(r.table_name)));
+
+        let inventoryValuation = ErpDecimal.zero(4);
+        if (tblSet.has('inv_item_warehouse_stock') && tblSet.has('inv_items')) {
+          const invRes = await client.query(
+            `SELECT i.item_code, i.item_name,
+                    SUM(w.in_stock_qty)::NUMERIC(19,4) AS qty,
+                    SUM(w.stock_value_lc)::NUMERIC(19,4) AS val_lc
+             FROM inv_item_warehouse_stock w
+             JOIN inv_items i ON i.item_id = w.item_id AND i.company_id = w.company_id
+             WHERE w.company_id = $1 AND w.in_stock_qty > 0
+             GROUP BY i.item_code, i.item_name
+             ORDER BY i.item_code ASC
+             LIMIT 200`,
+            [ctx.companyId]
+          );
+          for (const ir of invRes.rows) {
+            const val = ErpDecimal.from(String(ir.val_lc ?? '0'), 4);
+            inventoryValuation = inventoryValuation.add(val);
+            rows.push({
+              section: 'EXISTENCIAS',
+              accountCode: `INV-${String(ir.item_code)}`,
+              name: `${String(ir.item_name)} (Cant. ${Number(ir.qty ?? 0)})`,
+              drawerCode: 'ASSETS',
+              rg49RubroCode: 'RG49-1.1.04',
+              dnit948Code: '948-1104',
+              openingBalanceLc: '0.0000',
+              totalDebitLc: val.toFixed(4),
+              totalCreditLc: '0.0000',
+              netLc: val.toFixed(4),
+            });
+          }
+        }
+
+        let fixedAssetsNbv = ErpDecimal.zero(4);
+        const fy = Number(input.toDate.slice(0, 4)) || new Date().getUTCFullYear();
+        if (tblSet.has('fa_assets') && tblSet.has('fa_asset_fiscal_values')) {
+          const faRes = await client.query(
+            `SELECT a.asset_code, a.description,
+                    COALESCE(MAX(fv.net_book_value_lc), 0)::NUMERIC(19,4) AS nbv_lc
+             FROM fa_assets a
+             LEFT JOIN fa_asset_fiscal_values fv
+               ON fv.company_id = a.company_id AND fv.asset_id = a.asset_id AND fv.fiscal_year = $2
+             WHERE a.company_id = $1 AND a.status <> 'RETIRED'
+             GROUP BY a.asset_code, a.description
+             ORDER BY a.asset_code ASC
+             LIMIT 200`,
+            [ctx.companyId, fy]
+          );
+          for (const fr of faRes.rows) {
+            const nbv = ErpDecimal.from(String(fr.nbv_lc ?? '0'), 4);
+            fixedAssetsNbv = fixedAssetsNbv.add(nbv);
+            rows.push({
+              section: 'ACTIVOS_FIJOS',
+              accountCode: `AF-${String(fr.asset_code)}`,
+              name: String(fr.description),
+              drawerCode: 'ASSETS',
+              rg49RubroCode: 'RG49-1.2.01',
+              dnit948Code: '948-1201',
+              openingBalanceLc: '0.0000',
+              totalDebitLc: nbv.toFixed(4),
+              totalCreditLc: '0.0000',
+              netLc: nbv.toFixed(4),
+            });
+          }
+        }
+
+        return {
+          reportType: input.reportType,
+          fromDate: input.fromDate,
+          toDate: input.toDate,
+          rows,
+          summary: {
+            assetsTotalLc: bs.summary.assetsTotalLc,
+            liabilitiesTotalLc: bs.summary.liabilitiesTotalLc,
+            equityPlusResultLc: ErpDecimal.from(bs.summary.equityTotalLc ?? '0', 4)
+              .add(ErpDecimal.from(bs.summary.netResultLc ?? '0', 4))
+              .toFixed(4),
+            inventoryValuationLc: inventoryValuation.toFixed(4),
+            fixedAssetsNbvLc: fixedAssetsNbv.toFixed(4),
+            isBalanced: bs.summary.equationBalanced,
+            legalReference: 'Ley N.° 1.034/1983 Del Comerciante · Libro de Inventario',
+          },
+        };
+      }
+
+      if (input.reportType === 'OBLIGACION_948') {
+        const [bs, pnl, eepn, cf] = await Promise.all([
+          this.generateFinancialReportInTx(
+            client,
+            ctx,
+            { reportType: 'BALANCE_SHEET', fromDate: input.fromDate, toDate: input.toDate },
+            canSeeConf
+          ),
+          this.generateFinancialReportInTx(
+            client,
+            ctx,
+            { reportType: 'PROFIT_AND_LOSS', fromDate: input.fromDate, toDate: input.toDate },
+            canSeeConf
+          ),
+          this.generateFinancialReportInTx(
+            client,
+            ctx,
+            { reportType: 'EQUITY_CHANGES', fromDate: input.fromDate, toDate: input.toDate },
+            canSeeConf
+          ),
+          this.generateFinancialReportInTx(
+            client,
+            ctx,
+            { reportType: 'CASH_FLOW_STATEMENT', fromDate: input.fromDate, toDate: input.toDate },
+            canSeeConf
+          ),
+        ]);
+
+        const byRubro = new Map<
+          string,
+          { dnit948Code: string; statement: string; label: string; net: ErpDecimal }
+        >();
+        const pushGroup = (statement: string, rowsList: Array<Record<string, unknown>>) => {
+          for (const row of rowsList) {
+            if (row.netLc === '***') continue;
+            const code = String(row.dnit948Code ?? row.rg49RubroCode ?? row.accountCode ?? '948-9999');
+            const key = `${statement}:${code}`;
+            const cur = byRubro.get(key) ?? {
+              dnit948Code: code,
+              statement,
+              label: `${statement} · ${String(row.rg49RubroCode ?? row.name ?? code)}`,
+              net: ErpDecimal.zero(4),
+            };
+            cur.net = cur.net.add(ErpDecimal.from(String(row.netLc ?? '0'), 4));
+            byRubro.set(key, cur);
+          }
+        };
+        pushGroup('BALANCE_GENERAL', bs.rows);
+        pushGroup('ESTADO_RESULTADOS', pnl.rows);
+        pushGroup('EEPN', eepn.rows);
+
+        const consolidatedRows = Array.from(byRubro.values()).map((item) => ({
+          accountCode: item.dnit948Code,
+          name: item.label,
+          statement: item.statement,
+          dnit948Code: item.dnit948Code,
+          openingBalanceLc: '0.0000',
+          totalDebitLc: item.net.gt(0) ? item.net.toFixed(4) : '0.0000',
+          totalCreditLc: item.net.lt(0) ? item.net.abs().toFixed(4) : '0.0000',
+          netLc: item.net.toFixed(4),
+        }));
+
+        const payloadForHash = {
+          fromDate: input.fromDate,
+          toDate: input.toDate,
+          bs: bs.summary,
+          pnl: pnl.summary,
+          eepn: eepn.summary,
+          cf: cf.summary,
+        };
+        const checksumSha256 = crypto
+          .createHash('sha256')
+          .update(JSON.stringify(payloadForHash))
+          .digest('hex');
+
+        return {
+          reportType: input.reportType,
+          fromDate: input.fromDate,
+          toDate: input.toDate,
+          rows: consolidatedRows,
+          summary: {
+            legalReference: 'RG SET/DNIT N.° 49/2014 · Obligación 948 Estados Financieros',
+            balanceBalanced: bs.summary.equationBalanced,
+            eepnReconciled: eepn.summary.reconciled,
+            cashFlowReconciled: cf.summary.reconciled,
+            assetsTotalLc: bs.summary.assetsTotalLc,
+            liabilitiesTotalLc: bs.summary.liabilitiesTotalLc,
+            equityTotalLc: bs.summary.equityTotalLc,
+            netIncomeBeforeTaxLc: pnl.summary.netIncomeBeforeTaxLc,
+            endingCashLc: cf.summary.endingCashLc,
+            checksumSha256,
+          },
+        };
+      }
+
+      if (input.reportType === 'FISCAL_RECONCILIATION') {
+        const tblRes = await client.query(
+          `SELECT table_name FROM information_schema.tables
+           WHERE table_schema = 'public'
+             AND table_name IN ('sifen_documents', 'sifen_inbox_documents', 'fin_py_rg90_ledger', 'fin_py_tax_declarations')`
+        );
+        const tblSet = new Set(tblRes.rows.map((r) => String(r.table_name)));
+
+        let sifenSalesTotal = ErpDecimal.zero(0);
+        let sifenSalesIva = ErpDecimal.zero(0);
+        if (tblSet.has('sifen_documents')) {
+          const sfRes = await client.query(
+            `SELECT doc_type_code,
+                    COALESCE(SUM(total_ope_lc), 0)::NUMERIC(19,0) AS tot_ope,
+                    COALESCE(SUM(total_iva_lc), 0)::NUMERIC(19,0) AS tot_iva
+             FROM sifen_documents
+             WHERE company_id = $1
+               AND status NOT IN ('REJECTED', 'CANCELLED', 'INUTILIZED')
+               AND doc_type_code IN ('FE', 'NCE', 'NDE')
+               AND issue_timestamp::DATE BETWEEN $2::DATE AND $3::DATE
+             GROUP BY doc_type_code`,
+            [ctx.companyId, input.fromDate, input.toDate]
+          );
+          for (const sr of sfRes.rows) {
+            const sign = String(sr.doc_type_code) === 'NCE' ? -1 : 1;
+            const ope = ErpDecimal.from(String(sr.tot_ope ?? '0'), 0);
+            const iva = ErpDecimal.from(String(sr.tot_iva ?? '0'), 0);
+            sifenSalesTotal = sign < 0 ? sifenSalesTotal.sub(ope) : sifenSalesTotal.add(ope);
+            sifenSalesIva = sign < 0 ? sifenSalesIva.sub(iva) : sifenSalesIva.add(iva);
+          }
+        }
+
+        let sifenInboxTotal = ErpDecimal.zero(0);
+        let sifenInboxIva = ErpDecimal.zero(0);
+        if (tblSet.has('sifen_inbox_documents')) {
+          const ibRes = await client.query(
+            `SELECT doc_type_code,
+                    COALESCE(SUM(total_ope_lc), 0)::NUMERIC(19,0) AS tot_ope,
+                    COALESCE(SUM(total_iva_lc), 0)::NUMERIC(19,0) AS tot_iva
+             FROM sifen_inbox_documents
+             WHERE company_id = $1
+               AND status <> 'REJECTED_UNKNOWN'
+               AND issue_timestamp::DATE BETWEEN $2::DATE AND $3::DATE
+             GROUP BY doc_type_code`,
+            [ctx.companyId, input.fromDate, input.toDate]
+          );
+          for (const ir of ibRes.rows) {
+            const sign = String(ir.doc_type_code) === 'NCE' ? -1 : 1;
+            const ope = ErpDecimal.from(String(ir.tot_ope ?? '0'), 0);
+            const iva = ErpDecimal.from(String(ir.tot_iva ?? '0'), 0);
+            sifenInboxTotal = sign < 0 ? sifenInboxTotal.sub(ope) : sifenInboxTotal.add(ope);
+            sifenInboxIva = sign < 0 ? sifenInboxIva.sub(iva) : sifenInboxIva.add(iva);
+          }
+        }
+
+        let rg90SalesTotal = ErpDecimal.zero(0);
+        let rg90SalesIva = ErpDecimal.zero(0);
+        let rg90PurchTotal = ErpDecimal.zero(0);
+        let rg90PurchIva = ErpDecimal.zero(0);
+        if (tblSet.has('fin_py_rg90_ledger')) {
+          const rgRes = await client.query(
+            `SELECT book_type, voucher_type_code,
+                    COALESCE(SUM(total_lc), 0)::NUMERIC(19,0) AS tot_lc,
+                    COALESCE(SUM(iva_10_lc + iva_5_lc), 0)::NUMERIC(19,0) AS tot_iva
+             FROM fin_py_rg90_ledger
+             WHERE company_id = $1
+               AND issue_date BETWEEN $2::DATE AND $3::DATE
+             GROUP BY book_type, voucher_type_code`,
+            [ctx.companyId, input.fromDate, input.toDate]
+          );
+          for (const rr of rgRes.rows) {
+            const sign = String(rr.voucher_type_code) === '110' ? -1 : 1;
+            const tot = ErpDecimal.from(String(rr.tot_lc ?? '0'), 0);
+            const iva = ErpDecimal.from(String(rr.tot_iva ?? '0'), 0);
+            if (String(rr.book_type) === 'VENTAS') {
+              rg90SalesTotal = sign < 0 ? rg90SalesTotal.sub(tot) : rg90SalesTotal.add(tot);
+              rg90SalesIva = sign < 0 ? rg90SalesIva.sub(iva) : rg90SalesIva.add(iva);
+            } else if (String(rr.book_type) === 'COMPRAS') {
+              rg90PurchTotal = sign < 0 ? rg90PurchTotal.sub(tot) : rg90PurchTotal.add(tot);
+              rg90PurchIva = sign < 0 ? rg90PurchIva.sub(iva) : rg90PurchIva.add(iva);
+            }
+          }
+        }
+
+        const glRes = await client.query(
+          `SELECT
+             COALESCE(SUM(CASE WHEN coa.account_code IN ('2.1.05.001', '2.1.05.002') THEN jel.credit_lc - jel.debit_lc ELSE 0 END), 0)::NUMERIC(19,0) AS gl_iva_debit,
+             COALESCE(SUM(CASE WHEN coa.account_code IN ('1.1.05.001', '1.1.05.002', '1.1.05.007') THEN jel.debit_lc - jel.credit_lc ELSE 0 END), 0)::NUMERIC(19,0) AS gl_iva_credit,
+             COALESCE(SUM(CASE WHEN coa.account_code LIKE '4.1.01.%' THEN jel.credit_lc - jel.debit_lc ELSE 0 END), 0)::NUMERIC(19,0) AS gl_sales_net
+           FROM fin_journal_entry_lines jel
+           JOIN fin_journal_entries je ON je.trans_id = jel.trans_id AND je.company_id = jel.company_id
+           JOIN fin_chart_of_accounts coa ON coa.account_id = jel.account_id AND coa.company_id = jel.company_id
+           WHERE jel.company_id = $1
+             AND je.posting_date BETWEEN $2::DATE AND $3::DATE
+             AND COALESCE(je.trans_type, 30) <> -3
+             AND COALESCE(je.memo, '') NOT ILIKE 'Liquidación Form. 120%'`,
+          [ctx.companyId, input.fromDate, input.toDate]
+        );
+        const glIvaDebit = ErpDecimal.from(String(glRes.rows[0]?.gl_iva_debit ?? '0'), 0);
+        const glIvaCredit = ErpDecimal.from(String(glRes.rows[0]?.gl_iva_credit ?? '0'), 0);
+        const glSalesNet = ErpDecimal.from(String(glRes.rows[0]?.gl_sales_net ?? '0'), 0);
+
+        const deltaSifenVsRg90Sales = sifenSalesTotal.sub(rg90SalesTotal);
+        const deltaRg90VsGlIvaDebit = rg90SalesIva.sub(glIvaDebit);
+        const deltaRg90VsGlIvaCredit = rg90PurchIva.sub(glIvaCredit);
+        const deltaSifenInboxVsRg90Purch = sifenInboxTotal.sub(rg90PurchTotal);
+
+        const matched =
+          deltaRg90VsGlIvaDebit.isZero() &&
+          deltaRg90VsGlIvaCredit.isZero() &&
+          (sifenSalesTotal.isZero() || deltaSifenVsRg90Sales.isZero());
+
+        const reconRows = [
+          {
+            accountCode: 'REC-01',
+            name: 'SIFEN Emitidos vs. RG 90 Ventas (Totales con IVA)',
+            openingBalanceLc: sifenSalesTotal.toFixed(0),
+            totalDebitLc: sifenSalesTotal.toFixed(0),
+            totalCreditLc: rg90SalesTotal.toFixed(0),
+            netLc: deltaSifenVsRg90Sales.toFixed(0),
+          },
+          {
+            accountCode: 'REC-02',
+            name: 'RG 90 IVA Débito Ventas vs. Libro Mayor (2.1.05.001/.002)',
+            openingBalanceLc: rg90SalesIva.toFixed(0),
+            totalDebitLc: rg90SalesIva.toFixed(0),
+            totalCreditLc: glIvaDebit.toFixed(0),
+            netLc: deltaRg90VsGlIvaDebit.toFixed(0),
+          },
+          {
+            accountCode: 'REC-03',
+            name: 'RG 90 IVA Crédito Compras vs. Libro Mayor (1.1.05.001/.002/.007)',
+            openingBalanceLc: rg90PurchIva.toFixed(0),
+            totalDebitLc: rg90PurchIva.toFixed(0),
+            totalCreditLc: glIvaCredit.toFixed(0),
+            netLc: deltaRg90VsGlIvaCredit.toFixed(0),
+          },
+          {
+            accountCode: 'REC-04',
+            name: 'SIFEN Inbox Proveedores vs. RG 90 Compras',
+            openingBalanceLc: sifenInboxTotal.toFixed(0),
+            totalDebitLc: sifenInboxTotal.toFixed(0),
+            totalCreditLc: rg90PurchTotal.toFixed(0),
+            netLc: deltaSifenInboxVsRg90Purch.toFixed(0),
+          },
+        ];
+
+        return {
+          reportType: input.reportType,
+          fromDate: input.fromDate,
+          toDate: input.toDate,
+          rows: reconRows,
+          summary: {
+            sifenSalesTotalLc: sifenSalesTotal.toFixed(0),
+            sifenSalesIvaLc: sifenSalesIva.toFixed(0),
+            rg90SalesTotalLc: rg90SalesTotal.toFixed(0),
+            rg90SalesIvaLc: rg90SalesIva.toFixed(0),
+            glSalesNetLc: glSalesNet.toFixed(0),
+            glIvaDebitLc: glIvaDebit.toFixed(0),
+            sifenInboxTotalLc: sifenInboxTotal.toFixed(0),
+            sifenInboxIvaLc: sifenInboxIva.toFixed(0),
+            rg90PurchTotalLc: rg90PurchTotal.toFixed(0),
+            rg90PurchIvaLc: rg90PurchIva.toFixed(0),
+            glIvaCreditLc: glIvaCredit.toFixed(0),
+            deltaSifenVsRg90SalesLc: deltaSifenVsRg90Sales.toFixed(0),
+            deltaRg90VsGlIvaDebitLc: deltaRg90VsGlIvaDebit.toFixed(0),
+            deltaRg90VsGlIvaCreditLc: deltaRg90VsGlIvaCredit.toFixed(0),
+            deltaSifenInboxVsRg90PurchLc: deltaSifenInboxVsRg90Purch.toFixed(0),
+            reconciliationStatus: matched ? 'MATCHED' : 'DELTA_DETECTED',
           },
         };
       }
@@ -3646,7 +4554,6 @@ export class Mod02FinancePgService {
         rows,
         summary: aggSummary,
       };
-    });
   }
 
   async getConsolidationAudit(

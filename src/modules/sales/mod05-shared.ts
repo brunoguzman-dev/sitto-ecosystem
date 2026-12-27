@@ -84,6 +84,12 @@ export interface SalesDocHeaderSummaryDto {
   linkedRemisionNumber?: string | null;
   receiptNumber?: string | null;
   debitMemoReason?: string | null;
+  sifenDocument?: {
+    sifenDocId: number;
+    cdc44: string;
+    status: string;
+    qrUrl: string;
+  } | null;
   remarks: string | null;
   lines: Array<{
     lineNum: number;

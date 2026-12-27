@@ -1,6 +1,4 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import type { Pool, PoolClient } from 'pg';
 import {
   PY_DEPARTMENTS_SIFEN,
@@ -29,6 +27,7 @@ import {
   buildSifenBatchSoapEnvelope,
   finalizeSifenBatchSoapXml,
   generateSifenEventXmlV150,
+  parseSifenDeXmlForInbox,
   signAndFinalizeSifenDeV150,
   validateSifenDeXmlV150,
 } from './sifen-xmlgen-v150';
@@ -45,6 +44,7 @@ import {
   type SifenEnvironment,
   type SifenEventDto,
   type SifenEventType,
+  type SifenInboxDocumentDto,
   type SifenMonitorSummaryDto,
   type SifenSourceModule,
   type SifenValidationReport,
@@ -118,6 +118,11 @@ function normalizeTaxRate(rawRate: unknown): 10 | 5 | 0 {
   return 0;
 }
 
+function readXmlTagValue(xml: string, tag: string): string | null {
+  const m = new RegExp(`<${tag}>([^<]*)</${tag}>`).exec(xml);
+  return m ? m[1].trim() : null;
+}
+
 export class SifenPgService {
   private readonly pool: Pool;
 
@@ -129,21 +134,19 @@ export class SifenPgService {
     if (!sifenSchemaInitPromise) {
       sifenSchemaInitPromise = (async () => {
         const chk = await this.pool.query(
-          `SELECT 1 FROM information_schema.tables
-           WHERE table_schema = 'public' AND table_name = 'sifen_documents' LIMIT 1`
+          `SELECT table_name
+           FROM information_schema.tables
+           WHERE table_schema = 'public'
+             AND table_name IN ('sifen_documents', 'sifen_inbox_documents')`
         );
-        if (chk.rowCount && chk.rowCount > 0) return;
-
-        const ddlPath = path.resolve(process.cwd(), 'prisma/erp_mod17_sifen.sql');
-        if (!fs.existsSync(ddlPath)) {
+        const present = new Set(chk.rows.map((r) => String(r.table_name)));
+        if (!present.has('sifen_documents') || !present.has('sifen_inbox_documents')) {
           throw new SifenApiError(
-            500,
-            'SIFEN_DDL_MISSING',
-            'Falta archivo prisma/erp_mod17_sifen.sql.'
+            503,
+            'SIFEN_SCHEMA_NOT_BOOTSTRAPPED',
+            'El esquema SIFEN no está inicializado en la base de datos. Ejecutá "npm run db:bootstrap" (o "npm run db:bootstrap:test" en pruebas).'
           );
         }
-        const ddl = fs.readFileSync(ddlPath, 'utf8');
-        await this.pool.query(ddl);
       })().catch((err) => {
         sifenSchemaInitPromise = null;
         throw err;
@@ -212,6 +215,7 @@ export class SifenPgService {
       iTiDE: Number(r.i_ti_de) as 1 | 4 | 5 | 6 | 7,
       timbradoNumber: String(r.timbrado_number).trim(),
       voucherNumber: String(r.voucher_number).trim(),
+      seriesCode: r.series_code ? String(r.series_code).trim() : null,
       cdc44: String(r.cdc_44).trim(),
       securityCode: String(r.security_code).trim(),
       emissionType: Number(r.emission_type ?? 1) as 1 | 2,
@@ -222,8 +226,12 @@ export class SifenPgService {
       recipientTaxId: r.recipient_tax_id ? String(r.recipient_tax_id) : null,
       recipientName: String(r.recipient_name),
       currencyCode: String(r.currency_code ?? 'PYG').trim(),
+      exchangeRate: String(r.exchange_rate ?? '1'),
       totalOpeLc: String(r.total_ope_lc ?? '0.00'),
       totalIvaLc: String(r.total_iva_lc ?? '0.00'),
+      dRedonLc: String(r.d_redon ?? '0'),
+      totalGs: r.total_gs !== null && r.total_gs !== undefined ? String(r.total_gs) : null,
+      autoEmitted: Boolean(r.auto_emitted),
       itemCount: Number(r.item_count ?? 1),
       status: String(r.status) as SifenDocStatus,
       digestValue: String(r.digest_value),
@@ -654,6 +662,7 @@ export class SifenPgService {
     const addr = addrRes.rows[0]
       ? [addrRes.rows[0].street, addrRes.rows[0].city].filter(Boolean).join(', ')
       : 'Paraguay';
+    const recCityName = addrRes.rows[0]?.city ? String(addrRes.rows[0].city) : 'ASUNCION';
 
     const hasRuc = /^[A-Za-z0-9]{5,10}-\d$/.test(taxId);
     if (hasRuc) {
@@ -665,6 +674,10 @@ export class SifenPgService {
         ruc: taxId,
         name,
         address: addr,
+        departmentCode: 1,
+        departmentName: 'CAPITAL',
+        cityCode: 1,
+        cityName: recCityName,
         phone: bp?.phone1 ? String(bp.phone1) : null,
         email: bp?.email ? String(bp.email) : null,
         bpCode: bp?.bp_code ? String(bp.bp_code) : null,
@@ -680,6 +693,10 @@ export class SifenPgService {
       numIdRec: digits && digits !== '0' ? digits : '0',
       name,
       address: addr,
+      departmentCode: 1,
+      departmentName: 'CAPITAL',
+      cityCode: 1,
+      cityName: recCityName,
       phone: bp?.phone1 ? String(bp.phone1) : null,
       email: bp?.email ? String(bp.email) : null,
       bpCode: bp?.bp_code ? String(bp.bp_code) : null,
@@ -696,6 +713,9 @@ export class SifenPgService {
       forceRegenerate?: boolean;
       ncdeReasonCode?: number;
       ncdeReasonLabel?: string;
+      seriesCode?: string | null;
+      autoEmitted?: boolean;
+      associatedDe?: SifenCanonicalDeInput['associatedDe'];
     }
   ): Promise<SifenDocumentDto> {
     await this.ensureSifenSchemaInitialized();
@@ -865,6 +885,7 @@ export class SifenPgService {
             establishmentCode: voucher.est,
             emissionPointCode: voucher.pun,
             docNumber: voucher.num7,
+            serieNum: input.seriesCode ?? null,
             issueTimestamp: `${issueDate}T12:00:00`,
             emissionType,
             infoFisc: inv.remarks ? String(inv.remarks) : null,
@@ -994,6 +1015,7 @@ export class SifenPgService {
             establishmentCode: voucher.est,
             emissionPointCode: voucher.pun,
             docNumber: voucher.num7,
+            serieNum: input.seriesCode ?? null,
             issueTimestamp: `${issueDate}T12:00:00`,
             emissionType,
           },
@@ -1084,6 +1106,17 @@ export class SifenPgService {
           };
         });
 
+        const afeAssociatedDe: SifenCanonicalDeInput['associatedDe'] =
+          input.associatedDe ??
+          (env === 'OFFLINE_VALIDATED'
+            ? {
+                iTipDocAso: 3,
+                iTipCons: 1,
+                dNumCons: `1000${String(pur.doc_num ?? 1).padStart(7, '0')}`.slice(0, 11),
+                dNumControl: `99${String(ctx.companyId).padStart(6, '0')}`.slice(0, 8),
+              }
+            : undefined);
+
         const issueDate = isoDate(pur.tax_date ?? pur.posting_date);
         canonical = {
           environment: env,
@@ -1096,6 +1129,7 @@ export class SifenPgService {
             establishmentCode: voucher.est,
             emissionPointCode: voucher.pun,
             docNumber: voucher.num7,
+            serieNum: input.seriesCode ?? null,
             issueTimestamp: `${issueDate}T12:00:00`,
             emissionType,
           },
@@ -1109,12 +1143,16 @@ export class SifenPgService {
           issuer: issuerData.issuer,
           recipient: {
             natRec: 1,
-            tiOpe: 1,
+            tiOpe: 2,
             countryCode: 'PRY',
             tiContRec: issuerData.issuer.tipCont ?? 2,
             ruc: issuerData.issuer.ruc,
             name: issuerData.issuer.legalName,
             address: issuerData.issuer.address,
+            departmentCode: issuerData.issuer.departmentCode,
+            departmentName: issuerData.issuer.departmentName,
+            cityCode: issuerData.issuer.cityCode,
+            cityName: issuerData.issuer.cityName,
           },
           items,
           afe: {
@@ -1127,6 +1165,7 @@ export class SifenPgService {
             cDepVen: issuerData.issuer.departmentCode,
             dDesDepVen: issuerData.issuer.departmentName,
           },
+          associatedDe: afeAssociatedDe,
         };
       } else if (input.sourceModule === 'MOD09' && input.sourceObjType === 67) {
         const remRes = await client.query(
@@ -1207,6 +1246,7 @@ export class SifenPgService {
             establishmentCode: voucher.est,
             emissionPointCode: voucher.pun,
             docNumber: voucher.num7,
+            serieNum: input.seriesCode ?? null,
             issueTimestamp: `${issueDate}T12:00:00`,
             emissionType,
           },
@@ -1325,29 +1365,39 @@ export class SifenPgService {
         );
       }
 
+      const dRedonVal = readXmlTagValue(signed.xmlSigned, 'dRedon') ?? '0';
+      const dTotalGsVal = readXmlTagValue(signed.xmlSigned, 'dTotalGs');
+      const totalGsNumeric =
+        dTotalGsVal ??
+        (canonical.operation.currencyCode === 'PYG' ? signed.totalOpeStr : null);
+      const seriesCodeClean = canonical.header.serieNum?.trim().toUpperCase() || null;
+
       const ins = await client.query(
         `INSERT INTO sifen_documents (
            company_id, source_module, source_obj_type, source_doc_entry,
-           doc_type_code, i_ti_de, timbrado_number, voucher_number,
+           doc_type_code, i_ti_de, timbrado_number, voucher_number, series_code,
            cdc_44, security_code, emission_type, issue_timestamp, contingency_deadline_at,
-           recipient_tax_id, recipient_name, currency_code,
-           total_ope_lc, total_iva_lc, item_count, status,
+           recipient_tax_id, recipient_name, currency_code, exchange_rate,
+           total_ope_lc, total_iva_lc, d_redon, total_gs, auto_emitted,
+           item_count, status,
            xml_unsigned, xml_signed, digest_value, qr_url,
            validation_ok, validation_report, rg90_synced, created_by, updated_at
          ) VALUES (
            $1, $2, $3, $4,
-           $5, $6, $7, $8,
-           $9, $10, $11, $12::TIMESTAMPTZ, $13::TIMESTAMPTZ,
-           $14, $15, $16,
-           $17, $18, $19, $20,
-           $21, $22, $23, $24,
-           $25, $26::JSONB, $27, $28, NOW()
+           $5, $6, $7, $8, $9,
+           $10, $11, $12, $13::TIMESTAMPTZ, $14::TIMESTAMPTZ,
+           $15, $16, $17, $18,
+           $19, $20, $21, $22, $23,
+           $24, $25,
+           $26, $27, $28, $29,
+           $30, $31::JSONB, $32, $33, NOW()
          )
          ON CONFLICT (company_id, source_module, source_obj_type, source_doc_entry) DO UPDATE SET
            doc_type_code = EXCLUDED.doc_type_code,
            i_ti_de = EXCLUDED.i_ti_de,
            timbrado_number = EXCLUDED.timbrado_number,
            voucher_number = EXCLUDED.voucher_number,
+           series_code = EXCLUDED.series_code,
            cdc_44 = EXCLUDED.cdc_44,
            security_code = EXCLUDED.security_code,
            emission_type = EXCLUDED.emission_type,
@@ -1356,8 +1406,12 @@ export class SifenPgService {
            recipient_tax_id = EXCLUDED.recipient_tax_id,
            recipient_name = EXCLUDED.recipient_name,
            currency_code = EXCLUDED.currency_code,
+           exchange_rate = EXCLUDED.exchange_rate,
            total_ope_lc = EXCLUDED.total_ope_lc,
            total_iva_lc = EXCLUDED.total_iva_lc,
+           d_redon = EXCLUDED.d_redon,
+           total_gs = EXCLUDED.total_gs,
+           auto_emitted = EXCLUDED.auto_emitted,
            item_count = EXCLUDED.item_count,
            status = EXCLUDED.status,
            xml_unsigned = EXCLUDED.xml_unsigned,
@@ -1378,6 +1432,7 @@ export class SifenPgService {
           signed.iTiDE,
           canonical.header.timbradoNumber,
           voucherFull,
+          seriesCodeClean,
           signed.cdc44,
           signed.securityCode,
           emissionType,
@@ -1386,8 +1441,12 @@ export class SifenPgService {
           recipientTaxId,
           canonical.recipient.name,
           canonical.operation.currencyCode,
+          canonical.operation.exchangeRate ?? '1',
           signed.totalOpeStr,
           signed.totalIvaStr,
+          dRedonVal,
+          totalGsNumeric,
+          Boolean(input.autoEmitted),
           canonical.items.length,
           docStatus,
           signed.xmlUnsigned,
@@ -1664,6 +1723,12 @@ export class SifenPgService {
           receptorRuc:
             input.receptorRuc ??
             (targetDoc?.recipient_tax_id ? String(targetDoc.recipient_tax_id) : null),
+          totalGs:
+            targetDoc?.total_gs !== null && targetDoc?.total_gs !== undefined
+              ? String(targetDoc.total_gs)
+              : targetDoc?.total_ope_lc
+                ? String(targetDoc.total_ope_lc)
+                : null,
         },
         certPem,
         keyPem
@@ -1791,6 +1856,10 @@ export class SifenPgService {
         `SELECT COUNT(*)::INT AS cnt FROM sifen_events WHERE company_id = $1`,
         [ctx.companyId]
       );
+      const inboxRes = await client.query(
+        `SELECT COUNT(*)::INT AS cnt FROM sifen_inbox_documents WHERE company_id = $1`,
+        [ctx.companyId]
+      );
 
       const byDocType: Record<SifenDocTypeCode, number> = {
         FE: 0,
@@ -1829,6 +1898,391 @@ export class SifenPgService {
         byDocType,
         batchesCount: Number(batchRes.rows[0]?.cnt ?? 0),
         eventsCount: Number(evtRes.rows[0]?.cnt ?? 0),
+        inboxCount: Number(inboxRes.rows[0]?.cnt ?? 0),
+      };
+    });
+  }
+
+  private mapInboxRow(r: Record<string, unknown>): SifenInboxDocumentDto {
+    const rawReport = (r.validation_report ?? {}) as Partial<SifenValidationReport>;
+    return {
+      inboxDocId: Number(r.inbox_doc_id),
+      companyId: Number(r.company_id),
+      cdc44: String(r.cdc_44).trim(),
+      docTypeCode: String(r.doc_type_code) as SifenDocTypeCode,
+      iTiDE: Number(r.i_ti_de) as 1 | 4 | 5 | 6 | 7,
+      issuerRuc: String(r.issuer_ruc),
+      issuerName: String(r.issuer_name),
+      timbradoNumber: String(r.timbrado_number).trim(),
+      voucherNumber: String(r.voucher_number).trim(),
+      issueTimestamp: new Date(String(r.issue_timestamp)).toISOString(),
+      currencyCode: String(r.currency_code ?? 'PYG'),
+      totalOpeLc: String(r.total_ope_lc ?? '0'),
+      totalIvaLc: String(r.total_iva_lc ?? '0'),
+      totalGs: String(r.total_gs ?? '0'),
+      validationOk: Boolean(r.validation_ok),
+      validationReport: {
+        ok: Boolean(rawReport.ok),
+        errors: Array.isArray(rawReport.errors) ? rawReport.errors : [],
+        warnings: Array.isArray(rawReport.warnings) ? rawReport.warnings : [],
+        checks: rawReport.checks ?? {
+          xmlWellFormed: false,
+          xmllintPassed: null,
+          version150: false,
+          cdcValid: false,
+          xmlDsigValid: false,
+          qrHashValid: null,
+          totalsBalanced: false,
+          typeGroupsValid: false,
+        },
+      },
+      rg90EntryId: r.rg90_entry_id !== null && r.rg90_entry_id !== undefined ? Number(r.rg90_entry_id) : null,
+      linkedPurDocEntry:
+        r.linked_pur_doc_entry !== null && r.linked_pur_doc_entry !== undefined
+          ? Number(r.linked_pur_doc_entry)
+          : null,
+      lastEventType: r.last_event_type ? (String(r.last_event_type) as SifenEventType) : null,
+      status: String(r.status) as SifenInboxDocumentDto['status'],
+      createdAt: new Date(String(r.created_at)).toISOString(),
+    };
+  }
+
+  /**
+   * Auto-emite DE v150 en modo OFFLINE_VALIDATED cuando el comprobante usa un timbrado
+   * de tipo ELECTRONICO_SIFEN en Módulo 01 (sin transmisión externa hacia DNIT).
+   */
+  async autoEmitSifenIfElectronic(
+    ctx: Mod02Context,
+    input: {
+      sourceModule: 'MOD05' | 'MOD06' | 'MOD09';
+      sourceObjType: number;
+      sourceDocEntry: number;
+      docTypeCode?: SifenDocTypeCode;
+      timbradoId?: number | null;
+      timbradoNumber?: string | null;
+    }
+  ): Promise<{
+    emitted: boolean;
+    skipped: boolean;
+    reason?: string;
+    sifenDoc?: SifenDocumentDto;
+  }> {
+    try {
+      await this.ensureSifenSchemaInitialized();
+      if (!input.timbradoId && !input.timbradoNumber) {
+        return { emitted: false, skipped: true, reason: 'TIMBRADO_NOT_SPECIFIED' };
+      }
+
+      const companyCodeRes = await withMod02CompanyTx(this.pool, ctx, async (client) => {
+        const r = await client.query(
+          `SELECT company_code FROM adm_companies WHERE company_id = $1 LIMIT 1`,
+          [ctx.companyId]
+        );
+        return r.rows[0]?.company_code ? String(r.rows[0].company_code) : null;
+      });
+      if (!companyCodeRes) {
+        return { emitted: false, skipped: true, reason: 'COMPANY_NOT_FOUND' };
+      }
+
+      let isElectronic = false;
+      try {
+        const m1Client = await getMod01Pool().connect();
+        try {
+          const m1Comp = await m1Client.query(
+            `SELECT company_id FROM adm_companies WHERE company_code = $1 LIMIT 1`,
+            [companyCodeRes]
+          );
+          if (m1Comp.rows.length > 0) {
+            const m1Cid = Number(m1Comp.rows[0].company_id);
+            await m1Client.query('BEGIN');
+            await m1Client.query(`SELECT set_config('app.current_company_id', $1, true)`, [String(m1Cid)]);
+            const tRes = input.timbradoId
+              ? await m1Client.query(
+                  `SELECT timbrado_type FROM adm_py_timbrados
+                   WHERE company_id = $1 AND timbrado_id = $2 LIMIT 1`,
+                  [m1Cid, input.timbradoId]
+                )
+              : await m1Client.query(
+                  `SELECT timbrado_type FROM adm_py_timbrados
+                   WHERE company_id = $1 AND timbrado_number = $2
+                   ORDER BY timbrado_id DESC LIMIT 1`,
+                  [m1Cid, String(input.timbradoNumber ?? '')]
+                );
+            await m1Client.query('COMMIT');
+            isElectronic = String(tRes.rows[0]?.timbrado_type ?? '') === 'ELECTRONICO_SIFEN';
+          }
+        } catch {
+          await m1Client.query('ROLLBACK').catch(() => {});
+        } finally {
+          m1Client.release();
+        }
+      } catch {
+        return { emitted: false, skipped: true, reason: 'MOD01_TIMBRADO_UNREACHABLE' };
+      }
+
+      if (!isElectronic) {
+        return { emitted: false, skipped: true, reason: 'TIMBRADO_NOT_ELECTRONIC' };
+      }
+
+      const cfg = await this.getConfig(ctx);
+      if (!cfg.hasCertificate) {
+        if (cfg.environment === 'OFFLINE_VALIDATED') {
+          await this.provisionOfflineTestCertificate(ctx);
+        } else {
+          return { emitted: false, skipped: true, reason: 'SIFEN_CERT_NOT_CONFIGURED' };
+        }
+      }
+
+      const sifenDoc = await this.emitDeFromErpDocument(ctx, {
+        sourceModule: input.sourceModule,
+        sourceObjType: input.sourceObjType,
+        sourceDocEntry: input.sourceDocEntry,
+        docTypeCode: input.docTypeCode,
+        autoEmitted: true,
+      });
+      return { emitted: true, skipped: false, sifenDoc };
+    } catch (err) {
+      return {
+        emitted: false,
+        skipped: true,
+        reason: err instanceof Error ? err.message : 'SIFEN_AUTO_EMIT_SKIPPED',
+      };
+    }
+  }
+
+  async listInboxDocuments(
+    ctx: Mod02Context,
+    limit = 50
+  ): Promise<SifenInboxDocumentDto[]> {
+    await this.ensureSifenSchemaInitialized();
+    const safeLimit = Math.min(100, Math.max(1, Math.trunc(limit)));
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const res = await client.query(
+        `SELECT * FROM sifen_inbox_documents
+         WHERE company_id = $1
+         ORDER BY issue_timestamp DESC, inbox_doc_id DESC
+         LIMIT $2`,
+        [ctx.companyId, safeLimit]
+      );
+      return res.rows.map((r) => this.mapInboxRow(r));
+    });
+  }
+
+  async importSupplierDeXml(
+    ctx: Mod02Context,
+    input: {
+      xmlRaw: string;
+      syncToRg90?: boolean;
+      creditIvaAllocation?: 'DIRECT_TAXABLE' | 'DIRECT_EXEMPT' | 'PROPORTIONAL';
+      linkedPurDocEntry?: number | null;
+    }
+  ): Promise<SifenInboxDocumentDto> {
+    await this.ensureSifenSchemaInitialized();
+    const xmlRaw = input.xmlRaw?.trim() ?? '';
+    if (!xmlRaw) {
+      throw new SifenApiError(400, 'SIFEN_INBOX_XML_REQUIRED', 'Debe proporcionar el XML del DE recibido.');
+    }
+
+    const parsed = parseSifenDeXmlForInbox(xmlRaw);
+    const creditAlloc = input.creditIvaAllocation ?? 'DIRECT_TAXABLE';
+
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      let rg90EntryId: number | null = null;
+      if (input.syncToRg90 !== false && (parsed.docTypeCode === 'FE' || parsed.docTypeCode === 'NCE' || parsed.docTypeCode === 'NDE')) {
+        const issueDate = parsed.issueTimestamp.slice(0, 10);
+        const [yStr, mStr] = issueDate.split('-');
+        const voucherCode =
+          parsed.docTypeCode === 'NCE' ? '110' : parsed.docTypeCode === 'NDE' ? '111' : '109';
+        const rgRes = await client.query(
+          `INSERT INTO fin_py_rg90_ledger (
+             company_id, period_year, period_month, book_type, source_type,
+             id_type_code, counterparty_tax_id, counterparty_name, voucher_type_code,
+             issue_date, timbrado_number, voucher_number,
+             gravado_10_lc, iva_10_lc, gravado_5_lc, iva_5_lc, exento_lc, total_lc,
+             sale_condition, imputa_iva, imputa_ire, imputa_irp,
+             credit_iva_allocation, source_origin, cdc_44, status
+           ) VALUES (
+             $1, $2, $3, 'COMPRAS', 'SIFEN_INBOX',
+             '11', $4, $5, $6,
+             $7::DATE, $8, $9,
+             $10, $11, $12, $13, $14, $15,
+             $16, TRUE, TRUE, FALSE,
+             $17, 'SIFEN_INBOX', $18, 'VALIDATED'
+           )
+           ON CONFLICT (company_id, book_type, timbrado_number, voucher_number, counterparty_tax_id)
+           DO UPDATE SET cdc_44 = COALESCE(fin_py_rg90_ledger.cdc_44, EXCLUDED.cdc_44),
+                         credit_iva_allocation = EXCLUDED.credit_iva_allocation
+           RETURNING rg90_id`,
+          [
+            ctx.companyId,
+            Number(yStr),
+            Number(mStr),
+            parsed.issuerRuc,
+            parsed.issuerName,
+            voucherCode,
+            issueDate,
+            parsed.timbradoNumber,
+            parsed.voucherNumber,
+            parsed.gravado10Lc,
+            parsed.iva10Lc,
+            parsed.gravado5Lc,
+            parsed.iva5Lc,
+            parsed.exentoLc,
+            parsed.totalGs !== '0' ? parsed.totalGs : parsed.totalOpeLc,
+            parsed.saleCondition,
+            creditAlloc,
+            parsed.cdc44,
+          ]
+        );
+        rg90EntryId = Number(rgRes.rows[0].rg90_id);
+      }
+
+      const ins = await client.query(
+        `INSERT INTO sifen_inbox_documents (
+           company_id, cdc_44, doc_type_code, i_ti_de, issuer_ruc, issuer_name,
+           timbrado_number, voucher_number, issue_timestamp, currency_code,
+           total_ope_lc, total_iva_lc, total_gs, xml_raw, validation_ok, validation_report,
+           rg90_entry_id, linked_pur_doc_entry, status, created_by, updated_at
+         ) VALUES (
+           $1, $2, $3, $4, $5, $6,
+           $7, $8, $9::TIMESTAMPTZ, $10,
+           $11, $12, $13, $14, $15, $16::JSONB,
+           $17, $18, $19, $20, NOW()
+         )
+         ON CONFLICT (company_id, cdc_44) DO UPDATE SET
+           xml_raw = EXCLUDED.xml_raw,
+           validation_ok = EXCLUDED.validation_ok,
+           validation_report = EXCLUDED.validation_report,
+           rg90_entry_id = COALESCE(EXCLUDED.rg90_entry_id, sifen_inbox_documents.rg90_entry_id),
+           linked_pur_doc_entry = COALESCE(EXCLUDED.linked_pur_doc_entry, sifen_inbox_documents.linked_pur_doc_entry),
+           updated_at = NOW()
+         RETURNING *`,
+        [
+          ctx.companyId,
+          parsed.cdc44,
+          parsed.docTypeCode,
+          parsed.iTiDE,
+          parsed.issuerRuc,
+          parsed.issuerName,
+          parsed.timbradoNumber,
+          parsed.voucherNumber,
+          `${parsed.issueTimestamp}-03:00`,
+          parsed.currencyCode,
+          parsed.totalOpeLc,
+          parsed.totalIvaLc,
+          parsed.totalGs,
+          xmlRaw,
+          parsed.validationReport.ok,
+          JSON.stringify(parsed.validationReport),
+          rg90EntryId,
+          input.linkedPurDocEntry ?? null,
+          parsed.validationReport.ok ? 'VALIDATED' : 'RECEIVED_OFFLINE',
+          ctx.userId,
+        ]
+      );
+      return this.mapInboxRow(ins.rows[0]);
+    });
+  }
+
+  async registerReceptorEventOnInbox(
+    ctx: Mod02Context,
+    input: {
+      inboxDocId: number;
+      eventType: 'NOTIFICACION_RECEPCION' | 'CONFORMIDAD' | 'DISCONFORMIDAD' | 'DESCONOCIMIENTO';
+      reason: string;
+    }
+  ): Promise<{ inboxDoc: SifenInboxDocumentDto; event: SifenEventDto }> {
+    await this.ensureSifenSchemaInitialized();
+    const reason = input.reason?.trim() ?? '';
+    if (reason.length < 3) {
+      throw new SifenApiError(422, 'SIFEN_EVENT_REASON_REQUIRED', 'El motivo del evento requiere al menos 3 caracteres.');
+    }
+
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const boxRes = await client.query(
+        `SELECT * FROM sifen_inbox_documents WHERE company_id = $1 AND inbox_doc_id = $2 FOR UPDATE`,
+        [ctx.companyId, input.inboxDocId]
+      );
+      if (!boxRes.rows.length) {
+        throw new SifenApiError(404, 'SIFEN_INBOX_DOC_NOT_FOUND', `DE recibido #${input.inboxDocId} no encontrado.`);
+      }
+      const box = boxRes.rows[0];
+
+      const cfgRes = await client.query(
+        `SELECT cert_pem_encrypted, key_pem_encrypted FROM sifen_company_configs WHERE company_id = $1 LIMIT 1`,
+        [ctx.companyId]
+      );
+      const cfg = cfgRes.rows[0];
+      if (!cfg?.cert_pem_encrypted || !cfg?.key_pem_encrypted) {
+        throw new SifenApiError(422, 'SIFEN_CERT_NOT_CONFIGURED', 'Configure o aprovisione un certificado en Bóveda SIFEN antes de firmar eventos.');
+      }
+      const certPem = decryptVaultSecret(String(cfg.cert_pem_encrypted));
+      const keyPem = decryptVaultSecret(String(cfg.key_pem_encrypted));
+
+      const compRes = await client.query(
+        `SELECT legal_name, tax_id FROM adm_companies WHERE company_id = $1 LIMIT 1`,
+        [ctx.companyId]
+      );
+      const recName = String(compRes.rows[0]?.legal_name ?? 'Empresa Receptora');
+      const recRuc = compRes.rows[0]?.tax_id ? String(compRes.rows[0].tax_id) : null;
+
+      const nextEvtSeq = await client.query(
+        `SELECT COALESCE(MAX(event_id), 0)::BIGINT + 1 AS next_id FROM sifen_events`
+      );
+      const evtNum = Number(nextEvtSeq.rows[0].next_id);
+
+      const signedEvt = generateSifenEventXmlV150(
+        {
+          eventIdNum: evtNum,
+          eventType: input.eventType,
+          cdc44: String(box.cdc_44),
+          reason,
+          issueTimestamp: new Date().toISOString().slice(0, 19),
+          receptorName: recName,
+          receptorRuc: recRuc,
+          totalGs: String(box.total_gs ?? box.total_ope_lc ?? '0'),
+        },
+        certPem,
+        keyPem
+      );
+
+      const evtIns = await client.query(
+        `INSERT INTO sifen_events (
+           company_id, sifen_doc_id, cdc_44, event_type, reason,
+           event_xml_signed, payload_json, status, created_by
+         ) VALUES ($1, NULL, $2, $3, $4, $5, $6::JSONB, 'SIGNED_OFFLINE', $7)
+         RETURNING *`,
+        [
+          ctx.companyId,
+          String(box.cdc_44),
+          input.eventType,
+          reason,
+          signedEvt.xmlSigned,
+          JSON.stringify({ digestValue: signedEvt.digestValue, inboxDocId: input.inboxDocId }),
+          ctx.userId,
+        ]
+      );
+
+      const nextBoxStatus =
+        input.eventType === 'CONFORMIDAD'
+          ? 'CONFIRMED'
+          : input.eventType === 'DISCONFORMIDAD'
+            ? 'DISPUTED'
+            : input.eventType === 'DESCONOCIMIENTO'
+              ? 'REJECTED_UNKNOWN'
+              : 'NOTIFIED';
+
+      const boxUpd = await client.query(
+        `UPDATE sifen_inbox_documents
+         SET last_event_type = $3, status = $4, updated_at = NOW()
+         WHERE company_id = $1 AND inbox_doc_id = $2
+         RETURNING *`,
+        [ctx.companyId, input.inboxDocId, input.eventType, nextBoxStatus]
+      );
+
+      return {
+        inboxDoc: this.mapInboxRow(boxUpd.rows[0]),
+        event: this.mapEventRow(evtIns.rows[0], true),
       };
     });
   }

@@ -308,6 +308,14 @@ export async function resolveMod02ContextFromRequest(req: NextRequest): Promise<
     };
   }
 
+  if (!isUnauthenticatedAccessAllowed()) {
+    throw new Mod02ApiError(
+      401,
+      'AUTH_REQUIRED',
+      'Autenticación requerida (Sitto ID o Bearer).'
+    );
+  }
+
   const pool = getMod02Pool();
   const first = await pool.query(
     `SELECT company_id FROM adm_companies

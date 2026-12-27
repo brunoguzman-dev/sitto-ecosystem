@@ -6,6 +6,7 @@ import {
   type CoaAccountType,
   type ControlBpType,
   type DrawerCode,
+  type IvaAffectationDefault,
   type Mod02AccountDto,
   Mod02ApiError,
 } from './mod02-shared';
@@ -94,6 +95,19 @@ export function mapCoaRow(
     isConfidential,
     allowManualPosting: Boolean(row.allow_manual_posting),
     isFixedAssetAccount: Boolean(row.is_fixed_asset_account),
+    rg49RubroCode: row.rg49_rubro_code ? String(row.rg49_rubro_code) : null,
+    dnit948Code: row.dnit_948_code ? String(row.dnit_948_code) : null,
+    isIreDeductible:
+      row.is_ire_deductible === undefined || row.is_ire_deductible === null
+        ? true
+        : Boolean(row.is_ire_deductible),
+    ivaAffectationDefault: (row.iva_affectation_default
+      ? String(row.iva_affectation_default)
+      : 'NA') as IvaAffectationDefault,
+    isCurrentSection:
+      row.is_current_section === undefined || row.is_current_section === null
+        ? true
+        : Boolean(row.is_current_section),
     defaultDim1Code: row.default_dim1_code ? String(row.default_dim1_code) : null,
     defaultDim2Code: row.default_dim2_code ? String(row.default_dim2_code) : null,
     defaultDim3Code: row.default_dim3_code ? String(row.default_dim3_code) : null,

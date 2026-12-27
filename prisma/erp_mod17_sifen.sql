@@ -150,6 +150,48 @@ CREATE TABLE IF NOT EXISTS sifen_events (
 CREATE INDEX IF NOT EXISTS idx_sifen_events_company_doc
   ON sifen_events (company_id, sifen_doc_id, created_at DESC);
 
+ALTER TABLE IF EXISTS sifen_documents
+  ADD COLUMN IF NOT EXISTS series_code VARCHAR(2),
+  ADD COLUMN IF NOT EXISTS d_redon NUMERIC(18,4) NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS total_gs NUMERIC(18,4),
+  ADD COLUMN IF NOT EXISTS exchange_rate NUMERIC(18,6) NOT NULL DEFAULT 1,
+  ADD COLUMN IF NOT EXISTS auto_emitted BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- ----------------------------------------------------------------------------
+-- 5.1 Bandeja de Documentos Electrónicos Recibidos de Proveedores (Inbox DTE)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS sifen_inbox_documents (
+    inbox_doc_id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    company_id           BIGINT NOT NULL,
+    cdc_44               VARCHAR(44) NOT NULL,
+    doc_type_code        VARCHAR(10) NOT NULL,
+    i_ti_de              SMALLINT NOT NULL CHECK (i_ti_de IN (1, 4, 5, 6, 7)),
+    issuer_ruc           VARCHAR(20) NOT NULL,
+    issuer_name          VARCHAR(200) NOT NULL,
+    timbrado_number      VARCHAR(20) NOT NULL,
+    voucher_number       VARCHAR(30) NOT NULL,
+    issue_timestamp      TIMESTAMPTZ NOT NULL,
+    currency_code        VARCHAR(5) NOT NULL DEFAULT 'PYG',
+    total_ope_lc         NUMERIC(18,4) NOT NULL DEFAULT 0,
+    total_iva_lc         NUMERIC(18,4) NOT NULL DEFAULT 0,
+    total_gs             NUMERIC(18,4) NOT NULL DEFAULT 0,
+    xml_raw              TEXT NOT NULL,
+    validation_ok        BOOLEAN NOT NULL DEFAULT TRUE,
+    validation_report    JSONB NOT NULL DEFAULT '{}'::JSONB,
+    rg90_entry_id        BIGINT,
+    linked_pur_doc_entry BIGINT,
+    last_event_type      VARCHAR(30),
+    status               VARCHAR(30) NOT NULL DEFAULT 'RECEIVED_OFFLINE'
+                         CHECK (status IN ('RECEIVED_OFFLINE', 'VALIDATED', 'NOTIFIED', 'CONFIRMED', 'DISPUTED', 'REJECTED_UNKNOWN')),
+    created_by           BIGINT NOT NULL DEFAULT 1,
+    created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (company_id, cdc_44)
+);
+
+CREATE INDEX IF NOT EXISTS idx_sifen_inbox_company_ts
+  ON sifen_inbox_documents (company_id, issue_timestamp DESC);
+
 -- ----------------------------------------------------------------------------
 -- 6. Row-Level Security (FORCE RLS) y Permisos de Roles
 -- ----------------------------------------------------------------------------
@@ -160,7 +202,8 @@ DECLARE
     'sifen_company_configs',
     'sifen_batches',
     'sifen_documents',
-    'sifen_events'
+    'sifen_events',
+    'sifen_inbox_documents'
   ];
 BEGIN
   FOREACH tbl IN ARRAY rls_tables LOOP

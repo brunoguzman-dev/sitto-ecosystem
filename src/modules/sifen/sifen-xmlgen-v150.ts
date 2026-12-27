@@ -11,6 +11,7 @@ import {
 import {
   SIFEN_EVENT_CODES,
   SIFEN_IND_PRES_MAP,
+  SIFEN_INNOMINADO_MAX_PYG,
   SIFEN_ITIDE_MAP,
   SIFEN_PAYMENT_TYPE_MAP,
   SifenApiError,
@@ -18,6 +19,7 @@ import {
   type SifenDocTypeCode,
   type SifenEnvironment,
   type SifenEventType,
+  type SifenITiDE,
   type SifenValidationReport,
 } from './sifen-shared';
 
@@ -268,11 +270,28 @@ export function generateSifenXmlDeV150(input: SifenCanonicalDeInput): {
       );
     }
   }
+  if (input.header.docTypeCode === 'AFE') {
+    if (!input.associatedDe || input.associatedDe.iTipDocAso !== 3) {
+      throw new SifenApiError(
+        422,
+        'SIFEN_AFE_CONSTANCIA_REQUIRED',
+        'La Autofactura Electrónica (AFE) requiere obligatoriamente <gCamDEAsoc> con iTipDocAso=3 (Constancia Electrónica).'
+      );
+    }
+  }
+
+  const rawSerie = input.header.serieNum?.trim().toUpperCase() || null;
+  if (rawSerie && !/^[A-HJ-NP-Z]{2}$/.test(rawSerie)) {
+    throw new SifenApiError(
+      422,
+      'SIFEN_INVALID_SERIES',
+      `Serie SIFEN inválida '${rawSerie}': debe tener 2 letras A..Z excluyendo Ñ.`
+    );
+  }
+
   const securityCode =
     input.header.securityCode?.trim() ||
-    deriveDeterministicSecurityCode(
-      `${input.issuer.ruc}:${tiDeMeta.padded}:${input.header.timbradoNumber}:${input.header.establishmentCode}-${input.header.emissionPointCode}-${input.header.docNumber}:${issueTs}`
-    );
+    String(crypto.randomInt(100_000_000, 1_000_000_000));
 
   const cdc = computeSifenCdc44({
     docTypeCode: input.header.docTypeCode,
@@ -426,26 +445,58 @@ export function generateSifenXmlDeV150(input: SifenCanonicalDeInput): {
     };
   });
 
+  const isAfe = input.header.docTypeCode === 'AFE';
+  const isNre = input.header.docTypeCode === 'NRE';
+  const exchRate = toDec(input.operation.exchangeRate ?? '1', 6);
   const totOpe = subExe.add(subExo).add(sub5).add(sub10).round(dec);
-  const totGralOpe = totOpe;
+
+  // Redondeo SEDECO 50 Gs. (Res. 347/14, Manual v150 Secc. 10.4) aplicable a PYG
+  let dRedonDec = ErpDecimal.zero(dec);
+  if (!isNre && currency === 'PYG' && input.operation.sedecoRoundingEnabled !== false) {
+    const fifty = ErpDecimal.from('50', 0);
+    const totInt = totOpe.round(0);
+    const quot = totInt.div(fifty, 0, 'HALF_UP');
+    let rem = totInt.sub(quot.mul(fifty, 0));
+    if (rem.lt(0)) {
+      rem = rem.add(fifty);
+    }
+    if (rem.gt(0)) {
+      dRedonDec = ErpDecimal.from(rem, dec);
+    }
+  }
+
+  const totGralOpe = totOpe.sub(dRedonDec).round(dec);
   const totIva = iva5.add(iva10).round(dec);
+  let liqTotIva5Dec = ErpDecimal.zero(dec);
+  let liqTotIva10Dec = ErpDecimal.zero(dec);
+  if (!isAfe && !isNre && dRedonDec.gt(0) && totOpe.gt(0)) {
+    const redon5 = dRedonDec.mul(sub5, 8).div(totOpe, 8);
+    const redon10 = dRedonDec.mul(sub10, 8).div(totOpe, 8);
+    liqTotIva5Dec = redon5.div(ErpDecimal.from('1.05', 8), 8).round(dec);
+    liqTotIva10Dec = redon10.div(ErpDecimal.from('1.10', 8), 8).round(dec);
+  }
+  const totIvaNet = isAfe
+    ? ErpDecimal.zero(dec)
+    : totIva.sub(liqTotIva5Dec).sub(liqTotIva10Dec).round(dec);
   const tBasGraIva = baseGrav5.add(baseGrav10).round(dec);
 
-  const isNre = input.header.docTypeCode === 'NRE';
   const totalOpeStr = isNre ? '0' : totGralOpe.toFixed(dec);
-  const totalIvaStr = isNre ? '0' : totIva.toFixed(dec);
+  const totalIvaStr = isNre || isAfe ? '0' : totIvaNet.toFixed(dec);
 
-  // Receptor para XML y QR
+  // Receptor para XML y QR (AFE fuerza Emisor = Receptor, iTiOpe = 2 B2C)
   let recIdentXml = '';
   let recipientParamName: 'dRucRec' | 'dNumIDRec' = 'dNumIDRec';
   let recipientParamValue = '0';
+  const effNatRec: 1 | 2 = isAfe ? 1 : input.recipient.natRec;
+  const effTiOpe: 1 | 2 | 3 | 4 = isAfe ? 2 : input.recipient.tiOpe;
+  const effRucRec = isAfe ? input.issuer.ruc : input.recipient.ruc;
 
-  if (input.recipient.natRec === 1 && input.recipient.ruc) {
-    const [recBaseRaw, recDvRaw] = input.recipient.ruc.trim().split('-');
+  if (effNatRec === 1 && effRucRec) {
+    const [recBaseRaw, recDvRaw] = effRucRec.trim().split('-');
     const recBase = (recBaseRaw ?? '').replace(/[^A-Za-z0-9]/g, '');
     const recDv = recDvRaw ?? String(computeParaguayRucDv(recBase));
     recIdentXml =
-      `<iTiContRec>${input.recipient.tiContRec ?? 2}</iTiContRec>` +
+      `<iTiContRec>${isAfe ? input.issuer.tipCont ?? 2 : input.recipient.tiContRec ?? 2}</iTiContRec>` +
       `<dRucRec>${escXml(recBase)}</dRucRec>` +
       `<dDVRec>${escXml(recDv)}</dDVRec>`;
     recipientParamName = 'dRucRec';
@@ -498,6 +549,7 @@ export function generateSifenXmlDeV150(input: SifenCanonicalDeInput): {
         );
       })();
 
+  let totalGsSum = ErpDecimal.zero(0);
   const itemsXml = computedItems
     .map((ci) => {
       const it = ci.item;
@@ -519,6 +571,25 @@ export function generateSifenXmlDeV150(input: SifenCanonicalDeInput): {
       const dBasExeTag =
         ci.afec === 4 ? `<dBasExe>${ci.exemptPartDec.toFixed(dec)}</dBasExe>` : '';
 
+      let totOpeGsTag = '';
+      if (currency !== 'PYG') {
+        const itemGs = ci.lineTotDec.mul(exchRate, 4).round(0);
+        totalGsSum = totalGsSum.add(itemGs);
+        totOpeGsTag = `<dTotOpeGs>${itemGs.toFixed(0)}</dTotOpeGs>`;
+      }
+
+      const camIvaXml = isAfe
+        ? ''
+        : `<gCamIVA>` +
+          `<iAfecIVA>${ci.afec}</iAfecIVA>` +
+          `<dDesAfecIVA>${escXml(ci.dDesAfecIVA)}</dDesAfecIVA>` +
+          `<dPropIVA>${ci.dPropIVA}</dPropIVA>` +
+          `<dTasaIVA>${ci.dTasaIVA}</dTasaIVA>` +
+          `<dBasGravIVA>${ci.baseGravDec.toFixed(dec)}</dBasGravIVA>` +
+          `<dLiqIVAItem>${ci.ivaDec.toFixed(dec)}</dLiqIVAItem>` +
+          dBasExeTag +
+          `</gCamIVA>`;
+
       return (
         `<gCamItem>` +
         `<dCodInt>${escXml(it.itemCode)}</dCodInt>` +
@@ -536,24 +607,17 @@ export function generateSifenXmlDeV150(input: SifenCanonicalDeInput): {
         `<dAntPreUniIt>0</dAntPreUniIt>` +
         `<dAntGloPreUniIt>0</dAntGloPreUniIt>` +
         `<dTotOpeItem>${ci.lineTotDec.toFixed(dec)}</dTotOpeItem>` +
+        totOpeGsTag +
         `</gValorRestaItem>` +
         `</gValorItem>` +
-        `<gCamIVA>` +
-        `<iAfecIVA>${ci.afec}</iAfecIVA>` +
-        `<dDesAfecIVA>${escXml(ci.dDesAfecIVA)}</dDesAfecIVA>` +
-        `<dPropIVA>${ci.dPropIVA}</dPropIVA>` +
-        `<dTasaIVA>${ci.dTasaIVA}</dTasaIVA>` +
-        `<dBasGravIVA>${ci.baseGravDec.toFixed(dec)}</dBasGravIVA>` +
-        `<dLiqIVAItem>${ci.ivaDec.toFixed(dec)}</dLiqIVAItem>` +
-        dBasExeTag +
-        `</gCamIVA>` +
+        camIvaXml +
         `</gCamItem>`
       );
     })
     .join('');
 
   const buildCamCondXml = () => {
-    const isCredit = input.operation.saleCondition === 'CREDITO';
+    const isCredit = !isAfe && input.operation.saleCondition === 'CREDITO';
     if (isCredit) {
       const installments = input.operation.installments;
       if (installments && installments.length > 0) {
@@ -733,6 +797,17 @@ export function generateSifenXmlDeV150(input: SifenCanonicalDeInput): {
       4: 'Despachante de Aduanas',
       5: 'Agente de transporte o intermediario',
     };
+    const tipTrans = nre.iTipTrans ?? 1;
+    const tipTransDesc = tipTrans === 2 ? 'Tercero' : 'Propio';
+    const modTrans = nre.iModTrans ?? 1;
+    const modTransDesc =
+      modTrans === 2
+        ? 'Fluvial'
+        : modTrans === 3
+          ? 'Aéreo'
+          : modTrans === 4
+            ? 'Multimodal'
+            : 'Terrestre';
     gDtipInner =
       `<gCamNRE>` +
       `<iMotEmiNR>${nre.iMotEmiNR}</iMotEmiNR>` +
@@ -744,11 +819,11 @@ export function generateSifenXmlDeV150(input: SifenCanonicalDeInput): {
       `</gCamNRE>` +
       itemsXml +
       `<gTransp>` +
-      `<iTipTrans>1</iTipTrans>` +
-      `<dDesTipTrans>Propio</dDesTipTrans>` +
-      `<iModTrans>1</iModTrans>` +
-      `<dDesModTrans>Terrestre</dDesModTrans>` +
-      `<iRespFlete>1</iRespFlete>` +
+      `<iTipTrans>${tipTrans}</iTipTrans>` +
+      `<dDesTipTrans>${tipTransDesc}</dDesTipTrans>` +
+      `<iModTrans>${modTrans}</iModTrans>` +
+      `<dDesModTrans>${modTransDesc}</dDesModTrans>` +
+      `<iRespFlete>${nre.iRespFlete ?? 1}</iRespFlete>` +
       `<dIniTras>${escXml(nre.dFecIniTras)}</dIniTras>` +
       `<dFinTras>${escXml(nre.dFecFinTras)}</dFinTras>` +
       `<gCamSal>` +
@@ -764,8 +839,8 @@ export function generateSifenXmlDeV150(input: SifenCanonicalDeInput): {
       `<dDesDepEnt>${escXml(nre.dDesDepEnt)}</dDesDepEnt>` +
       `</gCamEnt>` +
       `<gVehTras>` +
-      `<dTiVehTras>Camión</dTiVehTras>` +
-      `<dMarVeh>Estándar</dMarVeh>` +
+      `<dTiVehTras>${escXml(nre.vehicleType ?? 'Camión')}</dTiVehTras>` +
+      `<dMarVeh>${escXml(nre.vehicleBrand ?? 'Estándar')}</dMarVeh>` +
       `<dTipIdenVeh>2</dTipIdenVeh>` +
       `<dNroMatVeh>${escXml(nre.vehiclePlate)}</dNroMatVeh>` +
       `</gVehTras>` +
@@ -774,37 +849,58 @@ export function generateSifenXmlDeV150(input: SifenCanonicalDeInput): {
       `<dNomTrans>${escXml(nre.carrierName ?? input.issuer.legalName)}</dNomTrans>` +
       `<dNumIDChof>${escXml(nre.driverDocNumber)}</dNumIDChof>` +
       `<dNomChof>${escXml(nre.driverName)}</dNomChof>` +
+      (nre.driverAddress ? `<dDirChof>${escXml(nre.driverAddress)}</dDirChof>` : '') +
       `</gCamTrans>` +
       `</gTransp>`;
   }
 
+  const totalGsTag =
+    !isNre && currency !== 'PYG'
+      ? `<dTotalGs>${totalGsSum.toFixed(0)}</dTotalGs>`
+      : '';
+
   const gTotSubXml = isNre
     ? ''
-    : `<gTotSub>` +
-      `<dSubExe>${roundPyAmount(subExe, currency)}</dSubExe>` +
-      `<dSubExo>${roundPyAmount(subExo, currency)}</dSubExo>` +
-      `<dSub5>${roundPyAmount(sub5, currency)}</dSub5>` +
-      `<dSub10>${roundPyAmount(sub10, currency)}</dSub10>` +
-      `<dTotOpe>${roundPyAmount(totOpe, currency)}</dTotOpe>` +
-      `<dTotDesc>${roundPyAmount(totDesc, currency)}</dTotDesc>` +
-      `<dTotDescGlotem>0</dTotDescGlotem>` +
-      `<dTotAntItem>0</dTotAntItem>` +
-      `<dTotAnt>0</dTotAnt>` +
-      `<dPorcDescTotal>0</dPorcDescTotal>` +
-      `<dDescTotal>0</dDescTotal>` +
-      `<dAnticipo>0</dAnticipo>` +
-      `<dRedon>0</dRedon>` +
-      `<dTotGralOpe>${roundPyAmount(totGralOpe, currency)}</dTotGralOpe>` +
-      `<dIVA5>${roundPyAmount(iva5, currency)}</dIVA5>` +
-      `<dIVA10>${roundPyAmount(iva10, currency)}</dIVA10>` +
-      `<dLiqTotIVA5>0</dLiqTotIVA5>` +
-      `<dLiqTotIVA10>0</dLiqTotIVA10>` +
-      `<dIVAComi>0</dIVAComi>` +
-      `<dTotIVA>${roundPyAmount(totIva, currency)}</dTotIVA>` +
-      `<dBaseGrav5>${roundPyAmount(baseGrav5, currency)}</dBaseGrav5>` +
-      `<dBaseGrav10>${roundPyAmount(baseGrav10, currency)}</dBaseGrav10>` +
-      `<dTBasGraIVA>${roundPyAmount(tBasGraIva, currency)}</dTBasGraIVA>` +
-      `</gTotSub>`;
+    : isAfe
+      ? `<gTotSub>` +
+        `<dTotOpe>${roundPyAmount(totOpe, currency)}</dTotOpe>` +
+        `<dTotDesc>${roundPyAmount(totDesc, currency)}</dTotDesc>` +
+        `<dTotDescGlotem>0</dTotDescGlotem>` +
+        `<dTotAntItem>0</dTotAntItem>` +
+        `<dTotAnt>0</dTotAnt>` +
+        `<dPorcDescTotal>0</dPorcDescTotal>` +
+        `<dDescTotal>0</dDescTotal>` +
+        `<dAnticipo>0</dAnticipo>` +
+        `<dRedon>${roundPyAmount(dRedonDec, currency)}</dRedon>` +
+        `<dTotGralOpe>${roundPyAmount(totGralOpe, currency)}</dTotGralOpe>` +
+        totalGsTag +
+        `</gTotSub>`
+      : `<gTotSub>` +
+        `<dSubExe>${roundPyAmount(subExe, currency)}</dSubExe>` +
+        `<dSubExo>${roundPyAmount(subExo, currency)}</dSubExo>` +
+        `<dSub5>${roundPyAmount(sub5, currency)}</dSub5>` +
+        `<dSub10>${roundPyAmount(sub10, currency)}</dSub10>` +
+        `<dTotOpe>${roundPyAmount(totOpe, currency)}</dTotOpe>` +
+        `<dTotDesc>${roundPyAmount(totDesc, currency)}</dTotDesc>` +
+        `<dTotDescGlotem>0</dTotDescGlotem>` +
+        `<dTotAntItem>0</dTotAntItem>` +
+        `<dTotAnt>0</dTotAnt>` +
+        `<dPorcDescTotal>0</dPorcDescTotal>` +
+        `<dDescTotal>0</dDescTotal>` +
+        `<dAnticipo>0</dAnticipo>` +
+        `<dRedon>${roundPyAmount(dRedonDec, currency)}</dRedon>` +
+        `<dTotGralOpe>${roundPyAmount(totGralOpe, currency)}</dTotGralOpe>` +
+        `<dIVA5>${roundPyAmount(iva5, currency)}</dIVA5>` +
+        `<dIVA10>${roundPyAmount(iva10, currency)}</dIVA10>` +
+        `<dLiqTotIVA5>${roundPyAmount(liqTotIva5Dec, currency)}</dLiqTotIVA5>` +
+        `<dLiqTotIVA10>${roundPyAmount(liqTotIva10Dec, currency)}</dLiqTotIVA10>` +
+        `<dIVAComi>0</dIVAComi>` +
+        `<dTotIVA>${roundPyAmount(totIvaNet, currency)}</dTotIVA>` +
+        `<dBaseGrav5>${roundPyAmount(baseGrav5, currency)}</dBaseGrav5>` +
+        `<dBaseGrav10>${roundPyAmount(baseGrav10, currency)}</dBaseGrav10>` +
+        `<dTBasGraIVA>${roundPyAmount(tBasGraIva, currency)}</dTBasGraIVA>` +
+        totalGsTag +
+        `</gTotSub>`;
 
   const assocXml = input.associatedDe
     ? (() => {
@@ -824,6 +920,19 @@ export function generateSifenXmlDeV150(input: SifenCanonicalDeInput): {
             `</gCamDEAsoc>`
           );
         }
+        if (a.iTipDocAso === 3) {
+          const tipCons = a.iTipCons ?? 1;
+          return (
+            `<gCamDEAsoc>` +
+            `<iTipDocAso>3</iTipDocAso>` +
+            `<dDesTipDocAso>${label}</dDesTipDocAso>` +
+            `<iTipCons>${tipCons}</iTipCons>` +
+            `<dDesTipCons>${tipCons === 2 ? 'Constancia de Microproductores' : 'Constancia de no ser contribuyente'}</dDesTipCons>` +
+            `<dNumCons>${escXml(a.dNumCons ?? '10000000001')}</dNumCons>` +
+            `<dNumControl>${escXml(a.dNumControl ?? '99999999')}</dNumControl>` +
+            `</gCamDEAsoc>`
+          );
+        }
         return (
           `<gCamDEAsoc>` +
           `<iTipDocAso>${a.iTipDocAso}</iTipDocAso>` +
@@ -840,7 +949,7 @@ export function generateSifenXmlDeV150(input: SifenCanonicalDeInput): {
       })()
     : '';
 
-  const serieTag = input.header.serieNum ? `<dSerieNum>${escXml(input.header.serieNum)}</dSerieNum>` : '';
+  const serieTag = rawSerie ? `<dSerieNum>${escXml(rawSerie)}</dSerieNum>` : '';
   const deElementXml =
     `<DE Id="${cdc.cdc44}">` +
     `<dDVId>${cdc.dv}</dDVId>` +
@@ -902,13 +1011,20 @@ export function generateSifenXmlDeV150(input: SifenCanonicalDeInput): {
       .join('') +
     `</gEmis>` +
     `<gDatRec>` +
-    `<iNatRec>${input.recipient.natRec}</iNatRec>` +
-    `<iTiOpe>${input.recipient.tiOpe}</iTiOpe>` +
+    `<iNatRec>${effNatRec}</iNatRec>` +
+    `<iTiOpe>${effTiOpe}</iTiOpe>` +
     `<cPaisRec>${escXml(input.recipient.countryCode ?? 'PRY')}</cPaisRec>` +
     `<dDesPaisRe>Paraguay</dDesPaisRe>` +
     recIdentXml +
-    `<dNomRec>${escXml(input.recipient.name)}</dNomRec>` +
-    (input.recipient.address ? `<dDirRec>${escXml(input.recipient.address)}</dDirRec><dNumCasRec>0</dNumCasRec>` : '') +
+    `<dNomRec>${escXml(isAfe ? input.issuer.legalName : input.recipient.name)}</dNomRec>` +
+    (input.recipient.address
+      ? `<dDirRec>${escXml(input.recipient.address)}</dDirRec>` +
+        `<dNumCasRec>0</dNumCasRec>` +
+        `<cDepRec>${input.recipient.departmentCode ?? 1}</cDepRec>` +
+        `<dDesDepRec>${escXml(input.recipient.departmentName ?? 'CAPITAL')}</dDesDepRec>` +
+        `<cCiuRec>${input.recipient.cityCode ?? 1}</cCiuRec>` +
+        `<dDesCiuRec>${escXml(input.recipient.cityName ?? 'ASUNCION')}</dDesCiuRec>`
+      : '') +
     (input.recipient.bpCode ? `<dCodCliente>${escXml(input.recipient.bpCode)}</dCodCliente>` : '') +
     `</gDatRec>` +
     `</gDatGralOpe>` +
@@ -919,7 +1035,7 @@ export function generateSifenXmlDeV150(input: SifenCanonicalDeInput): {
 
   const xmlUnsigned =
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
-    `<rDE xmlns="${XMLNS_SIFEN}" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="https://ekuatia.set.gov.py/sifen/xsd siRecepDE_v150.xsd">` +
+    `<rDE xmlns="${XMLNS_SIFEN}" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://ekuatia.set.gov.py/sifen/xsd siRecepDE_v150.xsd">` +
     `<dVerFor>150</dVerFor>` +
     deElementXml +
     `</rDE>`;
@@ -986,7 +1102,7 @@ export function signAndFinalizeSifenDeV150(
   const qrXmlSafe = qr.qrUrl.replace(/&/g, '&amp;');
   const xmlSigned =
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
-    `<rDE xmlns="${XMLNS_SIFEN}" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="https://ekuatia.set.gov.py/sifen/xsd siRecepDE_v150.xsd">` +
+    `<rDE xmlns="${XMLNS_SIFEN}" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://ekuatia.set.gov.py/sifen/xsd siRecepDE_v150.xsd">` +
     `<dVerFor>150</dVerFor>` +
     gen.deElementXml +
     sig.signatureXml +
@@ -1089,18 +1205,48 @@ export function validateSifenDeXmlV150(
   }
 
   const iTiDe = Number(readTagText(xmlSigned, 'iTiDE') ?? 0);
+  const iTipIdRec = readTagText(xmlSigned, 'iTipIDRec');
   let typeGroupsValid = false;
   if (iTiDe === 1) {
     typeGroupsValid = xmlSigned.includes('<gCamFE>') && xmlSigned.includes('<gCamCond>') && xmlSigned.includes('<gTotSub>');
   } else if (iTiDe === 4) {
-    typeGroupsValid = xmlSigned.includes('<gCamAE>') && xmlSigned.includes('<gCamCond>') && xmlSigned.includes('<gTotSub>');
+    typeGroupsValid =
+      xmlSigned.includes('<gCamAE>') &&
+      xmlSigned.includes('<gCamCond>') &&
+      xmlSigned.includes('<gTotSub>') &&
+      xmlSigned.includes('<iTipDocAso>3</iTipDocAso>') &&
+      !xmlSigned.includes('<gCamIVA>') &&
+      !xmlSigned.includes('<dTotIVA>');
   } else if (iTiDe === 5 || iTiDe === 6) {
     typeGroupsValid = xmlSigned.includes('<gCamNCDE>') && xmlSigned.includes('<gTotSub>') && xmlSigned.includes('<gCamDEAsoc>');
   } else if (iTiDe === 7) {
-    typeGroupsValid = xmlSigned.includes('<gCamNRE>') && xmlSigned.includes('<gTransp>');
+    typeGroupsValid =
+      xmlSigned.includes('<gCamNRE>') &&
+      xmlSigned.includes('<gTransp>') &&
+      !xmlSigned.includes('<gTotSub>');
   }
   if (!typeGroupsValid) {
-    errors.push(`Faltan grupos XML obligatorios para iTiDE=${iTiDe} en <gDtipDE>/<DE>.`);
+    errors.push(`Faltan grupos XML obligatorios o hay tags prohibidos para iTiDE=${iTiDe} en <gDtipDE>/<DE>.`);
+  }
+
+  if (/<(?:X509IssuerSerial|X509IssuerName|X509SerialNumber|X509SubjectName|X509SKI|KeyValue|RSAKeyValue)\b/.test(xmlSigned)) {
+    errors.push('XMLDSig contiene etiquetas prohibidas por Manual SIFEN v150 Secc. 7.6 (X509IssuerSerial / X509SubjectName / KeyValue).');
+  }
+
+  if ([5, 6, 7].includes(iTiDe) && iTipIdRec === '5') {
+    errors.push('NT23_INNOMINADO_FORBIDDEN: NCE, NDE y NRE no admiten receptor Innominado (iTipIDRec=5).');
+  }
+
+  if (iTiDe === 1 && iTipIdRec === '5') {
+    const totalPyg = toDec(
+      readTagText(xmlSigned, 'dTotalGs') ?? readTagText(xmlSigned, 'dTotGralOpe') ?? '0',
+      0
+    );
+    if (totalPyg.gte(SIFEN_INNOMINADO_MAX_PYG)) {
+      errors.push(
+        `NT24_INNOMINADO_CAP: Facturas con receptor Innominado no pueden ser iguales o superiores a Gs. 7.000.000 (actual: ${totalPyg.toFixed(0)} Gs.).`
+      );
+    }
   }
 
   let totalsBalanced = true;
@@ -1115,23 +1261,37 @@ export function validateSifenDeXmlV150(
       (acc, m) => acc.add(toDec(m[1] || '0', 6)),
       ErpDecimal.zero(6)
     );
-    const dSubExe = toDec(readTagText(xmlSigned, 'dSubExe') ?? '0', 6);
-    const dSubExo = toDec(readTagText(xmlSigned, 'dSubExo') ?? '0', 6);
-    const dSub5 = toDec(readTagText(xmlSigned, 'dSub5') ?? '0', 6);
-    const dSub10 = toDec(readTagText(xmlSigned, 'dSub10') ?? '0', 6);
     const dTotOpe = toDec(readTagText(xmlSigned, 'dTotOpe') ?? '0', 6);
+    const dRedon = toDec(readTagText(xmlSigned, 'dRedon') ?? '0', 6);
     const dTotGralOpe = toDec(readTagText(xmlSigned, 'dTotGralOpe') ?? '0', 6);
-    const dTotIVA = toDec(readTagText(xmlSigned, 'dTotIVA') ?? '0', 6);
-    const sumSubs = dSubExe.add(dSubExo).add(dSub5).add(dSub10);
-    if (
-      !sumItems.eq(dTotGralOpe) ||
-      !sumIvaItems.eq(dTotIVA) ||
-      !sumSubs.eq(dTotOpe)
-    ) {
-      totalsBalanced = false;
-      errors.push(
-        `Descuadre aritmético exacto gCamItem vs gTotSub: items=${sumItems.toFixed(2)} vs dTotGralOpe=${dTotGralOpe.toFixed(2)}, subtotales=${sumSubs.toFixed(2)} vs dTotOpe=${dTotOpe.toFixed(2)}, IVA items=${sumIvaItems.toFixed(2)} vs dTotIVA=${dTotIVA.toFixed(2)}.`
-      );
+
+    if (iTiDe === 4) {
+      if (!sumItems.eq(dTotOpe) || !dTotOpe.sub(dRedon).eq(dTotGralOpe)) {
+        totalsBalanced = false;
+        errors.push(
+          `Descuadre aritmético en AFE gCamItem vs gTotSub: items=${sumItems.toFixed(2)}, dTotOpe=${dTotOpe.toFixed(2)}, dRedon=${dRedon.toFixed(2)}, dTotGralOpe=${dTotGralOpe.toFixed(2)}.`
+        );
+      }
+    } else {
+      const dSubExe = toDec(readTagText(xmlSigned, 'dSubExe') ?? '0', 6);
+      const dSubExo = toDec(readTagText(xmlSigned, 'dSubExo') ?? '0', 6);
+      const dSub5 = toDec(readTagText(xmlSigned, 'dSub5') ?? '0', 6);
+      const dSub10 = toDec(readTagText(xmlSigned, 'dSub10') ?? '0', 6);
+      const dLiqTotIVA5 = toDec(readTagText(xmlSigned, 'dLiqTotIVA5') ?? '0', 6);
+      const dLiqTotIVA10 = toDec(readTagText(xmlSigned, 'dLiqTotIVA10') ?? '0', 6);
+      const dTotIVA = toDec(readTagText(xmlSigned, 'dTotIVA') ?? '0', 6);
+      const sumSubs = dSubExe.add(dSubExo).add(dSub5).add(dSub10);
+      if (
+        !sumItems.eq(dTotOpe) ||
+        !dTotOpe.sub(dRedon).eq(dTotGralOpe) ||
+        !sumIvaItems.sub(dLiqTotIVA5).sub(dLiqTotIVA10).eq(dTotIVA) ||
+        !sumSubs.eq(dTotOpe)
+      ) {
+        totalsBalanced = false;
+        errors.push(
+          `Descuadre aritmético exacto gCamItem vs gTotSub: items=${sumItems.toFixed(2)}, dTotOpe=${dTotOpe.toFixed(2)}, dTotGralOpe=${dTotGralOpe.toFixed(2)}, dTotIVA=${dTotIVA.toFixed(2)}.`
+        );
+      }
     }
   }
 
@@ -1187,13 +1347,19 @@ export function generateSifenEventXmlV150(
     docTypeCode?: SifenDocTypeCode | null;
     receptorName?: string | null;
     receptorRuc?: string | null;
+    totalGs?: string | number | null;
   },
   certPem: string,
   keyPem: string
 ): { xmlSigned: string; digestValue: string } {
   const evtMeta = SIFEN_EVENT_CODES[input.eventType];
-  const evtTagId = `EVT-${input.eventIdNum}`;
+  const evtIdStr = String(Math.max(1, Math.trunc(input.eventIdNum)));
   const ts = input.issueTimestamp.slice(0, 19);
+  const recRucClean = input.receptorRuc?.trim() ?? '';
+  const hasRecRuc = /^[A-Za-z0-9]{5,10}-\d$/.test(recRucClean);
+  const recRucBase = hasRecRuc ? recRucClean.split('-')[0] : '';
+  const recRucDv = hasRecRuc ? recRucClean.split('-')[1] : '';
+  const totalGsStr = toDec(input.totalGs ?? '0', 0).round(0).toFixed(0);
 
   let bodyXml = '';
   if (input.eventType === 'CANCELACION') {
@@ -1233,8 +1399,9 @@ export function generateSifenEventXmlV150(
       `<Id>${escXml(input.cdc44 ?? '')}</Id>` +
       `<dFecEmi>${escXml(ts)}</dFecEmi>` +
       `<dFecRecep>${escXml(ts)}</dFecRecep>` +
-      `<iTipRec>1</iTipRec>` +
+      `<iTipRec>${hasRecRuc ? 1 : 2}</iTipRec>` +
       `<dNomRec>${escXml(input.receptorName ?? 'Receptor')}</dNomRec>` +
+      (hasRecRuc ? `<dRucRec>${escXml(recRucBase)}</dRucRec><dDVRec>${escXml(recRucDv)}</dDVRec>` : '') +
       `<mOtEve>${escXml(input.reason)}</mOtEve>` +
       `</rGeVeDescon>`;
   } else if (input.eventType === 'NOTIFICACION_RECEPCION') {
@@ -1243,28 +1410,29 @@ export function generateSifenEventXmlV150(
       `<Id>${escXml(input.cdc44 ?? '')}</Id>` +
       `<dFecEmi>${escXml(ts)}</dFecEmi>` +
       `<dFecRecep>${escXml(ts)}</dFecRecep>` +
-      `<iTipRec>1</iTipRec>` +
+      `<iTipRec>${hasRecRuc ? 1 : 2}</iTipRec>` +
       `<dNomRec>${escXml(input.receptorName ?? 'Receptor')}</dNomRec>` +
-      `<dTotalGs>0</dTotalGs>` +
+      (hasRecRuc ? `<dRucRec>${escXml(recRucBase)}</dRucRec><dDVRec>${escXml(recRucDv)}</dDVRec>` : '') +
+      `<dTotalGs>${totalGsStr}</dTotalGs>` +
       `</rGeVeNotRec>`;
   } else {
     bodyXml =
       `<rGeVeNom>` +
       `<Id>${escXml(input.cdc44 ?? '')}</Id>` +
       `<mOtEve>${escXml(input.reason)}</mOtEve>` +
-      `<iNatRec>1</iNatRec>` +
-      `<iTiOpe>1</iTiOpe>` +
+      `<iNatRec>${hasRecRuc ? 1 : 2}</iNatRec>` +
+      `<iTiOpe>${hasRecRuc ? 1 : 2}</iTiOpe>` +
       `<cPaisRec>PRY</cPaisRec>` +
       `<dDesPaisRe>Paraguay</dDesPaisRe>` +
-      `<iTiContRec>2</iTiContRec>` +
-      `<dRucRec>${escXml((input.receptorRuc ?? '80000001').split('-')[0])}</dRucRec>` +
-      `<dDVRec>${escXml((input.receptorRuc ?? '80000001-9').split('-')[1] ?? '9')}</dDVRec>` +
+      (hasRecRuc
+        ? `<iTiContRec>2</iTiContRec><dRucRec>${escXml(recRucBase)}</dRucRec><dDVRec>${escXml(recRucDv)}</dDVRec>`
+        : `<iTipIDRec>1</iTipIDRec><dDTipIDRec>Cédula paraguaya</dDTipIDRec><dNumIDRec>${escXml(recRucClean.replace(/\D/g, '') || '0')}</dNumIDRec>`) +
       `<dNomRec>${escXml(input.receptorName ?? 'Receptor Nominado')}</dNomRec>` +
       `</rGeVeNom>`;
   }
 
   const rEveXml =
-    `<rEve Id="${evtTagId}">` +
+    `<rEve Id="${evtIdStr}">` +
     `<dFecFirma>${escXml(ts)}</dFecFirma>` +
     `<dVerFor>150</dVerFor>` +
     `<dTiGDE>${evtMeta.code}</dTiGDE>` +
@@ -1273,7 +1441,7 @@ export function generateSifenEventXmlV150(
 
   const sig = buildXmlSignatureBlock({
     targetXml: rEveXml,
-    targetId: evtTagId,
+    targetId: evtIdStr,
     targetDefaultNs: XMLNS_SIFEN,
     certPem,
     keyPem,
@@ -1281,12 +1449,101 @@ export function generateSifenEventXmlV150(
 
   const xmlSigned =
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
+    `<rEnviEventoDe xmlns="${XMLNS_SIFEN}" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">` +
+    `<dId>${evtIdStr}</dId>` +
+    `<dEvReg>` +
+    `<gGroupGesEve>` +
     `<rGesEve xmlns="${XMLNS_SIFEN}" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">` +
     rEveXml +
     sig.signatureXml +
-    `</rGesEve>`;
+    `</rGesEve>` +
+    `</gGroupGesEve>` +
+    `</dEvReg>` +
+    `</rEnviEventoDe>`;
 
   return { xmlSigned, digestValue: sig.digestValue };
+}
+
+export function parseSifenDeXmlForInbox(xmlRaw: string): {
+  cdc44: string;
+  docTypeCode: SifenDocTypeCode;
+  iTiDE: SifenITiDE;
+  issuerRuc: string;
+  issuerName: string;
+  timbradoNumber: string;
+  voucherNumber: string;
+  issueTimestamp: string;
+  currencyCode: string;
+  gravado10Lc: string;
+  iva10Lc: string;
+  gravado5Lc: string;
+  iva5Lc: string;
+  exentoLc: string;
+  totalOpeLc: string;
+  totalIvaLc: string;
+  totalGs: string;
+  saleCondition: 'CONTADO' | 'CREDITO';
+  validationReport: SifenValidationReport;
+} {
+  const deXml = extractXmlElementByName(xmlRaw, 'DE');
+  const cdcMatch = deXml ? /<DE\s+[^>]*Id="(\d{44})"/.exec(deXml) : null;
+  if (!cdcMatch) {
+    throw new SifenApiError(
+      422,
+      'SIFEN_INBOX_INVALID_XML',
+      'El XML recibido no contiene elemento <DE Id="..."> con CDC de 44 dígitos.'
+    );
+  }
+  const cdc44 = cdcMatch[1];
+  const iTiDeNum = Number(readTagText(xmlRaw, 'iTiDE') ?? 1) as SifenITiDE;
+  const docTypeCode: SifenDocTypeCode =
+    iTiDeNum === 4
+      ? 'AFE'
+      : iTiDeNum === 5
+        ? 'NCE'
+        : iTiDeNum === 6
+          ? 'NDE'
+          : iTiDeNum === 7
+            ? 'NRE'
+            : 'FE';
+  const rucBase = readTagText(xmlRaw, 'dRucEm') ?? '80000001';
+  const rucDv = readTagText(xmlRaw, 'dDVEmi') ?? String(computeSifenMod11Dv(rucBase));
+  const est = (readTagText(xmlRaw, 'dEst') ?? '001').padStart(3, '0');
+  const pun = (readTagText(xmlRaw, 'dPunExp') ?? '001').padStart(3, '0');
+  const num = (readTagText(xmlRaw, 'dNumDoc') ?? '0000001').padStart(7, '0');
+  const currencyCode = (readTagText(xmlRaw, 'cMoneOpe') ?? 'PYG').toUpperCase();
+  const totalOpeLc = toDec(readTagText(xmlRaw, 'dTotGralOpe') ?? '0', 2).toFixed(2);
+  const totalIvaLc = toDec(readTagText(xmlRaw, 'dTotIVA') ?? '0', 2).toFixed(2);
+  const totalGs = toDec(
+    readTagText(xmlRaw, 'dTotalGs') ?? (currencyCode === 'PYG' ? totalOpeLc : '0'),
+    0
+  ).toFixed(0);
+  const condOpe = readTagText(xmlRaw, 'iCondOpe');
+  const validationReport = validateSifenDeXmlV150(xmlRaw, { runXmllint: false });
+
+  return {
+    cdc44,
+    docTypeCode,
+    iTiDE: iTiDeNum,
+    issuerRuc: `${rucBase}-${rucDv}`,
+    issuerName: readTagText(xmlRaw, 'dNomEmi') ?? 'Proveedor SIFEN',
+    timbradoNumber: readTagText(xmlRaw, 'dNumTim') ?? '00000000',
+    voucherNumber: `${est}-${pun}-${num}`,
+    issueTimestamp: (readTagText(xmlRaw, 'dFeEmiDE') ?? new Date().toISOString().slice(0, 19)).slice(0, 19),
+    currencyCode,
+    gravado10Lc: toDec(readTagText(xmlRaw, 'dBaseGrav10') ?? '0', 0).toFixed(0),
+    iva10Lc: toDec(readTagText(xmlRaw, 'dIVA10') ?? '0', 0).toFixed(0),
+    gravado5Lc: toDec(readTagText(xmlRaw, 'dBaseGrav5') ?? '0', 0).toFixed(0),
+    iva5Lc: toDec(readTagText(xmlRaw, 'dIVA5') ?? '0', 0).toFixed(0),
+    exentoLc: toDec(readTagText(xmlRaw, 'dSubExe') ?? '0', 0)
+      .add(toDec(readTagText(xmlRaw, 'dSubExo') ?? '0', 0))
+      .toFixed(0),
+    totalOpeLc,
+    totalIvaLc,
+    totalGs,
+    saleCondition: condOpe === '2' ? 'CREDITO' : 'CONTADO',
+    validationReport,
+  };
 }
 
 export function buildSifenBatchSoapEnvelope(params: {

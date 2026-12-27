@@ -15,6 +15,7 @@ import {
 import {
   PY_TAX_REGIME_LABELS,
   PY_WHT_CODES,
+  computeParaguayInrWithholding,
   type PyTaxRegime,
 } from '@/lib/paraguay-catalog-2026';
 import {
@@ -71,6 +72,12 @@ interface TaxOverviewPayload {
     totalIvaDebitLc: string;
     ivaCredit10Lc: string;
     ivaCredit5Lc: string;
+    ivaCreditDirectTaxableLc?: string;
+    ivaCreditDirectExemptLc?: string;
+    ivaCreditIndistinctRawLc?: string;
+    ivaProrationRatio?: string;
+    ivaCreditProratedDeductibleLc?: string;
+    ivaCreditNonDeductibleLc?: string;
     priorCreditCarryforwardLc: string;
     whtSufferedIvaLc: string;
     taxPayableLc: string;
@@ -89,14 +96,28 @@ interface TaxOverviewPayload {
     costOfSalesLc: string;
     operatingExpensesLc: string;
     accountingNetIncomeLc: string;
+    autoNonDeductibleGlLc?: string;
     nonDeductibleExpensesLc: string;
+    totalNonDeductibleExpensesLc?: string;
     nonTaxableIncomeLc: string;
+    availableLossCarryforwardLc?: string;
+    lossCarryforwardAppliedLc?: string;
     taxableBaseLc: string;
     taxRatePct: number;
     determinedTaxLc: string;
     whtSufferedIreLc: string;
     advancesPaidLc: string;
     balancePayableLc: string;
+    journalEntryId?: number | null;
+    lossCarryforwards?: Array<{
+      carryforwardId: number;
+      originFiscalYear: number;
+      originalLossLc: string;
+      usedAmountLc: string;
+      remainingLossLc: string;
+      expiresFiscalYear: number;
+      status: string;
+    }>;
     nextYearAdvances: {
       exempt: boolean;
       reason: string | null;
@@ -179,9 +200,12 @@ export function Mod02ParaguayTaxScreen() {
   const [nonDeductible, setNonDeductible] = useState<string>('0');
   const [nonTaxable, setNonTaxable] = useState<string>('0');
   const [ireResult, setIreResult] = useState<TaxOverviewPayload['irePreview'] | null>(null);
+  const [lossYearInput, setLossYearInput] = useState<string>('2025');
+  const [lossAmountInput, setLossAmountInput] = useState<string>('');
 
   // RG 90 form
   const [rgBookType, setRgBookType] = useState<'VENTAS' | 'COMPRAS'>('VENTAS');
+  const [rgAlloc, setRgAlloc] = useState<'DIRECT_TAXABLE' | 'DIRECT_EXEMPT' | 'PROPORTIONAL'>('DIRECT_TAXABLE');
   const [rgTaxId, setRgTaxId] = useState<string>('');
   const [rgName, setRgName] = useState<string>('Cliente Comercial S.A.');
   const [rgTimbrado, setRgTimbrado] = useState<string>('16842519');
@@ -197,6 +221,7 @@ export function Mod02ParaguayTaxScreen() {
   const [whtTaxId, setWhtTaxId] = useState<string>('80045120-1');
   const [whtBpName, setWhtBpName] = useState<string>('Agente Retenedor S.A.');
   const [whtCode, setWhtCode] = useState<string>('RET-IVA-30');
+  const [whtInrBasePct, setWhtInrBasePct] = useState<30 | 50 | 70 | 100>(30);
   const [whtBase, setWhtBase] = useState<string>('1000000');
   const [whtDate, setWhtDate] = useState<string>('2026-11-18');
 
@@ -257,7 +282,7 @@ export function Mod02ParaguayTaxScreen() {
     }
   };
 
-  const handleComputeIre = async (persist: boolean) => {
+  const handleComputeIre = async (persist: boolean, postProvisionJe = false) => {
     setError(null);
     setOk(null);
     try {
@@ -271,18 +296,41 @@ export function Mod02ParaguayTaxScreen() {
             nonDeductibleExpensesLc: nonDeductible,
             nonTaxableIncomeLc: nonTaxable,
             persist,
+            postProvisionJe,
           }),
         }
       );
       setIreResult(res);
       setOk(
-        persist
-          ? `${res.formCode} guardado localmente (Impuesto determinado: Gs. ${fmtGs(res.determinedTaxLc)}).`
-          : `Simulación ${res.formCode} recalculada.`
+        postProvisionJe && res.journalEntryId
+          ? `${res.formCode} provisionado en Diario (#${res.journalEntryId}) por Gs. ${fmtGs(res.determinedTaxLc)}.`
+          : persist
+            ? `${res.formCode} guardado localmente (Impuesto determinado: Gs. ${fmtGs(res.determinedTaxLc)}).`
+            : `Simulación ${res.formCode} recalculada.`
       );
       if (persist) await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error calculando IRE');
+    }
+  };
+
+  const handleRegisterTaxLoss = async () => {
+    setError(null);
+    setOk(null);
+    try {
+      await mod02FetchJson('/api/v1/finance/tax-py/ire', {
+        method: 'POST',
+        body: JSON.stringify({
+          action: 'REGISTER_LOSS',
+          originFiscalYear: Number(lossYearInput),
+          originalLossLc: lossAmountInput,
+        }),
+      });
+      setLossAmountInput('');
+      setOk(`Pérdida fiscal del ejercicio ${lossYearInput} registrada (Art. 17 Ley 6380/19).`);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Error registrando pérdida fiscal');
     }
   };
 
@@ -306,6 +354,7 @@ export function Mod02ParaguayTaxScreen() {
           iva10Lc: rgIva10,
           exentoLc: rgExento,
           totalLc: String(total),
+          creditIvaAllocation: rgBookType === 'COMPRAS' ? rgAlloc : 'DIRECT_TAXABLE',
         }),
       });
       setOk(`Comprobante ${rgVoucher} incorporado al Libro RG 90.`);
@@ -350,7 +399,8 @@ export function Mod02ParaguayTaxScreen() {
             taxType: entry.taxType,
             whtCode: entry.code,
             baseAmountLc: whtBase,
-            ratePct: entry.ratePct,
+            presumedBasePct: entry.taxType === 'INR' ? whtInrBasePct : undefined,
+            ratePct: entry.taxType === 'INR' ? undefined : entry.ratePct,
             postJournalEntry: true,
           }),
         }
@@ -603,6 +653,33 @@ export function Mod02ParaguayTaxScreen() {
               </p>
             </div>
           </div>
+
+          <div className="p-3.5 rounded-[12px] studio-elevated border border-[var(--studio-border)] grid grid-cols-2 sm:grid-cols-4 gap-3 text-[12px]">
+            <div>
+              <p className="text-[var(--studio-muted)]">Proporción Gravada (Art. 89)</p>
+              <p className="font-mono font-bold tabular-nums text-[var(--studio-ink)]">
+                {(Number(overview.form120Preview.ivaProrationRatio ?? 1) * 100).toFixed(2)}%
+              </p>
+            </div>
+            <div>
+              <p className="text-[var(--studio-muted)]">Crédito Directo Gravado</p>
+              <p className="font-mono font-semibold tabular-nums">
+                Gs. {fmtGs(overview.form120Preview.ivaCreditDirectTaxableLc)}
+              </p>
+            </div>
+            <div>
+              <p className="text-[var(--studio-muted)]">Crédito Indistinto Deducible</p>
+              <p className="font-mono font-semibold tabular-nums">
+                Gs. {fmtGs(overview.form120Preview.ivaCreditProratedDeductibleLc)}
+              </p>
+            </div>
+            <div>
+              <p className="text-[var(--studio-muted)]">IVA No Deducible (Gasto)</p>
+              <p className="font-mono font-semibold tabular-nums">
+                Gs. {fmtGs(overview.form120Preview.ivaCreditNonDeductibleLc)}
+              </p>
+            </div>
+          </div>
         </div>
       )}
 
@@ -639,12 +716,15 @@ export function Mod02ParaguayTaxScreen() {
                 className={`${MOD02_INPUT} tabular-nums`}
               />
             </label>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <button type="button" onClick={() => void handleComputeIre(false)} className={MOD02_BTN_SECONDARY}>
                 Simular
               </button>
-              <button type="button" onClick={() => void handleComputeIre(true)} className={MOD02_BTN_PRIMARY}>
+              <button type="button" onClick={() => void handleComputeIre(true, false)} className={MOD02_BTN_SECONDARY}>
                 Guardar
+              </button>
+              <button type="button" onClick={() => void handleComputeIre(true, true)} className={MOD02_BTN_PRIMARY}>
+                Contabilizar Provisión IRE 10%
               </button>
             </div>
           </div>
@@ -661,6 +741,12 @@ export function Mod02ParaguayTaxScreen() {
                   <dd className="text-right font-mono tabular-nums">Gs. {fmtGs(ireResult.grossRevenueLc)}</dd>
                   <dt className="text-[var(--studio-muted)]">Resultado Contable</dt>
                   <dd className="text-right font-mono tabular-nums">Gs. {fmtGs(ireResult.accountingNetIncomeLc)}</dd>
+                  <dt className="text-[var(--studio-muted)]">No Deducibles GL (Automático)</dt>
+                  <dd className="text-right font-mono tabular-nums">Gs. {fmtGs(ireResult.autoNonDeductibleGlLc ?? '0')}</dd>
+                  <dt className="text-[var(--studio-muted)]">Pérdidas Fiscales Art. 17 Aplicadas</dt>
+                  <dd className="text-right font-mono tabular-nums">
+                    - Gs. {fmtGs(ireResult.lossCarryforwardAppliedLc ?? '0')}
+                  </dd>
                   <dt className="text-[var(--studio-muted)]">Base Imponible</dt>
                   <dd className="text-right font-mono tabular-nums font-bold">Gs. {fmtGs(ireResult.taxableBaseLc)}</dd>
                   <dt className="text-[var(--studio-muted)]">Impuesto IRE Determinado</dt>
@@ -699,6 +785,66 @@ export function Mod02ParaguayTaxScreen() {
                           <td className="py-2 font-semibold">#{inst.installmentNumber} · {inst.monthLabel}</td>
                           <td className="py-2 font-mono tabular-nums">{inst.dueDate}</td>
                           <td className="py-2 text-right font-mono tabular-nums font-bold">Gs. {fmtGs(inst.amountPyg)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+
+              <div className="studio-card rounded-[14px] p-5 space-y-3 lg:col-span-2">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-[15px] font-bold text-[var(--studio-ink)]">
+                      Pérdidas Fiscales Compensables (Art. 17 Ley N.° 6.380/2019 · 5 años / tope 20%)
+                    </h3>
+                    <p className="text-[12px] text-[var(--studio-muted)]">
+                      Saldo elegible para {year}: Gs. {fmtGs(ireResult.availableLossCarryforwardLc ?? '0')}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="number"
+                      aria-label="Año origen pérdida fiscal"
+                      value={lossYearInput}
+                      onChange={(e) => setLossYearInput(e.target.value)}
+                      className={`${MOD02_INPUT} w-24 tabular-nums`}
+                      placeholder="Año"
+                    />
+                    <input
+                      type="number"
+                      aria-label="Monto pérdida fiscal Gs."
+                      value={lossAmountInput}
+                      onChange={(e) => setLossAmountInput(e.target.value)}
+                      className={`${MOD02_INPUT} w-44 tabular-nums`}
+                      placeholder="Pérdida Gs."
+                    />
+                    <button type="button" onClick={() => void handleRegisterTaxLoss()} className={MOD02_BTN_SECONDARY}>
+                      Registrar pérdida previa
+                    </button>
+                  </div>
+                </div>
+                {(ireResult.lossCarryforwards ?? []).length > 0 && (
+                  <table className="w-full text-left text-[12.5px]">
+                    <thead>
+                      <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                        <th className="py-2">Año Origen</th>
+                        <th className="py-2">Vence</th>
+                        <th className="py-2 text-right">Pérdida Original</th>
+                        <th className="py-2 text-right">Aplicado</th>
+                        <th className="py-2 text-right">Saldo Remanente</th>
+                        <th className="py-2 text-right">Estado</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(ireResult.lossCarryforwards ?? []).map((lc) => (
+                        <tr key={lc.carryforwardId} className="border-b border-[var(--studio-border)]/50">
+                          <td className="py-2 font-mono tabular-nums font-bold">{lc.originFiscalYear}</td>
+                          <td className="py-2 font-mono tabular-nums">{lc.expiresFiscalYear}</td>
+                          <td className="py-2 text-right font-mono tabular-nums">Gs. {fmtGs(lc.originalLossLc)}</td>
+                          <td className="py-2 text-right font-mono tabular-nums">Gs. {fmtGs(lc.usedAmountLc)}</td>
+                          <td className="py-2 text-right font-mono tabular-nums font-bold">Gs. {fmtGs(lc.remainingLossLc)}</td>
+                          <td className="py-2 text-right font-mono">{lc.status}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -762,6 +908,22 @@ export function Mod02ParaguayTaxScreen() {
               <span>Exento (Gs.)</span>
               <input value={rgExento} onChange={(e) => setRgExento(e.target.value)} className={`${MOD02_INPUT} tabular-nums`} />
             </label>
+            {rgBookType === 'COMPRAS' && (
+              <label className="space-y-1 text-[12px] font-semibold">
+                <span>Asignación Crédito IVA</span>
+                <select
+                  value={rgAlloc}
+                  onChange={(e) =>
+                    setRgAlloc(e.target.value as 'DIRECT_TAXABLE' | 'DIRECT_EXEMPT' | 'PROPORTIONAL')
+                  }
+                  className={MOD02_INPUT}
+                >
+                  <option value="DIRECT_TAXABLE">Directo Gravado</option>
+                  <option value="PROPORTIONAL">Indistinto Prorrateado (Art. 89)</option>
+                  <option value="DIRECT_EXEMPT">Directo Exento (No deducible)</option>
+                </select>
+              </label>
+            )}
             <div className="md:col-span-2 flex flex-wrap gap-2">
               <button type="submit" className={MOD02_BTN_PRIMARY}>
                 <FileSpreadsheet className="w-4 h-4" />
@@ -787,11 +949,11 @@ export function Mod02ParaguayTaxScreen() {
                   <span>Descargar CSV Marangatú</span>
                 </a>
                 <a
-                  href={`/api/v1/finance/tax-py/rg90?year=${year}&month=${month}&format=TSV&download=1`}
+                  href={`/api/v1/finance/tax-py/rg90?year=${year}&month=${month}&format=MARANGATU_TXT&download=1`}
                   className={MOD02_BTN_SECONDARY}
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>Descargar TSV</span>
+                  <span>TXT Marangatú (DD/MM/YYYY)</span>
                 </a>
               </div>
             </div>
@@ -843,7 +1005,16 @@ export function Mod02ParaguayTaxScreen() {
                 </label>
                 <label className="space-y-1 text-[12px] font-semibold">
                   <span>Código Retención</span>
-                  <select value={whtCode} onChange={(e) => setWhtCode(e.target.value)} className={MOD02_INPUT}>
+                  <select
+                    value={whtCode}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setWhtCode(next);
+                      const found = PY_WHT_CODES.find((c) => c.code === next);
+                      if (found?.presumedBasePct) setWhtInrBasePct(found.presumedBasePct);
+                    }}
+                    className={MOD02_INPUT}
+                  >
                     {PY_WHT_CODES.filter((c) => c.taxType !== 'IDU').map((c) => (
                       <option key={c.code} value={c.code}>
                         {c.code} ({c.ratePct}%)
@@ -851,6 +1022,33 @@ export function Mod02ParaguayTaxScreen() {
                     ))}
                   </select>
                 </label>
+                {whtCode.startsWith('RET-INR') && (
+                  <div className="sm:col-span-2 p-3 rounded-[10px] studio-elevated border border-[var(--studio-border)] space-y-1.5 text-[12px]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-[var(--studio-ink)]">Base Presunta INR (Decreto 3.181/19 · 15%)</span>
+                      <select
+                        aria-label="Base presunta INR"
+                        value={whtInrBasePct}
+                        onChange={(e) => setWhtInrBasePct(Number(e.target.value) as 30 | 50 | 70 | 100)}
+                        className={`${MOD02_INPUT} w-32`}
+                      >
+                        <option value={30}>30% (4,5%)</option>
+                        <option value={50}>50% (7,5%)</option>
+                        <option value={70}>70% (10,5%)</option>
+                        <option value={100}>100% (15%)</option>
+                      </select>
+                    </div>
+                    <p className="font-mono tabular-nums text-[var(--studio-muted)]">
+                      {(() => {
+                        const calc = computeParaguayInrWithholding({
+                          grossAmountLc: whtBase || '0',
+                          presumedBasePct: whtInrBasePct,
+                        });
+                        return `Base imponible: Gs. ${fmtGs(calc.taxableBaseLc)} · Retención (${calc.effectiveRatePct}%): Gs. ${fmtGs(calc.withheldAmountLc)} · Neto: Gs. ${fmtGs(calc.netPayableLc)}`;
+                      })()}
+                    </p>
+                  </div>
+                )}
                 <label className="space-y-1 text-[12px] font-semibold">
                   <span>Nro. Comprobante</span>
                   <input value={whtCertNum} onChange={(e) => setWhtCertNum(e.target.value)} className={`${MOD02_INPUT} font-mono`} />
@@ -916,10 +1114,28 @@ export function Mod02ParaguayTaxScreen() {
             </div>
           </div>
 
-          <div className="studio-card rounded-[14px] p-5 overflow-x-auto">
-            <h3 className="text-[15px] font-bold text-[var(--studio-ink)] mb-3">
-              Comprobantes de Retención Emitidos y Sufridos ({overview.whtCertificates.length})
-            </h3>
+          <div className="studio-card rounded-[14px] p-5 overflow-x-auto space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-[15px] font-bold text-[var(--studio-ink)]">
+                Comprobantes de Retención Emitidos y Sufridos ({overview.whtCertificates.length})
+              </h3>
+              <div className="flex flex-wrap gap-2">
+                <a
+                  href={`/api/v1/finance/tax-py/wht?year=${year}&month=${month}&format=TESAKA_JSON&download=1`}
+                  className={MOD02_BTN_SECONDARY}
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Exportar Tesakã JSON</span>
+                </a>
+                <a
+                  href={`/api/v1/finance/tax-py/wht?year=${year}&month=${month}&format=TESAKA_CSV&download=1`}
+                  className={MOD02_BTN_SECONDARY}
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Exportar Tesakã CSV</span>
+                </a>
+              </div>
+            </div>
             <table className="w-full text-left text-[12.5px]">
               <thead>
                 <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">

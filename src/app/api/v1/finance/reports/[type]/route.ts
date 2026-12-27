@@ -46,6 +46,10 @@ export async function POST(
       | 'GENERAL_LEDGER'
       | 'CASH_FLOW_STATEMENT'
       | 'DIARIO_LEGAL'
+      | 'EQUITY_CHANGES'
+      | 'LIBRO_INVENTARIO'
+      | 'OBLIGACION_948'
+      | 'FISCAL_RECONCILIATION'
     > = {
       'trial-balance': 'TRIAL_BALANCE',
       'balance-sheet': 'BALANCE_SHEET',
@@ -53,6 +57,10 @@ export async function POST(
       'general-ledger': 'GENERAL_LEDGER',
       'cash-flow': 'CASH_FLOW_STATEMENT',
       'diario-legal': 'DIARIO_LEGAL',
+      'equity-changes': 'EQUITY_CHANGES',
+      'libro-inventario': 'LIBRO_INVENTARIO',
+      'obligacion-948': 'OBLIGACION_948',
+      'fiscal-reconciliation': 'FISCAL_RECONCILIATION',
     };
     const reportType = map[norm] ?? 'TRIAL_BALANCE';
     const data = await service.generateFinancialReport(ctx, {

@@ -16,7 +16,10 @@ export async function GET(req: NextRequest) {
     const month = Number(req.nextUrl.searchParams.get('month') ?? now.getUTCMonth() + 1);
     const bookRaw = (req.nextUrl.searchParams.get('bookType') ?? 'ALL').toUpperCase();
     const formatRaw = (req.nextUrl.searchParams.get('format') ?? 'JSON').toUpperCase();
-    const format = formatRaw === 'CSV' || formatRaw === 'TSV' ? formatRaw : 'JSON';
+    const format =
+      formatRaw === 'CSV' || formatRaw === 'TSV' || formatRaw === 'MARANGATU_TXT'
+        ? formatRaw
+        : 'JSON';
     const bookType =
       bookRaw === 'VENTAS' ||
       bookRaw === 'COMPRAS' ||
@@ -32,7 +35,12 @@ export async function GET(req: NextRequest) {
       format,
     });
 
-    if (req.nextUrl.searchParams.get('download') === '1' || format === 'CSV' || format === 'TSV') {
+    if (
+      req.nextUrl.searchParams.get('download') === '1' ||
+      format === 'CSV' ||
+      format === 'TSV' ||
+      format === 'MARANGATU_TXT'
+    ) {
       return new NextResponse(exported.content, {
         status: 200,
         headers: {
