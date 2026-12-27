@@ -1051,6 +1051,180 @@ export class Mod09InventoryPgService {
     });
   }
 
+  private async createItemInTx(
+    client: PoolClient,
+    ctx: Mod02Context,
+    input: {
+      itemCode: string;
+      itemName: string;
+      itemType?: 'ITEMS' | 'LABOR' | 'TRAVEL' | 'FIXED_ASSET';
+      itemGroupId?: number;
+      uomGroupId?: number;
+      invUomId?: number;
+      salesUomId?: number;
+      purchUomId?: number;
+      valuationMethod?: InvValuationMethod;
+      trackingMethod?: InvTrackingMethod;
+      glMethod?: 'WAREHOUSE' | 'ITEM_GROUP' | 'ITEM_LEVEL';
+      defaultBarcode?: string | null;
+      ncmCode?: string | null;
+      sifenUomCode?: string;
+      defaultTaxCode?: string;
+      countryOfOrigin?: string;
+      description?: string | null;
+      brand?: string | null;
+      model?: string | null;
+      salesPriceLc?: string | number | null;
+      minStockQty?: string | number | null;
+      reorderPointQty?: string | number | null;
+      standardCostLc?: string | number | null;
+      barcodes?: Array<{ uomId: number; barcode: string; isDefaultForUom?: boolean }>;
+      glAccountsJson?: Record<string, string>;
+    }
+  ): Promise<InvItemDto> {
+    let normalizedNcm: string | null = null;
+    if (input.ncmCode !== undefined && input.ncmCode !== null && input.ncmCode.trim() !== '') {
+      const ncmCheck = validateParaguayNcmCode(input.ncmCode);
+      if (!ncmCheck.valid) {
+        throw new Mod09ApiError(
+          422,
+          'INV_INVALID_NCM_CODE',
+          ncmCheck.error ?? 'La Partida Arancelaria NCM debe tener exactamente 8 dígitos.'
+        );
+      }
+      normalizedNcm = ncmCheck.formatted;
+    }
+
+    let grpId = input.itemGroupId;
+    if (!grpId) {
+      let gRes = await client.query(
+        `SELECT item_group_id FROM inv_item_groups WHERE company_id = $1 ORDER BY item_group_id LIMIT 1`,
+        [ctx.companyId]
+      );
+      if (!gRes.rows.length) {
+        await this.ensureMinUomAndGroupInTx(client, ctx);
+        gRes = await client.query(
+          `SELECT item_group_id FROM inv_item_groups WHERE company_id = $1 ORDER BY item_group_id LIMIT 1`,
+          [ctx.companyId]
+        );
+      }
+      grpId = Number(gRes.rows[0].item_group_id);
+    }
+    let uomGrpId = input.uomGroupId;
+    if (!uomGrpId) {
+      let ugRes = await client.query(
+        `SELECT uom_group_id FROM inv_uom_groups WHERE company_id = $1 ORDER BY uom_group_id LIMIT 1`,
+        [ctx.companyId]
+      );
+      if (!ugRes.rows.length) {
+        await this.ensureMinUomAndGroupInTx(client, ctx);
+        ugRes = await client.query(
+          `SELECT uom_group_id FROM inv_uom_groups WHERE company_id = $1 ORDER BY uom_group_id LIMIT 1`,
+          [ctx.companyId]
+        );
+      }
+      uomGrpId = Number(ugRes.rows[0].uom_group_id);
+    }
+    const baseRes = await client.query(
+      `SELECT base_uom_id FROM inv_uom_groups WHERE company_id = $1 AND uom_group_id = $2`,
+      [ctx.companyId, uomGrpId]
+    );
+    const baseUomId = Number(baseRes.rows[0].base_uom_id);
+    const invUomId = input.invUomId ?? baseUomId;
+    const salesUomId = input.salesUomId ?? invUomId;
+    const purchUomId = input.purchUomId ?? invUomId;
+
+    const uomMetaRes = await client.query(
+      `SELECT uom_code, sifen_uom_code FROM inv_uoms WHERE company_id = $1 AND uom_id = $2 LIMIT 1`,
+      [ctx.companyId, invUomId]
+    );
+    const uomCode = uomMetaRes.rows[0] ? String(uomMetaRes.rows[0].uom_code) : 'UN';
+    const resolvedSifenUom =
+      input.sifenUomCode?.trim() ||
+      (uomMetaRes.rows[0]?.sifen_uom_code
+        ? String(uomMetaRes.rows[0].sifen_uom_code)
+        : resolveSifenUomCode(uomCode));
+    const defaultTaxCode = (input.defaultTaxCode ?? 'IVA10').trim().toUpperCase() || 'IVA10';
+    const countryOfOrigin = (input.countryOfOrigin ?? 'PRY').trim().toUpperCase().slice(0, 3) || 'PRY';
+
+    const minStockVal = ErpDecimal.from(String(input.minStockQty ?? 0), 6).toFixed(6);
+    const reorderVal = ErpDecimal.from(String(input.reorderPointQty ?? 0), 6).toFixed(6);
+    const stdCostVal = ErpDecimal.from(String(input.standardCostLc ?? 0), 6).toFixed(6);
+
+    const ins = await client.query(
+      `INSERT INTO inv_items (
+         company_id, item_code, item_name, item_type, item_group_id, uom_group_id, default_barcode,
+         ncm_code, sifen_uom_code, default_tax_code, country_of_origin,
+         description, brand, model,
+         min_inventory_global, reorder_level_global, standard_cost_lc,
+         gl_method, valuation_method, tracking_method, inv_uom_id, sales_uom_id, purch_uom_id,
+         gl_accounts_json, created_by, updated_by
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24::JSONB, $25, $25)
+       RETURNING *`,
+      [
+        ctx.companyId,
+        input.itemCode.trim(),
+        input.itemName.trim(),
+        input.itemType ?? 'ITEMS',
+        grpId,
+        uomGrpId,
+        input.defaultBarcode ?? null,
+        normalizedNcm,
+        resolvedSifenUom,
+        defaultTaxCode,
+        countryOfOrigin,
+        input.description?.trim() || null,
+        input.brand?.trim() || null,
+        input.model?.trim() || null,
+        minStockVal,
+        reorderVal,
+        stdCostVal,
+        input.glMethod ?? 'WAREHOUSE',
+        input.valuationMethod ?? 'MOVING_AVERAGE',
+        input.trackingMethod ?? 'NONE',
+        invUomId,
+        salesUomId,
+        purchUomId,
+        JSON.stringify(input.glAccountsJson ?? {}),
+        ctx.userId,
+      ]
+    );
+    const itemId = Number(ins.rows[0].item_id);
+
+    if (input.salesPriceLc !== undefined && input.salesPriceLc !== null && String(input.salesPriceLc).trim() !== '') {
+      const parsedPrice = Number(input.salesPriceLc);
+      if (Number.isFinite(parsedPrice) && parsedPrice >= 0) {
+        await this.upsertDefaultSalesPriceInTx(client, ctx.companyId, itemId, salesUomId, String(parsedPrice));
+      }
+    }
+
+    if (input.defaultBarcode) {
+      await client.query(
+        `INSERT INTO inv_item_barcodes (company_id, item_id, uom_id, barcode, is_default_for_uom)
+         VALUES ($1, $2, $3, $4, TRUE)
+         ON CONFLICT (company_id, barcode) DO NOTHING`,
+        [ctx.companyId, itemId, invUomId, input.defaultBarcode.trim()]
+      );
+    }
+    for (const bc of input.barcodes ?? []) {
+      await client.query(
+        `INSERT INTO inv_item_barcodes (company_id, item_id, uom_id, barcode, is_default_for_uom)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [ctx.companyId, itemId, bc.uomId, bc.barcode.trim(), Boolean(bc.isDefaultForUom)]
+      );
+    }
+
+    await this.syncItemToDemoCatalogInTx(client, ctx, {
+      itemCode: String(ins.rows[0].item_code),
+      itemName: String(ins.rows[0].item_name),
+      uomCode,
+      defaultTaxCode,
+      isActive: Boolean(ins.rows[0].is_active),
+    });
+
+    return this.mapItem(ins.rows[0]);
+  }
+
   async createItem(
     ctx: Mod02Context,
     input: {
@@ -1083,147 +1257,145 @@ export class Mod09InventoryPgService {
   ): Promise<InvItemDto> {
     await this.ensureSeedData(ctx);
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
-      let normalizedNcm: string | null = null;
-      if (input.ncmCode !== undefined && input.ncmCode !== null && input.ncmCode.trim() !== '') {
-        const ncmCheck = validateParaguayNcmCode(input.ncmCode);
-        if (!ncmCheck.valid) {
+      return this.createItemInTx(client, ctx, input);
+    });
+  }
+
+  async createItemsBulk(
+    ctx: Mod02Context,
+    input: {
+      items: Array<{
+        itemCode: string;
+        itemName: string;
+        itemType?: 'ITEMS' | 'LABOR' | 'TRAVEL' | 'FIXED_ASSET';
+        itemGroupId?: number;
+        itemGroupCode?: string;
+        valuationMethod?: InvValuationMethod;
+        trackingMethod?: InvTrackingMethod;
+        defaultBarcode?: string | null;
+        ncmCode?: string | null;
+        sifenUomCode?: string;
+        defaultTaxCode?: string;
+        countryOfOrigin?: string;
+        description?: string | null;
+        brand?: string | null;
+        model?: string | null;
+        salesPriceLc?: string | number | null;
+        minStockQty?: string | number | null;
+        reorderPointQty?: string | number | null;
+        standardCostLc?: string | number | null;
+      }>;
+      skipDuplicates?: boolean;
+    }
+  ): Promise<{
+    createdCount: number;
+    skippedCount: number;
+    created: InvItemDto[];
+    skipped: Array<{ rowIndex: number; itemCode: string; reason: string }>;
+  }> {
+    const items = Array.isArray(input?.items) ? input.items : [];
+    if (items.length === 0) {
+      throw new Mod09ApiError(422, 'INV_BULK_EMPTY', 'Indicá al menos un artículo para la carga masiva.');
+    }
+    if (items.length > 200) {
+      throw new Mod09ApiError(422, 'INV_BULK_LIMIT_EXCEEDED', 'La carga masiva admite hasta 200 artículos por lote.');
+    }
+
+    await this.ensureSeedData(ctx);
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      await this.ensureMinUomAndGroupInTx(client, ctx);
+
+      const grpRes = await client.query(
+        `SELECT item_group_id, code, name FROM inv_item_groups WHERE company_id = $1`,
+        [ctx.companyId]
+      );
+      const groupByKey = new Map<string, number>();
+      for (const g of grpRes.rows) {
+        groupByKey.set(String(g.code).trim().toLowerCase(), Number(g.item_group_id));
+        groupByKey.set(String(g.name).trim().toLowerCase(), Number(g.item_group_id));
+      }
+
+      const existingRes = await client.query(
+        `SELECT UPPER(item_code) AS code FROM inv_items WHERE company_id = $1`,
+        [ctx.companyId]
+      );
+      const existingCodes = new Set(existingRes.rows.map((r) => String(r.code).trim()));
+      const seenCodes = new Set<string>();
+
+      const created: InvItemDto[] = [];
+      const skipped: Array<{ rowIndex: number; itemCode: string; reason: string }> = [];
+
+      for (let i = 0; i < items.length; i += 1) {
+        const row = items[i];
+        const rawCode = String(row.itemCode ?? '').trim();
+        const rawName = String(row.itemName ?? '').trim();
+        if (!rawCode || !rawName) {
           throw new Mod09ApiError(
             422,
-            'INV_INVALID_NCM_CODE',
-            ncmCheck.error ?? 'La Partida Arancelaria NCM debe tener exactamente 8 dígitos.'
+            'INV_BULK_INVALID_ROW',
+            `Fila ${i + 1}: el código SKU y el nombre del producto son obligatorios.`
           );
         }
-        normalizedNcm = ncmCheck.formatted;
-      }
 
-      let grpId = input.itemGroupId;
-      if (!grpId) {
-        let gRes = await client.query(
-          `SELECT item_group_id FROM inv_item_groups WHERE company_id = $1 ORDER BY item_group_id LIMIT 1`,
-          [ctx.companyId]
-        );
-        if (!gRes.rows.length) {
-          await this.ensureMinUomAndGroupInTx(client, ctx);
-          gRes = await client.query(
-            `SELECT item_group_id FROM inv_item_groups WHERE company_id = $1 ORDER BY item_group_id LIMIT 1`,
-            [ctx.companyId]
+        const trk = row.trackingMethod ?? 'NONE';
+        if (!['NONE', 'BATCH', 'SERIAL'].includes(trk)) {
+          throw new Mod09ApiError(
+            422,
+            'INV_BULK_INVALID_ROW',
+            `Fila ${i + 1} (${rawCode}): método de control '${trk}' inválido (use NONE, BATCH o SERIAL).`
           );
         }
-        grpId = Number(gRes.rows[0].item_group_id);
-      }
-      let uomGrpId = input.uomGroupId;
-      if (!uomGrpId) {
-        let ugRes = await client.query(
-          `SELECT uom_group_id FROM inv_uom_groups WHERE company_id = $1 ORDER BY uom_group_id LIMIT 1`,
-          [ctx.companyId]
-        );
-        if (!ugRes.rows.length) {
-          await this.ensureMinUomAndGroupInTx(client, ctx);
-          ugRes = await client.query(
-            `SELECT uom_group_id FROM inv_uom_groups WHERE company_id = $1 ORDER BY uom_group_id LIMIT 1`,
-            [ctx.companyId]
+
+        const val = row.valuationMethod ?? 'MOVING_AVERAGE';
+        if (!['MOVING_AVERAGE', 'FIFO', 'STANDARD'].includes(val)) {
+          throw new Mod09ApiError(
+            422,
+            'INV_BULK_INVALID_ROW',
+            `Fila ${i + 1} (${rawCode}): método de valuación '${val}' inválido.`
           );
         }
-        uomGrpId = Number(ugRes.rows[0].uom_group_id);
-      }
-      const baseRes = await client.query(
-        `SELECT base_uom_id FROM inv_uom_groups WHERE company_id = $1 AND uom_group_id = $2`,
-        [ctx.companyId, uomGrpId]
-      );
-      const baseUomId = Number(baseRes.rows[0].base_uom_id);
-      const invUomId = input.invUomId ?? baseUomId;
-      const salesUomId = input.salesUomId ?? invUomId;
-      const purchUomId = input.purchUomId ?? invUomId;
 
-      const uomMetaRes = await client.query(
-        `SELECT uom_code, sifen_uom_code FROM inv_uoms WHERE company_id = $1 AND uom_id = $2 LIMIT 1`,
-        [ctx.companyId, invUomId]
-      );
-      const uomCode = uomMetaRes.rows[0] ? String(uomMetaRes.rows[0].uom_code) : 'UN';
-      const resolvedSifenUom =
-        input.sifenUomCode?.trim() ||
-        (uomMetaRes.rows[0]?.sifen_uom_code
-          ? String(uomMetaRes.rows[0].sifen_uom_code)
-          : resolveSifenUomCode(uomCode));
-      const defaultTaxCode = (input.defaultTaxCode ?? 'IVA10').trim().toUpperCase() || 'IVA10';
-      const countryOfOrigin = (input.countryOfOrigin ?? 'PRY').trim().toUpperCase().slice(0, 3) || 'PRY';
-
-      const minStockVal = ErpDecimal.from(String(input.minStockQty ?? 0), 6).toFixed(6);
-      const reorderVal = ErpDecimal.from(String(input.reorderPointQty ?? 0), 6).toFixed(6);
-      const stdCostVal = ErpDecimal.from(String(input.standardCostLc ?? 0), 6).toFixed(6);
-
-      const ins = await client.query(
-        `INSERT INTO inv_items (
-           company_id, item_code, item_name, item_type, item_group_id, uom_group_id, default_barcode,
-           ncm_code, sifen_uom_code, default_tax_code, country_of_origin,
-           description, brand, model,
-           min_inventory_global, reorder_level_global, standard_cost_lc,
-           gl_method, valuation_method, tracking_method, inv_uom_id, sales_uom_id, purch_uom_id,
-           gl_accounts_json, created_by, updated_by
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24::JSONB, $25, $25)
-         RETURNING *`,
-        [
-          ctx.companyId,
-          input.itemCode.trim(),
-          input.itemName.trim(),
-          input.itemType ?? 'ITEMS',
-          grpId,
-          uomGrpId,
-          input.defaultBarcode ?? null,
-          normalizedNcm,
-          resolvedSifenUom,
-          defaultTaxCode,
-          countryOfOrigin,
-          input.description?.trim() || null,
-          input.brand?.trim() || null,
-          input.model?.trim() || null,
-          minStockVal,
-          reorderVal,
-          stdCostVal,
-          input.glMethod ?? 'WAREHOUSE',
-          input.valuationMethod ?? 'MOVING_AVERAGE',
-          input.trackingMethod ?? 'NONE',
-          invUomId,
-          salesUomId,
-          purchUomId,
-          JSON.stringify(input.glAccountsJson ?? {}),
-          ctx.userId,
-        ]
-      );
-      const itemId = Number(ins.rows[0].item_id);
-
-      if (input.salesPriceLc !== undefined && input.salesPriceLc !== null && String(input.salesPriceLc).trim() !== '') {
-        const parsedPrice = Number(input.salesPriceLc);
-        if (Number.isFinite(parsedPrice) && parsedPrice >= 0) {
-          await this.upsertDefaultSalesPriceInTx(client, ctx.companyId, itemId, salesUomId, String(parsedPrice));
+        const codeUpper = rawCode.toUpperCase();
+        if (existingCodes.has(codeUpper) || seenCodes.has(codeUpper)) {
+          if (input.skipDuplicates) {
+            skipped.push({
+              rowIndex: i + 1,
+              itemCode: rawCode,
+              reason: existingCodes.has(codeUpper)
+                ? 'SKU ya existe en el catálogo'
+                : 'SKU repetido en el lote',
+            });
+            continue;
+          }
+          throw new Mod09ApiError(
+            409,
+            'INV_DUPLICATE_ITEM_CODE',
+            `Fila ${i + 1}: el código SKU '${rawCode}' ya existe o está duplicado en el lote.`
+          );
         }
+
+        seenCodes.add(codeUpper);
+        const resolvedGroupId =
+          row.itemGroupId ??
+          (row.itemGroupCode ? groupByKey.get(row.itemGroupCode.trim().toLowerCase()) : undefined);
+
+        const item = await this.createItemInTx(client, ctx, {
+          ...row,
+          itemCode: rawCode,
+          itemName: rawName,
+          itemGroupId: resolvedGroupId,
+          trackingMethod: trk,
+          valuationMethod: val,
+        });
+        created.push(item);
       }
 
-      if (input.defaultBarcode) {
-        await client.query(
-          `INSERT INTO inv_item_barcodes (company_id, item_id, uom_id, barcode, is_default_for_uom)
-           VALUES ($1, $2, $3, $4, TRUE)
-           ON CONFLICT (company_id, barcode) DO NOTHING`,
-          [ctx.companyId, itemId, invUomId, input.defaultBarcode.trim()]
-        );
-      }
-      for (const bc of input.barcodes ?? []) {
-        await client.query(
-          `INSERT INTO inv_item_barcodes (company_id, item_id, uom_id, barcode, is_default_for_uom)
-           VALUES ($1, $2, $3, $4, $5)`,
-          [ctx.companyId, itemId, bc.uomId, bc.barcode.trim(), Boolean(bc.isDefaultForUom)]
-        );
-      }
-
-      await this.syncItemToDemoCatalogInTx(client, ctx, {
-        itemCode: String(ins.rows[0].item_code),
-        itemName: String(ins.rows[0].item_name),
-        uomCode,
-        defaultTaxCode,
-        isActive: Boolean(ins.rows[0].is_active),
-      });
-
-      return this.mapItem(ins.rows[0]);
+      return {
+        createdCount: created.length,
+        skippedCount: skipped.length,
+        created,
+        skipped,
+      };
     });
   }
 
@@ -3050,8 +3222,10 @@ export class Mod09InventoryPgService {
       reasonCode?: string;
       remarks?: string | null;
       lines: Array<{
-        itemId: number;
-        warehouseId: number;
+        itemId?: number;
+        itemCode?: string;
+        warehouseId?: number;
+        warehouseCode?: string;
         uomId?: number;
         quantity: number | string;
         unitCostLc: number | string;
@@ -3060,6 +3234,13 @@ export class Mod09InventoryPgService {
       }>;
     }
   ): Promise<Record<string, unknown>> {
+    const lines = Array.isArray(input?.lines) ? input.lines : [];
+    if (lines.length === 0) {
+      throw new Mod09ApiError(422, 'INV_BULK_EMPTY', 'Indicá al menos una línea de recepción de mercancía.');
+    }
+    if (lines.length > 200) {
+      throw new Mod09ApiError(422, 'INV_BULK_LIMIT_EXCEEDED', 'La recepción admite hasta 200 líneas por comprobante.');
+    }
     await this.ensureSeedData(ctx);
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
       await assertPeriodOpenInTx(client, ctx.companyId, input.postingDate, ctx.userId);
@@ -3084,10 +3265,32 @@ export class Mod09InventoryPgService {
       const jeLines: Array<{ accountCode: string; debitLC?: string; creditLC?: string; lineMemo?: string }> = [];
       let totalVal = ErpDecimal.zero(4);
 
-      for (let i = 0; i < input.lines.length; i++) {
-        const l = input.lines[i];
-        const itRes = await client.query(`SELECT * FROM inv_items WHERE company_id = $1 AND item_id = $2`, [ctx.companyId, l.itemId]);
+      for (let i = 0; i < lines.length; i++) {
+        const l = lines[i];
+        const itRes = l.itemId
+          ? await client.query(`SELECT * FROM inv_items WHERE company_id = $1 AND item_id = $2`, [ctx.companyId, l.itemId])
+          : await client.query(`SELECT * FROM inv_items WHERE company_id = $1 AND UPPER(item_code) = UPPER($2)`, [ctx.companyId, String(l.itemCode ?? '').trim()]);
+        if (!itRes.rows.length) {
+          throw new Mod09ApiError(404, 'INV_NOT_FOUND', `Línea ${i + 1}: artículo no encontrado en el catálogo.`);
+        }
         const item = itRes.rows[0];
+        const resolvedItemId = Number(item.item_id);
+
+        const whMeta = l.warehouseId
+          ? await client.query(
+              `SELECT warehouse_id, warehouse_code FROM inv_warehouses WHERE company_id = $1 AND warehouse_id = $2`,
+              [ctx.companyId, l.warehouseId]
+            )
+          : await client.query(
+              `SELECT warehouse_id, warehouse_code FROM inv_warehouses WHERE company_id = $1 AND UPPER(warehouse_code) = UPPER($2)`,
+              [ctx.companyId, String(l.warehouseCode ?? '').trim()]
+            );
+        if (!whMeta.rows.length) {
+          throw new Mod09ApiError(404, 'INV_NOT_FOUND', `Línea ${i + 1}: depósito no encontrado.`);
+        }
+        const resolvedWhId = Number(whMeta.rows[0].warehouse_id);
+        const whCode = String(whMeta.rows[0].warehouse_code);
+
         const uomId = l.uomId ?? Number(item.inv_uom_id);
         const factor = await this.resolveUomFactorInTx(client, ctx.companyId, Number(item.uom_group_id), uomId);
         const qtyDoc = ErpDecimal.from(l.quantity, 6);
@@ -3102,8 +3305,8 @@ export class Mod09InventoryPgService {
           docNum,
           lineNum: i + 1,
           postingDate: input.postingDate,
-          itemId: l.itemId,
-          warehouseId: l.warehouseId,
+          itemId: resolvedItemId,
+          warehouseId: resolvedWhId,
           uomId,
           invQty,
           unitCostLc: unitCostInvLc,
@@ -3119,8 +3322,8 @@ export class Mod09InventoryPgService {
             docEntry,
             i + 1,
             ctx.companyId,
-            l.itemId,
-            l.warehouseId,
+            resolvedItemId,
+            resolvedWhId,
             qtyDoc.toFixed(6),
             uomId,
             factor.toFixed(6),
@@ -3134,12 +3337,8 @@ export class Mod09InventoryPgService {
         );
 
         totalVal = totalVal.add(move.totalValueLc);
-        const whMeta = await client.query(
-          `SELECT warehouse_code FROM inv_warehouses WHERE company_id = $1 AND warehouse_id = $2`,
-          [ctx.companyId, l.warehouseId]
-        );
-        const whCode = whMeta.rows[0] ? String(whMeta.rows[0].warehouse_code) : 'WH-01';
         const isAdjGain = input.reasonCode === 'AJUSTE_POSITIVO';
+        const batchSummary = l.allocations?.map((a) => a.batchNumber).filter(Boolean).join(', ') || null;
         await this.recordDoubleEntryMoveInTx(client, ctx, {
           postingDate: input.postingDate,
           moveType: isAdjGain ? 'ADJUSTMENT_GAIN' : 'RECEIPT',
@@ -3149,7 +3348,7 @@ export class Mod09InventoryPgService {
           docNum,
           docRef: formatted,
           lineNum: i + 1,
-          itemId: l.itemId,
+          itemId: resolvedItemId,
           itemCode: String(item.item_code),
           sourceCode: isAdjGain ? 'VIRTUAL/LOSS' : 'VIRTUAL/SUPPLIER',
           destCode: `WH/${whCode}`,
@@ -3157,7 +3356,7 @@ export class Mod09InventoryPgService {
           uomId,
           unitCostLc: unitCostInvLc,
           totalValueLc: move.totalValueLc,
-          batchNumber: l.allocations?.[0]?.batchNumber ?? null,
+          batchNumber: batchSummary,
           serialNumber: l.allocations?.[0]?.serialNumbers?.join(', ') ?? null,
           remarks: input.remarks ?? null,
         });
@@ -3201,7 +3400,7 @@ export class Mod09InventoryPgService {
         [ctx.companyId, docEntry, je.transId]
       );
 
-      return { docEntry, objType: 59, docNum, docNumFormatted: formatted, totalValueLc: totalVal.toFixed(2), journalEntryId: je.transId };
+      return { docEntry, objType: 59, docNum, docNumFormatted: formatted, lineCount: lines.length, totalValueLc: totalVal.toFixed(2), journalEntryId: je.transId };
     });
   }
 

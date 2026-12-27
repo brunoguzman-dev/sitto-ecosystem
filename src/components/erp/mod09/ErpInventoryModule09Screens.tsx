@@ -19,6 +19,7 @@ import { getErpDocumentTypeLabel } from '@/erp/navigation/erp-document-labels';
 import { ErpModuleHeader } from '@/components/erp/core/ErpModuleHeader';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
 import type {
+  InvAllocationInput,
   InvBatchDto,
   InvBinLocationDto,
   InvItemDto,
@@ -51,6 +52,8 @@ import {
   type Mod09GuidedActionType,
 } from './Mod09GuidedMovementModal';
 import { Mod09VisualCatalogSection } from './Mod09VisualCatalogSection';
+import { Mod09BulkItemsPanel } from './Mod09BulkItemsPanel';
+import { Mod09BulkReceiptPanel } from './Mod09BulkReceiptPanel';
 
 interface Mod09OverviewPayload {
   uoms: InvUomDto[];
@@ -463,6 +466,7 @@ function Mod09PgItemPanel({ data, reload }: { data: Mod09OverviewPayload; reload
   }>({ open: false, action: 'RECEIPT', itemId: null });
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [entryMode, setEntryMode] = useState<'SINGLE' | 'BULK'>('SINGLE');
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -518,13 +522,62 @@ function Mod09PgItemPanel({ data, reload }: { data: Mod09OverviewPayload; reload
   return (
     <div className="space-y-4">
       <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-4">
-        <div>
-          <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Alta Rápida de Producto</h2>
-          <p className="text-[12px] text-[var(--studio-muted)]">
-            Cargá los datos esenciales de venta, costo, stock mínimo para el semáforo y fotografía.
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
+              {entryMode === 'BULK' ? 'Carga Masiva de Artículos' : 'Alta Rápida de Producto'}
+            </h2>
+            <p className="text-[12px] text-[var(--studio-muted)]">
+              {entryMode === 'BULK'
+                ? 'Cargá múltiples productos desde grilla editable, CSV o pegando desde Excel con lotes, series y precios.'
+                : 'Cargá los datos esenciales de venta, costo, stock mínimo para el semáforo y fotografía.'}
+            </p>
+          </div>
+
+          <div
+            role="tablist"
+            aria-label="Modo de carga de artículos"
+            className="inline-flex rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] p-1 gap-1"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={entryMode === 'SINGLE'}
+              onClick={() => setEntryMode('SINGLE')}
+              className={`px-3 py-1 rounded-[7px] text-[12px] font-semibold transition-colors cursor-pointer ${
+                entryMode === 'SINGLE'
+                  ? 'bg-[var(--studio-surface)] text-[var(--studio-ink)] shadow-sm'
+                  : 'text-[var(--studio-muted)] hover:text-[var(--studio-ink)]'
+              }`}
+            >
+              Alta individual
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={entryMode === 'BULK'}
+              onClick={() => setEntryMode('BULK')}
+              className={`px-3 py-1 rounded-[7px] text-[12px] font-semibold transition-colors cursor-pointer ${
+                entryMode === 'BULK'
+                  ? 'bg-[var(--studio-surface)] text-[var(--studio-ink)] shadow-sm'
+                  : 'text-[var(--studio-muted)] hover:text-[var(--studio-ink)]'
+              }`}
+            >
+              Carga masiva
+            </button>
+          </div>
         </div>
+
         <Mod09Notice error={err} ok={msg} />
+        {entryMode === 'BULK' ? (
+          <Mod09BulkItemsPanel
+            itemGroups={data.itemGroups}
+            onCompleted={async (message) => {
+              setMsg(message);
+              await reload();
+            }}
+          />
+        ) : (
         <form onSubmit={create} className="grid grid-cols-1 md:grid-cols-4 gap-3">
           <div>
             <label className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1">Código SKU *</label>
@@ -632,6 +685,7 @@ function Mod09PgItemPanel({ data, reload }: { data: Mod09OverviewPayload; reload
             </button>
           </div>
         </form>
+        )}
       </section>
 
       <Mod09VisualCatalogSection
@@ -987,9 +1041,24 @@ function Mod09MovementsView({
   const [qty, setQty] = useState<string>('1');
   const [cost, setCost] = useState<string>('50000');
   const [reasonCode, setReasonCode] = useState<string>('MERMA_ROTURA');
+  const [postingDate, setPostingDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  const [remarks, setRemarks] = useState<string>('');
+  const [batchNumber, setBatchNumber] = useState<string>('');
+  const [expirationDate, setExpirationDate] = useState<string>('');
+  const [serialNumbersText, setSerialNumbersText] = useState<string>('');
+  const [binId, setBinId] = useState<string>('');
+  const [toBinId, setToBinId] = useState<string>('');
   const [confirmReady, setConfirmReady] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [receiptEntryMode, setReceiptEntryMode] = useState<'SINGLE' | 'BULK'>('SINGLE');
+
+  const selectedItem = data.items.find((it) => it.itemId === itemId) ?? null;
+  const sourceWh = data.warehouses.find((w) => w.warehouseId === whId) ?? null;
+  const destWh = data.warehouses.find((w) => w.warehouseId === toWhId) ?? null;
+  const sourceBins = data.bins.filter((b) => b.warehouseId === whId && !b.isInactive);
+  const destBins = data.bins.filter((b) => b.warehouseId === toWhId && !b.isInactive);
+  const itemBatches = data.batches.filter((b) => b.itemId === itemId);
 
   const actionTitle =
     mode === 'receipt'
@@ -1011,6 +1080,26 @@ function Mod09MovementsView({
       setErr('Elegí un depósito de destino distinto al de origen.');
       return;
     }
+    if (selectedItem?.trackingMethod === 'BATCH' && !batchNumber.trim()) {
+      setErr('Este producto requiere control por lote: ingresá el número de lote.');
+      return;
+    }
+    const parsedSerials = serialNumbersText
+      .split(/[,\n]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (selectedItem?.trackingMethod === 'SERIAL') {
+      if (!Number.isInteger(numQty)) {
+        setErr('Los productos con control por serie requieren una cantidad entera.');
+        return;
+      }
+      if (parsedSerials.length !== Math.round(numQty)) {
+        setErr(
+          `Este producto requiere control por serie: ingresá ${Math.round(numQty)} número(s) de serie separados por coma.`
+        );
+        return;
+      }
+    }
     if (!confirmReady) {
       setErr(null);
       setConfirmReady(true);
@@ -1018,14 +1107,41 @@ function Mod09MovementsView({
     }
     try {
       setErr(null);
-      const today = new Date().toISOString().slice(0, 10);
+      const effectiveDate = postingDate || new Date().toISOString().slice(0, 10);
+      const cleanRemarks = remarks.trim() || null;
+      const allocation: InvAllocationInput = {
+        quantity: qty,
+        ...(binId ? { binId: Number(binId) } : {}),
+        ...(batchNumber.trim()
+          ? {
+              batchNumber: batchNumber.trim(),
+              expirationDate: expirationDate || null,
+            }
+          : {}),
+        ...(selectedItem?.trackingMethod === 'SERIAL' && parsedSerials.length
+          ? { serialNumbers: parsedSerials }
+          : {}),
+      };
+      const hasAllocation = Boolean(
+        allocation.binId || allocation.batchNumber || allocation.serialNumbers?.length
+      );
+
       if (mode === 'receipt') {
         const res = await mod09FetchJson<{ docNumFormatted: string }>('/api/v1/inventory/goods-receipts', {
           method: 'POST',
           body: JSON.stringify({
-            postingDate: today,
+            postingDate: effectiveDate,
             reasonCode: 'RECEPCION_MERCADERIA',
-            lines: [{ itemId, warehouseId: whId, quantity: qty, unitCostLc: cost }],
+            remarks: cleanRemarks,
+            lines: [
+              {
+                itemId,
+                warehouseId: whId,
+                quantity: qty,
+                unitCostLc: cost,
+                ...(hasAllocation ? { allocations: [allocation] } : {}),
+              },
+            ],
           }),
         });
         setMsg(`Recepción ${res.docNumFormatted} registrada con trazabilidad de doble entrada.`);
@@ -1033,9 +1149,17 @@ function Mod09MovementsView({
         const res = await mod09FetchJson<{ docNumFormatted: string }>('/api/v1/inventory/goods-issues', {
           method: 'POST',
           body: JSON.stringify({
-            postingDate: today,
+            postingDate: effectiveDate,
             reasonCode,
-            lines: [{ itemId, warehouseId: whId, quantity: qty }],
+            remarks: cleanRemarks,
+            lines: [
+              {
+                itemId,
+                warehouseId: whId,
+                quantity: qty,
+                ...(hasAllocation ? { allocations: [allocation] } : {}),
+              },
+            ],
           }),
         });
         setMsg(`Ajuste / pérdida ${res.docNumFormatted} registrado.`);
@@ -1044,15 +1168,33 @@ function Mod09MovementsView({
         const res = await mod09FetchJson<{ docNumFormatted: string }>(endpoint, {
           method: 'POST',
           body: JSON.stringify({
-            postingDate: today,
+            postingDate: effectiveDate,
             fromWarehouseId: whId,
             toWarehouseId: toWhId,
-            lines: [{ itemId, quantity: qty }],
+            remarks: cleanRemarks,
+            lines: [
+              {
+                itemId,
+                quantity: qty,
+                ...(binId ? { fromBinId: Number(binId) } : {}),
+                ...(toBinId ? { toBinId: Number(toBinId) } : {}),
+                ...(batchNumber.trim()
+                  ? {
+                      batchNumber: batchNumber.trim(),
+                      expirationDate: expirationDate || null,
+                    }
+                  : {}),
+              },
+            ],
           }),
         });
         setMsg(`Movimiento ${res.docNumFormatted} registrado entre depósitos.`);
       }
       setConfirmReady(false);
+      setBatchNumber('');
+      setExpirationDate('');
+      setSerialNumbersText('');
+      setRemarks('');
       await reload();
     } catch (error) {
       setConfirmReady(false);
@@ -1063,15 +1205,80 @@ function Mod09MovementsView({
   return (
     <div className="space-y-4">
       <Mod09Notice error={err} ok={msg} />
-      <form onSubmit={submit} className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
-        <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">{actionTitle}</h2>
+      <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">{actionTitle}</h2>
+          {mode === 'receipt' && (
+            <div
+              role="tablist"
+              aria-label="Modo de recepción de mercancía"
+              className="inline-flex rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] p-1 gap-1"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={receiptEntryMode === 'SINGLE'}
+                onClick={() => setReceiptEntryMode('SINGLE')}
+                className={`px-3 py-1 rounded-[7px] text-[12px] font-semibold transition-colors cursor-pointer ${
+                  receiptEntryMode === 'SINGLE'
+                    ? 'bg-[var(--studio-surface)] text-[var(--studio-ink)] shadow-sm'
+                    : 'text-[var(--studio-muted)] hover:text-[var(--studio-ink)]'
+                }`}
+              >
+                Carga individual
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={receiptEntryMode === 'BULK'}
+                onClick={() => setReceiptEntryMode('BULK')}
+                className={`px-3 py-1 rounded-[7px] text-[12px] font-semibold transition-colors cursor-pointer ${
+                  receiptEntryMode === 'BULK'
+                    ? 'bg-[var(--studio-surface)] text-[var(--studio-ink)] shadow-sm'
+                    : 'text-[var(--studio-muted)] hover:text-[var(--studio-ink)]'
+                }`}
+              >
+                Carga masiva (Multi-artículo / Multi-lote)
+              </button>
+            </div>
+          )}
+        </div>
+
+        {mode === 'receipt' && receiptEntryMode === 'BULK' ? (
+          <Mod09BulkReceiptPanel
+            items={data.items}
+            warehouses={data.warehouses}
+            bins={data.bins}
+            batches={data.batches}
+            onCompleted={async (message) => {
+              setMsg(message);
+              await reload();
+            }}
+          />
+        ) : (
+        <form onSubmit={submit} className="space-y-3">
         <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
           <div>
             <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Producto</label>
-            <select className={MOD09_INPUT} value={itemId} onChange={(e) => { setItemId(Number(e.target.value)); setConfirmReady(false); }}>
+            <select
+              className={MOD09_INPUT}
+              value={itemId}
+              onChange={(e) => {
+                setItemId(Number(e.target.value));
+                setBatchNumber('');
+                setExpirationDate('');
+                setSerialNumbersText('');
+                setConfirmReady(false);
+              }}
+            >
               {data.items.map((it) => (
                 <option key={it.itemId} value={it.itemId}>
                   {it.itemCode} — {it.itemName}
+                  {it.trackingMethod === 'BATCH'
+                    ? ' [Lote]'
+                    : it.trackingMethod === 'SERIAL'
+                      ? ' [Serie]'
+                      : ''}
                 </option>
               ))}
             </select>
@@ -1080,7 +1287,15 @@ function Mod09MovementsView({
             <label className="block text-[12px] text-[var(--studio-muted)] mb-1">
               {mode === 'receipt' ? 'Depósito de ingreso' : 'Depósito origen'}
             </label>
-            <select className={MOD09_INPUT} value={whId} onChange={(e) => { setWhId(Number(e.target.value)); setConfirmReady(false); }}>
+            <select
+              className={MOD09_INPUT}
+              value={whId}
+              onChange={(e) => {
+                setWhId(Number(e.target.value));
+                setBinId('');
+                setConfirmReady(false);
+              }}
+            >
               {data.warehouses.map((w) => (
                 <option key={w.warehouseId} value={w.warehouseId}>
                   {w.warehouseCode} — {w.name}
@@ -1091,7 +1306,15 @@ function Mod09MovementsView({
           {(mode === 'transfer' || mode === 'transfer-req') && (
             <div>
               <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Depósito destino</label>
-              <select className={MOD09_INPUT} value={toWhId} onChange={(e) => { setToWhId(Number(e.target.value)); setConfirmReady(false); }}>
+              <select
+                className={MOD09_INPUT}
+                value={toWhId}
+                onChange={(e) => {
+                  setToWhId(Number(e.target.value));
+                  setToBinId('');
+                  setConfirmReady(false);
+                }}
+              >
                 {data.warehouses.map((w) => (
                   <option key={w.warehouseId} value={w.warehouseId}>
                     {w.warehouseCode} — {w.name}
@@ -1138,12 +1361,153 @@ function Mod09MovementsView({
             )}
           </div>
         </div>
+
+        {/* Parámetros de trazabilidad (Lote, Serie, Ubicaciones/Bins) y fecha/observación */}
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-3 pt-2 border-t border-[var(--studio-border)]">
+          <div>
+            <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Fecha contable</label>
+            <input
+              type="date"
+              className={`${MOD09_INPUT} tabular-nums`}
+              value={postingDate}
+              onChange={(e) => {
+                setPostingDate(e.target.value);
+                setConfirmReady(false);
+              }}
+            />
+          </div>
+
+          {selectedItem?.trackingMethod === 'BATCH' && (
+            <>
+              <div>
+                <label className="block text-[12px] font-semibold text-[var(--studio-ink)] mb-1">
+                  Número de lote *
+                </label>
+                <input
+                  list={`mod09-batches-${itemId}`}
+                  className={`${MOD09_INPUT} font-mono`}
+                  placeholder="Ej. LOTE-2026-001"
+                  value={batchNumber}
+                  onChange={(e) => {
+                    setBatchNumber(e.target.value);
+                    setConfirmReady(false);
+                  }}
+                  required
+                />
+                {itemBatches.length > 0 && (
+                  <datalist id={`mod09-batches-${itemId}`}>
+                    {itemBatches.map((b) => (
+                      <option key={b.batchId} value={b.batchNumber}>
+                        {b.batchNumber} (Stock: {b.onHandQty})
+                      </option>
+                    ))}
+                  </datalist>
+                )}
+              </div>
+              <div>
+                <label className="block text-[12px] text-[var(--studio-muted)] mb-1">
+                  Vencimiento de lote (opcional)
+                </label>
+                <input
+                  type="date"
+                  className={`${MOD09_INPUT} tabular-nums`}
+                  value={expirationDate}
+                  onChange={(e) => {
+                    setExpirationDate(e.target.value);
+                    setConfirmReady(false);
+                  }}
+                />
+              </div>
+            </>
+          )}
+
+          {selectedItem?.trackingMethod === 'SERIAL' && (
+            <div className="md:col-span-2">
+              <label className="block text-[12px] font-semibold text-[var(--studio-ink)] mb-1">
+                Números de serie * ({Math.max(1, Math.round(Number(qty) || 1))} separados por coma)
+              </label>
+              <input
+                className={`${MOD09_INPUT} font-mono`}
+                placeholder="Ej. SN-0001, SN-0002"
+                value={serialNumbersText}
+                onChange={(e) => {
+                  setSerialNumbersText(e.target.value);
+                  setConfirmReady(false);
+                }}
+                required
+              />
+            </div>
+          )}
+
+          {(sourceWh?.enableBinLocations || sourceBins.length > 0) && (
+            <div>
+              <label className="block text-[12px] text-[var(--studio-muted)] mb-1">
+                {mode === 'receipt' ? 'Ubicación / Bin ingreso' : 'Ubicación / Bin origen'}
+              </label>
+              <select
+                className={MOD09_INPUT}
+                value={binId}
+                onChange={(e) => {
+                  setBinId(e.target.value);
+                  setConfirmReady(false);
+                }}
+              >
+                <option value="">Predeterminada del depósito</option>
+                {sourceBins.map((b) => (
+                  <option key={b.binId} value={b.binId}>
+                    {b.binCode}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {(mode === 'transfer' || mode === 'transfer-req') &&
+            (destWh?.enableBinLocations || destBins.length > 0) && (
+              <div>
+                <label className="block text-[12px] text-[var(--studio-muted)] mb-1">
+                  Ubicación / Bin destino
+                </label>
+                <select
+                  className={MOD09_INPUT}
+                  value={toBinId}
+                  onChange={(e) => {
+                    setToBinId(e.target.value);
+                    setConfirmReady(false);
+                  }}
+                >
+                  <option value="">Predeterminada destino</option>
+                  {destBins.map((b) => (
+                    <option key={b.binId} value={b.binId}>
+                      {b.binCode}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+          <div>
+            <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Observaciones (opcional)</label>
+            <input
+              className={MOD09_INPUT}
+              placeholder="Ej. Remisión proveedor #104"
+              value={remarks}
+              onChange={(e) => {
+                setRemarks(e.target.value);
+                setConfirmReady(false);
+              }}
+            />
+          </div>
+        </div>
+
         {confirmReady && (
           <p className="text-[12px] font-medium text-[#495F08] dark:text-[#B4D927]">
             Confirmá la operación para impactar stock, trazabilidad de doble entrada y contabilidad.
           </p>
         )}
       </form>
+        )}
+      </div>
 
       <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)]">
         <h3 className="text-[14px] font-bold text-[var(--studio-ink)] mb-2">Comprobantes Recientes</h3>
