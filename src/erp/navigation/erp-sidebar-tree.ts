@@ -957,12 +957,12 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
     targetSprint: 'S09',
     screenCategory: 'INVENTORY_OPERATION',
     iconKey: 'Boxes',
-    summary: 'Maestro de artículos, almacenes y ubicaciones bin, lotes/series, movimientos de stock, listas de precios y Pick & Pack.',
+    summary: 'Catálogo visual de productos, semáforo de stock, movimientos de doble entrada, lotes/series, conteos cíclicos y depósitos.',
     children: [
       {
         id: 'erp-09-items',
         moduleCode: '09',
-        label: 'Datos maestros de artículo',
+        label: 'Catálogo de productos',
         path: '/erp/inventory/items',
         targetSprint: 'S09',
         screenCategory: 'MASTER_DATA',
@@ -971,7 +971,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-09-warehouses-bins',
         moduleCode: '09',
-        label: 'Almacenes y Ubicaciones (Bin Locations)',
+        label: 'Depósitos y ubicaciones',
         path: '/erp/inventory/warehouses-bins',
         targetSprint: 'S09',
         screenCategory: 'MASTER_DATA',
@@ -980,7 +980,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-09-batches-serials',
         moduleCode: '09',
-        label: 'Gestión de lotes y Números de serie + Trazabilidad Recall',
+        label: 'Lotes y números de serie',
         path: '/erp/inventory/batches-serials',
         targetSprint: 'S09',
         screenCategory: 'MASTER_DATA',
@@ -996,7 +996,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
           {
             id: 'erp-09-goods-receipts',
             moduleCode: '09',
-            label: 'Entrada de mercancías',
+            label: 'Recibir mercancía',
             path: '/erp/inventory/goods-receipts',
             targetSprint: 'S09',
             screenCategory: 'INVENTORY_OPERATION',
@@ -1005,7 +1005,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
           {
             id: 'erp-09-goods-issues',
             moduleCode: '09',
-            label: 'Salida de mercancías',
+            label: 'Ajuste o pérdida de stock',
             path: '/erp/inventory/goods-issues',
             targetSprint: 'S09',
             screenCategory: 'INVENTORY_OPERATION',
@@ -1023,7 +1023,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
           {
             id: 'erp-09-stock-transfers',
             moduleCode: '09',
-            label: 'Transferencia de stock',
+            label: 'Transferir entre depósitos',
             path: '/erp/inventory/stock-transfers',
             targetSprint: 'S09',
             screenCategory: 'INVENTORY_OPERATION',
@@ -1032,7 +1032,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
           {
             id: 'erp-09-countings',
             moduleCode: '09',
-            label: 'Conteo de inventario',
+            label: 'Conteo cíclico',
             path: '/erp/inventory/countings',
             targetSprint: 'S09',
             screenCategory: 'INVENTORY_OPERATION',
@@ -1041,7 +1041,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
           {
             id: 'erp-09-stock-postings',
             moduleCode: '09',
-            label: 'Contabilización de stock',
+            label: 'Aplicar diferencias de conteo',
             path: '/erp/inventory/stock-postings',
             targetSprint: 'S09',
             screenCategory: 'INVENTORY_OPERATION',
@@ -1050,7 +1050,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
           {
             id: 'erp-09-revaluations',
             moduleCode: '09',
-            label: 'Revalorización de inventario',
+            label: 'Actualizar costos de inventario',
             path: '/erp/inventory/revaluations',
             targetSprint: 'S09',
             screenCategory: 'INVENTORY_OPERATION',
@@ -1069,7 +1069,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-09-pricing',
         moduleCode: '09',
-        label: 'Listas de precios (Listas, Precios especiales SN, Grupos descuento, Actualización masiva)',
+        label: 'Listas de precios',
         path: '/erp/inventory/pricing',
         targetSprint: 'S09',
         screenCategory: 'MASTER_DATA',
@@ -1077,7 +1077,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-09-pick-pack',
         moduleCode: '09',
-        label: 'Gestor de picking y embalaje (Pick & Pack)',
+        label: 'Preparación de pedidos',
         path: '/erp/inventory/pick-pack',
         targetSprint: 'S09',
         screenCategory: 'WIZARD_PROCESS',

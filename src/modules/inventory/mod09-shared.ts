@@ -70,6 +70,65 @@ export interface InvItemMediaEntry {
   isPrimary?: boolean;
 }
 
+export type InvLocationUsageType =
+  | 'INTERNAL'
+  | 'SUPPLIER'
+  | 'CUSTOMER'
+  | 'INVENTORY_LOSS'
+  | 'PRODUCTION'
+  | 'TRANSIT';
+
+export type InvStockMoveType =
+  | 'RECEIPT'
+  | 'INTERNAL_TRANSFER'
+  | 'DELIVERY'
+  | 'ADJUSTMENT_GAIN'
+  | 'ADJUSTMENT_LOSS'
+  | 'COUNT_VARIANCE';
+
+export type InvStockSemaphoreStatus = 'GREEN' | 'YELLOW' | 'RED';
+
+export interface InvLocationDto {
+  locationId: number;
+  locationCode: string;
+  name: string;
+  usageType: InvLocationUsageType;
+  warehouseId: number | null;
+  isScrapLocation: boolean;
+  isActive: boolean;
+}
+
+export interface InvStockMoveDto {
+  moveId: number;
+  postingDate: string;
+  moveType: InvStockMoveType;
+  reasonCode: string | null;
+  objType: number;
+  docEntry: number;
+  docNum: number;
+  docRef: string | null;
+  lineNum: number;
+  itemId: number;
+  itemCode: string;
+  itemName?: string;
+  sourceLocationId: number;
+  sourceLocationCode: string;
+  sourceLocationName: string;
+  sourceUsageType: InvLocationUsageType;
+  destLocationId: number;
+  destLocationCode: string;
+  destLocationName: string;
+  destUsageType: InvLocationUsageType;
+  quantity: string;
+  unitCostLc: string;
+  totalValueLc: string;
+  batchNumber: string | null;
+  serialNumber: string | null;
+  journalEntryId: number | null;
+  remarks: string | null;
+  createdAt: string;
+}
+
 export interface InvItemDto {
   itemId: number;
   itemCode: string;
@@ -101,6 +160,11 @@ export interface InvItemDto {
   brand: string | null;
   model: string | null;
   salesPriceLc?: string;
+  minStockQty: string;
+  reorderPointQty: string;
+  standardCostLc: string;
+  effectiveCostLc: string;
+  stockSemaphore: InvStockSemaphoreStatus;
   totalInStockQty: string;
   totalCommittedQty: string;
   totalOrderedQty: string;
@@ -168,6 +232,7 @@ export interface InvItemDetailPayload {
     valueAfterLc: string;
     jeId: number | null;
   }>;
+  stockMoves: InvStockMoveDto[];
 }
 
 export interface InvWarehouseDto {
@@ -377,4 +442,81 @@ export interface InvPyRemisionNoteDto {
     ncmCode: string | null;
     quantity: string;
   }>;
+}
+
+export function computeStockSemaphore(params: {
+  inStockQty: string | number;
+  minStockQty?: string | number | null;
+  reorderPointQty?: string | number | null;
+}): { status: InvStockSemaphoreStatus; label: string } {
+  const qty = ErpDecimal.from(String(params.inStockQty ?? '0'), 6);
+  const minQty = ErpDecimal.from(String(params.minStockQty ?? '0'), 6);
+  const reorderQty = ErpDecimal.from(String(params.reorderPointQty ?? '0'), 6);
+
+  if (qty.lte(0) || (minQty.gt(0) && qty.lt(minQty))) {
+    return { status: 'RED', label: 'Crítico / Sin stock' };
+  }
+
+  if (reorderQty.gt(0) && qty.lte(reorderQty)) {
+    return { status: 'YELLOW', label: 'Por reponer' };
+  }
+
+  if (minQty.gt(0)) {
+    const bufferLimit = minQty.mul('1.25', 6, 'HALF_UP');
+    if (qty.lte(bufferLimit)) {
+      return { status: 'YELLOW', label: 'Por reponer' };
+    }
+  } else if (reorderQty.isZero() && qty.lte(3)) {
+    return { status: 'YELLOW', label: 'Por reponer' };
+  }
+
+  return { status: 'GREEN', label: 'Disponible' };
+}
+
+export function verifyDoubleEntryConservation(
+  moves: ReadonlyArray<{
+    sourceLocationId: number;
+    destLocationId: number;
+    quantity: string | number;
+  }>
+): {
+  valid: boolean;
+  netZero: boolean;
+  totalMovedQty: string;
+  balancesByLocation: Record<number, string>;
+} {
+  const balances = new Map<number, ErpDecimal>();
+  let totalMoved = ErpDecimal.zero(6);
+
+  for (const m of moves) {
+    const qty = ErpDecimal.from(String(m.quantity ?? '0'), 6);
+    if (qty.lte(0) || m.sourceLocationId === m.destLocationId) {
+      return {
+        valid: false,
+        netZero: false,
+        totalMovedQty: totalMoved.toFixed(6),
+        balancesByLocation: {},
+      };
+    }
+    totalMoved = totalMoved.add(qty);
+    const prevSrc = balances.get(m.sourceLocationId) ?? ErpDecimal.zero(6);
+    balances.set(m.sourceLocationId, prevSrc.sub(qty));
+    const prevDst = balances.get(m.destLocationId) ?? ErpDecimal.zero(6);
+    balances.set(m.destLocationId, prevDst.add(qty));
+  }
+
+  let algebraicSum = ErpDecimal.zero(6);
+  const balancesByLocation: Record<number, string> = {};
+  for (const [locId, bal] of Array.from(balances.entries())) {
+    algebraicSum = algebraicSum.add(bal);
+    balancesByLocation[locId] = bal.toFixed(6);
+  }
+
+  const netZero = algebraicSum.isZero();
+  return {
+    valid: netZero,
+    netZero,
+    totalMovedQty: totalMoved.toFixed(6),
+    balancesByLocation,
+  };
 }

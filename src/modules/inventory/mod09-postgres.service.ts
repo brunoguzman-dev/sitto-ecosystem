@@ -23,10 +23,15 @@ import {
 import type {
   InvItemDetailPayload,
   InvItemMediaEntry,
+  InvLocationDto,
+  InvLocationUsageType,
   InvPyRemisionNoteDto,
+  InvStockMoveDto,
+  InvStockMoveType,
 } from './mod09-shared';
 import {
   Mod09ApiError,
+  computeStockSemaphore,
   roundPriceWithMethod,
   type InvAllocationInput,
   type InvBatchDto,
@@ -354,6 +359,7 @@ export class Mod09InventoryPgService {
   async getOverview(ctx: Mod02Context) {
     await this.ensureSeedData(ctx);
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      await this.ensureDefaultLocationsInTx(client, ctx);
       const uomsRes = await client.query(`SELECT * FROM inv_uoms WHERE company_id = $1 ORDER BY uom_id`, [ctx.companyId]);
       const uomGrpsRes = await client.query(`SELECT * FROM inv_uom_groups WHERE company_id = $1 ORDER BY uom_group_id`, [ctx.companyId]);
       const uomLinesRes = await client.query(`SELECT * FROM inv_uom_group_lines WHERE company_id = $1`, [ctx.companyId]);
@@ -459,11 +465,35 @@ export class Mod09InventoryPgService {
             [ctx.companyId, remIds]
           )
         : { rows: [] as Array<Record<string, unknown>> };
+      const locRes = await client.query(
+        `SELECT * FROM inv_locations WHERE company_id = $1 ORDER BY usage_type ASC, location_code ASC`,
+        [ctx.companyId]
+      );
+      const movesRes = await client.query(
+        `SELECT m.*, i.item_name,
+                src.location_code AS src_code, src.name AS src_name, src.usage_type AS src_usage,
+                dst.location_code AS dst_code, dst.name AS dst_name, dst.usage_type AS dst_usage
+         FROM inv_stock_moves m
+         JOIN inv_items i ON i.company_id = m.company_id AND i.item_id = m.item_id
+         JOIN inv_locations src ON src.company_id = m.company_id AND src.location_id = m.source_location_id
+         JOIN inv_locations dst ON dst.company_id = m.company_id AND dst.location_id = m.dest_location_id
+         WHERE m.company_id = $1
+         ORDER BY m.move_id DESC
+         LIMIT 60`,
+        [ctx.companyId]
+      );
+      const movesCntRes = await client.query(
+        `SELECT COUNT(*)::INT AS cnt FROM inv_stock_moves WHERE company_id = $1`,
+        [ctx.companyId]
+      );
 
       let totalStockValueLc = ErpDecimal.zero(2);
       for (const s of whStockRes.rows) {
         totalStockValueLc = totalStockValueLc.add(ErpDecimal.from(String(s.stock_value_lc), 2));
       }
+      const mappedItems = itemsRes.rows.map((r) => this.mapItem(r));
+      const lowStockItems = mappedItems.filter((it) => it.stockSemaphore === 'YELLOW').length;
+      const criticalStockItems = mappedItems.filter((it) => it.stockSemaphore === 'RED').length;
 
       return {
         uoms: uomsRes.rows.map((r) => ({
@@ -490,7 +520,7 @@ export class Mod09InventoryPgService {
           defaultValuationMthd: String(r.default_valuation_mthd),
           glAccountsJson: (r.gl_accounts_json ?? {}) as Record<string, string>,
         })),
-        items: itemsRes.rows.map((r) => this.mapItem(r)),
+        items: mappedItems,
         warehouses: whRes.rows.map((r) => this.mapWarehouse(r)),
         bins: binRes.rows.map((r) => this.mapBin(r)),
         warehouseStock: whStockRes.rows.map((r) => ({
@@ -625,12 +655,17 @@ export class Mod09InventoryPgService {
             })),
         })),
         remisionNotes: this.mapRemisionNotes(remRes.rows, remLinesRes.rows),
+        locations: locRes.rows.map((r) => this.mapLocationRow(r)),
+        stockMoves: movesRes.rows.map((r) => this.mapStockMoveRow(r)),
         kpis: {
-          totalItems: itemsRes.rows.length,
+          totalItems: mappedItems.length,
           totalWarehouses: whRes.rows.length,
           totalStockValueLc: totalStockValueLc.toFixed(2),
           quarantineBatches: batchRes.rows.filter((b) => String(b.status) === 'NOT_ACCESSIBLE').length,
           openPickLists: pkRes.rows.filter((p) => !['CLOSED', 'CANCELLED'].includes(String(p.status))).length,
+          lowStockItems,
+          criticalStockItems,
+          totalMovesCount: Number(movesCntRes.rows[0]?.cnt ?? 0),
         },
       };
     });
@@ -713,6 +748,16 @@ export class Mod09InventoryPgService {
   private mapItem(r: Record<string, unknown>): InvItemDto {
     const qty = Number(r.total_in_stock ?? 0);
     const val = Number(r.total_val_lc ?? 0);
+    const minStockQty = String(r.min_inventory_global ?? '0');
+    const reorderPointQty = String(r.reorder_level_global ?? '0');
+    const standardCostLc = String(r.standard_cost_lc ?? '0');
+    const avgCostLc = qty > 0 ? ErpDecimal.from(val / qty, 4).toFixed(4) : '0.0000';
+    const effectiveCostLc = Number(avgCostLc) > 0 ? avgCostLc : ErpDecimal.from(standardCostLc, 4).toFixed(4);
+    const semaphore = computeStockSemaphore({
+      inStockQty: String(r.total_in_stock ?? '0'),
+      minStockQty,
+      reorderPointQty,
+    });
     const taxCode = String(r.default_tax_code ?? 'IVA10').toUpperCase();
     const taxRatePct = taxCode === 'IVA5' ? 5 : taxCode.startsWith('EXENT') ? 0 : 10;
     const imageUrl = r.image_url ? String(r.image_url) : null;
@@ -750,10 +795,15 @@ export class Mod09InventoryPgService {
       ...(r.sales_price_lc !== undefined && r.sales_price_lc !== null
         ? { salesPriceLc: String(r.sales_price_lc) }
         : {}),
+      minStockQty,
+      reorderPointQty,
+      standardCostLc,
+      effectiveCostLc,
+      stockSemaphore: semaphore.status,
       totalInStockQty: String(r.total_in_stock ?? '0'),
       totalCommittedQty: String(r.total_committed ?? '0'),
       totalOrderedQty: String(r.total_ordered ?? '0'),
-      avgCostLc: qty > 0 ? ErpDecimal.from(val / qty, 4).toFixed(4) : '0.0000',
+      avgCostLc,
       stockValueLc: String(r.total_val_lc ?? '0.00'),
     };
   }
@@ -1007,6 +1057,9 @@ export class Mod09InventoryPgService {
       brand?: string | null;
       model?: string | null;
       salesPriceLc?: string | number | null;
+      minStockQty?: string | number | null;
+      reorderPointQty?: string | number | null;
+      standardCostLc?: string | number | null;
       barcodes?: Array<{ uomId: number; barcode: string; isDefaultForUom?: boolean }>;
       glAccountsJson?: Record<string, string>;
     }
@@ -1078,14 +1131,19 @@ export class Mod09InventoryPgService {
       const defaultTaxCode = (input.defaultTaxCode ?? 'IVA10').trim().toUpperCase() || 'IVA10';
       const countryOfOrigin = (input.countryOfOrigin ?? 'PRY').trim().toUpperCase().slice(0, 3) || 'PRY';
 
+      const minStockVal = ErpDecimal.from(String(input.minStockQty ?? 0), 6).toFixed(6);
+      const reorderVal = ErpDecimal.from(String(input.reorderPointQty ?? 0), 6).toFixed(6);
+      const stdCostVal = ErpDecimal.from(String(input.standardCostLc ?? 0), 6).toFixed(6);
+
       const ins = await client.query(
         `INSERT INTO inv_items (
            company_id, item_code, item_name, item_type, item_group_id, uom_group_id, default_barcode,
            ncm_code, sifen_uom_code, default_tax_code, country_of_origin,
            description, brand, model,
+           min_inventory_global, reorder_level_global, standard_cost_lc,
            gl_method, valuation_method, tracking_method, inv_uom_id, sales_uom_id, purch_uom_id,
            gl_accounts_json, created_by, updated_by
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21::JSONB, $22, $22)
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24::JSONB, $25, $25)
          RETURNING *`,
         [
           ctx.companyId,
@@ -1102,6 +1160,9 @@ export class Mod09InventoryPgService {
           input.description?.trim() || null,
           input.brand?.trim() || null,
           input.model?.trim() || null,
+          minStockVal,
+          reorderVal,
+          stdCostVal,
           input.glMethod ?? 'WAREHOUSE',
           input.valuationMethod ?? 'MOVING_AVERAGE',
           input.trackingMethod ?? 'NONE',
@@ -1154,6 +1215,7 @@ export class Mod09InventoryPgService {
     itemId: number,
     input: {
       itemName?: string;
+      itemGroupId?: number;
       trackingMethod?: InvTrackingMethod;
       valuationMethod?: InvValuationMethod;
       uomGroupId?: number;
@@ -1166,6 +1228,9 @@ export class Mod09InventoryPgService {
       brand?: string | null;
       model?: string | null;
       salesPriceLc?: string | number | null;
+      minStockQty?: string | number | null;
+      reorderPointQty?: string | number | null;
+      standardCostLc?: string | number | null;
       isFrozen?: boolean;
       isActive?: boolean;
     }
@@ -1249,6 +1314,10 @@ export class Mod09InventoryPgService {
              description = CASE WHEN $16::BOOLEAN THEN $17 ELSE description END,
              brand = CASE WHEN $18::BOOLEAN THEN $19 ELSE brand END,
              model = CASE WHEN $20::BOOLEAN THEN $21 ELSE model END,
+             item_group_id = COALESCE($22, item_group_id),
+             min_inventory_global = CASE WHEN $23::BOOLEAN THEN $24::NUMERIC ELSE min_inventory_global END,
+             reorder_level_global = CASE WHEN $25::BOOLEAN THEN $26::NUMERIC ELSE reorder_level_global END,
+             standard_cost_lc = CASE WHEN $27::BOOLEAN THEN $28::NUMERIC ELSE standard_cost_lc END,
              updated_at = NOW(), updated_by = $15, version = version + 1
          WHERE company_id = $1 AND item_id = $2
          RETURNING *`,
@@ -1274,6 +1343,19 @@ export class Mod09InventoryPgService {
           input.brand?.trim() || null,
           input.model !== undefined,
           input.model?.trim() || null,
+          input.itemGroupId ?? null,
+          input.minStockQty !== undefined && input.minStockQty !== null && String(input.minStockQty).trim() !== '',
+          input.minStockQty !== undefined && input.minStockQty !== null && String(input.minStockQty).trim() !== ''
+            ? ErpDecimal.from(String(input.minStockQty), 6).toFixed(6)
+            : '0',
+          input.reorderPointQty !== undefined && input.reorderPointQty !== null && String(input.reorderPointQty).trim() !== '',
+          input.reorderPointQty !== undefined && input.reorderPointQty !== null && String(input.reorderPointQty).trim() !== ''
+            ? ErpDecimal.from(String(input.reorderPointQty), 6).toFixed(6)
+            : '0',
+          input.standardCostLc !== undefined && input.standardCostLc !== null && String(input.standardCostLc).trim() !== '',
+          input.standardCostLc !== undefined && input.standardCostLc !== null && String(input.standardCostLc).trim() !== ''
+            ? ErpDecimal.from(String(input.standardCostLc), 6).toFixed(6)
+            : '0',
         ]
       );
       if (input.salesPriceLc !== undefined && input.salesPriceLc !== null && String(input.salesPriceLc).trim() !== '') {
@@ -1363,7 +1445,7 @@ export class Mod09InventoryPgService {
       }
       const item = this.mapItem(itRes.rows[0]);
 
-      const [whRes, prcRes, bcRes, bRes, sRes, audRes] = await Promise.all([
+      const [whRes, prcRes, bcRes, bRes, sRes, audRes, movesRes] = await Promise.all([
         client.query(
           `SELECT s.*, w.warehouse_code, w.name AS warehouse_name
              FROM inv_item_warehouse_stock s
@@ -1410,6 +1492,18 @@ export class Mod09InventoryPgService {
              FROM inv_audit_log
             WHERE company_id = $1 AND item_id = $2
             ORDER BY trans_seq DESC LIMIT 30`,
+          [ctx.companyId, itemId]
+        ),
+        client.query(
+          `SELECT m.*, i.item_name,
+                  src.location_code AS src_code, src.name AS src_name, src.usage_type AS src_usage,
+                  dst.location_code AS dst_code, dst.name AS dst_name, dst.usage_type AS dst_usage
+             FROM inv_stock_moves m
+             JOIN inv_items i ON i.company_id = m.company_id AND i.item_id = m.item_id
+             JOIN inv_locations src ON src.company_id = m.company_id AND src.location_id = m.source_location_id
+             JOIN inv_locations dst ON dst.company_id = m.company_id AND dst.location_id = m.dest_location_id
+            WHERE m.company_id = $1 AND m.item_id = $2
+            ORDER BY m.move_id DESC LIMIT 30`,
           [ctx.companyId, itemId]
         ),
       ]);
@@ -1474,6 +1568,7 @@ export class Mod09InventoryPgService {
           valueAfterLc: String(r.value_after_lc ?? '0'),
           jeId: r.je_id !== null && r.je_id !== undefined ? Number(r.je_id) : null,
         })),
+        stockMoves: movesRes.rows.map((r) => this.mapStockMoveRow(r)),
       };
     });
   }
@@ -1676,6 +1771,7 @@ export class Mod09InventoryPgService {
         );
         wh.default_bin_id = Number(sysBin.rows[0].bin_id);
       }
+      await this.ensureDefaultLocationsInTx(client, ctx);
       return this.mapWarehouse(wh);
     });
   }
@@ -2114,6 +2210,161 @@ export class Mod09InventoryPgService {
   }
 
   // --------------------------------------------------------------------------
+  // Double-Entry Inventory Engine (Locations + Conservation Moves)
+  // --------------------------------------------------------------------------
+  private mapLocationRow(r: Record<string, unknown>): InvLocationDto {
+    return {
+      locationId: Number(r.location_id),
+      locationCode: String(r.location_code),
+      name: String(r.name),
+      usageType: String(r.usage_type) as InvLocationUsageType,
+      warehouseId: r.warehouse_id !== null && r.warehouse_id !== undefined ? Number(r.warehouse_id) : null,
+      isScrapLocation: Boolean(r.is_scrap_location),
+      isActive: Boolean(r.is_active),
+    };
+  }
+
+  private mapStockMoveRow(r: Record<string, unknown>): InvStockMoveDto {
+    return {
+      moveId: Number(r.move_id),
+      postingDate: isoDate(r.posting_date),
+      moveType: String(r.move_type) as InvStockMoveType,
+      reasonCode: r.reason_code ? String(r.reason_code) : null,
+      objType: Number(r.obj_type),
+      docEntry: Number(r.doc_entry),
+      docNum: Number(r.doc_num),
+      docRef: r.doc_ref ? String(r.doc_ref) : null,
+      lineNum: Number(r.line_num ?? 1),
+      itemId: Number(r.item_id),
+      itemCode: String(r.item_code),
+      ...(r.item_name ? { itemName: String(r.item_name) } : {}),
+      sourceLocationId: Number(r.source_location_id),
+      sourceLocationCode: String(r.src_code ?? ''),
+      sourceLocationName: String(r.src_name ?? ''),
+      sourceUsageType: String(r.src_usage ?? 'INTERNAL') as InvLocationUsageType,
+      destLocationId: Number(r.dest_location_id),
+      destLocationCode: String(r.dst_code ?? ''),
+      destLocationName: String(r.dst_name ?? ''),
+      destUsageType: String(r.dst_usage ?? 'INTERNAL') as InvLocationUsageType,
+      quantity: String(r.quantity),
+      unitCostLc: String(r.unit_cost_lc ?? '0'),
+      totalValueLc: String(r.total_value_lc ?? '0'),
+      batchNumber: r.batch_number ? String(r.batch_number) : null,
+      serialNumber: r.serial_number ? String(r.serial_number) : null,
+      journalEntryId: r.journal_entry_id !== null && r.journal_entry_id !== undefined ? Number(r.journal_entry_id) : null,
+      remarks: r.remarks ? String(r.remarks) : null,
+      createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at ?? ''),
+    };
+  }
+
+  private async ensureDefaultLocationsInTx(
+    client: PoolClient,
+    ctx: Mod02Context
+  ): Promise<Map<string, number>> {
+    const virtuals: Array<{ code: string; name: string; usage: InvLocationUsageType; scrap: boolean }> = [
+      { code: 'VIRTUAL/SUPPLIER', name: 'Proveedores', usage: 'SUPPLIER', scrap: false },
+      { code: 'VIRTUAL/CUSTOMER', name: 'Clientes', usage: 'CUSTOMER', scrap: false },
+      { code: 'VIRTUAL/LOSS', name: 'Ajustes y Mermas', usage: 'INVENTORY_LOSS', scrap: true },
+      { code: 'VIRTUAL/PRODUCTION', name: 'Producción', usage: 'PRODUCTION', scrap: false },
+      { code: 'VIRTUAL/TRANSIT', name: 'Tránsito entre Depósitos', usage: 'TRANSIT', scrap: false },
+    ];
+    const map = new Map<string, number>();
+    for (const v of virtuals) {
+      const r = await client.query(
+        `INSERT INTO inv_locations (company_id, location_code, name, usage_type, is_scrap_location)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (company_id, location_code) DO UPDATE SET name = inv_locations.name
+         RETURNING location_id, location_code`,
+        [ctx.companyId, v.code, v.name, v.usage, v.scrap]
+      );
+      map.set(String(r.rows[0].location_code), Number(r.rows[0].location_id));
+    }
+
+    const whs = await client.query(
+      `SELECT warehouse_id, warehouse_code, name FROM inv_warehouses WHERE company_id = $1`,
+      [ctx.companyId]
+    );
+    for (const w of whs.rows) {
+      const locCode = `WH/${String(w.warehouse_code)}`;
+      const r = await client.query(
+        `INSERT INTO inv_locations (company_id, location_code, name, usage_type, warehouse_id, is_scrap_location)
+         VALUES ($1, $2, $3, 'INTERNAL', $4, FALSE)
+         ON CONFLICT (company_id, location_code) DO UPDATE
+           SET name = EXCLUDED.name, warehouse_id = EXCLUDED.warehouse_id
+         RETURNING location_id, location_code`,
+        [ctx.companyId, locCode, String(w.name), Number(w.warehouse_id)]
+      );
+      map.set(String(r.rows[0].location_code), Number(r.rows[0].location_id));
+    }
+    return map;
+  }
+
+  private async recordDoubleEntryMoveInTx(
+    client: PoolClient,
+    ctx: Mod02Context,
+    params: {
+      postingDate: string;
+      moveType: InvStockMoveType;
+      reasonCode?: string | null;
+      objType: number;
+      docEntry: number;
+      docNum: number;
+      docRef?: string | null;
+      lineNum: number;
+      itemId: number;
+      itemCode: string;
+      sourceCode: string;
+      destCode: string;
+      quantity: ErpDecimal;
+      uomId?: number | null;
+      unitCostLc: ErpDecimal;
+      totalValueLc: ErpDecimal;
+      batchNumber?: string | null;
+      serialNumber?: string | null;
+      journalEntryId?: number | null;
+      remarks?: string | null;
+    }
+  ): Promise<void> {
+    if (params.quantity.lte(ErpDecimal.zero(6))) return;
+    const locMap = await this.ensureDefaultLocationsInTx(client, ctx);
+    const srcId = locMap.get(params.sourceCode);
+    const dstId = locMap.get(params.destCode);
+    if (!srcId || !dstId || srcId === dstId) return;
+
+    await client.query(
+      `INSERT INTO inv_stock_moves (
+         company_id, posting_date, move_type, reason_code, obj_type, doc_entry, doc_num, doc_ref, line_num,
+         item_id, item_code, source_location_id, dest_location_id, quantity, uom_id,
+         unit_cost_lc, total_value_lc, batch_number, serial_number, journal_entry_id, remarks, created_by
+       ) VALUES ($1, $2::DATE, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)`,
+      [
+        ctx.companyId,
+        params.postingDate,
+        params.moveType,
+        params.reasonCode ?? null,
+        params.objType,
+        params.docEntry,
+        params.docNum,
+        params.docRef ?? null,
+        params.lineNum,
+        params.itemId,
+        params.itemCode,
+        srcId,
+        dstId,
+        params.quantity.toFixed(6),
+        params.uomId ?? null,
+        params.unitCostLc.toFixed(4),
+        params.totalValueLc.toFixed(4),
+        params.batchNumber ?? null,
+        params.serialNumber ?? null,
+        params.journalEntryId ?? null,
+        params.remarks ?? null,
+        ctx.userId,
+      ]
+    );
+  }
+
+  // --------------------------------------------------------------------------
   // Core Stock Movement Engine (Stock + Bins + Batches/Serials + FIFO + Audit)
   // --------------------------------------------------------------------------
   async applyStockInInTx(
@@ -2360,6 +2611,29 @@ export class Mod09InventoryPgService {
         glAcctCode,
       ]
     );
+
+    if (![59, 60, 67, 10000071].includes(params.objType)) {
+      const srcCode = params.objType === 202 ? 'VIRTUAL/PRODUCTION' : 'VIRTUAL/SUPPLIER';
+      await this.recordDoubleEntryMoveInTx(client, ctx, {
+        postingDate: params.postingDate,
+        moveType: 'RECEIPT',
+        objType: params.objType,
+        docEntry: params.docEntry,
+        docNum: params.docNum,
+        lineNum: params.lineNum,
+        itemId: params.itemId,
+        itemCode: String(item.item_code),
+        sourceCode: srcCode,
+        destCode: `WH/${String(wh.warehouse_code)}`,
+        quantity: params.invQty,
+        uomId: params.uomId,
+        unitCostLc: params.unitCostLc,
+        totalValueLc: inVal,
+        batchNumber: params.allocations?.[0]?.batchNumber ?? null,
+        serialNumber: params.allocations?.[0]?.serialNumbers?.join(', ') ?? null,
+        journalEntryId: params.jeId ?? null,
+      });
+    }
 
     return { totalValueLc: inVal, glInventoryAcctCode: glAcctCode };
   }
@@ -2717,6 +2991,29 @@ export class Mod09InventoryPgService {
       ]
     );
 
+    if (![59, 60, 67, 10000071].includes(params.objType)) {
+      const dstCode = params.objType === 202 ? 'VIRTUAL/PRODUCTION' : 'VIRTUAL/CUSTOMER';
+      await this.recordDoubleEntryMoveInTx(client, ctx, {
+        postingDate: params.postingDate,
+        moveType: 'DELIVERY',
+        objType: params.objType,
+        docEntry: params.docEntry,
+        docNum: params.docNum,
+        lineNum: params.lineNum,
+        itemId: params.itemId,
+        itemCode: String(item.item_code),
+        sourceCode: `WH/${String(wh.warehouse_code)}`,
+        destCode: dstCode,
+        quantity: params.invQty,
+        uomId: params.uomId,
+        unitCostLc: outUnitCost,
+        totalValueLc: totalOutVal,
+        batchNumber: params.allocations?.[0]?.batchNumber ?? null,
+        serialNumber: params.allocations?.[0]?.serialNumbers?.join(', ') ?? null,
+        journalEntryId: params.jeId ?? null,
+      });
+    }
+
     return {
       unitCostLc: outUnitCost,
       totalValueLc: totalOutVal,
@@ -2732,6 +3029,7 @@ export class Mod09InventoryPgService {
     ctx: Mod02Context,
     input: {
       postingDate: string;
+      reasonCode?: string;
       remarks?: string | null;
       lines: Array<{
         itemId: number;
@@ -2818,6 +3116,33 @@ export class Mod09InventoryPgService {
         );
 
         totalVal = totalVal.add(move.totalValueLc);
+        const whMeta = await client.query(
+          `SELECT warehouse_code FROM inv_warehouses WHERE company_id = $1 AND warehouse_id = $2`,
+          [ctx.companyId, l.warehouseId]
+        );
+        const whCode = whMeta.rows[0] ? String(whMeta.rows[0].warehouse_code) : 'WH-01';
+        const isAdjGain = input.reasonCode === 'AJUSTE_POSITIVO';
+        await this.recordDoubleEntryMoveInTx(client, ctx, {
+          postingDate: input.postingDate,
+          moveType: isAdjGain ? 'ADJUSTMENT_GAIN' : 'RECEIPT',
+          reasonCode: input.reasonCode ?? 'RECEPCION_MERCADERIA',
+          objType: 59,
+          docEntry,
+          docNum,
+          docRef: formatted,
+          lineNum: i + 1,
+          itemId: l.itemId,
+          itemCode: String(item.item_code),
+          sourceCode: isAdjGain ? 'VIRTUAL/LOSS' : 'VIRTUAL/SUPPLIER',
+          destCode: `WH/${whCode}`,
+          quantity: invQty,
+          uomId,
+          unitCostLc: unitCostInvLc,
+          totalValueLc: move.totalValueLc,
+          batchNumber: l.allocations?.[0]?.batchNumber ?? null,
+          serialNumber: l.allocations?.[0]?.serialNumbers?.join(', ') ?? null,
+          remarks: input.remarks ?? null,
+        });
         jeLines.push({
           accountCode: move.glInventoryAcctCode,
           debitLC: move.totalValueLc.toFixed(dec),
@@ -2853,6 +3178,10 @@ export class Mod09InventoryPgService {
         `UPDATE inv_audit_log SET je_id = $3 WHERE company_id = $1 AND obj_type = 59 AND doc_entry = $2`,
         [ctx.companyId, docEntry, je.transId]
       );
+      await client.query(
+        `UPDATE inv_stock_moves SET journal_entry_id = $3 WHERE company_id = $1 AND obj_type = 59 AND doc_entry = $2`,
+        [ctx.companyId, docEntry, je.transId]
+      );
 
       return { docEntry, objType: 59, docNum, docNumFormatted: formatted, totalValueLc: totalVal.toFixed(2), journalEntryId: je.transId };
     });
@@ -2862,6 +3191,7 @@ export class Mod09InventoryPgService {
     ctx: Mod02Context,
     input: {
       postingDate: string;
+      reasonCode?: string;
       remarks?: string | null;
       lines: Array<{
         itemId: number;
@@ -2945,6 +3275,33 @@ export class Mod09InventoryPgService {
         );
 
         totalVal = totalVal.add(move.totalValueLc);
+        const whMeta = await client.query(
+          `SELECT warehouse_code FROM inv_warehouses WHERE company_id = $1 AND warehouse_id = $2`,
+          [ctx.companyId, l.warehouseId]
+        );
+        const whCode = whMeta.rows[0] ? String(whMeta.rows[0].warehouse_code) : 'WH-01';
+        const isCustomerDelivery = input.reasonCode === 'DESPACHO_CLIENTE';
+        await this.recordDoubleEntryMoveInTx(client, ctx, {
+          postingDate: input.postingDate,
+          moveType: isCustomerDelivery ? 'DELIVERY' : 'ADJUSTMENT_LOSS',
+          reasonCode: input.reasonCode ?? 'MERMA_ROTURA',
+          objType: 60,
+          docEntry,
+          docNum,
+          docRef: formatted,
+          lineNum: i + 1,
+          itemId: l.itemId,
+          itemCode: String(item.item_code),
+          sourceCode: `WH/${whCode}`,
+          destCode: isCustomerDelivery ? 'VIRTUAL/CUSTOMER' : 'VIRTUAL/LOSS',
+          quantity: invQty,
+          uomId,
+          unitCostLc: move.unitCostLc,
+          totalValueLc: move.totalValueLc,
+          batchNumber: l.allocations?.[0]?.batchNumber ?? null,
+          serialNumber: l.allocations?.[0]?.serialNumbers?.join(', ') ?? null,
+          remarks: input.remarks ?? null,
+        });
         jeLines.push({
           accountCode: offsetCode,
           debitLC: move.totalValueLc.toFixed(dec),
@@ -2978,6 +3335,10 @@ export class Mod09InventoryPgService {
       );
       await client.query(
         `UPDATE inv_audit_log SET je_id = $3 WHERE company_id = $1 AND obj_type = 60 AND doc_entry = $2`,
+        [ctx.companyId, docEntry, je.transId]
+      );
+      await client.query(
+        `UPDATE inv_stock_moves SET journal_entry_id = $3 WHERE company_id = $1 AND obj_type = 60 AND doc_entry = $2`,
         [ctx.companyId, docEntry, je.transId]
       );
 
@@ -3171,6 +3532,26 @@ export class Mod09InventoryPgService {
             }
 
             totalVal = totalVal.add(outMove.totalValueLc);
+            await this.recordDoubleEntryMoveInTx(client, ctx, {
+              postingDate: input.postingDate,
+              moveType: 'INTERNAL_TRANSFER',
+              reasonCode: 'TRASLADO_DEPOSITOS',
+              objType: 67,
+              docEntry,
+              docNum,
+              docRef: formatted,
+              lineNum: i + 1,
+              itemId: l.itemId,
+              itemCode: String(item.item_code),
+              sourceCode: `WH/${String(fromWh.warehouse_code)}`,
+              destCode: `WH/${String(toWh.warehouse_code)}`,
+              quantity: invQty,
+              uomId,
+              unitCostLc: outMove.unitCostLc,
+              totalValueLc: outMove.totalValueLc,
+              batchNumber: l.batchNumber ?? null,
+              remarks: input.remarks ?? null,
+            });
             const fromAcct = String(fromWh.gl_inventory_acct_code ?? '1.1.04.001');
             const toAcct = String(toWh.gl_inventory_acct_code ?? '1.1.04.001');
             const clrAcct = settings.interbranchClearingAcctCode ?? '1.1.09.001';
@@ -3230,6 +3611,10 @@ export class Mod09InventoryPgService {
         await client.query(
           `UPDATE inv_stock_transfers SET journal_entry_id = $3, total_value_lc = $4 WHERE company_id = $1 AND doc_entry = $2`,
           [ctx.companyId, docEntry, jeId, totalVal.toFixed(4)]
+        );
+        await client.query(
+          `UPDATE inv_stock_moves SET journal_entry_id = $3 WHERE company_id = $1 AND obj_type = 67 AND doc_entry = $2`,
+          [ctx.companyId, docEntry, jeId]
         );
       }
 
@@ -3445,6 +3830,33 @@ export class Mod09InventoryPgService {
             isCounting: true,
           });
           varValLc = mv.totalValueLc;
+          const whMeta = await client.query(
+            `SELECT warehouse_code FROM inv_warehouses WHERE company_id = $1 AND warehouse_id = $2`,
+            [ctx.companyId, whId]
+          );
+          const itemMeta = await client.query(
+            `SELECT item_code FROM inv_items WHERE company_id = $1 AND item_id = $2`,
+            [ctx.companyId, itemId]
+          );
+          await this.recordDoubleEntryMoveInTx(client, ctx, {
+            postingDate: input.postingDate,
+            moveType: 'COUNT_VARIANCE',
+            reasonCode: 'SOBRANTE_CONTEO',
+            objType: 10000071,
+            docEntry,
+            docNum,
+            docRef: `CONT-${cnt.doc_num}`,
+            lineNum: Number(cl.line_num),
+            itemId,
+            itemCode: String(itemMeta.rows[0]?.item_code ?? itemId),
+            sourceCode: 'VIRTUAL/LOSS',
+            destCode: `WH/${String(whMeta.rows[0]?.warehouse_code ?? 'WH-01')}`,
+            quantity: varQty,
+            uomId: Number(cl.uom_id),
+            unitCostLc: varUnitCost,
+            totalValueLc: varValLc,
+            remarks: input.remarks ?? null,
+          });
           jeLines.push({ accountCode: mv.glInventoryAcctCode, debitLC: varValLc.toFixed(dec), lineMemo: `Sobrante Conteo #${cnt.doc_num}` });
           jeLines.push({ accountCode: offsetCode, creditLC: varValLc.toFixed(dec), lineMemo: `Sobrante Conteo #${cnt.doc_num}` });
         } else {
@@ -3464,6 +3876,33 @@ export class Mod09InventoryPgService {
           });
           varUnitCost = mv.unitCostLc;
           varValLc = ErpDecimal.zero(4).sub(mv.totalValueLc);
+          const whMeta = await client.query(
+            `SELECT warehouse_code FROM inv_warehouses WHERE company_id = $1 AND warehouse_id = $2`,
+            [ctx.companyId, whId]
+          );
+          const itemMeta = await client.query(
+            `SELECT item_code FROM inv_items WHERE company_id = $1 AND item_id = $2`,
+            [ctx.companyId, itemId]
+          );
+          await this.recordDoubleEntryMoveInTx(client, ctx, {
+            postingDate: input.postingDate,
+            moveType: 'COUNT_VARIANCE',
+            reasonCode: 'FALTANTE_CONTEO',
+            objType: 10000071,
+            docEntry,
+            docNum,
+            docRef: `CONT-${cnt.doc_num}`,
+            lineNum: Number(cl.line_num),
+            itemId,
+            itemCode: String(itemMeta.rows[0]?.item_code ?? itemId),
+            sourceCode: `WH/${String(whMeta.rows[0]?.warehouse_code ?? 'WH-01')}`,
+            destCode: 'VIRTUAL/LOSS',
+            quantity: absQ,
+            uomId: Number(cl.uom_id),
+            unitCostLc: varUnitCost,
+            totalValueLc: mv.totalValueLc,
+            remarks: input.remarks ?? null,
+          });
           jeLines.push({ accountCode: offsetCode, debitLC: mv.totalValueLc.toFixed(dec), lineMemo: `Faltante Conteo #${cnt.doc_num}` });
           jeLines.push({ accountCode: mv.glInventoryAcctCode, creditLC: mv.totalValueLc.toFixed(dec), lineMemo: `Faltante Conteo #${cnt.doc_num}` });
         }
@@ -3510,6 +3949,11 @@ export class Mod09InventoryPgService {
         );
         jeId = je.transId;
         await client.query(`UPDATE inv_audit_log SET je_id = $3 WHERE company_id = $1 AND obj_type = 10000071 AND doc_entry = $2`, [
+          ctx.companyId,
+          docEntry,
+          jeId,
+        ]);
+        await client.query(`UPDATE inv_stock_moves SET journal_entry_id = $3 WHERE company_id = $1 AND obj_type = 10000071 AND doc_entry = $2`, [
           ctx.companyId,
           docEntry,
           jeId,

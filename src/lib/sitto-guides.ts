@@ -63,6 +63,18 @@ export const SITTO_GUIDES_CATALOG: readonly SittoGuideMeta[] = [
     filename: 'sitto-erp.md',
   },
   {
+    slug: 'inventario-paso-a-paso',
+    category: 'PUBLIC_DOCS',
+    title: 'Guía de Inventario Paso a Paso para MiPyMEs',
+    roleLabel: 'Inventario (Módulo 09)',
+    summary:
+      'Tutorial práctico sin tecnicismos para cargar productos con fotos y semáforo de stock, entender los movimientos de doble entrada, recibir mercadería, hacer conteos cíclicos y registrar salidas o mermas.',
+    readingMinutes: 6,
+    relatedHref: '/erp/inventory',
+    relatedLabel: 'Abrir Inventario',
+    filename: 'inventario-paso-a-paso.md',
+  },
+  {
     slug: 'sitto-crm',
     category: 'PUBLIC_DOCS',
     title: 'Documentación Completa de Sitto CRM',

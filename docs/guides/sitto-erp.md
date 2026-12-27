@@ -109,11 +109,11 @@ Mantiene al día el efectivo, las transferencias, los cheques y la conciliación
 
 ### Módulo 09 · Inventario y Logística (`/erp/inventory`)
 
-Supervisa existencias, costos, depósitos, vencimientos y documentos de traslado.
+Supervisa existencias con **trazabilidad estricta de doble entrada (`Origen → Destino`)**, semáforo visual de reposición (verde, amarillo y rojo), depósitos, vencimientos y documentos de traslado. Podés seguir el tutorial completo en la [Guía de Inventario Paso a Paso para MiPyMEs](/docs/guides/inventario-paso-a-paso).
 
-- **Artículos y depósitos (`/erp/inventory/items`, `/warehouses-bins`):** fichas de productos de inventario, venta o compra, unidades de medida, stock mínimo/máximo, almacenes y **ubicaciones internas (*Bin Locations*)**.
-- **Trazabilidad y almacenamiento avanzado (`/batches-serials`, `/pick-pack`, `/pricing`):** seguimiento por **lotes, fechas de vencimiento y números de serie** (con trazabilidad Recall), gestor **Pick & Pack** para preparar pedidos, y listas de precios, descuentos por grupo o precios especiales por cliente.
-- **Operaciones de inventario:** **Entrada** (`/goods-receipts`), **Salida** (`/goods-issues`), **Solicitud de traslado** (`/transfer-requests`), **Transferencia de stock** (`/stock-transfers`), **Conteo físico** (`/countings`), **Contabilización de stock** (`/stock-postings`), **Revalorización** (`/revaluations`) y **Notas de Remisión DNIT NRE** (`/remisiones`) para respaldar traslados de mercadería.
+- **Catálogo visual y alta de productos (`/erp/inventory`, `/items`, `/warehouses-bins`):** fichas técnicas con fotos optimizadas, SKU, código de barras, categoría, costo de referencia, precio de venta para PDV, stock mínimo para alertas en semáforo, depósitos y ubicaciones internas.
+- **Trazabilidad y almacenamiento avanzado (`/batches-serials`, `/pick-pack`, `/pricing`):** seguimiento por **lotes, fechas de vencimiento y números de serie**, preparación de pedidos y listas de precios o descuentos por grupo.
+- **Operaciones guiadas con confirmación:** **Recibir Mercancía** (`/goods-receipts`), **Transferir entre depósitos** (`/stock-transfers`), **Ajuste / Pérdida** (`/goods-issues`), **Conteo Cíclico** (`/countings`), **Aplicar diferencias de conteo** (`/stock-postings`), **Actualizar costos** (`/revaluations`) y **Notas de Remisión DNIT NRE** (`/remisiones`).
 - **Informes (`/reports`):** **Kardex** movimiento por movimiento, auditoría de inventario contra cuentas contables G/L, stock por ubicación y simulación de valoración (Promedio Ponderado / FIFO / Estándar).
 
 ---

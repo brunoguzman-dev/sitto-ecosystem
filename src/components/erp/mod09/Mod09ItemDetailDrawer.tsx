@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  ArrowRight,
   Boxes,
   CheckCircle2,
   ImagePlus,
@@ -13,7 +14,11 @@ import {
   X,
 } from 'lucide-react';
 import { getErpDocumentTypeLabel } from '@/erp/navigation/erp-document-labels';
-import type { InvItemDetailPayload } from '@/modules/inventory/mod09-shared';
+import {
+  computeStockSemaphore,
+  type InvItemDetailPayload,
+  type InvItemGroupDto,
+} from '@/modules/inventory/mod09-shared';
 import {
   fmtMod09Num,
   MOD09_BTN_PRIMARY,
@@ -25,12 +30,14 @@ import {
 
 interface Mod09ItemDetailDrawerProps {
   itemId: number | null;
+  itemGroups?: InvItemGroupDto[];
   onClose: () => void;
   onUpdated: () => Promise<void>;
 }
 
 export function Mod09ItemDetailDrawer({
   itemId,
+  itemGroups = [],
   onClose,
   onUpdated,
 }: Mod09ItemDetailDrawerProps) {
@@ -43,6 +50,10 @@ export function Mod09ItemDetailDrawer({
   const [model, setModel] = useState('');
   const [description, setDescription] = useState('');
   const [salesPriceLc, setSalesPriceLc] = useState('');
+  const [standardCostLc, setStandardCostLc] = useState('');
+  const [minStockQty, setMinStockQty] = useState('');
+  const [reorderPointQty, setReorderPointQty] = useState('');
+  const [itemGroupId, setItemGroupId] = useState<string>('');
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -57,6 +68,10 @@ export function Mod09ItemDetailDrawer({
       setModel(res.item.model ?? '');
       setDescription(res.item.description ?? '');
       setSalesPriceLc(res.item.salesPriceLc ?? res.prices[0]?.price ?? '');
+      setStandardCostLc(res.item.standardCostLc ?? '0');
+      setMinStockQty(res.item.minStockQty ?? '0');
+      setReorderPointQty(res.item.reorderPointQty ?? '0');
+      setItemGroupId(String(res.item.itemGroupId));
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'No se pudo cargar la ficha técnica.');
     } finally {
@@ -132,6 +147,10 @@ export function Mod09ItemDetailDrawer({
           brand: brand.trim() || null,
           model: model.trim() || null,
           description: description.trim() || null,
+          ...(itemGroupId ? { itemGroupId: Number(itemGroupId) } : {}),
+          ...(standardCostLc.trim() !== '' ? { standardCostLc: standardCostLc.trim() } : {}),
+          ...(minStockQty.trim() !== '' ? { minStockQty: minStockQty.trim() } : {}),
+          ...(reorderPointQty.trim() !== '' ? { reorderPointQty: reorderPointQty.trim() } : {}),
           ...(salesPriceLc.trim() !== '' ? { salesPriceLc: salesPriceLc.trim() } : {}),
         }),
       });
@@ -261,22 +280,39 @@ export function Mod09ItemDetailDrawer({
               </div>
 
               <div className="md:col-span-7 space-y-3">
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   <div className="rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-3">
-                    <div className="text-[11px] text-[var(--studio-muted)]">Stock disponible</div>
+                    <div className="text-[11px] text-[var(--studio-muted)]">Stock actual</div>
                     <div className="text-[17px] font-bold tabular-nums text-[var(--studio-ink)]">
                       {fmtMod09Num(item.totalInStockQty, 2)}
                     </div>
                   </div>
                   <div className="rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-3">
-                    <div className="text-[11px] text-[var(--studio-muted)]">Costo promedio</div>
-                    <div className="text-[17px] font-bold tabular-nums text-[var(--studio-ink)]">
-                      Gs. {fmtMod09Num(item.avgCostLc, 0)}
+                    <div className="text-[11px] text-[var(--studio-muted)]">Semáforo</div>
+                    {(() => {
+                      const sem = computeStockSemaphore({
+                        inStockQty: item.totalInStockQty,
+                        minStockQty: item.minStockQty,
+                        reorderPointQty: item.reorderPointQty,
+                      });
+                      const color =
+                        sem.status === 'GREEN'
+                          ? 'text-[#495F08] dark:text-[#B4D927]'
+                          : sem.status === 'YELLOW'
+                            ? 'text-[#B45309] dark:text-amber-300'
+                            : 'text-[#B42318] dark:text-rose-300';
+                      return <div className={`text-[13px] font-bold mt-0.5 ${color}`}>{sem.label}</div>;
+                    })()}
+                  </div>
+                  <div className="rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-3">
+                    <div className="text-[11px] text-[var(--studio-muted)]">Costo referencia</div>
+                    <div className="text-[16px] font-bold tabular-nums text-[var(--studio-ink)]">
+                      Gs. {fmtMod09Num(item.effectiveCostLc, 0)}
                     </div>
                   </div>
-                  <div className="rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-3 col-span-2 sm:col-span-1">
+                  <div className="rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-3">
                     <div className="text-[11px] text-[var(--studio-muted)]">Precio venta base</div>
-                    <div className="text-[17px] font-bold tabular-nums text-[#495F08] dark:text-[#B4D927]">
+                    <div className="text-[16px] font-bold tabular-nums text-[#495F08] dark:text-[#B4D927]">
                       Gs. {fmtMod09Num(item.salesPriceLc ?? '0', 0)}
                     </div>
                   </div>
@@ -289,13 +325,27 @@ export function Mod09ItemDetailDrawer({
                   <div className="flex items-center justify-between gap-2 text-[12px] font-semibold text-[var(--studio-ink)]">
                     <span className="inline-flex items-center gap-1.5">
                       <Tag className="w-3.5 h-3.5 text-[#6E8B14]" aria-hidden="true" />
-                      Atributos técnicos y precio PDV
+                      Ficha técnica, stock mínimo y precios
                     </span>
                     <span className="font-mono text-[11px] text-[var(--studio-muted)]">
-                      {item.defaultTaxCode} · NCM {item.ncmCode ?? 'N/A'}
+                      {item.defaultTaxCode} · Barcode {item.defaultBarcode ?? 'N/A'}
                     </span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {itemGroups.length > 0 && (
+                      <select
+                        value={itemGroupId}
+                        onChange={(e) => setItemGroupId(e.target.value)}
+                        aria-label="Categoría del producto"
+                        className={MOD09_INPUT}
+                      >
+                        {itemGroups.map((g) => (
+                          <option key={g.itemGroupId} value={String(g.itemGroupId)}>
+                            {g.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                     <input
                       value={brand}
                       onChange={(e) => setBrand(e.target.value)}
@@ -313,11 +363,41 @@ export function Mod09ItemDetailDrawer({
                     <input
                       type="number"
                       min={0}
+                      step="1"
+                      value={standardCostLc}
+                      onChange={(e) => setStandardCostLc(e.target.value)}
+                      placeholder="Costo unitario Gs."
+                      aria-label="Costo unitario de referencia en Guaraníes"
+                      className={`${MOD09_INPUT} tabular-nums`}
+                    />
+                    <input
+                      type="number"
+                      min={0}
                       step="100"
                       value={salesPriceLc}
                       onChange={(e) => setSalesPriceLc(e.target.value)}
                       placeholder="Precio venta Gs."
                       aria-label="Precio de venta base en Guaraníes"
+                      className={`${MOD09_INPUT} tabular-nums`}
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      step="1"
+                      value={minStockQty}
+                      onChange={(e) => setMinStockQty(e.target.value)}
+                      placeholder="Stock mínimo"
+                      aria-label="Stock mínimo para alerta semáforo"
+                      className={`${MOD09_INPUT} tabular-nums`}
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      step="1"
+                      value={reorderPointQty}
+                      onChange={(e) => setReorderPointQty(e.target.value)}
+                      placeholder="Punto reposición"
+                      aria-label="Punto de reposición en unidades"
                       className={`${MOD09_INPUT} tabular-nums`}
                     />
                   </div>
@@ -463,6 +543,52 @@ export function Mod09ItemDetailDrawer({
                 )}
               </section>
             </div>
+
+            {/* Movimientos de Doble Entrada (Origen -> Destino) */}
+            <section className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 space-y-2.5">
+              <h3 className="text-[13.5px] font-bold text-[var(--studio-ink)] inline-flex items-center gap-1.5">
+                <ArrowRight className="w-4 h-4 text-[#6E8B14]" aria-hidden="true" />
+                <span>Trazabilidad de Doble Entrada (Origen → Destino)</span>
+              </h3>
+              <div className="overflow-x-auto">
+                <table className="w-full text-[11.5px]">
+                  <thead>
+                    <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                      <th className="py-1.5 pr-2">Fecha</th>
+                      <th className="py-1.5 pr-2">Origen → Destino</th>
+                      <th className="py-1.5 pr-2">Ref.</th>
+                      <th className="py-1.5 pr-2 text-right">Cant.</th>
+                      <th className="py-1.5 text-right">Valor</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(detail.stockMoves ?? []).length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="py-3 text-center text-[var(--studio-muted)]">
+                          Sin traslados de doble entrada registrados aún para este producto.
+                        </td>
+                      </tr>
+                    ) : (
+                      (detail.stockMoves ?? []).map((mv) => (
+                        <tr key={mv.moveId} className="border-b border-[var(--studio-border)]/50">
+                          <td className="py-1.5 pr-2 tabular-nums">{mv.postingDate}</td>
+                          <td className="py-1.5 pr-2 font-medium text-[var(--studio-ink)]">
+                            {mv.sourceLocationName} → {mv.destLocationName}
+                          </td>
+                          <td className="py-1.5 pr-2 font-mono">{mv.docRef ?? `#${mv.docNum}`}</td>
+                          <td className="py-1.5 pr-2 text-right tabular-nums font-semibold">
+                            {fmtMod09Num(mv.quantity, 2)}
+                          </td>
+                          <td className="py-1.5 text-right tabular-nums">
+                            Gs. {fmtMod09Num(mv.totalValueLc, 0)}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
 
             {/* Kardex reciente */}
             <section className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 space-y-2.5">

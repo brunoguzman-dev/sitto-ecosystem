@@ -70,21 +70,19 @@ const MOD09_TABS: Array<{
   label: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { href: '/erp/inventory', label: 'Inventario', icon: Boxes },
-  { href: '/erp/inventory/items', label: 'Maestro Artículos (4)', icon: Tags },
-  { href: '/erp/inventory/warehouses-bins', label: 'Almacenes y Bins (64)', icon: Warehouse },
+  { href: '/erp/inventory', label: 'Resumen y Catálogo', icon: Boxes },
+  { href: '/erp/inventory/items', label: 'Alta y Productos', icon: Tags },
+  { href: '/erp/inventory/goods-receipts', label: 'Recibir Mercancía', icon: PackagePlus },
+  { href: '/erp/inventory/stock-transfers', label: 'Transferir', icon: ArrowLeftRight },
+  { href: '/erp/inventory/goods-issues', label: 'Ajuste / Pérdida', icon: PackageMinus },
+  { href: '/erp/inventory/countings', label: 'Conteo Cíclico', icon: ClipboardList },
   { href: '/erp/inventory/batches-serials', label: 'Lotes y Series', icon: Layers },
-  { href: '/erp/inventory/goods-receipts', label: 'Entradas (59)', icon: PackagePlus },
-  { href: '/erp/inventory/goods-issues', label: 'Salidas (60)', icon: PackageMinus },
-  { href: '/erp/inventory/transfer-requests', label: 'Solic. Traslado', icon: SendToBack },
-  { href: '/erp/inventory/stock-transfers', label: 'Transferencias (67)', icon: ArrowLeftRight },
-  { href: '/erp/inventory/countings', label: 'Conteo Inventario', icon: ClipboardList },
-  { href: '/erp/inventory/stock-postings', label: 'Contabilización Stock', icon: ClipboardCheck },
-  { href: '/erp/inventory/revaluations', label: 'Revaluación (162)', icon: Scale },
+  { href: '/erp/inventory/warehouses-bins', label: 'Depósitos y Ubicaciones', icon: Warehouse },
   { href: '/erp/inventory/remisiones', label: 'Notas de Remisión', icon: FileCheck2 },
-  { href: '/erp/inventory/pricing', label: 'Precios 6 Niveles', icon: Tags },
-  { href: '/erp/inventory/pick-pack', label: 'Pick & Pack (156)', icon: PackageCheck },
-  { href: '/erp/inventory/reports', label: 'Auditoría Histórica / GL', icon: BarChart3 },
+  { href: '/erp/inventory/pricing', label: 'Listas de Precios', icon: Tags },
+  { href: '/erp/inventory/pick-pack', label: 'Preparación de Pedidos', icon: PackageCheck },
+  { href: '/erp/inventory/revaluations', label: 'Actualizar Costos', icon: Scale },
+  { href: '/erp/inventory/reports', label: 'Kardex y Auditoría', icon: BarChart3 },
 ];
 
 export function Mod09SubNav({ pathname }: { pathname: string }) {

@@ -19,13 +19,14 @@ import {
 describe('Sprint E6 — Guías Markdown y Selector Core MiPyME vs Avanzado', () => {
   it('lista y lee correctamente la documentación pública y guías operativas .md', () => {
     const guides = listSittoGuides();
-    expect(guides.length).toBe(7);
+    expect(guides.length).toBe(8);
 
     const publicDocs = guides.filter((g) => g.category === 'PUBLIC_DOCS');
     const roleGuides = guides.filter((g) => g.category === 'ROLE_GUIDE');
     expect(publicDocs.map((g) => g.slug)).toEqual([
       'acceso-gate-y-privacidad',
       'sitto-erp',
+      'inventario-paso-a-paso',
       'sitto-crm',
     ]);
     expect(roleGuides.length).toBe(4);
@@ -38,6 +39,14 @@ describe('Sprint E6 — Guías Markdown y Selector Core MiPyME vs Avanzado', () 
       expect(doc!.headings.length).toBeGreaterThan(0);
       expect(doc!.markdown.toLowerCase()).not.toContain('whatsapp');
     }
+
+    const invDoc = getSittoGuideBySlug('inventario-paso-a-paso')!;
+    expect(invDoc.markdown).toContain('Recibir Mercancía');
+    expect(invDoc.markdown).toContain('Transferir');
+    expect(invDoc.markdown).toContain('Ajuste / Pérdida');
+    expect(invDoc.markdown).toContain('conteo cíclico');
+    expect(invDoc.blocks.some((b) => b.type === 'code')).toBe(true);
+    expect(invDoc.blocks.some((b) => b.type === 'table')).toBe(true);
 
     const erpDoc = getSittoGuideBySlug('sitto-erp')!;
     expect(erpDoc.markdown).toContain('1 empresa');

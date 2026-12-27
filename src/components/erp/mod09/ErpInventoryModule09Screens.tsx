@@ -4,13 +4,14 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeftRight,
-  Eye,
+  BookOpen,
   ImagePlus,
   Lock,
-  Package,
+  PackageMinus,
+  PackagePlus,
   PlusCircle,
   RefreshCw,
-  Search,
+  Repeat,
   ShieldAlert,
   Unlock,
 } from 'lucide-react';
@@ -22,8 +23,10 @@ import type {
   InvBinLocationDto,
   InvItemDto,
   InvItemGroupDto,
+  InvLocationDto,
   InvPickListDto,
   InvPyRemisionNoteDto,
+  InvStockMoveDto,
   InvUomDto,
   InvWarehouseDto,
   PrcPriceListDto,
@@ -43,6 +46,11 @@ import {
 } from './mod09-client';
 import { Mod09ParaguayRemisionesView } from './Mod09ParaguayRemisionesView';
 import { Mod09ItemDetailDrawer } from './Mod09ItemDetailDrawer';
+import {
+  Mod09GuidedMovementModal,
+  type Mod09GuidedActionType,
+} from './Mod09GuidedMovementModal';
+import { Mod09VisualCatalogSection } from './Mod09VisualCatalogSection';
 
 interface Mod09OverviewPayload {
   uoms: InvUomDto[];
@@ -133,12 +141,17 @@ interface Mod09OverviewPayload {
   }>;
   pickLists: InvPickListDto[];
   remisionNotes?: InvPyRemisionNoteDto[];
+  locations?: InvLocationDto[];
+  stockMoves?: InvStockMoveDto[];
   kpis: {
     totalItems: number;
     totalWarehouses: number;
     totalStockValueLc: string;
     quarantineBatches: number;
     openPickLists: number;
+    lowStockItems?: number;
+    criticalStockItems?: number;
+    totalMovesCount?: number;
   };
 }
 
@@ -171,6 +184,12 @@ function Mod09HubView({ data, reload }: { data: Mod09OverviewPayload; reload: ()
   const [bootstrapping, setBootstrapping] = useState(false);
   const [bootMsg, setBootMsg] = useState<string | null>(null);
   const [bootErr, setBootErr] = useState<string | null>(null);
+  const [guidedModal, setGuidedModal] = useState<{
+    open: boolean;
+    action: Mod09GuidedActionType;
+    itemId?: number | null;
+  }>({ open: false, action: 'RECEIPT', itemId: null });
+  const [activeDetailItemId, setActiveDetailItemId] = useState<number | null>(null);
 
   const runPyBootstrap = async () => {
     setBootstrapping(true);
@@ -184,7 +203,7 @@ function Mod09HubView({ data, reload }: { data: Mod09OverviewPayload; reload: ()
         priceListsSeeded: number;
       }>('/api/v1/inventory/py-bootstrap', { method: 'POST' });
       setBootMsg(
-        `Catálogo Paraguay 2026 sincronizado: ${res.uomsSeeded} UoM SIFEN, ${res.itemGroupsSeeded} grupos, ${res.warehousesSeeded} almacenes, ${res.priceListsSeeded} listas PYG.`
+        `Catálogo base sincronizado: ${res.uomsSeeded} unidades, ${res.itemGroupsSeeded} categorías, ${res.warehousesSeeded} depósitos y ${res.priceListsSeeded} listas.`
       );
       await reload();
     } catch (e) {
@@ -194,57 +213,102 @@ function Mod09HubView({ data, reload }: { data: Mod09OverviewPayload; reload: ()
     }
   };
 
+  const alertItemsCount = (data.kpis.lowStockItems ?? 0) + (data.kpis.criticalStockItems ?? 0);
+
   return (
     <div className="space-y-4">
       <Mod09Notice error={bootErr} ok={bootMsg} />
+
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="studio-card rounded-[12px] p-4 border border-[var(--studio-border)]">
-          <div className="text-[12px] font-semibold text-[var(--studio-muted)]">Valor Inventario en Libros</div>
+          <div className="text-[12px] font-semibold text-[var(--studio-muted)]">Valor Total en Inventario</div>
           <div className="text-[22px] font-bold tabular-nums text-[var(--studio-ink)]">
             Gs. {fmtMod09Num(data.kpis.totalStockValueLc, 0)}
           </div>
+          <div className="text-[11.5px] text-[var(--studio-muted)] tabular-nums">
+            {data.kpis.totalItems} productos en {data.kpis.totalWarehouses} depósitos
+          </div>
+        </div>
+        <div className="studio-card rounded-[12px] p-4 border border-[var(--studio-border)]">
+          <div className="text-[12px] font-semibold text-[var(--studio-muted)]">Alertas de Reposición</div>
+          <div className="text-[22px] font-bold tabular-nums text-[var(--studio-ink)]">
+            {alertItemsCount}
+          </div>
+          <div className="text-[11.5px] text-[var(--studio-muted)] tabular-nums">
+            {data.kpis.criticalStockItems ?? 0} críticos · {data.kpis.lowStockItems ?? 0} por reponer
+          </div>
+        </div>
+        <div className="studio-card rounded-[12px] p-4 border border-[var(--studio-border)]">
+          <div className="text-[12px] font-semibold text-[var(--studio-muted)]">Movimientos Trazados</div>
+          <div className="text-[22px] font-bold tabular-nums text-[var(--studio-ink)]">
+            {data.kpis.totalMovesCount ?? (data.stockMoves?.length ?? 0)}
+          </div>
           <div className="text-[11.5px] text-[var(--studio-muted)]">
-            {data.kpis.totalItems} artículos en {data.kpis.totalWarehouses} almacenes
+            Doble entrada Origen → Destino · {data.kpis.quarantineBatches} lotes en cuarentena
           </div>
-        </div>
-        <div className="studio-card rounded-[12px] p-4 border border-[var(--studio-border)]">
-          <div className="text-[12px] font-semibold text-[var(--studio-muted)]">Lotes en Cuarentena</div>
-          <div className="text-[22px] font-bold tabular-nums text-[var(--studio-ink)]">
-            {data.kpis.quarantineBatches}
-          </div>
-          <div className="text-[11.5px] text-[var(--studio-muted)]">Estado NOT_ACCESSIBLE bloqueado para entrega</div>
-        </div>
-        <div className="studio-card rounded-[12px] p-4 border border-[var(--studio-border)]">
-          <div className="text-[12px] font-semibold text-[var(--studio-muted)]">Pick Lists Abiertos</div>
-          <div className="text-[22px] font-bold tabular-nums text-[var(--studio-ink)]">
-            {data.kpis.openPickLists}
-          </div>
-          <div className="text-[11.5px] text-[var(--studio-muted)]">Gestor de Preparación y Empaque</div>
         </div>
         <div className="studio-card rounded-[12px] p-4 border border-[var(--studio-border)] space-y-2">
-          <div className="text-[12px] font-semibold text-[var(--studio-muted)]">Accesos Rápidos</div>
-          <div className="flex flex-wrap gap-2">
-            <Link href="/erp/inventory/goods-receipts" className={MOD09_BTN_PRIMARY}>
-              Entrada (59)
-            </Link>
-            <Link href="/erp/inventory/remisiones" className={MOD09_BTN_SECONDARY}>
-              Remisiones NRE
-            </Link>
+          <div className="text-[12px] font-semibold text-[var(--studio-muted)]">Acciones Rápidas</div>
+          <div className="flex flex-wrap gap-1.5">
             <button
               type="button"
-              onClick={() => void runPyBootstrap()}
-              disabled={bootstrapping}
+              onClick={() => setGuidedModal({ open: true, action: 'RECEIPT', itemId: null })}
+              className={MOD09_BTN_PRIMARY}
+            >
+              <PackagePlus className="w-3.5 h-3.5" />
+              <span>Recibir Mercancía</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setGuidedModal({ open: true, action: 'TRANSFER', itemId: null })}
               className={MOD09_BTN_SECONDARY}
             >
-              {bootstrapping ? 'Inicializando...' : 'Catálogo Base PY 2026'}
+              <Repeat className="w-3.5 h-3.5" />
+              <span>Transferir</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setGuidedModal({ open: true, action: 'ADJUSTMENT', itemId: null })}
+              className={MOD09_BTN_SECONDARY}
+            >
+              <PackageMinus className="w-3.5 h-3.5" />
+              <span>Ajuste / Pérdida</span>
+            </button>
+            <Link href="/erp/inventory/items" className={MOD09_BTN_SECONDARY}>
+              + Nuevo producto
+            </Link>
+            {data.warehouses.length === 0 && (
+              <button
+                type="button"
+                onClick={() => void runPyBootstrap()}
+                disabled={bootstrapping}
+                className={MOD09_BTN_SECONDARY}
+              >
+                {bootstrapping ? 'Creando...' : 'Preparar depósitos base'}
+              </button>
+            )}
           </div>
         </div>
       </div>
 
+      <Mod09VisualCatalogSection
+        items={data.items}
+        itemGroups={data.itemGroups}
+        onQuickAction={(action, id) => setGuidedModal({ open: true, action, itemId: id })}
+        onOpenDetail={(id) => setActiveDetailItemId(id)}
+      />
+
+      {/* Trazabilidad de Doble Entrada */}
       <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Existencias por Artículo y Almacén</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
+              Movimientos de Doble Entrada (Origen → Destino)
+            </h2>
+            <p className="text-[12px] text-[var(--studio-muted)]">
+              Cada unidad trasladada conserva registro contable y ubicación exacta desde su ingreso hasta su entrega o merma.
+            </p>
+          </div>
           <button type="button" onClick={() => void reload()} className={MOD09_BTN_SECONDARY}>
             <RefreshCw className="w-3.5 h-3.5" /> Actualizar
           </button>
@@ -253,9 +317,81 @@ function Mod09HubView({ data, reload }: { data: Mod09OverviewPayload; reload: ()
           <table className="w-full text-[12.5px]">
             <thead>
               <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                <th className="py-2 pr-3">Fecha</th>
+                <th className="py-2 pr-3">Operación</th>
+                <th className="py-2 pr-3">Producto</th>
+                <th className="py-2 pr-3">Origen → Destino</th>
+                <th className="py-2 pr-3">Lote / Serie</th>
+                <th className="py-2 pr-3 text-right">Cantidad</th>
+                <th className="py-2 text-right">Valor Gs.</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(data.stockMoves ?? []).length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-5 text-center text-[var(--studio-muted)]">
+                    Aún no registraste movimientos. Usá &ldquo;Recibir Mercancía&rdquo; para ingresar tu primer stock.
+                  </td>
+                </tr>
+              ) : (
+                (data.stockMoves ?? []).slice(0, 25).map((mv) => (
+                  <tr key={mv.moveId} className="border-b border-[var(--studio-border)]/50">
+                    <td className="py-2 pr-3 tabular-nums text-[12px]">{mv.postingDate}</td>
+                    <td className="py-2 pr-3">
+                      <span className="font-semibold text-[var(--studio-ink)]">
+                        {mv.moveType === 'RECEIPT'
+                          ? 'Recepción'
+                          : mv.moveType === 'INTERNAL_TRANSFER'
+                            ? 'Transferencia'
+                            : mv.moveType === 'DELIVERY'
+                              ? 'Entrega'
+                              : mv.moveType === 'ADJUSTMENT_GAIN'
+                                ? 'Ajuste +'
+                                : mv.moveType === 'COUNT_VARIANCE'
+                                  ? 'Conteo'
+                                  : 'Ajuste / Merma'}
+                      </span>
+                      {mv.docRef && (
+                        <span className="ml-1.5 font-mono text-[11px] text-[var(--studio-muted)]">
+                          {mv.docRef}
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-2 pr-3">
+                      <span className="font-mono text-[11.5px]">{mv.itemCode}</span>
+                      {mv.itemName ? ` — ${mv.itemName}` : ''}
+                    </td>
+                    <td className="py-2 pr-3 font-medium">
+                      {mv.sourceLocationName} → {mv.destLocationName}
+                    </td>
+                    <td className="py-2 pr-3 font-mono text-[11.5px]">
+                      {mv.batchNumber ?? mv.serialNumber ?? '—'}
+                    </td>
+                    <td className="py-2 pr-3 text-right tabular-nums font-semibold">
+                      {fmtMod09Num(mv.quantity, 2)}
+                    </td>
+                    <td className="py-2 text-right tabular-nums font-bold">
+                      Gs. {fmtMod09Num(mv.totalValueLc, 0)}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Existencias por Producto y Depósito</h2>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-[12.5px]">
+            <thead>
+              <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
                 <th className="py-2 pr-3">Código</th>
-                <th className="py-2 pr-3">Artículo</th>
-                <th className="py-2 pr-3">Almacén</th>
+                <th className="py-2 pr-3">Producto</th>
+                <th className="py-2 pr-3">Depósito</th>
                 <th className="py-2 pr-3 text-right">En Stock</th>
                 <th className="py-2 pr-3 text-right">Costo Prom.</th>
                 <th className="py-2 text-right">Valor Stock</th>
@@ -268,14 +404,34 @@ function Mod09HubView({ data, reload }: { data: Mod09OverviewPayload; reload: ()
                   <td className="py-2 pr-3 font-semibold">{s.itemName}</td>
                   <td className="py-2 pr-3">{s.warehouseCode}</td>
                   <td className="py-2 pr-3 text-right tabular-nums">{fmtMod09Num(s.inStockQty, 2)}</td>
-                  <td className="py-2 pr-3 text-right tabular-nums">{fmtMod09Num(s.avgUnitCostLc, 0)}</td>
-                  <td className="py-2 text-right tabular-nums font-bold">{fmtMod09Num(s.stockValueLc, 0)}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums">Gs. {fmtMod09Num(s.avgUnitCostLc, 0)}</td>
+                  <td className="py-2 text-right tabular-nums font-bold">Gs. {fmtMod09Num(s.stockValueLc, 0)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       </section>
+
+      <Mod09GuidedMovementModal
+        open={guidedModal.open}
+        action={guidedModal.action}
+        items={data.items}
+        warehouses={data.warehouses}
+        warehouseStock={data.warehouseStock}
+        initialItemId={guidedModal.itemId}
+        onClose={() => setGuidedModal((prev) => ({ ...prev, open: false }))}
+        onCompleted={async (message) => {
+          setBootMsg(message);
+          await reload();
+        }}
+      />
+      <Mod09ItemDetailDrawer
+        itemId={activeDetailItemId}
+        itemGroups={data.itemGroups}
+        onClose={() => setActiveDetailItemId(null)}
+        onUpdated={reload}
+      />
     </div>
   );
 }
@@ -283,10 +439,15 @@ function Mod09HubView({ data, reload }: { data: Mod09OverviewPayload; reload: ()
 function Mod09PgItemPanel({ data, reload }: { data: Mod09OverviewPayload; reload: () => Promise<void> }) {
   const [itemCode, setItemCode] = useState('');
   const [itemName, setItemName] = useState('');
+  const [itemGroupId, setItemGroupId] = useState<string>(
+    data.itemGroups[0] ? String(data.itemGroups[0].itemGroupId) : ''
+  );
   const [brand, setBrand] = useState('');
   const [model, setModel] = useState('');
   const [description, setDescription] = useState('');
+  const [standardCostLc, setStandardCostLc] = useState('');
   const [salesPriceLc, setSalesPriceLc] = useState('');
+  const [minStockQty, setMinStockQty] = useState('5');
   const [valMethod, setValMethod] = useState<'MOVING_AVERAGE' | 'FIFO'>('MOVING_AVERAGE');
   const [trkMethod, setTrkMethod] = useState<'NONE' | 'BATCH' | 'SERIAL'>('NONE');
   const [ncmCode, setNcmCode] = useState('');
@@ -295,8 +456,11 @@ function Mod09PgItemPanel({ data, reload }: { data: Mod09OverviewPayload; reload
   const [barcode, setBarcode] = useState('');
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [activeDetailItemId, setActiveDetailItemId] = useState<number | null>(null);
-  const [scanCode, setScanCode] = useState('');
-  const [scanResult, setScanResult] = useState<string | null>(null);
+  const [guidedModal, setGuidedModal] = useState<{
+    open: boolean;
+    action: Mod09GuidedActionType;
+    itemId?: number | null;
+  }>({ open: false, action: 'RECEIPT', itemId: null });
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -309,10 +473,13 @@ function Mod09PgItemPanel({ data, reload }: { data: Mod09OverviewPayload; reload
         body: JSON.stringify({
           itemCode,
           itemName,
+          ...(itemGroupId ? { itemGroupId: Number(itemGroupId) } : {}),
           brand: brand.trim() || null,
           model: model.trim() || null,
           description: description.trim() || null,
+          standardCostLc: standardCostLc.trim() ? Number(standardCostLc) : 0,
           salesPriceLc: salesPriceLc.trim() ? Number(salesPriceLc) : null,
+          minStockQty: minStockQty.trim() ? Number(minStockQty) : 0,
           valuationMethod: valMethod,
           trackingMethod: trkMethod,
           ncmCode: ncmCode.trim() || null,
@@ -330,182 +497,170 @@ function Mod09PgItemPanel({ data, reload }: { data: Mod09OverviewPayload; reload
           body: fd,
         });
       }
-      setMsg(`Artículo ${created.itemCode} guardado correctamente (#${created.itemId}).`);
+      setMsg(`Producto ${created.itemName} (${created.itemCode}) guardado correctamente.`);
       setItemCode('');
       setItemName('');
       setBrand('');
       setModel('');
       setDescription('');
+      setStandardCostLc('');
       setSalesPriceLc('');
+      setMinStockQty('5');
       setNcmCode('');
       setBarcode('');
       setPendingFile(null);
       await reload();
     } catch (error) {
-      setErr(error instanceof Error ? error.message : 'Error creando artículo');
-    }
-  };
-
-  const lookup = async () => {
-    if (!scanCode.trim()) return;
-    try {
-      setErr(null);
-      const res = await mod09FetchJson<{ item: InvItemDto; uomCode: string; resolvedPrice: ResolvedPriceResult }>(
-        `/api/v1/inventory/lookup-barcode/${encodeURIComponent(scanCode.trim())}`
-      );
-      setScanResult(`${res.item.itemCode} — ${res.item.itemName} (${res.uomCode}) · Precio: ${fmtMod09Num(res.resolvedPrice.netUnitPrice, 0)}`);
-    } catch (error) {
-      setErr(error instanceof Error ? error.message : 'Código no encontrado');
-      setScanResult(null);
+      setErr(error instanceof Error ? error.message : 'Error creando producto');
     }
   };
 
   return (
-    <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-4">
-      <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Maestro de Artículos y Códigos de Barras</h2>
-      <Mod09Notice error={err} ok={msg} />
-      <form onSubmit={create} className="grid grid-cols-1 md:grid-cols-4 gap-3">
-        <input className={MOD09_INPUT} value={itemCode} onChange={(e) => setItemCode(e.target.value)} placeholder="Código Ej. SKU-101" aria-label="Código artículo" required />
-        <input className={MOD09_INPUT} value={itemName} onChange={(e) => setItemName(e.target.value)} placeholder="Nombre del artículo" aria-label="Nombre del artículo" required />
-        <input className={MOD09_INPUT} value={brand} onChange={(e) => setBrand(e.target.value)} placeholder="Marca (opcional)" aria-label="Marca" />
-        <input className={MOD09_INPUT} value={model} onChange={(e) => setModel(e.target.value)} placeholder="Modelo (opcional)" aria-label="Modelo" />
-        <select className={MOD09_INPUT} value={valMethod} onChange={(e) => setValMethod(e.target.value as 'MOVING_AVERAGE' | 'FIFO')} aria-label="Método de valuación">
-          <option value="MOVING_AVERAGE">Promedio Ponderado</option>
-          <option value="FIFO">FIFO Capas</option>
-        </select>
-        <select className={MOD09_INPUT} value={trkMethod} onChange={(e) => setTrkMethod(e.target.value as 'NONE' | 'BATCH' | 'SERIAL')} aria-label="Tipo de seguimiento">
-          <option value="NONE">Sin Seguimiento</option>
-          <option value="BATCH">Por Lotes</option>
-          <option value="SERIAL">Por Serie</option>
-        </select>
-        <input className={`${MOD09_INPUT} font-mono`} value={ncmCode} onChange={(e) => setNcmCode(e.target.value)} placeholder="NCM 8 díg. (ej. 84713019)" aria-label="Partida Arancelaria NCM" />
-        <select className={MOD09_INPUT} value={sifenUomCode} onChange={(e) => setSifenUomCode(e.target.value)} aria-label="Unidad de Medida SIFEN">
-          {PY_SIFEN_UNITS_2026.map((u) => (
-            <option key={u.sifenCode} value={u.sifenCode}>
-              {u.sifenCode} — {u.name} ({u.symbol})
-            </option>
-          ))}
-        </select>
-        <select className={MOD09_INPUT} value={defaultTaxCode} onChange={(e) => setDefaultTaxCode(e.target.value)} aria-label="IVA por defecto">
-          <option value="IVA10">IVA 10%</option>
-          <option value="IVA5">IVA 5%</option>
-          <option value="EXENTA">Exenta IVA</option>
-        </select>
-        <input type="number" min="0" step="100" className={`${MOD09_INPUT} tabular-nums`} value={salesPriceLc} onChange={(e) => setSalesPriceLc(e.target.value)} placeholder="Precio venta Gs." aria-label="Precio venta en guaraníes" />
-        <input className={MOD09_INPUT} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Especificaciones o descripción breve" aria-label="Descripción técnica" />
-        <div className="flex gap-2">
-          <input className={MOD09_INPUT} value={barcode} onChange={(e) => setBarcode(e.target.value)} placeholder="EAN/Barcode" aria-label="Código de barras" />
+    <div className="space-y-4">
+      <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-4">
+        <div>
+          <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Alta Rápida de Producto</h2>
+          <p className="text-[12px] text-[var(--studio-muted)]">
+            Cargá los datos esenciales de venta, costo, stock mínimo para el semáforo y fotografía.
+          </p>
         </div>
-        <div className="md:col-span-3 flex flex-wrap items-center gap-3">
-          <label className="inline-flex items-center gap-2 min-h-[38px] px-3 py-1.5 rounded-[9px] studio-elevated border border-[var(--studio-border)] text-[12px] font-semibold text-[var(--studio-ink)] cursor-pointer hover:border-[#6E8B14]">
-            <ImagePlus className="w-4 h-4 text-[#6E8B14]" />
-            <span>{pendingFile ? `Foto: ${pendingFile.name}` : 'Adjuntar foto inicial (opcional)'}</span>
-            <input
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => setPendingFile(e.target.files?.[0] ?? null)}
-            />
-          </label>
-          {pendingFile && (
-            <button type="button" onClick={() => setPendingFile(null)} className="text-[11.5px] text-[var(--studio-muted)] hover:underline cursor-pointer">
-              Quitar foto
+        <Mod09Notice error={err} ok={msg} />
+        <form onSubmit={create} className="grid grid-cols-1 md:grid-cols-4 gap-3">
+          <div>
+            <label className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1">Código SKU *</label>
+            <input className={`${MOD09_INPUT} font-mono`} value={itemCode} onChange={(e) => setItemCode(e.target.value)} placeholder="Ej. PROD-101" aria-label="Código SKU" required />
+          </div>
+          <div className="md:col-span-2">
+            <label className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1">Nombre del producto *</label>
+            <input className={MOD09_INPUT} value={itemName} onChange={(e) => setItemName(e.target.value)} placeholder="Ej. Café Molido Premium 500g" aria-label="Nombre del producto" required />
+          </div>
+          <div>
+            <label className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1">Categoría</label>
+            <select className={MOD09_INPUT} value={itemGroupId} onChange={(e) => setItemGroupId(e.target.value)} aria-label="Categoría de producto">
+              {data.itemGroups.map((g) => (
+                <option key={g.itemGroupId} value={String(g.itemGroupId)}>
+                  {g.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1">Código de barras</label>
+            <input className={`${MOD09_INPUT} font-mono`} value={barcode} onChange={(e) => setBarcode(e.target.value)} placeholder="EAN / Barcode" aria-label="Código de barras" />
+          </div>
+          <div>
+            <label className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1">Costo unitario (Gs.)</label>
+            <input type="number" min="0" step="1" className={`${MOD09_INPUT} tabular-nums`} value={standardCostLc} onChange={(e) => setStandardCostLc(e.target.value)} placeholder="Ej. 25000" aria-label="Costo unitario en guaraníes" />
+          </div>
+          <div>
+            <label className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1">Precio venta (Gs.)</label>
+            <input type="number" min="0" step="100" className={`${MOD09_INPUT} tabular-nums`} value={salesPriceLc} onChange={(e) => setSalesPriceLc(e.target.value)} placeholder="Ej. 45000" aria-label="Precio venta en guaraníes" />
+          </div>
+          <div>
+            <label className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1">Stock mínimo (semáforo)</label>
+            <input type="number" min="0" step="1" className={`${MOD09_INPUT} tabular-nums`} value={minStockQty} onChange={(e) => setMinStockQty(e.target.value)} placeholder="Ej. 5" aria-label="Stock mínimo" />
+          </div>
+          <div>
+            <label className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1">Marca</label>
+            <input className={MOD09_INPUT} value={brand} onChange={(e) => setBrand(e.target.value)} placeholder="Opcional" aria-label="Marca" />
+          </div>
+          <div>
+            <label className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1">Modelo / Presentación</label>
+            <input className={MOD09_INPUT} value={model} onChange={(e) => setModel(e.target.value)} placeholder="Opcional" aria-label="Modelo" />
+          </div>
+          <div>
+            <label className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1">Control de lotes o series</label>
+            <select className={MOD09_INPUT} value={trkMethod} onChange={(e) => setTrkMethod(e.target.value as 'NONE' | 'BATCH' | 'SERIAL')} aria-label="Control de lotes o series">
+              <option value="NONE">Sin lote ni serie</option>
+              <option value="BATCH">Con Lote y Vencimiento</option>
+              <option value="SERIAL">Con Número de Serie</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1">IVA aplicable</label>
+            <select className={MOD09_INPUT} value={defaultTaxCode} onChange={(e) => setDefaultTaxCode(e.target.value)} aria-label="IVA por defecto">
+              <option value="IVA10">IVA 10%</option>
+              <option value="IVA5">IVA 5%</option>
+              <option value="EXENTA">Exenta IVA</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1">Unidad de medida</label>
+            <select className={MOD09_INPUT} value={sifenUomCode} onChange={(e) => setSifenUomCode(e.target.value)} aria-label="Unidad de Medida">
+              {PY_SIFEN_UNITS_2026.map((u) => (
+                <option key={u.sifenCode} value={u.sifenCode}>
+                  {u.name} ({u.symbol})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1">Método de costo</label>
+            <select className={MOD09_INPUT} value={valMethod} onChange={(e) => setValMethod(e.target.value as 'MOVING_AVERAGE' | 'FIFO')} aria-label="Método de costo">
+              <option value="MOVING_AVERAGE">Promedio Ponderado</option>
+              <option value="FIFO">Primero en entrar (FIFO)</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1">Código NCM (opcional)</label>
+            <input className={`${MOD09_INPUT} font-mono`} value={ncmCode} onChange={(e) => setNcmCode(e.target.value)} placeholder="8 dígitos (ej. 84713019)" aria-label="Partida Arancelaria NCM" />
+          </div>
+          <div>
+            <label className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1">Descripción breve</label>
+            <input className={MOD09_INPUT} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Detalles o medidas" aria-label="Descripción técnica" />
+          </div>
+          <div className="md:col-span-3 flex flex-wrap items-center gap-3">
+            <label className="inline-flex items-center gap-2 min-h-[38px] px-3 py-1.5 rounded-[9px] studio-elevated border border-[var(--studio-border)] text-[12px] font-semibold text-[var(--studio-ink)] cursor-pointer hover:border-[#6E8B14]">
+              <ImagePlus className="w-4 h-4 text-[#6E8B14]" />
+              <span>{pendingFile ? `Foto: ${pendingFile.name}` : 'Adjuntar foto del producto (opcional)'}</span>
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => setPendingFile(e.target.files?.[0] ?? null)}
+              />
+            </label>
+            {pendingFile && (
+              <button type="button" onClick={() => setPendingFile(null)} className="text-[11.5px] text-[var(--studio-muted)] hover:underline cursor-pointer">
+                Quitar foto
+              </button>
+            )}
+          </div>
+          <div className="flex justify-end">
+            <button type="submit" className={MOD09_BTN_PRIMARY}>
+              <PlusCircle className="w-4 h-4" /> Guardar producto
             </button>
-          )}
-        </div>
-        <div className="flex justify-end">
-          <button type="submit" className={MOD09_BTN_PRIMARY}>
-            <PlusCircle className="w-4 h-4" /> Guardar artículo
-          </button>
-        </div>
-      </form>
+          </div>
+        </form>
+      </section>
 
-      <div className="flex flex-wrap gap-2 items-center pt-2 border-t border-[var(--studio-border)]">
-        <input
-          className="px-3 py-1.5 rounded-[8px] bg-[var(--studio-surface)] border border-[var(--studio-border)] text-[13px] w-64"
-          value={scanCode}
-          onChange={(e) => setScanCode(e.target.value)}
-          placeholder="Buscar por código de barras..."
-        />
-        <button type="button" onClick={() => void lookup()} className={MOD09_BTN_SECONDARY}>
-          <Search className="w-3.5 h-3.5" /> Validar Barcode
-        </button>
-        {scanResult && <span className="text-[12.5px] font-semibold text-[#556D10]">{scanResult}</span>}
-      </div>
+      <Mod09VisualCatalogSection
+        items={data.items}
+        itemGroups={data.itemGroups}
+        onQuickAction={(action, id) => setGuidedModal({ open: true, action, itemId: id })}
+        onOpenDetail={(id) => setActiveDetailItemId(id)}
+      />
 
-      <div className="overflow-x-auto">
-        <table className="w-full text-[12.5px]">
-          <thead>
-            <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-              <th className="py-2 pr-3">Imagen</th>
-              <th className="py-2 pr-3">Código</th>
-              <th className="py-2 pr-3">Descripción</th>
-              <th className="py-2 pr-3">NCM / SIFEN</th>
-              <th className="py-2 pr-3">IVA</th>
-              <th className="py-2 pr-3">Valuación</th>
-              <th className="py-2 pr-3">Tracking</th>
-              <th className="py-2 pr-3 text-right">Precio Venta</th>
-              <th className="py-2 pr-3 text-right">Stock Total</th>
-              <th className="py-2 text-right">Ficha</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.items.slice(0, 20).map((it) => (
-              <tr key={it.itemId} className="border-b border-[var(--studio-border)]/50">
-                <td className="py-2 pr-3">
-                  {it.imageUrl ? (
-                    <img
-                      src={it.imageUrl}
-                      alt={it.itemName}
-                      className="w-10 h-10 rounded-[8px] object-cover border border-[var(--studio-border)] bg-[var(--studio-surface)]"
-                    />
-                  ) : (
-                    <div className="w-10 h-10 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] flex items-center justify-center text-[var(--studio-muted)]">
-                      <Package className="w-4 h-4" />
-                    </div>
-                  )}
-                </td>
-                <td className="py-2 pr-3 font-mono">{it.itemCode}</td>
-                <td className="py-2 pr-3">
-                  <div className="font-semibold text-[var(--studio-ink)]">{it.itemName}</div>
-                  {(it.brand || it.model) && (
-                    <div className="text-[11px] text-[var(--studio-muted)]">
-                      {[it.brand, it.model].filter(Boolean).join(' · ')}
-                    </div>
-                  )}
-                </td>
-                <td className="py-2 pr-3 font-mono text-[11.5px]">
-                  {it.ncmCode ?? '-'} · UoM {it.sifenUomCode}
-                </td>
-                <td className="py-2 pr-3">{it.defaultTaxCode}</td>
-                <td className="py-2 pr-3">{it.valuationMethod}</td>
-                <td className="py-2 pr-3">{it.trackingMethod}</td>
-                <td className="py-2 pr-3 text-right tabular-nums">
-                  {it.salesPriceLc ? `Gs. ${fmtMod09Num(it.salesPriceLc, 0)}` : '—'}
-                </td>
-                <td className="py-2 pr-3 text-right tabular-nums">{fmtMod09Num(it.totalInStockQty, 2)}</td>
-                <td className="py-2 text-right">
-                  <button
-                    type="button"
-                    onClick={() => setActiveDetailItemId(it.itemId)}
-                    className={MOD09_BTN_SECONDARY}
-                    aria-label={`Ver ficha técnica de ${it.itemName}`}
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                    <span>Ver ficha</span>
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <Mod09GuidedMovementModal
+        open={guidedModal.open}
+        action={guidedModal.action}
+        items={data.items}
+        warehouses={data.warehouses}
+        warehouseStock={data.warehouseStock}
+        initialItemId={guidedModal.itemId}
+        onClose={() => setGuidedModal((prev) => ({ ...prev, open: false }))}
+        onCompleted={async (message) => {
+          setMsg(message);
+          await reload();
+        }}
+      />
       <Mod09ItemDetailDrawer
         itemId={activeDetailItemId}
+        itemGroups={data.itemGroups}
         onClose={() => setActiveDetailItemId(null)}
         onUpdated={reload}
       />
-    </section>
+    </div>
   );
 }
 
@@ -653,16 +808,16 @@ function Mod09BatchesSerialsView({ data, reload }: { data: Mod09OverviewPayload;
       <Mod09Notice error={err} ok={msg} />
       <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
         <div className="flex flex-wrap gap-2 items-center justify-between">
-          <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Control de Lotes (10000044), Cuarentena FEFO y Trazabilidad Recall</h2>
+          <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Control de Lotes, Vencimientos y Números de Serie</h2>
           <div className="flex gap-2">
             <input
               className="px-3 py-1.5 rounded-[8px] bg-[var(--studio-surface)] border border-[var(--studio-border)] text-[13px]"
               value={traceQ}
               onChange={(e) => setTraceQ(e.target.value)}
-              placeholder="Nro. Lote para Recall..."
+              placeholder="Buscar lote para rastrear..."
             />
             <button type="button" onClick={() => void runTrace()} className={MOD09_BTN_PRIMARY}>
-              Rastrear Recall
+              Rastrear lote
             </button>
           </div>
         </div>
@@ -702,6 +857,32 @@ function Mod09BatchesSerialsView({ data, reload }: { data: Mod09OverviewPayload;
           </tbody>
         </table>
 
+        {data.serials.length > 0 && (
+          <div className="pt-3 border-t border-[var(--studio-border)] space-y-2">
+            <h3 className="text-[13.5px] font-bold text-[var(--studio-ink)]">
+              Números de serie registrados ({data.serials.length})
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-[12px]">
+              {data.serials.slice(0, 18).map((s) => (
+                <div
+                  key={s.serialId}
+                  className="rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-3 py-2 flex items-center justify-between gap-2"
+                >
+                  <div>
+                    <div className="font-mono font-semibold text-[var(--studio-ink)]">{s.serialNumber}</div>
+                    <div className="text-[11px] text-[var(--studio-muted)]">
+                      {s.itemCode} · {s.admissionDate}
+                    </div>
+                  </div>
+                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-[6px] border border-[var(--studio-border)]">
+                    {s.status === 'AVAILABLE' ? 'Disponible' : s.status === 'ALLOCATED' ? 'Reservado' : 'Entregado'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {traceRes && (
           <div className="pt-3 border-t border-[var(--studio-border)] space-y-1.5">
             <div className="text-[13px] font-bold text-[var(--studio-ink)]">Libro de Trazabilidad Recall ({traceRes.length} eventos)</div>
@@ -733,28 +914,61 @@ function Mod09MovementsView({
   const [itemId, setItemId] = useState<number>(data.items[0]?.itemId ?? 0);
   const [whId, setWhId] = useState<number>(data.warehouses[0]?.warehouseId ?? 1);
   const [toWhId, setToWhId] = useState<number>(data.warehouses[1]?.warehouseId ?? data.warehouses[0]?.warehouseId ?? 1);
-  const [qty, setQty] = useState<string>('10');
+  const [qty, setQty] = useState<string>('1');
   const [cost, setCost] = useState<string>('50000');
+  const [reasonCode, setReasonCode] = useState<string>('MERMA_ROTURA');
+  const [confirmReady, setConfirmReady] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
+  const actionTitle =
+    mode === 'receipt'
+      ? 'Recibir Mercancía (Proveedores → Depósito)'
+      : mode === 'issue'
+        ? 'Ajuste / Pérdida de Stock (Depósito → Merma)'
+        : mode === 'transfer'
+          ? 'Transferir entre Depósitos (Origen → Destino)'
+          : 'Solicitar Traslado entre Depósitos';
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const numQty = Number(qty);
+    if (!Number.isFinite(numQty) || numQty <= 0) {
+      setErr('Indicá una cantidad mayor a cero.');
+      return;
+    }
+    if ((mode === 'transfer' || mode === 'transfer-req') && whId === toWhId) {
+      setErr('Elegí un depósito de destino distinto al de origen.');
+      return;
+    }
+    if (!confirmReady) {
+      setErr(null);
+      setConfirmReady(true);
+      return;
+    }
     try {
       setErr(null);
       const today = new Date().toISOString().slice(0, 10);
       if (mode === 'receipt') {
         const res = await mod09FetchJson<{ docNumFormatted: string }>('/api/v1/inventory/goods-receipts', {
           method: 'POST',
-          body: JSON.stringify({ postingDate: today, lines: [{ itemId, warehouseId: whId, quantity: qty, unitCostLc: cost }] }),
+          body: JSON.stringify({
+            postingDate: today,
+            reasonCode: 'RECEPCION_MERCADERIA',
+            lines: [{ itemId, warehouseId: whId, quantity: qty, unitCostLc: cost }],
+          }),
         });
-        setMsg(`Entrada ${res.docNumFormatted} contabilizada.`);
+        setMsg(`Recepción ${res.docNumFormatted} registrada con trazabilidad de doble entrada.`);
       } else if (mode === 'issue') {
         const res = await mod09FetchJson<{ docNumFormatted: string }>('/api/v1/inventory/goods-issues', {
           method: 'POST',
-          body: JSON.stringify({ postingDate: today, lines: [{ itemId, warehouseId: whId, quantity: qty }] }),
+          body: JSON.stringify({
+            postingDate: today,
+            reasonCode,
+            lines: [{ itemId, warehouseId: whId, quantity: qty }],
+          }),
         });
-        setMsg(`Salida ${res.docNumFormatted} contabilizada.`);
+        setMsg(`Ajuste / pérdida ${res.docNumFormatted} registrado.`);
       } else {
         const endpoint = mode === 'transfer' ? '/api/v1/inventory/stock-transfers' : '/api/v1/inventory/transfer-requests';
         const res = await mod09FetchJson<{ docNumFormatted: string }>(endpoint, {
@@ -766,10 +980,12 @@ function Mod09MovementsView({
             lines: [{ itemId, quantity: qty }],
           }),
         });
-        setMsg(`Documento ${res.docNumFormatted} creado.`);
+        setMsg(`Movimiento ${res.docNumFormatted} registrado entre depósitos.`);
       }
+      setConfirmReady(false);
       await reload();
     } catch (error) {
+      setConfirmReady(false);
       setErr(error instanceof Error ? error.message : 'Error en movimiento');
     }
   };
@@ -777,60 +993,90 @@ function Mod09MovementsView({
   return (
     <div className="space-y-4">
       <Mod09Notice error={err} ok={msg} />
-      <form onSubmit={submit} className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] grid grid-cols-1 md:grid-cols-5 gap-3">
-        <div>
-          <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Artículo</label>
-          <select className={MOD09_INPUT} value={itemId} onChange={(e) => setItemId(Number(e.target.value))}>
-            {data.items.map((it) => (
-              <option key={it.itemId} value={it.itemId}>
-                {it.itemCode} — {it.itemName}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className="block text-[12px] text-[var(--studio-muted)] mb-1">
-            {mode === 'transfer' || mode === 'transfer-req' ? 'Almacén Origen' : 'Almacén'}
-          </label>
-          <select className={MOD09_INPUT} value={whId} onChange={(e) => setWhId(Number(e.target.value))}>
-            {data.warehouses.map((w) => (
-              <option key={w.warehouseId} value={w.warehouseId}>
-                {w.warehouseCode}
-              </option>
-            ))}
-          </select>
-        </div>
-        {(mode === 'transfer' || mode === 'transfer-req') && (
+      <form onSubmit={submit} className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
+        <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">{actionTitle}</h2>
+        <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
           <div>
-            <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Almacén Destino</label>
-            <select className={MOD09_INPUT} value={toWhId} onChange={(e) => setToWhId(Number(e.target.value))}>
-              {data.warehouses.map((w) => (
-                <option key={w.warehouseId} value={w.warehouseId}>
-                  {w.warehouseCode}
+            <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Producto</label>
+            <select className={MOD09_INPUT} value={itemId} onChange={(e) => { setItemId(Number(e.target.value)); setConfirmReady(false); }}>
+              {data.items.map((it) => (
+                <option key={it.itemId} value={it.itemId}>
+                  {it.itemCode} — {it.itemName}
                 </option>
               ))}
             </select>
           </div>
-        )}
-        <div>
-          <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Cantidad</label>
-          <input className={MOD09_INPUT} value={qty} onChange={(e) => setQty(e.target.value)} />
-        </div>
-        {mode === 'receipt' && (
           <div>
-            <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Costo Unitario</label>
-            <input className={MOD09_INPUT} value={cost} onChange={(e) => setCost(e.target.value)} />
+            <label className="block text-[12px] text-[var(--studio-muted)] mb-1">
+              {mode === 'receipt' ? 'Depósito de ingreso' : 'Depósito origen'}
+            </label>
+            <select className={MOD09_INPUT} value={whId} onChange={(e) => { setWhId(Number(e.target.value)); setConfirmReady(false); }}>
+              {data.warehouses.map((w) => (
+                <option key={w.warehouseId} value={w.warehouseId}>
+                  {w.warehouseCode} — {w.name}
+                </option>
+              ))}
+            </select>
           </div>
-        )}
-        <div className="flex items-end">
-          <button type="submit" className={MOD09_BTN_PRIMARY}>
-            <ArrowLeftRight className="w-4 h-4" /> Ejecutar
-          </button>
+          {(mode === 'transfer' || mode === 'transfer-req') && (
+            <div>
+              <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Depósito destino</label>
+              <select className={MOD09_INPUT} value={toWhId} onChange={(e) => { setToWhId(Number(e.target.value)); setConfirmReady(false); }}>
+                {data.warehouses.map((w) => (
+                  <option key={w.warehouseId} value={w.warehouseId}>
+                    {w.warehouseCode} — {w.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          <div>
+            <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Cantidad</label>
+            <input type="number" min="0.01" step="any" className={`${MOD09_INPUT} tabular-nums`} value={qty} onChange={(e) => { setQty(e.target.value); setConfirmReady(false); }} />
+          </div>
+          {mode === 'receipt' && (
+            <div>
+              <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Costo unitario (Gs.)</label>
+              <input type="number" min="0" step="1" className={`${MOD09_INPUT} tabular-nums`} value={cost} onChange={(e) => { setCost(e.target.value); setConfirmReady(false); }} />
+            </div>
+          )}
+          {mode === 'issue' && (
+            <div>
+              <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Motivo</label>
+              <select className={MOD09_INPUT} value={reasonCode} onChange={(e) => { setReasonCode(e.target.value); setConfirmReady(false); }}>
+                <option value="MERMA_ROTURA">Merma o rotura</option>
+                <option value="VENCIMIENTO">Producto vencido</option>
+                <option value="AJUSTE_INVENTARIO">Diferencia en depósito</option>
+                <option value="CONSUMO_INTERNO">Consumo interno</option>
+              </select>
+            </div>
+          )}
+          <div className="flex items-end gap-2">
+            {confirmReady ? (
+              <>
+                <button type="button" onClick={() => setConfirmReady(false)} className={MOD09_BTN_SECONDARY}>
+                  Editar
+                </button>
+                <button type="submit" className={MOD09_BTN_PRIMARY}>
+                  Confirmar ahora
+                </button>
+              </>
+            ) : (
+              <button type="submit" className={MOD09_BTN_PRIMARY}>
+                <ArrowLeftRight className="w-4 h-4" /> Registrar
+              </button>
+            )}
+          </div>
         </div>
+        {confirmReady && (
+          <p className="text-[12px] font-medium text-[#495F08] dark:text-[#B4D927]">
+            Confirmá la operación para impactar stock, trazabilidad de doble entrada y contabilidad.
+          </p>
+        )}
       </form>
 
       <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)]">
-        <h3 className="text-[14px] font-bold text-[var(--studio-ink)] mb-2">Documentos Recientes</h3>
+        <h3 className="text-[14px] font-bold text-[var(--studio-ink)] mb-2">Comprobantes Recientes</h3>
         <table className="w-full text-[12.5px]">
           <thead>
             <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
@@ -844,7 +1090,7 @@ function Mod09MovementsView({
               <tr key={d.docEntry} className="border-b border-[var(--studio-border)]/50">
                 <td className="py-2 pr-3 font-semibold">{d.docNumFormatted}</td>
                 <td className="py-2 pr-3 tabular-nums">{d.postingDate}</td>
-                <td className="py-2 text-right tabular-nums">{fmtMod09Num(d.totalValueLc, 0)}</td>
+                <td className="py-2 text-right tabular-nums">Gs. {fmtMod09Num(d.totalValueLc, 0)}</td>
               </tr>
             ))}
           </tbody>
@@ -957,7 +1203,7 @@ function Mod09CountingPostingRevalView({
             </div>
           ) : (
             <button type="button" onClick={() => void createReval()} className={MOD09_BTN_PRIMARY}>
-              Revaluar Costo (162)
+              Actualizar Costo Unitario
             </button>
           )}
         </div>
@@ -981,7 +1227,7 @@ function Mod09CountingPostingRevalView({
                 </div>
                 {c.status === 'OPEN' && (
                   <button type="button" onClick={() => void postCounting(c.docEntry)} className={MOD09_BTN_PRIMARY}>
-                    Contabilizar Stock (10000071)
+                    Aplicar diferencia al stock
                   </button>
                 )}
               </div>
@@ -1282,7 +1528,18 @@ export function ErpInventoryModule09Screens({
         title={resolved.submodule?.label ?? resolved.module.label}
         subtitle={resolved.module.summary}
       >
-        <Mod09SubNav pathname={clean} />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex-1 min-w-0">
+            <Mod09SubNav pathname={clean} />
+          </div>
+          <Link
+            href="/docs/guides/inventario-paso-a-paso"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-ink)] shrink-0"
+          >
+            <BookOpen className="w-3.5 h-3.5 text-[#6E8B14]" />
+            <span>Guía paso a paso</span>
+          </Link>
+        </div>
       </ErpModuleHeader>
 
       {err && <Mod09Notice error={err} ok={null} />}
