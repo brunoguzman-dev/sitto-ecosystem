@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Pool, PoolClient } from 'pg';
@@ -27,11 +28,19 @@ import {
   type PosCashMovementDto,
   type PosCashMovementType,
   type PosCashReportSummary,
+  type PosPaymentMethodCode,
+  type PosPaymentSplitInput,
 } from './pos-agile-domain';
 import {
   buildInstallmentSchedule,
   Mod05ApiError,
   type DocGenerationRunDto,
+  type PosBootstrapCatalogItemDto,
+  type PosBootstrapPayload,
+  type PosOperatorDto,
+  type PosPaymentSplitDto,
+  type PosPaymentSplitMethod,
+  type PosReprintInvoiceSummaryDto,
   type SalesDocHeaderSummaryDto,
   type SalesDocStatus,
   type SalesLineInput,
@@ -137,6 +146,17 @@ export class Mod05SalesPgService {
             EXCEPTION WHEN undefined_object THEN NULL;
             END $$;
           `);
+        }
+        const mod21Chk = await this.pool.query(
+          `SELECT 1 FROM information_schema.tables
+           WHERE table_schema = 'public' AND table_name = 'sls_pos_payment_splits'
+           LIMIT 1`
+        );
+        if (mod21Chk.rows.length === 0) {
+          const mod21Path = path.resolve(process.cwd(), 'prisma/erp_mod21_pos_commercial_v2.sql');
+          if (fs.existsSync(mod21Path)) {
+            await this.pool.query(fs.readFileSync(mod21Path, 'utf8'));
+          }
         }
       })().catch((err) => {
         mod05SchemaInitPromise = null;
@@ -1748,6 +1768,20 @@ export class Mod05SalesPgService {
         : null,
       receiptNumber: hdr.receipt_number ? String(hdr.receipt_number) : null,
       debitMemoReason: hdr.debit_memo_reason ? String(hdr.debit_memo_reason) : null,
+      cashierUserId:
+        hdr.cashier_user_id !== null && hdr.cashier_user_id !== undefined
+          ? Number(hdr.cashier_user_id)
+          : undefined,
+      cashierName: hdr.cashier_name ? String(hdr.cashier_name) : null,
+      sellerUserId:
+        hdr.seller_user_id !== null && hdr.seller_user_id !== undefined
+          ? Number(hdr.seller_user_id)
+          : undefined,
+      sellerName: hdr.seller_name ? String(hdr.seller_name) : null,
+      reprintCount:
+        hdr.reprint_count !== null && hdr.reprint_count !== undefined
+          ? Number(hdr.reprint_count)
+          : 0,
       remarks: hdr.remarks ? String(hdr.remarks) : null,
       lines: linesRes.rows.map((l) => ({
         lineNum: Number(l.line_num),
@@ -3540,6 +3574,10 @@ export class Mod05SalesPgService {
       posSessionId?: number | null;
       linkedRemisionId?: number | null;
       receiptNumber?: string | null;
+      cashierUserId?: number | null;
+      cashierName?: string | null;
+      sellerUserId?: number | null;
+      sellerName?: string | null;
       postingDate: string;
       dueDate?: string;
       taxDate?: string;
@@ -3776,6 +3814,7 @@ export class Mod05SalesPgService {
          company_id, series_id, doc_num, doc_type, is_reserve_invoice, is_pos_invoice_payment,
          py_doc_type_code, timbrado_id, timbrado_number, py_voucher_number, py_sale_condition,
          pos_session_id, linked_remision_id, debit_memo_reason, receipt_number,
+         cashier_user_id, cashier_name, seller_user_id, seller_name,
          doc_status, bp_id, bp_code, bp_name, bp_tax_id, posting_date, due_date, tax_date,
          currency_code, exchange_rate, subtotal_doc, tax_total_doc, doc_total_before_dp,
          dp_drawn_net_doc, dp_drawn_tax_doc, dp_drawn_gross_doc,
@@ -3786,11 +3825,12 @@ export class Mod05SalesPgService {
          $1, 13, $2, $3, $4, $5,
          $6, $7, $8, $9, $10,
          $11, $12, $13, $14,
-         'OPEN', $15, $16, $17, $18, $19::DATE, $20::DATE, $21::DATE,
-         $22, $23, $24, $25, $26,
-         $27, $28, $29,
-         $30, $31, 0, $31,
-         $32, $33, $34, $35, $36, $37, $38, $39
+         $15, $16, $17, $18,
+         'OPEN', $19, $20, $21, $22, $23::DATE, $24::DATE, $25::DATE,
+         $26, $27, $28, $29, $30,
+         $31, $32, $33,
+         $34, $35, 0, $35,
+         $36, $37, $38, $39, $40, $41, $42, $43
        ) RETURNING *`,
       [
         ctx.companyId,
@@ -3807,6 +3847,10 @@ export class Mod05SalesPgService {
         input.linkedRemisionId ?? null,
         input.debitMemoReason?.trim() || null,
         input.receiptNumber?.trim() || null,
+        input.cashierUserId ?? ctx.userId,
+        input.cashierName?.trim() || null,
+        input.sellerUserId ?? input.cashierUserId ?? ctx.userId,
+        input.sellerName?.trim() || input.cashierName?.trim() || null,
         bp.bpId,
         bp.bpCode,
         bp.bpName,
@@ -4264,6 +4308,7 @@ export class Mod05SalesPgService {
           retainedAmountDoc: string | number;
         } | null;
         creditCards?: Array<{ voucherNum?: string; creditSumDoc: string; accountCode?: string }>;
+        paymentSplits?: PosPaymentSplitInput[];
       };
     }
   ): Promise<{
@@ -4277,9 +4322,11 @@ export class Mod05SalesPgService {
     const result = await withMod02CompanyTx(this.pool, ctx, async (client) => {
       const settings = await getCompanyFinanceSettingsInTx(client, ctx.companyId);
       const posSessionId = input.payment.posSessionId ?? input.invoice.posSessionId ?? null;
+      let sessionCashierUserId: number | null = null;
+      let sessionCashierName: string | null = null;
       if (posSessionId) {
         const sRes = await client.query(
-          `SELECT session_id, status, branch_id, register_code FROM sls_pos_sessions WHERE company_id = $1 AND session_id = $2 FOR UPDATE`,
+          `SELECT session_id, status, branch_id, register_code, cashier_user_id, cashier_name FROM sls_pos_sessions WHERE company_id = $1 AND session_id = $2 FOR UPDATE`,
           [ctx.companyId, posSessionId]
         );
         if (!sRes.rows.length || String(sRes.rows[0].status) !== 'OPEN') {
@@ -4289,6 +4336,8 @@ export class Mod05SalesPgService {
             `La sesión de caja POS #${posSessionId} no existe o ya se encuentra cerrada.`
           );
         }
+        sessionCashierUserId = sRes.rows[0].cashier_user_id ? Number(sRes.rows[0].cashier_user_id) : null;
+        sessionCashierName = sRes.rows[0].cashier_name ? String(sRes.rows[0].cashier_name) : null;
         try {
           assertBranchAndPosAllowed({
             allowedBranchIds: ctx.allowedBranchIds,
@@ -4308,17 +4357,64 @@ export class Mod05SalesPgService {
         }
       }
 
+      const resolvedCashierUserId = input.invoice.cashierUserId ?? sessionCashierUserId ?? ctx.userId;
+      const resolvedCashierName = input.invoice.cashierName?.trim() || sessionCashierName || 'Cajero PDV';
+      const resolvedSellerUserId = input.invoice.sellerUserId ?? resolvedCashierUserId;
+      const resolvedSellerName = input.invoice.sellerName?.trim() || resolvedCashierName;
+
       const invCreated = await this.createInvoiceInTx(client, ctx, {
         ...input.invoice,
+        cashierUserId: resolvedCashierUserId,
+        cashierName: resolvedCashierName,
+        sellerUserId: resolvedSellerUserId,
+        sellerName: resolvedSellerName,
         isPosInvoicePayment: true,
         posSessionId,
       });
 
-      const transferAmt = ErpDecimal.from(input.payment.transferSumDoc ?? '0', 4);
-      const checkAmt = ErpDecimal.from(input.payment.checkSumDoc ?? '0', 4);
+      const rawSplits = (input.payment.paymentSplits ?? []).filter(
+        (sp) => Number(sp.amountPyg || 0) > 0
+      );
+      let derivedTenderedCash = input.payment.tenderedCashDoc;
+      let derivedTransfer = input.payment.transferSumDoc;
+      let derivedCheck = input.payment.checkSumDoc;
+      let derivedCards = input.payment.creditCards;
+      if (rawSplits.length > 0) {
+        let splitCash = ErpDecimal.zero(4);
+        let splitTransfer = ErpDecimal.zero(4);
+        let splitCheck = ErpDecimal.zero(4);
+        const splitCards: Array<{ voucherNum?: string; creditSumDoc: string; accountCode?: string }> = [];
+        for (const sp of rawSplits) {
+          const amt = ErpDecimal.from(String(sp.amountPyg), 4);
+          if (sp.method === 'CASH') {
+            splitCash = splitCash.add(amt);
+          } else if (
+            sp.method === 'TRANSFER_SIPAP' ||
+            sp.method === 'QR_DEBIT' ||
+            sp.method === 'QR_CREDIT'
+          ) {
+            splitTransfer = splitTransfer.add(amt);
+          } else if (sp.method === 'DEBIT_CARD' || sp.method === 'CREDIT_CARD') {
+            splitCards.push({
+              accountCode: '1.1.01.002',
+              voucherNum: sp.reference?.trim() || undefined,
+              creditSumDoc: amt.toFixed(2),
+            });
+          } else if (sp.method === 'CHECK') {
+            splitCheck = splitCheck.add(amt);
+          }
+        }
+        derivedTenderedCash = splitCash.gt(0) ? splitCash.toFixed(2) : undefined;
+        derivedTransfer = splitTransfer.toFixed(2);
+        derivedCheck = splitCheck.toFixed(2);
+        derivedCards = splitCards;
+      }
+
+      const transferAmt = ErpDecimal.from(derivedTransfer ?? '0', 4);
+      const checkAmt = ErpDecimal.from(derivedCheck ?? '0', 4);
       const whtDoc = ErpDecimal.from(String(input.payment.whtSuffered?.retainedAmountDoc ?? '0'), 4);
       let cardAmt = ErpDecimal.zero(4);
-      for (const cc of input.payment.creditCards ?? []) {
+      for (const cc of derivedCards ?? []) {
         const cAmt = ErpDecimal.from(cc.creditSumDoc, 4);
         if (cAmt.lt(0) || cc.voucherNum === 'INVALID_REJECTED') {
           throw new Mod05ApiError(
@@ -4337,8 +4433,8 @@ export class Mod05SalesPgService {
 
       let cashAmt: ErpDecimal;
       let changeGivenDoc = ErpDecimal.zero(4);
-      if (input.payment.tenderedCashDoc !== undefined) {
-        const tenderedDoc = ErpDecimal.from(input.payment.tenderedCashDoc, 4);
+      if (derivedTenderedCash !== undefined) {
+        const tenderedDoc = ErpDecimal.from(derivedTenderedCash, 4);
         if (tenderedDoc.lt(0)) {
           throw new Mod05ApiError(422, 'BNK_INVALID_PAYMENT_MEANS', 'El efectivo recibido no puede ser negativo.');
         }
@@ -4366,7 +4462,7 @@ export class Mod05SalesPgService {
       }
       let paidLc = paidDoc.mul(exch, 4).round(settings.decimalsAmounts);
 
-      if (input.payment.tenderedCashDoc === undefined && paidLc.gt(invTotLc)) {
+      if (derivedTenderedCash === undefined && paidLc.gt(invTotLc)) {
         throw new Mod05ApiError(
           422,
           'BNK_OVERPAYMENT_NOT_ALLOWED',
@@ -4659,8 +4755,103 @@ export class Mod05SalesPgService {
         `SELECT * FROM sls_invoices WHERE company_id = $1 AND doc_entry = $2`,
         [ctx.companyId, invCreated.dto.docEntry]
       );
+
+      // Persistir desglose de medios de pago (7 medios) y auditoría de venta PDV
+      const persistedSplits: PosPaymentSplitDto[] = [];
+      if (rawSplits.length > 0) {
+        let cashSaved = false;
+        for (const sp of rawSplits) {
+          let docAmt = ErpDecimal.from(String(sp.amountPyg), 4);
+          if (sp.method === 'CASH') {
+            if (cashSaved) continue;
+            cashSaved = true;
+            docAmt = cashAmt;
+          }
+          if (docAmt.lte(0)) continue;
+          const lcAmt = docAmt.mul(exch, 4).round(settings.decimalsAmounts);
+          const spIns = await client.query(
+            `INSERT INTO sls_pos_payment_splits (
+               company_id, invoice_doc_entry, session_id, payment_method,
+               amount_doc, amount_lc, reference_text, brand_or_bank
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+             RETURNING split_id`,
+            [
+              ctx.companyId,
+              invCreated.dto.docEntry,
+              posSessionId,
+              sp.method,
+              docAmt.toFixed(2),
+              lcAmt.toFixed(2),
+              sp.reference?.trim() || null,
+              sp.brandOrBank?.trim() || null,
+            ]
+          );
+          persistedSplits.push({
+            splitId: Number(spIns.rows[0].split_id),
+            method: sp.method as PosPaymentSplitMethod,
+            amountDoc: docAmt.toFixed(2),
+            amountLc: lcAmt.toFixed(2),
+            referenceText: sp.reference?.trim() || null,
+            brandOrBank: sp.brandOrBank?.trim() || null,
+          });
+        }
+      } else {
+        const fallbackRows: Array<{ method: PosPaymentMethodCode; amtDoc: ErpDecimal; amtLc: ErpDecimal }> = [];
+        if (cashAmt.gt(0)) fallbackRows.push({ method: 'CASH', amtDoc: cashAmt, amtLc: cashLc });
+        if (cardAmt.gt(0)) fallbackRows.push({ method: 'CREDIT_CARD', amtDoc: cardAmt, amtLc: cardLc });
+        if (transferAmt.gt(0)) fallbackRows.push({ method: 'TRANSFER_SIPAP', amtDoc: transferAmt, amtLc: transferLc });
+        if (checkAmt.gt(0)) fallbackRows.push({ method: 'CHECK', amtDoc: checkAmt, amtLc: checkLc });
+        for (const fb of fallbackRows) {
+          const spIns = await client.query(
+            `INSERT INTO sls_pos_payment_splits (
+               company_id, invoice_doc_entry, session_id, payment_method,
+               amount_doc, amount_lc
+             ) VALUES ($1, $2, $3, $4, $5, $6)
+             RETURNING split_id`,
+            [
+              ctx.companyId,
+              invCreated.dto.docEntry,
+              posSessionId,
+              fb.method,
+              fb.amtDoc.toFixed(2),
+              fb.amtLc.toFixed(2),
+            ]
+          );
+          persistedSplits.push({
+            splitId: Number(spIns.rows[0].split_id),
+            method: fb.method,
+            amountDoc: fb.amtDoc.toFixed(2),
+            amountLc: fb.amtLc.toFixed(2),
+          });
+        }
+      }
+
+      await client.query(
+        `INSERT INTO sls_pos_audit_events (
+           company_id, session_id, event_type, actor_user_id, actor_name,
+           seller_name, invoice_doc_entry, metadata_json
+         ) VALUES ($1, $2, 'SALE_ISSUED', $3, $4, $5, $6, $7::JSONB)`,
+        [
+          ctx.companyId,
+          posSessionId,
+          resolvedCashierUserId,
+          resolvedCashierName,
+          resolvedSellerName,
+          invCreated.dto.docEntry,
+          JSON.stringify({
+            voucherNumber: invCreated.dto.pyVoucherNumber ?? String(invCreated.dto.docNum),
+            receiptNumber,
+            totalLc: invTotLc.toFixed(2),
+            splits: persistedSplits.map((s) => ({ method: s.method, amountLc: s.amountLc })),
+          }),
+        ]
+      );
+
+      const dto = await this.mapHeaderDocInTx(client, 13, finalRow.rows[0], 'sls_invoice_lines');
+      dto.paymentSplits = persistedSplits;
+
       return {
-        invoice: await this.mapHeaderDocInTx(client, 13, finalRow.rows[0], 'sls_invoice_lines'),
+        invoice: dto,
         paymentTransId: pmtJe.transId,
         reconNum,
         receiptNumber,
@@ -6917,6 +7108,729 @@ export class Mod05SalesPgService {
       });
 
       return { session, movements, summary };
+    });
+  }
+
+  private hashOperatorPin(pin: string): string {
+    const salt = crypto.randomBytes(16).toString('hex');
+    const derived = crypto.scryptSync(pin, salt, 64).toString('hex');
+    return `${salt}:${derived}`;
+  }
+
+  private verifyOperatorPinHash(pin: string, stored: string): boolean {
+    const parts = stored.split(':');
+    if (parts.length !== 2) return false;
+    const [salt, hashHex] = parts;
+    if (!salt || !hashHex) return false;
+    const derived = crypto.scryptSync(pin, salt, 64);
+    const expected = Buffer.from(hashHex, 'hex');
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
+  }
+
+  async listPosOperators(ctx: Mod02Context): Promise<PosOperatorDto[]> {
+    await this.ensureCompanySalesBootstrapped(ctx);
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const res = await client.query(
+        `SELECT operator_id, user_id, operator_code, display_name, operator_role, is_active
+         FROM sls_pos_operators
+         WHERE company_id = $1 AND is_active = TRUE
+         ORDER BY operator_role ASC, display_name ASC
+         LIMIT 50`,
+        [ctx.companyId]
+      );
+      return res.rows.map((r) => ({
+        operatorId: Number(r.operator_id),
+        userId: Number(r.user_id ?? 0),
+        operatorCode: String(r.operator_code),
+        displayName: String(r.display_name),
+        operatorRole: String(r.operator_role) as PosOperatorDto['operatorRole'],
+        isActive: Boolean(r.is_active),
+      }));
+    });
+  }
+
+  async upsertPosOperator(
+    ctx: Mod02Context,
+    input: {
+      operatorCode: string;
+      displayName: string;
+      operatorRole?: 'CASHIER' | 'ATC_SELLER' | 'SUPERVISOR';
+      pin: string;
+      userId?: number;
+      isActive?: boolean;
+    }
+  ): Promise<PosOperatorDto> {
+    await this.ensureCompanySalesBootstrapped(ctx);
+    const code = input.operatorCode.trim().toUpperCase().slice(0, 30);
+    const name = input.displayName.trim().slice(0, 120);
+    const pin = input.pin.trim();
+    if (!code || code.length < 2) {
+      throw new Mod05ApiError(422, 'POS_INVALID_OPERATOR_CODE', 'El código de operador debe tener al menos 2 caracteres.');
+    }
+    if (!name || name.length < 2) {
+      throw new Mod05ApiError(422, 'POS_INVALID_OPERATOR_NAME', 'Ingresá el nombre visible del operador.');
+    }
+    if (!/^\d{4,6}$/.test(pin)) {
+      throw new Mod05ApiError(422, 'POS_INVALID_PIN', 'El PIN rápido debe tener entre 4 y 6 dígitos numéricos.');
+    }
+    const role = input.operatorRole ?? 'CASHIER';
+    const pinHash = this.hashOperatorPin(pin);
+
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const res = await client.query(
+        `INSERT INTO sls_pos_operators (
+           company_id, user_id, operator_code, display_name, operator_role, pin_hash, is_active
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (company_id, operator_code) DO UPDATE SET
+           user_id = EXCLUDED.user_id,
+           display_name = EXCLUDED.display_name,
+           operator_role = EXCLUDED.operator_role,
+           pin_hash = EXCLUDED.pin_hash,
+           is_active = EXCLUDED.is_active,
+           updated_at = NOW()
+         RETURNING operator_id, user_id, operator_code, display_name, operator_role, is_active`,
+        [ctx.companyId, input.userId ?? ctx.userId, code, name, role, pinHash, input.isActive ?? true]
+      );
+      const r = res.rows[0];
+      return {
+        operatorId: Number(r.operator_id),
+        userId: Number(r.user_id ?? 0),
+        operatorCode: String(r.operator_code),
+        displayName: String(r.display_name),
+        operatorRole: String(r.operator_role) as PosOperatorDto['operatorRole'],
+        isActive: Boolean(r.is_active),
+      };
+    });
+  }
+
+  async verifyPosOperatorPin(
+    ctx: Mod02Context,
+    input: {
+      operatorId?: number;
+      operatorCode?: string;
+      pin: string;
+      sessionId?: number | null;
+    }
+  ): Promise<PosOperatorDto> {
+    await this.ensureCompanySalesBootstrapped(ctx);
+    const pin = input.pin.trim();
+    if (!/^\d{4,6}$/.test(pin)) {
+      throw new Mod05ApiError(401, 'POS_INVALID_PIN', 'PIN incorrecto (debe ser de 4 a 6 dígitos).');
+    }
+
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const res = input.operatorId
+        ? await client.query(
+            `SELECT * FROM sls_pos_operators WHERE company_id = $1 AND operator_id = $2 AND is_active = TRUE LIMIT 1`,
+            [ctx.companyId, input.operatorId]
+          )
+        : await client.query(
+            `SELECT * FROM sls_pos_operators WHERE company_id = $1 AND operator_code = $2 AND is_active = TRUE LIMIT 1`,
+            [ctx.companyId, (input.operatorCode ?? '').trim().toUpperCase()]
+          );
+
+      if (!res.rows.length) {
+        throw new Mod05ApiError(404, 'POS_OPERATOR_NOT_FOUND', 'Operador no encontrado o inactivo.');
+      }
+      const row = res.rows[0];
+      if (!this.verifyOperatorPinHash(pin, String(row.pin_hash ?? ''))) {
+        throw new Mod05ApiError(401, 'POS_PIN_MISMATCH', 'El PIN ingresado no coincide.');
+      }
+
+      const dto: PosOperatorDto = {
+        operatorId: Number(row.operator_id),
+        userId: Number(row.user_id ?? 0),
+        operatorCode: String(row.operator_code),
+        displayName: String(row.display_name),
+        operatorRole: String(row.operator_role) as PosOperatorDto['operatorRole'],
+        isActive: Boolean(row.is_active),
+      };
+
+      await client.query(
+        `INSERT INTO sls_pos_audit_events (
+           company_id, session_id, event_type, actor_user_id, actor_name, metadata_json
+         ) VALUES ($1, $2, 'OPERATOR_SWITCH', $3, $4, $5::JSONB)`,
+        [
+          ctx.companyId,
+          input.sessionId ?? null,
+          dto.userId || ctx.userId,
+          dto.displayName,
+          JSON.stringify({ operatorId: dto.operatorId, operatorCode: dto.operatorCode, role: dto.operatorRole }),
+        ]
+      );
+
+      return dto;
+    });
+  }
+
+  async getPosBootstrap(ctx: Mod02Context): Promise<PosBootstrapPayload> {
+    await this.ensureCompanySalesBootstrapped(ctx);
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const compRes = await client.query(
+        `SELECT company_code, legal_name, tax_id FROM adm_companies WHERE company_id = $1 LIMIT 1`,
+        [ctx.companyId]
+      );
+      const companySummary = {
+        legalName: String(compRes.rows[0]?.legal_name ?? 'Sitto ERP'),
+        taxId: String(compRes.rows[0]?.tax_id ?? ''),
+      };
+      const companyCode = compRes.rows[0]?.company_code ? String(compRes.rows[0].company_code) : null;
+
+      let activeTimbrado: PosBootstrapPayload['activeTimbrado'] = null;
+      if (companyCode) {
+        try {
+          const mod01Pool = getMod01Pool();
+          const m1 = await mod01Pool.connect();
+          try {
+            const c1 = await m1.query(
+              `SELECT company_id FROM adm_companies WHERE company_code = $1 LIMIT 1`,
+              [companyCode]
+            );
+            if (c1.rows.length) {
+              const mod01Cid = Number(c1.rows[0].company_id);
+              await m1.query('BEGIN');
+              await m1.query(`SELECT set_config('app.current_company_id', $1, true)`, [String(mod01Cid)]);
+              const tRes = await m1.query(
+                `SELECT timbrado_id, timbrado_number, valid_from, valid_to
+                 FROM adm_py_timbrados
+                 WHERE company_id = $1 AND doc_type_code IN ('FE', 'FAC') AND is_active = TRUE
+                 ORDER BY valid_to DESC, timbrado_id DESC LIMIT 1`,
+                [mod01Cid]
+              );
+              await m1.query('COMMIT');
+              if (tRes.rows.length) {
+                activeTimbrado = {
+                  timbradoId: Number(tRes.rows[0].timbrado_id),
+                  timbradoNumber: String(tRes.rows[0].timbrado_number).trim(),
+                  validFrom: isoDate(tRes.rows[0].valid_from),
+                  validTo: isoDate(tRes.rows[0].valid_to),
+                };
+              }
+            }
+          } catch {
+            try {
+              await m1.query('ROLLBACK');
+            } catch {
+              // noop
+            }
+          } finally {
+            m1.release();
+          }
+        } catch {
+          // Mod01 opcional en entornos de prueba aislados
+        }
+      }
+
+      const sessRes = await client.query(
+        `SELECT * FROM sls_pos_sessions WHERE company_id = $1 AND status = 'OPEN' ORDER BY session_id DESC LIMIT 1`,
+        [ctx.companyId]
+      );
+      const openSession = sessRes.rows.length ? this.mapPosSessionRow(sessRes.rows[0]) : null;
+
+      let movements: SlsPosSessionDto extends never ? never : PosBootstrapPayload['movements'] = [];
+      const paymentTotalsByMethod: Record<PosPaymentSplitMethod, string> = {
+        CASH: '0.00',
+        DEBIT_CARD: '0.00',
+        CREDIT_CARD: '0.00',
+        QR_DEBIT: '0.00',
+        QR_CREDIT: '0.00',
+        TRANSFER_SIPAP: '0.00',
+        CHECK: '0.00',
+      };
+
+      if (openSession) {
+        const movRes = await client.query(
+          `SELECT * FROM sls_pos_cash_movements WHERE company_id = $1 AND session_id = $2 ORDER BY movement_id DESC LIMIT 100`,
+          [ctx.companyId, openSession.sessionId]
+        );
+        movements = movRes.rows.map((r) => ({
+          movementId: Number(r.movement_id),
+          sessionId: Number(r.session_id),
+          movementType: String(r.movement_type) as 'CASH_IN' | 'CASH_OUT',
+          amountLc: String(r.amount_lc),
+          reason: String(r.reason),
+          journalEntryId: r.journal_entry_id != null ? Number(r.journal_entry_id) : null,
+          createdBy: Number(r.created_by),
+          createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+        }));
+
+        const splitAgg = await client.query(
+          `SELECT payment_method, COALESCE(SUM(amount_lc), 0) AS total_lc
+           FROM sls_pos_payment_splits
+           WHERE company_id = $1 AND session_id = $2
+           GROUP BY payment_method`,
+          [ctx.companyId, openSession.sessionId]
+        );
+        for (const r of splitAgg.rows) {
+          const m = String(r.payment_method) as PosPaymentSplitMethod;
+          if (m in paymentTotalsByMethod) {
+            paymentTotalsByMethod[m] = String(r.total_lc ?? '0');
+          }
+        }
+      }
+
+      const opRes = await client.query(
+        `SELECT operator_id, user_id, operator_code, display_name, operator_role, is_active
+         FROM sls_pos_operators
+         WHERE company_id = $1 AND is_active = TRUE
+         ORDER BY operator_role ASC, display_name ASC LIMIT 50`,
+        [ctx.companyId]
+      );
+      const operators: PosOperatorDto[] = opRes.rows.map((r) => ({
+        operatorId: Number(r.operator_id),
+        userId: Number(r.user_id ?? 0),
+        operatorCode: String(r.operator_code),
+        displayName: String(r.display_name),
+        operatorRole: String(r.operator_role) as PosOperatorDto['operatorRole'],
+        isActive: Boolean(r.is_active),
+      }));
+
+      const invTblChk = await client.query(
+        `SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'inv_items' LIMIT 1`
+      );
+      if (!invTblChk.rows.length) {
+        return {
+          companySummary,
+          activeTimbrado,
+          openSession,
+          movements,
+          paymentTotalsByMethod,
+          operators,
+          warehouses: [],
+          uoms: [],
+          uomGroups: [],
+          itemPrices: [],
+          warehouseStock: [],
+          batchStock: [],
+          items: [],
+        };
+      }
+
+      const [whRes, uomsRes, uomGrpRes, uomLineRes, ipRes, wsRes, bsRes, itemsRes] = await Promise.all([
+        client.query(
+          `SELECT warehouse_id, warehouse_code, name, is_active FROM inv_warehouses WHERE company_id = $1 AND is_active = TRUE ORDER BY warehouse_id ASC LIMIT 50`,
+          [ctx.companyId]
+        ),
+        client.query(
+          `SELECT uom_id, uom_code, uom_name, is_active FROM inv_uoms WHERE company_id = $1 AND is_active = TRUE ORDER BY uom_id ASC LIMIT 50`,
+          [ctx.companyId]
+        ),
+        client.query(
+          `SELECT uom_group_id, code, name, base_uom_id FROM inv_uom_groups WHERE company_id = $1 ORDER BY uom_group_id ASC LIMIT 50`,
+          [ctx.companyId]
+        ),
+        client.query(
+          `SELECT uom_group_id, alt_uom_id, alt_qty, base_qty FROM inv_uom_group_lines WHERE company_id = $1 LIMIT 200`,
+          [ctx.companyId]
+        ),
+        client.query(
+          `SELECT ip.price_list_id, ip.item_id, ip.uom_id, ip.price
+           FROM prc_item_prices ip
+           JOIN prc_price_lists pl ON pl.company_id = ip.company_id AND pl.price_list_id = ip.price_list_id
+           WHERE ip.company_id = $1
+           ORDER BY pl.list_num ASC, ip.price_list_id ASC LIMIT 400`,
+          [ctx.companyId]
+        ),
+        client.query(
+          `SELECT item_id, warehouse_id, in_stock_qty FROM inv_item_warehouse_stock WHERE company_id = $1 LIMIT 400`,
+          [ctx.companyId]
+        ),
+        client.query(
+          `SELECT bs.batch_id, bs.item_id, bs.warehouse_id, w.warehouse_code,
+                  b.batch_number, b.expiration_date, b.status,
+                  SUM(bs.on_hand_qty) AS on_hand_qty
+           FROM inv_batch_stock bs
+           JOIN inv_batches b ON b.company_id = bs.company_id AND b.batch_id = bs.batch_id
+           JOIN inv_warehouses w ON w.company_id = bs.company_id AND w.warehouse_id = bs.warehouse_id
+           WHERE bs.company_id = $1 AND bs.on_hand_qty > 0 AND b.status = 'RELEASED'
+           GROUP BY bs.batch_id, bs.item_id, bs.warehouse_id, w.warehouse_code, b.batch_number, b.expiration_date, b.status
+           ORDER BY b.expiration_date ASC NULLS LAST, bs.batch_id ASC LIMIT 200`,
+          [ctx.companyId]
+        ),
+        client.query(
+          `WITH pop30 AS (
+             SELECT il.item_code,
+                    COUNT(DISTINCT il.doc_entry)::INT AS sale_hits,
+                    COALESCE(SUM(il.quantity), 0) AS qty_sold
+             FROM sls_invoice_lines il
+             JOIN sls_invoices i ON i.company_id = il.company_id AND i.doc_entry = il.doc_entry
+             WHERE il.company_id = $1
+               AND i.cancel_status = 'NONE'
+               AND i.posting_date >= (CURRENT_DATE - INTERVAL '30 days')
+             GROUP BY il.item_code
+           )
+           SELECT i.item_id, i.item_code, i.item_name, i.default_barcode, i.brand, i.image_url,
+                  g.name AS group_name, i.uom_group_id, i.inv_uom_id, i.sales_uom_id,
+                  i.default_tax_code, i.tracking_method,
+                  COALESCE(
+                    (SELECT ip.price
+                     FROM prc_item_prices ip
+                     JOIN prc_price_lists pl ON pl.company_id = ip.company_id AND pl.price_list_id = ip.price_list_id
+                     WHERE ip.company_id = i.company_id AND ip.item_id = i.item_id
+                     ORDER BY pl.list_num ASC, ip.price_list_id ASC LIMIT 1),
+                    0
+                  ) AS sales_price_lc,
+                  COALESCE(
+                    (SELECT SUM(s.in_stock_qty) FROM inv_item_warehouse_stock s WHERE s.company_id = i.company_id AND s.item_id = i.item_id),
+                    0
+                  ) AS total_in_stock,
+                  COALESCE(p.sale_hits, 0) AS popularity_score_30d
+           FROM inv_items i
+           LEFT JOIN inv_item_groups g ON g.company_id = i.company_id AND g.item_group_id = i.item_group_id
+           LEFT JOIN pop30 p ON p.item_code = i.item_code
+           WHERE i.company_id = $1
+             AND i.is_active = TRUE
+             AND i.is_frozen = FALSE
+             AND i.is_sales_item = TRUE
+           ORDER BY
+             CASE WHEN COALESCE((SELECT SUM(s.in_stock_qty) FROM inv_item_warehouse_stock s WHERE s.company_id = i.company_id AND s.item_id = i.item_id), 0) > 0 THEN 0 ELSE 1 END ASC,
+             COALESCE(p.sale_hits, 0) DESC,
+             COALESCE(p.qty_sold, 0) DESC,
+             i.item_name ASC
+           LIMIT 100`,
+          [ctx.companyId]
+        ),
+      ]);
+
+      const items: PosBootstrapCatalogItemDto[] = itemsRes.rows.map((r) => {
+        const dTax = String(r.default_tax_code ?? 'IVA10').trim().toUpperCase();
+        const taxRatePct = dTax === 'IVA5' ? 5 : dTax === 'EXENTA' || dTax === 'EXENTO' ? 0 : 10;
+        return {
+          itemId: Number(r.item_id),
+          itemCode: String(r.item_code),
+          itemName: String(r.item_name),
+          defaultBarcode: r.default_barcode ? String(r.default_barcode) : null,
+          brand: r.brand ? String(r.brand) : null,
+          imageUrl: r.image_url ? String(r.image_url) : null,
+          groupName: r.group_name ? String(r.group_name) : null,
+          uomGroupId: Number(r.uom_group_id),
+          invUomId: Number(r.inv_uom_id),
+          salesUomId: Number(r.sales_uom_id),
+          defaultTaxCode: dTax || 'IVA10',
+          taxRatePct,
+          trackingMethod: (String(r.tracking_method ?? 'NONE') as 'NONE' | 'BATCH' | 'SERIAL'),
+          salesPriceLc: String(r.sales_price_lc ?? '0'),
+          totalInStockQty: String(r.total_in_stock ?? '0'),
+          popularityScore30d: Number(r.popularity_score_30d ?? 0),
+        };
+      });
+
+      return {
+        companySummary,
+        activeTimbrado,
+        openSession,
+        movements,
+        paymentTotalsByMethod,
+        operators,
+        warehouses: whRes.rows.map((r) => ({
+          warehouseId: Number(r.warehouse_id),
+          warehouseCode: String(r.warehouse_code),
+          name: String(r.name),
+          isActive: Boolean(r.is_active),
+        })),
+        uoms: uomsRes.rows.map((r) => ({
+          uomId: Number(r.uom_id),
+          uomCode: String(r.uom_code),
+          uomName: String(r.uom_name),
+          isActive: Boolean(r.is_active),
+        })),
+        uomGroups: uomGrpRes.rows.map((r) => ({
+          uomGroupId: Number(r.uom_group_id),
+          code: String(r.code),
+          name: String(r.name),
+          baseUomId: Number(r.base_uom_id),
+          lines: uomLineRes.rows
+            .filter((l) => Number(l.uom_group_id) === Number(r.uom_group_id))
+            .map((l) => ({
+              altUomId: Number(l.alt_uom_id),
+              altQty: String(l.alt_qty),
+              baseQty: String(l.base_qty),
+            })),
+        })),
+        itemPrices: ipRes.rows.map((r) => ({
+          priceListId: Number(r.price_list_id),
+          itemId: Number(r.item_id),
+          uomId: Number(r.uom_id),
+          price: String(r.price),
+        })),
+        warehouseStock: wsRes.rows.map((r) => ({
+          itemId: Number(r.item_id),
+          warehouseId: Number(r.warehouse_id),
+          inStockQty: String(r.in_stock_qty),
+        })),
+        batchStock: bsRes.rows.map((r) => ({
+          batchId: Number(r.batch_id),
+          itemId: Number(r.item_id),
+          warehouseId: Number(r.warehouse_id),
+          warehouseCode: String(r.warehouse_code),
+          batchNumber: String(r.batch_number),
+          expirationDate: r.expiration_date ? isoDate(r.expiration_date) : null,
+          status: String(r.status),
+          onHandQty: String(r.on_hand_qty),
+        })),
+        items,
+      };
+    });
+  }
+
+  async listPosInvoicesForReprint(
+    ctx: Mod02Context,
+    opts?: { page?: number; pageSize?: number; invoiceQuery?: string | null }
+  ): Promise<{
+    invoices: PosReprintInvoiceSummaryDto[];
+    totalCount: number;
+    page: number;
+    pageSize: number;
+    totalPages: number;
+  }> {
+    await this.ensureCompanySalesBootstrapped(ctx);
+    const page = Math.max(1, Math.floor(opts?.page ?? 1));
+    const pageSize = Math.min(25, Math.max(1, Math.floor(opts?.pageSize ?? 10)));
+    const offset = (page - 1) * pageSize;
+    const rawQ = opts?.invoiceQuery?.trim() ?? '';
+
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const sifenTblChk = await client.query(
+        `SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'sifen_documents' LIMIT 1`
+      );
+      const hasSifenTbl = sifenTblChk.rows.length > 0;
+
+      const params: unknown[] = [ctx.companyId];
+      let whereClause = `i.company_id = $1 AND i.cancel_status = 'NONE'`;
+      if (rawQ) {
+        params.push(`%${rawQ}%`);
+        whereClause += ` AND (COALESCE(i.py_voucher_number, '') ILIKE $2 OR i.doc_num::TEXT ILIKE $2 OR COALESCE(i.receipt_number, '') ILIKE $2 OR i.bp_name ILIKE $2)`;
+      }
+
+      const cntRes = await client.query(
+        `SELECT COUNT(*)::INT AS total FROM sls_invoices i WHERE ${whereClause}`,
+        params
+      );
+      const totalCount = Number(cntRes.rows[0]?.total ?? 0);
+      const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+
+      const dataParams = [...params, pageSize, offset];
+      const limIdx = params.length + 1;
+      const offIdx = params.length + 2;
+
+      const invRes = await client.query(
+        `SELECT i.*
+                ${hasSifenTbl ? `, sd.cdc_44 AS sifen_cdc_44, sd.qr_url AS sifen_qr_url` : `, NULL::TEXT AS sifen_cdc_44, NULL::TEXT AS sifen_qr_url`}
+         FROM sls_invoices i
+         ${
+           hasSifenTbl
+             ? `LEFT JOIN sifen_documents sd ON sd.company_id = i.company_id AND sd.source_obj_type = 13 AND sd.source_doc_entry = i.doc_entry`
+             : ''
+         }
+         WHERE ${whereClause}
+         ORDER BY i.doc_entry DESC
+         LIMIT $${limIdx} OFFSET $${offIdx}`,
+        dataParams
+      );
+
+      if (!invRes.rows.length) {
+        return { invoices: [], totalCount, page, pageSize, totalPages };
+      }
+
+      const docEntries = invRes.rows.map((r) => Number(r.doc_entry));
+      const [linesRes, splitsRes] = await Promise.all([
+        client.query(
+          `SELECT * FROM sls_invoice_lines WHERE company_id = $1 AND doc_entry = ANY($2::BIGINT[]) ORDER BY doc_entry DESC, line_num ASC`,
+          [ctx.companyId, docEntries]
+        ),
+        client.query(
+          `SELECT * FROM sls_pos_payment_splits WHERE company_id = $1 AND invoice_doc_entry = ANY($2::BIGINT[]) ORDER BY split_id ASC`,
+          [ctx.companyId, docEntries]
+        ),
+      ]);
+
+      const invoices: PosReprintInvoiceSummaryDto[] = invRes.rows.map((r) => {
+        const entry = Number(r.doc_entry);
+        const invLines = linesRes.rows
+          .filter((l) => Number(l.doc_entry) === entry)
+          .map((l) => ({
+            lineNum: Number(l.line_num),
+            lineStatus: l.line_status ? String(l.line_status) : undefined,
+            treeType: l.tree_type ? String(l.tree_type) : undefined,
+            itemId: l.item_id !== null && l.item_id !== undefined ? Number(l.item_id) : null,
+            itemCode: l.item_code ? String(l.item_code) : null,
+            bpCatalogNo: l.bp_catalog_no ? String(l.bp_catalog_no) : null,
+            description: String(l.description),
+            warehouseCode: String(l.warehouse_code ?? 'WH-01'),
+            quantity: String(l.quantity),
+            openQuantity: l.open_quantity !== undefined ? String(l.open_quantity) : undefined,
+            unitPrice: String(l.unit_price ?? '0'),
+            taxCode: String(l.tax_code ?? 'IVA10'),
+            lineTotalDoc: String(l.line_total_doc ?? '0'),
+            taxAmountDoc: String(l.tax_amount_doc ?? '0'),
+            baseObjType: l.base_obj_type !== null && l.base_obj_type !== undefined ? Number(l.base_obj_type) : null,
+            baseDocEntry: l.base_doc_entry !== null && l.base_doc_entry !== undefined ? Number(l.base_doc_entry) : null,
+            baseLineNum: l.base_line_num !== null && l.base_line_num !== undefined ? Number(l.base_line_num) : null,
+          }));
+        const invSplits: PosPaymentSplitDto[] = splitsRes.rows
+          .filter((s) => Number(s.invoice_doc_entry) === entry)
+          .map((s) => ({
+            splitId: Number(s.split_id),
+            method: String(s.payment_method) as PosPaymentSplitMethod,
+            amountDoc: String(s.amount_doc),
+            amountLc: String(s.amount_lc),
+            referenceText: s.reference_text ? String(s.reference_text) : null,
+            brandOrBank: s.brand_or_bank ? String(s.brand_or_bank) : null,
+          }));
+
+        return {
+          docEntry: entry,
+          docNum: Number(r.doc_num),
+          pyVoucherNumber: r.py_voucher_number ? String(r.py_voucher_number) : null,
+          receiptNumber: r.receipt_number ? String(r.receipt_number) : null,
+          timbradoNumber: r.timbrado_number ? String(r.timbrado_number) : null,
+          timbradoValidFrom: null,
+          postingDate: isoDate(r.posting_date),
+          bpName: String(r.bp_name),
+          bpTaxId: r.bp_tax_id ? String(r.bp_tax_id) : null,
+          currencyCode: String(r.currency_code ?? 'PYG').trim(),
+          pySaleCondition: String(r.py_sale_condition ?? 'CONTADO') as 'CONTADO' | 'CREDITO',
+          docTotalDoc: String(r.doc_total_doc ?? '0'),
+          subtotalDoc: String(r.subtotal_doc ?? '0'),
+          taxTotalDoc: String(r.tax_total_doc ?? '0'),
+          cashierName: r.cashier_name ? String(r.cashier_name) : null,
+          sellerName: r.seller_name ? String(r.seller_name) : null,
+          reprintCount: Number(r.reprint_count ?? 0),
+          sifenCdc44: r.sifen_cdc_44 ? String(r.sifen_cdc_44).trim() : null,
+          sifenQrUrl: r.sifen_qr_url ? String(r.sifen_qr_url).trim() : null,
+          paymentSplits: invSplits,
+          lines: invLines,
+        };
+      });
+
+      return { invoices, totalCount, page, pageSize, totalPages };
+    });
+  }
+
+  async recordPosInvoiceReprint(
+    ctx: Mod02Context,
+    input: {
+      docEntry: number;
+      paperFormat: '80MM' | 'A4' | 'OFICIO';
+      printedByUserId?: number;
+      printedByName?: string | null;
+    }
+  ): Promise<{ reprintNumber: number; invoice: PosReprintInvoiceSummaryDto }> {
+    await this.ensureCompanySalesBootstrapped(ctx);
+    const fmt = input.paperFormat;
+    if (fmt !== '80MM' && fmt !== 'A4' && fmt !== 'OFICIO') {
+      throw new Mod05ApiError(422, 'POS_INVALID_PRINT_FORMAT', 'Formato de reimpresión inválido.');
+    }
+
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const upd = await client.query(
+        `UPDATE sls_invoices
+         SET reprint_count = COALESCE(reprint_count, 0) + 1
+         WHERE company_id = $1 AND doc_entry = $2
+         RETURNING *`,
+        [ctx.companyId, input.docEntry]
+      );
+      if (!upd.rows.length) {
+        throw new Mod05ApiError(404, 'SLS_INVOICE_NOT_FOUND', `Factura #${input.docEntry} no encontrada.`);
+      }
+      const inv = upd.rows[0];
+      const reprintNumber = Number(inv.reprint_count ?? 1);
+      const actorId = input.printedByUserId ?? ctx.userId;
+      const actorName = input.printedByName?.trim() || 'Cajero PDV';
+
+      await client.query(
+        `INSERT INTO sls_pos_reprint_logs (
+           company_id, invoice_doc_entry, reprint_number, paper_format, printed_by_user_id, printed_by_name
+         ) VALUES ($1, $2, $3, $4, $5, $6)`,
+        [ctx.companyId, input.docEntry, reprintNumber, fmt, actorId, actorName]
+      );
+
+      await client.query(
+        `INSERT INTO sls_pos_audit_events (
+           company_id, session_id, event_type, actor_user_id, actor_name, invoice_doc_entry, metadata_json
+         ) VALUES ($1, $2, 'REPRINT', $3, $4, $5, $6::JSONB)`,
+        [
+          ctx.companyId,
+          inv.pos_session_id ? Number(inv.pos_session_id) : null,
+          actorId,
+          actorName,
+          input.docEntry,
+          JSON.stringify({ reprintNumber, paperFormat: fmt, voucherNumber: inv.py_voucher_number ?? String(inv.doc_num) }),
+        ]
+      );
+
+      const sifenTblChk = await client.query(
+        `SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'sifen_documents' LIMIT 1`
+      );
+      let cdc44: string | null = null;
+      let qrUrl: string | null = null;
+      if (sifenTblChk.rows.length) {
+        const sRes = await client.query(
+          `SELECT cdc_44, qr_url FROM sifen_documents WHERE company_id = $1 AND source_obj_type = 13 AND source_doc_entry = $2 LIMIT 1`,
+          [ctx.companyId, input.docEntry]
+        );
+        if (sRes.rows.length) {
+          cdc44 = sRes.rows[0].cdc_44 ? String(sRes.rows[0].cdc_44).trim() : null;
+          qrUrl = sRes.rows[0].qr_url ? String(sRes.rows[0].qr_url).trim() : null;
+        }
+      }
+
+      const [linesRes, splitsRes] = await Promise.all([
+        client.query(
+          `SELECT * FROM sls_invoice_lines WHERE company_id = $1 AND doc_entry = $2 ORDER BY line_num ASC`,
+          [ctx.companyId, input.docEntry]
+        ),
+        client.query(
+          `SELECT * FROM sls_pos_payment_splits WHERE company_id = $1 AND invoice_doc_entry = $2 ORDER BY split_id ASC`,
+          [ctx.companyId, input.docEntry]
+        ),
+      ]);
+
+      return {
+        reprintNumber,
+        invoice: {
+          docEntry: Number(inv.doc_entry),
+          docNum: Number(inv.doc_num),
+          pyVoucherNumber: inv.py_voucher_number ? String(inv.py_voucher_number) : null,
+          receiptNumber: inv.receipt_number ? String(inv.receipt_number) : null,
+          timbradoNumber: inv.timbrado_number ? String(inv.timbrado_number) : null,
+          timbradoValidFrom: null,
+          postingDate: isoDate(inv.posting_date),
+          bpName: String(inv.bp_name),
+          bpTaxId: inv.bp_tax_id ? String(inv.bp_tax_id) : null,
+          currencyCode: String(inv.currency_code ?? 'PYG').trim(),
+          pySaleCondition: String(inv.py_sale_condition ?? 'CONTADO') as 'CONTADO' | 'CREDITO',
+          docTotalDoc: String(inv.doc_total_doc ?? '0'),
+          subtotalDoc: String(inv.subtotal_doc ?? '0'),
+          taxTotalDoc: String(inv.tax_total_doc ?? '0'),
+          cashierName: inv.cashier_name ? String(inv.cashier_name) : null,
+          sellerName: inv.seller_name ? String(inv.seller_name) : null,
+          reprintCount: reprintNumber,
+          sifenCdc44: cdc44,
+          sifenQrUrl: qrUrl,
+          paymentSplits: splitsRes.rows.map((s) => ({
+            splitId: Number(s.split_id),
+            method: String(s.payment_method) as PosPaymentSplitMethod,
+            amountDoc: String(s.amount_doc),
+            amountLc: String(s.amount_lc),
+            referenceText: s.reference_text ? String(s.reference_text) : null,
+            brandOrBank: s.brand_or_bank ? String(s.brand_or_bank) : null,
+          })),
+          lines: linesRes.rows.map((l) => ({
+            lineNum: Number(l.line_num),
+            itemId: l.item_id !== null && l.item_id !== undefined ? Number(l.item_id) : null,
+            itemCode: l.item_code ? String(l.item_code) : null,
+            description: String(l.description),
+            warehouseCode: String(l.warehouse_code ?? 'WH-01'),
+            quantity: String(l.quantity),
+            unitPrice: String(l.unit_price ?? '0'),
+            taxCode: String(l.tax_code ?? 'IVA10'),
+            lineTotalDoc: String(l.line_total_doc ?? '0'),
+            taxAmountDoc: String(l.tax_amount_doc ?? '0'),
+          })),
+        },
+      };
     });
   }
 }

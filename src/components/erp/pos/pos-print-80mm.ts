@@ -1,20 +1,47 @@
 'use client';
 
+import QRCode from 'qrcode';
 import { buildPosThermalTicket80mmHtml } from '@/modules/sales/pos-agile-domain';
 
+export interface PrintPosTicket80mmOptions {
+  qrUrl?: string | null;
+  cdc44?: string | null;
+  reprintNumber?: number | null;
+}
+
 /**
- * Imprime un ticket térmico 80mm en un iframe aislado con dimensiones de papel
- * `@page { size: 80mm auto; margin: 2mm; }` para evitar imprimir el layout completo del navegador.
+ * Imprime un ticket térmico 80mm KuDE SIFEN (con QR gráfico SVG y leyenda de reimpresión)
+ * dentro de un iframe aislado `@page { size: 80mm auto; margin: 2mm; }`.
  */
-export function printPosThermalTicket80mm(
+export async function printPosThermalTicket80mm(
   ticketText: string,
-  title = 'Ticket PDV 80mm'
-): boolean {
+  title = 'Ticket PDV 80mm',
+  kudeOpts?: PrintPosTicket80mmOptions
+): Promise<boolean> {
   if (typeof document === 'undefined' || typeof window === 'undefined') {
     return false;
   }
 
-  const html = buildPosThermalTicket80mmHtml(ticketText, title);
+  let qrSvg: string | null = null;
+  if (kudeOpts?.qrUrl && kudeOpts.qrUrl.trim()) {
+    try {
+      qrSvg = await QRCode.toString(kudeOpts.qrUrl.trim(), {
+        type: 'svg',
+        margin: 1,
+        width: 140,
+        errorCorrectionLevel: 'M',
+      });
+    } catch {
+      qrSvg = null;
+    }
+  }
+
+  const html = buildPosThermalTicket80mmHtml(ticketText, title, {
+    qrSvg,
+    cdc44: kudeOpts?.cdc44 ?? null,
+    reprintNumber: kudeOpts?.reprintNumber ?? null,
+  });
+
   const iframe = document.createElement('iframe');
   iframe.setAttribute('aria-hidden', 'true');
   iframe.style.position = 'fixed';
@@ -33,7 +60,7 @@ export function printPosThermalTicket80mm(
       if (iframe.parentNode) {
         iframe.parentNode.removeChild(iframe);
       }
-    }, 600);
+    }, 700);
   };
 
   const win = iframe.contentWindow;
@@ -62,7 +89,7 @@ export function printPosThermalTicket80mm(
     } catch {
       cleanup();
     }
-    window.setTimeout(cleanup, 4000);
+    window.setTimeout(cleanup, 4500);
   };
 
   window.setTimeout(triggerPrint, 60);

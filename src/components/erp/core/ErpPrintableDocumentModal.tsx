@@ -2,7 +2,12 @@
 
 import React, { useEffect, useState } from 'react';
 import { FileText, Printer, X } from 'lucide-react';
+import QRCode from 'qrcode';
 import type { Mod01CompanyDto } from '@/modules/administration/mod01-shared';
+import {
+  buildPosOfflineQrUrl,
+  formatSifenCdc44,
+} from '@/modules/sales/pos-agile-domain';
 
 export interface PrintableDocumentLine {
   code?: string | null;
@@ -53,6 +58,18 @@ export interface ErpPrintableDocumentModalProps {
   totals?: PrintableDocumentTotals;
   remisionMeta?: PrintableRemisionMeta;
   remarks?: string | null;
+  cdc44?: string | null;
+  qrUrl?: string | null;
+  timbradoValidFrom?: string | null;
+  cashierName?: string | null;
+  sellerName?: string | null;
+  paymentSplits?: Array<{
+    method: string;
+    label: string;
+    amountPyg: number;
+    reference?: string | null;
+  }>;
+  reprintNumber?: number | null;
 }
 
 function fmtPrintNum(val: number | string | null | undefined, dec = 0): string {
@@ -82,16 +99,59 @@ export function ErpPrintableDocumentModal({
   totals,
   remisionMeta,
   remarks,
+  cdc44,
+  qrUrl,
+  timbradoValidFrom,
+  cashierName,
+  sellerName,
+  paymentSplits,
+  reprintNumber,
 }: ErpPrintableDocumentModalProps) {
   const [paperFormat, setPaperFormat] = useState<'A4' | 'OFICIO'>(
     company?.defaultPaperFormat === 'OFICIO' ? 'OFICIO' : 'A4'
   );
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
 
   useEffect(() => {
     if (company?.defaultPaperFormat === 'OFICIO' || company?.defaultPaperFormat === 'A4') {
       setPaperFormat(company.defaultPaperFormat);
     }
   }, [company?.defaultPaperFormat]);
+
+  const effectiveQrUrl =
+    open && kind === 'INVOICE'
+      ? buildPosOfflineQrUrl({
+          ruc: company?.taxId ?? null,
+          voucherNumber: documentNumber,
+          timbradoNumber: timbradoNumber ?? null,
+          totalPyg: totals?.totalLc ?? 0,
+          issuedAtIso: issueDate,
+          cdc44: cdc44 ?? null,
+          existingQrUrl: qrUrl ?? null,
+        })
+      : null;
+
+  useEffect(() => {
+    let active = true;
+    if (!effectiveQrUrl) {
+      setQrDataUrl(null);
+      return;
+    }
+    QRCode.toDataURL(effectiveQrUrl, {
+      margin: 1,
+      width: 220,
+      errorCorrectionLevel: 'M',
+    })
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (active) setQrDataUrl(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [effectiveQrUrl]);
 
   if (!open) return null;
 
@@ -172,6 +232,12 @@ export function ErpPrintableDocumentModal({
         className={`sitto-print-sheet ${sheetSizeClass} w-full mx-auto rounded-[10px] border border-[#D1D5DB] shadow-xl p-6 sm:p-8 flex flex-col justify-between gap-6`}
       >
         <div className="space-y-5">
+          {reprintNumber && reprintNumber > 0 && (
+            <div className="rounded-[6px] border border-[#111827] bg-[#F9FAFB] px-3 py-1.5 text-center text-[11.5px] font-bold tracking-wide text-[#090A0C]">
+              COPIA / REIMPRESIÓN #{reprintNumber}
+            </div>
+          )}
+
           {company?.headerImageUrl && (
             <div className="w-full overflow-hidden rounded-[6px] border border-[#E5E7EB]">
               <img
@@ -228,9 +294,15 @@ export function ErpPrintableDocumentModal({
                   {timbradoNumber || 'Pendiente'}
                 </span>
               </div>
+              {timbradoValidFrom && (
+                <div className="flex justify-between gap-2 text-[11px]">
+                  <span className="text-[#4B5563]">Inicio Vigencia:</span>
+                  <span className="font-mono tabular-nums text-[#090A0C]">{timbradoValidFrom}</span>
+                </div>
+              )}
               <div className="pt-1 border-t border-[#E5E7EB] text-center">
                 <div className="text-[13px] font-bold tracking-wide text-[#090A0C]">
-                  {docTitle}
+                  KuDE · {docTitle}
                 </div>
                 <div className="text-[14px] font-mono font-bold tabular-nums text-[#090A0C]">
                   N° {documentNumber}
@@ -269,6 +341,20 @@ export function ErpPrintableDocumentModal({
               <div className="sm:col-span-2">
                 <span className="text-[#4B5563] font-semibold">Dirección:</span>{' '}
                 <span>{counterpartyAddress}</span>
+              </div>
+            )}
+            {(cashierName || sellerName) && (
+              <div className="sm:col-span-2 flex flex-wrap gap-x-4 gap-y-1 text-[11.5px] text-[#374151]">
+                {cashierName && (
+                  <span>
+                    <strong className="text-[#4B5563]">Cajero:</strong> {cashierName}
+                  </span>
+                )}
+                {sellerName && (
+                  <span>
+                    <strong className="text-[#4B5563]">ATC / Vendedor:</strong> {sellerName}
+                  </span>
+                )}
               </div>
             )}
             {kind === 'REMISION' && remisionMeta && (
@@ -400,6 +486,51 @@ export function ErpPrintableDocumentModal({
                 <span className="text-[22px] font-bold tabular-nums text-[#090A0C]">
                   Gs. {fmtPrintNum(totals.totalLc)}
                 </span>
+              </div>
+            </section>
+          )}
+
+          {kind === 'INVOICE' && paymentSplits && paymentSplits.length > 0 && (
+            <section className="rounded-[8px] border border-[#D1D5DB] p-3 text-[11.5px] space-y-1.5">
+              <div className="font-bold text-[#111827]">Medios de pago aplicados</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 tabular-nums">
+                {paymentSplits.map((sp, i) => (
+                  <div key={i} className="flex items-center justify-between gap-2 border-b border-[#F3F4F6] pb-1">
+                    <span className="text-[#374151]">
+                      {sp.label}
+                      {sp.reference ? ` · Ref: ${sp.reference}` : ''}
+                    </span>
+                    <span className="font-semibold text-[#090A0C]">
+                      Gs. {fmtPrintNum(sp.amountPyg)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {kind === 'INVOICE' && (qrDataUrl || cdc44) && (
+            <section className="rounded-[8px] border border-[#111827] p-3 flex flex-col sm:flex-row items-center gap-4 text-[11.5px]">
+              {qrDataUrl && (
+                <img
+                  src={qrDataUrl}
+                  alt="Código QR KuDE SIFEN"
+                  className="w-24 h-24 shrink-0 border border-[#E5E7EB] bg-white p-1"
+                />
+              )}
+              <div className="space-y-1 text-center sm:text-left min-w-0">
+                <div className="font-bold text-[#090A0C]">
+                  Representación Gráfica del Documento Electrónico (KuDE · SIFEN v150)
+                </div>
+                {cdc44 && (
+                  <div className="font-mono text-[11px] font-semibold text-[#111827] break-all">
+                    CDC: {formatSifenCdc44(cdc44)}
+                  </div>
+                )}
+                <p className="text-[11px] text-[#4B5563]">
+                  Consulte la validez de este comprobante en{' '}
+                  <span className="font-mono">https://ekuatia.set.gov.py/consultas/</span>
+                </p>
               </div>
             </section>
           )}

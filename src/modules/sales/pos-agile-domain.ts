@@ -34,6 +34,125 @@ export interface PosCartTotals {
   itemCount: number;
 }
 
+export type PosPaymentMethodCode =
+  | 'CASH'
+  | 'DEBIT_CARD'
+  | 'CREDIT_CARD'
+  | 'QR_DEBIT'
+  | 'QR_CREDIT'
+  | 'TRANSFER_SIPAP'
+  | 'CHECK';
+
+export interface PosPaymentMethodMeta {
+  code: PosPaymentMethodCode;
+  label: string;
+  shortLabel: string;
+  refPlaceholder: string;
+}
+
+export const POS_PAYMENT_METHODS: readonly PosPaymentMethodMeta[] = [
+  { code: 'CASH', label: 'Efectivo', shortLabel: 'Efectivo', refPlaceholder: '' },
+  { code: 'DEBIT_CARD', label: 'Tarjeta Débito (TD)', shortLabel: 'TD', refPlaceholder: 'Últ. 4 díg. / Boleta' },
+  { code: 'CREDIT_CARD', label: 'Tarjeta Crédito (TC)', shortLabel: 'TC', refPlaceholder: 'Últ. 4 díg. / Boleta' },
+  { code: 'QR_DEBIT', label: 'QR Débito', shortLabel: 'QR Débito', refPlaceholder: 'ID op. QR (opc.)' },
+  { code: 'QR_CREDIT', label: 'QR Crédito', shortLabel: 'QR Crédito', refPlaceholder: 'ID op. QR (opc.)' },
+  { code: 'TRANSFER_SIPAP', label: 'Transferencia / SIPAP', shortLabel: 'Transferencia', refPlaceholder: 'Nro. comprobante (opc.)' },
+  { code: 'CHECK', label: 'Cheque', shortLabel: 'Cheque', refPlaceholder: 'Banco / Nro. cheque (opc.)' },
+];
+
+export const POS_PAYMENT_METHOD_LABELS: Record<PosPaymentMethodCode, string> = {
+  CASH: 'Efectivo',
+  DEBIT_CARD: 'Tarjeta Débito (TD)',
+  CREDIT_CARD: 'Tarjeta Crédito (TC)',
+  QR_DEBIT: 'QR Débito',
+  QR_CREDIT: 'QR Crédito',
+  TRANSFER_SIPAP: 'Transferencia / SIPAP',
+  CHECK: 'Cheque',
+};
+
+export interface PosPaymentSplitInput {
+  method: PosPaymentMethodCode;
+  amountPyg: number;
+  reference?: string | null;
+  brandOrBank?: string | null;
+}
+
+export interface PosMultiPaymentResult extends PosMixedPaymentResult {
+  byMethod: Record<PosPaymentMethodCode, number>;
+  splits: PosPaymentSplitInput[];
+}
+
+export function computePosMultiPaymentSettlement(
+  totalGrossPyg: number,
+  splits: readonly PosPaymentSplitInput[]
+): PosMultiPaymentResult {
+  const byMethod: Record<PosPaymentMethodCode, number> = {
+    CASH: 0,
+    DEBIT_CARD: 0,
+    CREDIT_CARD: 0,
+    QR_DEBIT: 0,
+    QR_CREDIT: 0,
+    TRANSFER_SIPAP: 0,
+    CHECK: 0,
+  };
+  const cleanSplits: PosPaymentSplitInput[] = [];
+  for (const s of splits) {
+    const amt = Math.max(0, Math.round(Number(s.amountPyg || 0)));
+    if (amt <= 0) continue;
+    byMethod[s.method] = (byMethod[s.method] ?? 0) + amt;
+    cleanSplits.push({
+      method: s.method,
+      amountPyg: amt,
+      reference: s.reference?.trim() || null,
+      brandOrBank: s.brandOrBank?.trim() || null,
+    });
+  }
+
+  const base = computeMixedPaymentSettlement(totalGrossPyg, {
+    cashTenderedPyg: byMethod.CASH,
+    sipapQrPyg: byMethod.TRANSFER_SIPAP + byMethod.QR_DEBIT + byMethod.QR_CREDIT,
+    cardPyg: byMethod.DEBIT_CARD + byMethod.CREDIT_CARD,
+    deferredCheckPyg: byMethod.CHECK,
+  });
+
+  return {
+    ...base,
+    byMethod,
+    splits: cleanSplits,
+  };
+}
+
+export function formatSifenCdc44(cdc44: string | null | undefined): string {
+  const clean = String(cdc44 ?? '').replace(/\s+/g, '');
+  if (!clean) return '';
+  return clean.replace(/(.{4})/g, '$1 ').trim();
+}
+
+export function buildPosOfflineQrUrl(params: {
+  ruc?: string | null;
+  voucherNumber: string;
+  timbradoNumber?: string | null;
+  totalPyg: number;
+  issuedAtIso: string;
+  cdc44?: string | null;
+  existingQrUrl?: string | null;
+}): string {
+  if (params.existingQrUrl && params.existingQrUrl.trim()) {
+    return params.existingQrUrl.trim();
+  }
+  const cdc = params.cdc44 && params.cdc44.trim()
+    ? params.cdc44.trim()
+    : `01${(params.ruc ?? '80000000').replace(/\D/g, '').padStart(8, '0').slice(0, 8)}001001${params.voucherNumber.replace(/\D/g, '').padStart(7, '0').slice(-7)}${params.issuedAtIso.replace(/\D/g, '').slice(0, 8)}1000000000`.padEnd(44, '0').slice(0, 44);
+  const qs = new URLSearchParams({
+    nVersion: '150',
+    Id: cdc,
+    dFeEmiDE: params.issuedAtIso.slice(0, 10),
+    dTotGralOpe: String(Math.round(params.totalPyg)),
+    timb: String(params.timbradoNumber ?? 'OFFLINE'),
+  });
+  return `https://ekuatia.set.gov.py/consultas/qr?${qs.toString()}`;
+}
+
 export interface PosMixedPaymentInput {
   cashTenderedPyg?: number;
   sipapQrPyg?: number;
@@ -277,17 +396,28 @@ function padTicketRow(left: string, right: string, width = 42): string {
 
 export function buildPosThermalTicket80mmText(params: {
   companyName: string;
+  tradeName?: string | null;
   companyRuc?: string;
+  companyAddress?: string | null;
+  companyPhone?: string | null;
   timbradoNumber?: string | null;
+  timbradoValidFrom?: string | null;
+  saleCondition?: string | null;
   receiptNumber?: string | null;
   registerCode: string;
   voucherNumber: string;
   issuedAt: Date;
   customerLabel: string;
   customerDoc?: string | null;
+  cashierName?: string | null;
+  sellerName?: string | null;
+  cdc44?: string | null;
+  fiscalMode?: string | null;
+  reprintNumber?: number | null;
   lines: readonly PosCartLine[];
   totals: PosCartTotals;
   settlement: PosMixedPaymentResult;
+  paymentSplits?: readonly PosPaymentSplitInput[];
   sipapQrPyg?: number;
   cardPyg?: number;
   deferredCheckPyg?: number;
@@ -299,14 +429,33 @@ export function buildPosThermalTicket80mmText(params: {
   });
 
   const rows: string[] = [
+    ...(params.reprintNumber && params.reprintNumber > 0
+      ? [`*** COPIA / REIMPRESION #${params.reprintNumber} ***`, sep]
+      : []),
     params.companyName.slice(0, 42),
+    ...(params.tradeName && params.tradeName !== params.companyName
+      ? [params.tradeName.slice(0, 42)]
+      : []),
     ...(params.companyRuc ? [`RUC: ${params.companyRuc}`] : []),
-    ...(params.timbradoNumber ? [`Timbrado: ${params.timbradoNumber}`] : []),
+    ...(params.companyAddress ? [params.companyAddress.slice(0, 42)] : []),
+    ...(params.companyPhone ? [`Tel.: ${params.companyPhone.slice(0, 36)}`] : []),
+    ...(params.timbradoNumber
+      ? [
+          `Timbrado: ${params.timbradoNumber}${
+            params.timbradoValidFrom ? ` (Vig. ${params.timbradoValidFrom})` : ''
+          }`.slice(0, 42),
+        ]
+      : []),
+    `KuDE FACTURA ${params.saleCondition ? `(${params.saleCondition})` : '(CONTADO)'}`.slice(0, 42),
     `${params.registerCode} · ${params.voucherNumber}`,
     ...(params.receiptNumber ? [`Recibo: ${params.receiptNumber}`] : []),
     `Fecha: ${dateStr}`,
+    ...(params.cashierName ? [`Cajero: ${params.cashierName.slice(0, 34)}`] : []),
+    ...(params.sellerName && params.sellerName !== params.cashierName
+      ? [`ATC/Vend.: ${params.sellerName.slice(0, 31)}`]
+      : []),
     `Cliente: ${params.customerLabel.slice(0, 32)}`,
-    ...(params.customerDoc ? [`Doc.: ${params.customerDoc}`] : []),
+    ...(params.customerDoc ? [`RUC/CI: ${params.customerDoc}`] : []),
     sep,
   ];
 
@@ -331,26 +480,56 @@ export function buildPosThermalTicket80mmText(params: {
   );
   rows.push(padTicketRow('Liquidación IVA 5%:', `Gs. ${fmtGsTicket(params.totals.iva5Pyg)}`));
   rows.push(padTicketRow('Liquidación IVA 10%:', `Gs. ${fmtGsTicket(params.totals.iva10Pyg)}`));
+  rows.push(padTicketRow('TOTAL IVA:', `Gs. ${fmtGsTicket(params.totals.totalIvaPyg)}`));
   rows.push(sep);
   rows.push(padTicketRow('TOTAL A PAGAR:', `Gs. ${fmtGsTicket(params.totals.totalGrossPyg)}`));
 
-  if (params.settlement.cashTenderedPyg > 0) {
-    rows.push(
-      padTicketRow('Efectivo recibido:', `Gs. ${fmtGsTicket(params.settlement.cashTenderedPyg)}`)
-    );
-    rows.push(padTicketRow('Vuelto:', `Gs. ${fmtGsTicket(params.settlement.changePyg)}`));
-  }
-  if ((params.sipapQrPyg ?? 0) > 0) {
-    rows.push(padTicketRow('SIPAP / QR:', `Gs. ${fmtGsTicket(params.sipapQrPyg ?? 0)}`));
-  }
-  if ((params.cardPyg ?? 0) > 0) {
-    rows.push(padTicketRow('Tarjeta:', `Gs. ${fmtGsTicket(params.cardPyg ?? 0)}`));
-  }
-  if ((params.deferredCheckPyg ?? 0) > 0) {
-    rows.push(padTicketRow('Cheque diferido:', `Gs. ${fmtGsTicket(params.deferredCheckPyg ?? 0)}`));
+  if (params.paymentSplits && params.paymentSplits.length > 0) {
+    for (const sp of params.paymentSplits) {
+      if (sp.amountPyg <= 0) continue;
+      const lbl = POS_PAYMENT_METHOD_LABELS[sp.method] ?? sp.method;
+      rows.push(padTicketRow(`${lbl}:`, `Gs. ${fmtGsTicket(sp.amountPyg)}`));
+      if (sp.reference) {
+        rows.push(`  Ref: ${sp.reference.slice(0, 35)}`);
+      }
+    }
+    if (params.settlement.changePyg > 0) {
+      rows.push(padTicketRow('Vuelto:', `Gs. ${fmtGsTicket(params.settlement.changePyg)}`));
+    }
+  } else {
+    if (params.settlement.cashTenderedPyg > 0) {
+      rows.push(
+        padTicketRow('Efectivo recibido:', `Gs. ${fmtGsTicket(params.settlement.cashTenderedPyg)}`)
+      );
+      rows.push(padTicketRow('Vuelto:', `Gs. ${fmtGsTicket(params.settlement.changePyg)}`));
+    }
+    if ((params.sipapQrPyg ?? 0) > 0) {
+      rows.push(padTicketRow('SIPAP / QR:', `Gs. ${fmtGsTicket(params.sipapQrPyg ?? 0)}`));
+    }
+    if ((params.cardPyg ?? 0) > 0) {
+      rows.push(padTicketRow('Tarjeta:', `Gs. ${fmtGsTicket(params.cardPyg ?? 0)}`));
+    }
+    if ((params.deferredCheckPyg ?? 0) > 0) {
+      rows.push(padTicketRow('Cheque diferido:', `Gs. ${fmtGsTicket(params.deferredCheckPyg ?? 0)}`));
+    }
   }
 
   rows.push(sep);
+  if (params.cdc44 && params.cdc44.trim()) {
+    rows.push('CDC SIFEN:');
+    const formatted = formatSifenCdc44(params.cdc44);
+    rows.push(formatted.slice(0, 42));
+    if (formatted.length > 42) {
+      rows.push(formatted.slice(42, 84).trim());
+    }
+  } else {
+    rows.push(
+      params.fiscalMode === 'OFFLINE_VALIDATED'
+        ? 'Comprobante KuDE · Modo OFFLINE_VALIDATED'
+        : 'Representacion Grafica KuDE SIFEN v150'
+    );
+  }
+  rows.push('Consulte validez en ekuatia.set.gov.py');
   rows.push('Gracias por su compra.');
   return rows.join('\n');
 }
@@ -366,10 +545,31 @@ function escapeTicketHtml(raw: string): string {
 
 export function buildPosThermalTicket80mmHtml(
   ticketText: string,
-  title = 'Ticket PDV 80mm'
+  title = 'Ticket PDV 80mm',
+  kudeOpts?: {
+    qrSvg?: string | null;
+    cdc44?: string | null;
+    reprintNumber?: number | null;
+  }
 ): string {
   const safeTitle = escapeTicketHtml(title);
   const safeBody = escapeTicketHtml(ticketText);
+  const reprintBanner =
+    kudeOpts?.reprintNumber && kudeOpts.reprintNumber > 0
+      ? `<div class="reprint-badge">COPIA / REIMPRESIÓN #${kudeOpts.reprintNumber}</div>`
+      : '';
+  const qrSection =
+    kudeOpts?.qrSvg || kudeOpts?.cdc44
+      ? `<section class="kude-qr-box">
+          ${kudeOpts.qrSvg ? `<div class="qr-svg">${kudeOpts.qrSvg}</div>` : ''}
+          ${
+            kudeOpts.cdc44
+              ? `<div class="cdc">CDC: ${escapeTicketHtml(formatSifenCdc44(kudeOpts.cdc44))}</div>`
+              : ''
+          }
+          <div class="qr-note">Consulte en ekuatia.set.gov.py/consultas</div>
+        </section>`
+      : '';
   return `<!DOCTYPE html>
 <html lang="es">
 <head>
@@ -395,6 +595,14 @@ export function buildPosThermalTicket80mmHtml(
       padding: 2mm 1mm 6mm;
       margin: 0 auto;
     }
+    .reprint-badge {
+      border: 1px solid #000000;
+      text-align: center;
+      font-weight: bold;
+      padding: 2px 4px;
+      margin-bottom: 4px;
+      font-size: 10.5px;
+    }
     pre {
       margin: 0;
       font-family: inherit;
@@ -403,10 +611,31 @@ export function buildPosThermalTicket80mmHtml(
       white-space: pre-wrap;
       word-break: break-word;
     }
+    .kude-qr-box {
+      margin-top: 6px;
+      padding-top: 6px;
+      border-top: 1px dashed #000000;
+      text-align: center;
+    }
+    .qr-svg svg {
+      width: 34mm;
+      height: 34mm;
+      display: inline-block;
+    }
+    .cdc {
+      margin-top: 4px;
+      font-size: 9px;
+      line-height: 1.25;
+      word-break: break-word;
+    }
+    .qr-note {
+      margin-top: 3px;
+      font-size: 9px;
+    }
   </style>
 </head>
 <body>
-  <main class="ticket-80mm"><pre>${safeBody}</pre></main>
+  <main class="ticket-80mm">${reprintBanner}<pre>${safeBody}</pre>${qrSection}</main>
 </body>
 </html>`;
 }

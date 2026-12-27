@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   AlertTriangle,
@@ -10,18 +11,19 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  CreditCard,
+  History,
   Keyboard,
+  KeyRound,
   Layers,
   LayoutGrid,
   List,
+  LogOut,
   Minus,
   Moon,
   Package,
   PackagePlus,
   Plus,
   Printer,
-  QrCode,
   Receipt,
   RefreshCw,
   Search,
@@ -33,86 +35,55 @@ import {
 } from 'lucide-react';
 import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import { ErpAccessRequestView } from '@/components/erp/ErpAccessRequestView';
-import { ErpPrintableDocumentModal } from '@/components/erp/core';
 import type { ErpAccessRequestDto } from '@/iam/erp-access-requests-pg.service';
 import type { SittoProductEntitlementsDto } from '@/iam/sitto-id-domain';
 import { sittoErpFetch } from '@/lib/sitto-http-client';
 import type { Mod01CompanyDto } from '@/modules/administration/mod01-shared';
 import type {
-  InvBatchDto,
-  InvBinLocationDto,
-  InvItemDto,
-  InvUomDto,
-  InvWarehouseDto,
-} from '@/modules/inventory/mod09-shared';
-import type { SalesDocHeaderSummaryDto, SlsPosSessionDto } from '@/modules/sales/mod05-shared';
+  PosBootstrapPayload,
+  PosOperatorDto,
+  PosPaymentSplitMethod,
+  PosReprintInvoiceSummaryDto,
+  SalesDocHeaderSummaryDto,
+  SlsPosSessionDto,
+} from '@/modules/sales/mod05-shared';
 import {
+  buildPosOfflineQrUrl,
   buildPosThermalTicket80mmText,
-  computeMixedPaymentSettlement,
   computePosCartTotals,
   computePosCashReport,
+  computePosMultiPaymentSettlement,
+  POS_PAYMENT_METHOD_LABELS,
+  POS_PAYMENT_METHODS,
   type PosCartLine,
   type PosCartTotals,
   type PosCashMovementDto,
   type PosCashMovementType,
+  type PosPaymentMethodCode,
+  type PosPaymentSplitInput,
 } from '@/modules/sales/pos-agile-domain';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
-import { PosGoodsReceiptModal } from './PosGoodsReceiptModal';
 import { printPosThermalTicket80mm } from './pos-print-80mm';
 
-interface OverviewBatchStockRow {
-  batchId: number;
-  itemId: number;
-  warehouseId: number;
-  warehouseCode: string;
-  batchNumber: string;
-  expirationDate: string | null;
-  status: string;
-  onHandQty: string;
-}
-
-interface OverviewWarehouseStockRow {
-  itemId: number;
-  itemCode: string;
-  itemName: string;
-  warehouseId: number;
-  warehouseCode: string;
-  inStockQty: string;
-  committedQty: string;
-  orderedQty: string;
-  avgUnitCostLc: string;
-  stockValueLc: string;
-  isLocked: boolean;
-}
-
-interface OverviewUomGroupRow {
-  uomGroupId: number;
-  code: string;
-  name: string;
-  baseUomId: number;
-  lines: Array<Record<string, unknown>>;
-}
-
-interface OverviewItemPriceRow {
-  priceListId: number;
-  itemId: number;
-  itemCode: string;
-  uomId: number;
-  uomCode: string;
-  price: string;
-}
-
-interface InventoryOverviewResponse {
-  uoms?: InvUomDto[];
-  uomGroups?: OverviewUomGroupRow[];
-  items?: InvItemDto[];
-  warehouses?: InvWarehouseDto[];
-  bins?: InvBinLocationDto[];
-  warehouseStock?: OverviewWarehouseStockRow[];
-  batches?: InvBatchDto[];
-  batchStock?: OverviewBatchStockRow[];
-  itemPrices?: OverviewItemPriceRow[];
-}
+const PosGoodsReceiptModal = dynamic(
+  () => import('./PosGoodsReceiptModal').then((m) => m.PosGoodsReceiptModal),
+  { ssr: false }
+);
+const PosReprintModal = dynamic(
+  () => import('./PosReprintModal').then((m) => m.PosReprintModal),
+  { ssr: false }
+);
+const PosOperatorPinModal = dynamic(
+  () => import('./PosOperatorPinModal').then((m) => m.PosOperatorPinModal),
+  { ssr: false }
+);
+const ErpPrintableDocumentModal = dynamic(
+  () =>
+    import('@/components/erp/core/ErpPrintableDocumentModal').then(
+      (m) => m.ErpPrintableDocumentModal
+    ),
+  { ssr: false }
+);
 
 interface PosUomFormatOption {
   uomId: number | null;
@@ -143,12 +114,60 @@ interface PosCatalogProduct {
   unitPriceGrossPyg: number;
   vatRate: 0 | 5 | 10;
   trackingMethod: 'NONE' | 'BATCH' | 'SERIAL';
+  popularityScore30d: number;
   stockByWarehouse: Record<number, number>;
   totalStock: number;
   formats: PosUomFormatOption[];
   defaultFormat: PosUomFormatOption;
   batchesByWarehouse: Record<number, PosBatchOption[]>;
   allBatches: PosBatchOption[];
+}
+
+interface PaymentSplitDraft {
+  key: string;
+  method: PosPaymentMethodCode;
+  amountStr: string;
+  reference: string;
+}
+
+interface PrintableSaleSnapshot {
+  documentNumber: string;
+  timbradoNumber?: string | null;
+  timbradoValidFrom?: string | null;
+  issueDate: string;
+  saleCondition?: string | null;
+  receiptNumber?: string | null;
+  currencyCode?: string;
+  counterpartyName: string;
+  counterpartyDoc?: string | null;
+  cashierName?: string | null;
+  sellerName?: string | null;
+  cdc44?: string | null;
+  qrUrl?: string | null;
+  reprintNumber?: number | null;
+  paymentSplits?: Array<{
+    method: string;
+    label: string;
+    amountPyg: number;
+    reference?: string | null;
+  }>;
+  lines: Array<{
+    code?: string | null;
+    description: string;
+    quantity: number | string;
+    unitPrice?: number | string;
+    taxCode?: string | null;
+    lineTotal?: number | string;
+  }>;
+  totals: {
+    exentaLc: number;
+    gravada5Lc: number;
+    gravada10Lc: number;
+    iva5Lc: number;
+    iva10Lc: number;
+    totalLc: number;
+  };
+  remarks?: string | null;
 }
 
 const CATALOG_PAGE_SIZE = 24;
@@ -183,6 +202,15 @@ function makeLineKey(
   return `${itemId}::${(uomCode || 'UN').trim().toUpperCase()}::${(batchNumber || 'AUTO').trim()}`;
 }
 
+function makeSplitRow(method: PosPaymentMethodCode, amountPyg: number): PaymentSplitDraft {
+  return {
+    key: `sp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    method,
+    amountStr: amountPyg > 0 ? String(Math.round(amountPyg)) : '',
+    reference: '',
+  };
+}
+
 type ActiveModal =
   | null
   | 'OPEN_SESSION'
@@ -192,7 +220,9 @@ type ActiveModal =
   | 'REPORT_X'
   | 'REPORT_Z'
   | 'MOBILE_TICKET'
-  | 'GOODS_RECEIPT';
+  | 'GOODS_RECEIPT'
+  | 'REPRINT'
+  | 'OPERATOR_PIN';
 
 export function ErpPosTerminalPage() {
   const { temaVisual, setTemaVisual, sesionAuthActiva } = useSittoOpsStore();
@@ -200,13 +230,42 @@ export function ErpPosTerminalPage() {
 
   const [session, setSession] = useState<SlsPosSessionDto | null>(null);
   const [company, setCompany] = useState<Mod01CompanyDto | null>(null);
+  const [activeTimbrado, setActiveTimbrado] = useState<PosBootstrapPayload['activeTimbrado']>(null);
   const [movements, setMovements] = useState<PosCashMovementDto[]>([]);
+  const [paymentTotalsByMethod, setPaymentTotalsByMethod] = useState<
+    Record<PosPaymentSplitMethod, string>
+  >({
+    CASH: '0',
+    DEBIT_CARD: '0',
+    CREDIT_CARD: '0',
+    QR_DEBIT: '0',
+    QR_CREDIT: '0',
+    TRANSFER_SIPAP: '0',
+    CHECK: '0',
+  });
+  const [operators, setOperators] = useState<PosOperatorDto[]>([]);
+  const [activeCashier, setActiveCashier] = useState<{
+    operatorId: number | null;
+    userId: number;
+    displayName: string;
+    role: string;
+  }>(() => ({
+    operatorId: null,
+    userId: 0,
+    displayName: sesionAuthActiva?.nombre ?? 'Cajero Principal',
+    role: 'CASHIER',
+  }));
+  const [selectedSellerKey, setSelectedSellerKey] = useState<string>('SAME_AS_CASHIER');
+
+  const [rbacInfo, setRbacInfo] = useState<{
+    roleCode: string;
+    effectivePermissions: string[];
+    allowedPosRegisters: string[] | null;
+  }>({ roleCode: 'OWNER_ADMIN', effectivePermissions: [], allowedPosRegisters: null });
+
   const [products, setProducts] = useState<PosCatalogProduct[]>([]);
-  const [warehouses, setWarehouses] = useState<InvWarehouseDto[]>([]);
+  const [warehouses, setWarehouses] = useState<PosBootstrapPayload['warehouses']>([]);
   const [activeWarehouseId, setActiveWarehouseId] = useState<number | null>(null);
-  const [rawItems, setRawItems] = useState<InvItemDto[]>([]);
-  const [rawBins, setRawBins] = useState<InvBinLocationDto[]>([]);
-  const [rawBatches, setRawBatches] = useState<InvBatchDto[]>([]);
 
   const [loadError, setLoadError] = useState<string | null>(null);
   const [refreshingCatalog, setRefreshingCatalog] = useState(false);
@@ -218,16 +277,9 @@ export function ErpPosTerminalPage() {
   const [quickMenuOpen, setQuickMenuOpen] = useState(false);
   const [autoPrint80mm, setAutoPrint80mm] = useState(true);
 
+  const [printableSnapshot, setPrintableSnapshot] = useState<PrintableSaleSnapshot | null>(null);
   const [printA4Open, setPrintA4Open] = useState(false);
-  const [lastSaleDoc, setLastSaleDoc] = useState<{
-    invoice: SalesDocHeaderSummaryDto;
-    receiptNumber: string;
-    voucherNumber: string;
-    lines: PosCartLine[];
-    totals: PosCartTotals;
-    customerLabel: string;
-    customerDoc: string | null;
-  } | null>(null);
+
   const [accessState, setAccessState] = useState<{
     checked: boolean;
     account: { handle: string; fullName: string; email: string } | null;
@@ -245,6 +297,11 @@ export function ErpPosTerminalPage() {
   const [busy, setBusy] = useState(false);
   const [ticketText, setTicketText] = useState('');
   const [lastTicketTitle, setLastTicketTitle] = useState('Ticket PDV 80mm');
+  const [lastTicketKude, setLastTicketKude] = useState<{
+    qrUrl?: string | null;
+    cdc44?: string | null;
+    reprintNumber?: number | null;
+  }>({});
   const [localVoucherSeq, setLocalVoucherSeq] = useState(125);
 
   // Abrir turno
@@ -252,11 +309,10 @@ export function ErpPosTerminalPage() {
   const [openCashier, setOpenCashier] = useState(sesionAuthActiva?.nombre ?? 'Cajero Principal');
   const [openFloat, setOpenFloat] = useState('300000');
 
-  // Cobro mixto
-  const [payCash, setPayCash] = useState('');
-  const [paySipap, setPaySipap] = useState('');
-  const [payCard, setPayCard] = useState('');
-  const [payCheck, setPayCheck] = useState('');
+  // Cobro mixto (7 medios)
+  const [paymentSplitsDraft, setPaymentSplitsDraft] = useState<PaymentSplitDraft[]>([
+    makeSplitRow('CASH', 0),
+  ]);
 
   // Sangría / Ingreso
   const [movType, setMovType] = useState<PosCashMovementType>('CASH_OUT');
@@ -267,10 +323,23 @@ export function ErpPosTerminalPage() {
   const [countedCash, setCountedCash] = useState('');
 
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const cashInputRef = useRef<HTMLInputElement>(null);
+  const firstPaymentInputRef = useRef<HTMLInputElement>(null);
   const quickMenuRef = useRef<HTMLDivElement>(null);
   const catalogRowRefs = useRef<Array<HTMLDivElement | HTMLButtonElement | null>>([]);
   const cartSelectRefs = useRef<Record<string, HTMLSelectElement | null>>({});
+
+  const canAccessErpBackoffice = useMemo(() => {
+    if (rbacInfo.effectivePermissions.length === 0) return true;
+    return rbacInfo.effectivePermissions.includes('ERP.DASHBOARD.VIEW');
+  }, [rbacInfo.effectivePermissions]);
+
+  const canManageOperators = useMemo(() => {
+    if (rbacInfo.effectivePermissions.length === 0) return true;
+    return (
+      rbacInfo.effectivePermissions.includes('POS.SESSION.MANAGE') ||
+      rbacInfo.effectivePermissions.includes('ADM.USERS.MANAGE')
+    );
+  }, [rbacInfo.effectivePermissions]);
 
   const posCategories = useMemo(() => {
     const uniq = Array.from(new Set(products.map((p) => p.category).filter(Boolean)));
@@ -281,11 +350,24 @@ export function ErpPosTerminalPage() {
     setLoadError(null);
     setRefreshingCatalog(true);
     try {
-      const accessRes = await fetch('/api/v1/iam/id/erp-access-request', {
-        credentials: 'same-origin',
-        cache: 'no-store',
-      });
-      if (accessRes.ok) {
+      const [accessRes, bootRes] = await Promise.all([
+        fetch('/api/v1/iam/id/erp-access-request', {
+          credentials: 'same-origin',
+          cache: 'no-store',
+        }).catch(() => null),
+        sittoErpFetch<
+          PosBootstrapPayload & {
+            company?: Mod01CompanyDto | null;
+            rbac?: {
+              roleCode: string;
+              effectivePermissions: string[];
+              allowedPosRegisters: string[] | null;
+            };
+          }
+        >('/api/v1/sales/pos-bootstrap'),
+      ]);
+
+      if (accessRes && accessRes.ok) {
         const accessData = (await accessRes.json()) as {
           account?: { handle: string; fullName: string; email: string };
           entitlements?: SittoProductEntitlementsDto;
@@ -303,37 +385,67 @@ export function ErpPosTerminalPage() {
       } else {
         setAccessState((prev) => ({ ...prev, checked: true }));
       }
-    } catch {
-      setAccessState((prev) => ({ ...prev, checked: true }));
-    }
 
-    try {
-      const [sessRes, overviewRes, settingsRes] = await Promise.all([
-        sittoErpFetch<{ sessions: SlsPosSessionDto[] }>('/api/v1/sales/pos-sessions'),
-        sittoErpFetch<InventoryOverviewResponse>('/api/v1/inventory/overview').catch(
-          (): InventoryOverviewResponse => ({})
-        ),
-        sittoErpFetch<{ company?: Mod01CompanyDto | null }>('/api/v1/admin/company-settings').catch(
-          () => ({ company: null })
-        ),
-      ]);
+      const fallbackCompany: Mod01CompanyDto | null =
+        bootRes.company ??
+        (bootRes.companySummary
+          ? ({
+              companyId: 0,
+              companyCode: 'POS',
+              legalName: bootRes.companySummary.legalName,
+              tradeName: bootRes.companySummary.legalName,
+              taxId: bootRes.companySummary.taxId,
+              defaultCurrency: 'PYG',
+              decimalsAmounts: 0,
+              defaultPaperFormat: 'A4',
+            } as unknown as Mod01CompanyDto)
+          : null);
+      setCompany(fallbackCompany);
+      setActiveTimbrado(bootRes.activeTimbrado ?? null);
+      if (bootRes.rbac) {
+        setRbacInfo(bootRes.rbac);
+        if (bootRes.rbac.allowedPosRegisters && bootRes.rbac.allowedPosRegisters.length > 0) {
+          setOpenRegister(bootRes.rbac.allowedPosRegisters[0]);
+        }
+      }
 
-      setCompany(settingsRes.company ?? null);
+      setOperators(bootRes.operators ?? []);
+      if (bootRes.openSession) {
+        setSession(bootRes.openSession);
+        setMovements(bootRes.movements ?? []);
+        setActiveCashier((prev) =>
+          prev.operatorId
+            ? prev
+            : {
+                operatorId: null,
+                userId: bootRes.openSession?.cashierUserId ?? 0,
+                displayName: bootRes.openSession?.cashierName ?? prev.displayName,
+                role: 'CASHIER',
+              }
+        );
+      } else {
+        setSession(null);
+        setMovements([]);
+      }
+      setPaymentTotalsByMethod(
+        bootRes.paymentTotalsByMethod ?? {
+          CASH: '0',
+          DEBIT_CARD: '0',
+          CREDIT_CARD: '0',
+          QR_DEBIT: '0',
+          QR_CREDIT: '0',
+          TRANSFER_SIPAP: '0',
+          CHECK: '0',
+        }
+      );
 
-      const activeWarehouses = (overviewRes.warehouses ?? []).filter((w) => w.isActive !== false);
+      const activeWarehouses = (bootRes.warehouses ?? []).filter((w) => w.isActive !== false);
       setWarehouses(activeWarehouses);
-      setRawItems(overviewRes.items ?? []);
-      setRawBins(overviewRes.bins ?? []);
-      setRawBatches(overviewRes.batches ?? []);
 
-      const uomMap = new Map<number, InvUomDto>(
-        (overviewRes.uoms ?? []).map((u) => [u.uomId, u])
-      );
-      const uomGroupMap = new Map<number, OverviewUomGroupRow>(
-        (overviewRes.uomGroups ?? []).map((g) => [g.uomGroupId, g])
-      );
+      const uomMap = new Map((bootRes.uoms ?? []).map((u) => [u.uomId, u]));
+      const uomGroupMap = new Map((bootRes.uomGroups ?? []).map((g) => [g.uomGroupId, g]));
       const priceListMap = new Map<string, number>();
-      for (const ip of overviewRes.itemPrices ?? []) {
+      for (const ip of bootRes.itemPrices ?? []) {
         const key = `${ip.itemId}::${ip.uomId}`;
         if (!priceListMap.has(key) && Number(ip.price) > 0) {
           priceListMap.set(key, Math.round(Number(ip.price)));
@@ -341,7 +453,7 @@ export function ErpPosTerminalPage() {
       }
 
       const whStockByItem = new Map<number, Record<number, number>>();
-      for (const ws of overviewRes.warehouseStock ?? []) {
+      for (const ws of bootRes.warehouseStock ?? []) {
         const curr = whStockByItem.get(ws.itemId) ?? {};
         curr[ws.warehouseId] = (curr[ws.warehouseId] ?? 0) + Number(ws.inStockQty ?? 0);
         whStockByItem.set(ws.itemId, curr);
@@ -349,8 +461,7 @@ export function ErpPosTerminalPage() {
 
       const batchesByItemWh = new Map<number, Record<number, PosBatchOption[]>>();
       const allBatchesByItem = new Map<number, PosBatchOption[]>();
-
-      for (const bs of overviewRes.batchStock ?? []) {
+      for (const bs of bootRes.batchStock ?? []) {
         const qty = Number(bs.onHandQty ?? 0);
         if (qty <= 0 || bs.status !== 'RELEASED') continue;
         const opt: PosBatchOption = {
@@ -365,127 +476,94 @@ export function ErpPosTerminalPage() {
         list.push(opt);
         whMap[bs.warehouseId] = list;
         batchesByItemWh.set(bs.itemId, whMap);
-      }
 
-      for (const b of overviewRes.batches ?? []) {
-        const qty = Number(b.onHandQty ?? 0);
-        if (qty <= 0 || b.status !== 'RELEASED') continue;
-        const list = allBatchesByItem.get(b.itemId) ?? [];
-        list.push({
-          batchId: b.batchId,
-          batchNumber: b.batchNumber,
-          expirationDate: b.expirationDate,
-          status: b.status,
-          onHandQty: qty,
-        });
-        allBatchesByItem.set(b.itemId, list);
-      }
-
-      const sortFefo = (a: PosBatchOption, b: PosBatchOption) => {
-        if (a.expirationDate && b.expirationDate) {
-          return a.expirationDate.localeCompare(b.expirationDate);
+        const gList = allBatchesByItem.get(bs.itemId) ?? [];
+        if (!gList.some((x) => x.batchNumber === opt.batchNumber)) {
+          gList.push({ ...opt });
+        } else {
+          const existing = gList.find((x) => x.batchNumber === opt.batchNumber);
+          if (existing) existing.onHandQty += opt.onHandQty;
         }
-        if (a.expirationDate) return -1;
-        if (b.expirationDate) return 1;
-        return a.batchId - b.batchId;
-      };
+        allBatchesByItem.set(bs.itemId, gList);
+      }
 
-      const mappedProducts: PosCatalogProduct[] = (overviewRes.items ?? [])
-        .filter((it) => it.isActive !== false && it.isFrozen !== true && it.isSalesItem !== false)
-        .map((it) => {
-          const taxCode = String(it.defaultTaxCode ?? '').toUpperCase();
-          const derivedRate =
-            it.taxRatePct !== null && it.taxRatePct !== undefined
-              ? Number(it.taxRatePct)
-              : taxCode === 'IVA5'
-                ? 5
-                : taxCode === 'EXENTA' || taxCode === 'EXENTO'
-                  ? 0
-                  : 10;
+      const mappedProducts: PosCatalogProduct[] = (bootRes.items ?? []).map((it) => {
+        const basePrice = Math.max(0, Math.round(Number(it.salesPriceLc ?? 0)));
+        const grp = uomGroupMap.get(it.uomGroupId);
+        const baseUomId = grp?.baseUomId ?? it.invUomId ?? null;
+        const baseUom = baseUomId ? uomMap.get(baseUomId) : undefined;
+        const baseFormat: PosUomFormatOption = {
+          uomId: baseUomId,
+          uomCode: baseUom?.uomCode ?? 'UN',
+          uomName: baseUom?.uomName ?? 'Unidad',
+          factor: 1,
+          unitPriceGrossPyg:
+            (baseUomId ? priceListMap.get(`${it.itemId}::${baseUomId}`) : undefined) ?? basePrice,
+        };
 
-          const basePrice = Math.max(0, Math.round(Number(it.salesPriceLc ?? 0)));
-          const grp = uomGroupMap.get(it.uomGroupId);
-          const baseUomId = grp?.baseUomId ?? it.invUomId ?? null;
-          const baseUom = baseUomId ? uomMap.get(baseUomId) : undefined;
-          const baseFormat: PosUomFormatOption = {
-            uomId: baseUomId,
-            uomCode: baseUom?.uomCode ?? 'UN',
-            uomName: baseUom?.uomName ?? 'Unidad',
-            factor: 1,
-            unitPriceGrossPyg:
-              (baseUomId ? priceListMap.get(`${it.itemId}::${baseUomId}`) : undefined) ??
-              basePrice,
-          };
+        const formatsMap = new Map<string, PosUomFormatOption>();
+        formatsMap.set(baseFormat.uomCode, baseFormat);
 
-          const formatsMap = new Map<string, PosUomFormatOption>();
-          formatsMap.set(baseFormat.uomCode, baseFormat);
+        for (const rawLine of grp?.lines ?? []) {
+          const altQty = Number(rawLine.altQty ?? 1);
+          const baseQty = Number(rawLine.baseQty ?? 1);
+          if (!rawLine.altUomId || altQty <= 0 || baseQty <= 0) continue;
+          const factor = baseQty / altQty;
+          const altUom = uomMap.get(rawLine.altUomId);
+          const code = altUom?.uomCode ?? `UOM-${rawLine.altUomId}`;
+          const explicitPrice = priceListMap.get(`${it.itemId}::${rawLine.altUomId}`);
+          formatsMap.set(code, {
+            uomId: rawLine.altUomId,
+            uomCode: code,
+            uomName: altUom?.uomName ?? code,
+            factor,
+            unitPriceGrossPyg: explicitPrice ?? Math.round(basePrice * factor),
+          });
+        }
 
-          for (const rawLine of grp?.lines ?? []) {
-            const altUomId = Number(rawLine.altUomId ?? rawLine.alt_uom_id ?? 0);
-            const altQty = Number(rawLine.altQty ?? rawLine.alt_qty ?? 1);
-            const baseQty = Number(rawLine.baseQty ?? rawLine.base_qty ?? 1);
-            if (!altUomId || altQty <= 0 || baseQty <= 0) continue;
-            const factor = baseQty / altQty;
-            const altUom = uomMap.get(altUomId);
-            const code = altUom?.uomCode ?? `UOM-${altUomId}`;
-            const explicitPrice = priceListMap.get(`${it.itemId}::${altUomId}`);
-            formatsMap.set(code, {
-              uomId: altUomId,
-              uomCode: code,
-              uomName: altUom?.uomName ?? code,
-              factor,
-              unitPriceGrossPyg: explicitPrice ?? Math.round(basePrice * factor),
+        if (it.salesUomId && it.salesUomId !== baseUomId) {
+          const sUom = uomMap.get(it.salesUomId);
+          if (sUom && !formatsMap.has(sUom.uomCode)) {
+            const explicitPrice = priceListMap.get(`${it.itemId}::${it.salesUomId}`);
+            formatsMap.set(sUom.uomCode, {
+              uomId: sUom.uomId,
+              uomCode: sUom.uomCode,
+              uomName: sUom.uomName,
+              factor: 1,
+              unitPriceGrossPyg: explicitPrice ?? basePrice,
             });
           }
+        }
 
-          if (it.salesUomId && it.salesUomId !== baseUomId) {
-            const sUom = uomMap.get(it.salesUomId);
-            if (sUom && !formatsMap.has(sUom.uomCode)) {
-              const explicitPrice = priceListMap.get(`${it.itemId}::${it.salesUomId}`);
-              formatsMap.set(sUom.uomCode, {
-                uomId: sUom.uomId,
-                uomCode: sUom.uomCode,
-                uomName: sUom.uomName,
-                factor: 1,
-                unitPriceGrossPyg: explicitPrice ?? basePrice,
-              });
-            }
-          }
+        const formats = Array.from(formatsMap.values());
+        const preferredSalesUom = it.salesUomId ? uomMap.get(it.salesUomId) : undefined;
+        const defaultFormat =
+          (preferredSalesUom
+            ? formats.find((f) => f.uomCode === preferredSalesUom.uomCode)
+            : undefined) ?? formats[0];
 
-          const formats = Array.from(formatsMap.values());
-          const preferredSalesUom = it.salesUomId ? uomMap.get(it.salesUomId) : undefined;
-          const defaultFormat =
-            (preferredSalesUom
-              ? formats.find((f) => f.uomCode === preferredSalesUom.uomCode)
-              : undefined) ?? formats[0];
-
-          const whBatchMap = batchesByItemWh.get(it.itemId) ?? {};
-          for (const key of Object.keys(whBatchMap)) {
-            whBatchMap[Number(key)].sort(sortFefo);
-          }
-          const globalBatches = (allBatchesByItem.get(it.itemId) ?? []).sort(sortFefo);
-
-          return {
-            itemId: String(it.itemId),
-            numericItemId: it.itemId,
-            code: String(it.itemCode),
-            barcode: String(it.defaultBarcode ?? it.itemCode),
-            name: String(it.itemName ?? it.itemCode),
-            brand: it.brand ?? null,
-            imageUrl: it.imageUrl ?? null,
-            category: String(it.groupName || 'General'),
-            basePriceGrossPyg: basePrice,
-            unitPriceGrossPyg: defaultFormat.unitPriceGrossPyg,
-            vatRate: derivedRate === 5 ? 5 : derivedRate === 0 ? 0 : 10,
-            trackingMethod: it.trackingMethod ?? 'NONE',
-            stockByWarehouse: whStockByItem.get(it.itemId) ?? {},
-            totalStock: Number(it.totalInStockQty ?? 0),
-            formats,
-            defaultFormat,
-            batchesByWarehouse: whBatchMap,
-            allBatches: globalBatches,
-          };
-        });
+        return {
+          itemId: String(it.itemId),
+          numericItemId: it.itemId,
+          code: String(it.itemCode),
+          barcode: String(it.defaultBarcode ?? it.itemCode),
+          name: String(it.itemName ?? it.itemCode),
+          brand: it.brand ?? null,
+          imageUrl: it.imageUrl ?? null,
+          category: String(it.groupName || 'General'),
+          basePriceGrossPyg: basePrice,
+          unitPriceGrossPyg: defaultFormat.unitPriceGrossPyg,
+          vatRate: it.taxRatePct === 5 ? 5 : it.taxRatePct === 0 ? 0 : 10,
+          trackingMethod: it.trackingMethod ?? 'NONE',
+          popularityScore30d: Number(it.popularityScore30d ?? 0),
+          stockByWarehouse: whStockByItem.get(it.itemId) ?? {},
+          totalStock: Number(it.totalInStockQty ?? 0),
+          formats,
+          defaultFormat,
+          batchesByWarehouse: batchesByItemWh.get(it.itemId) ?? {},
+          allBatches: allBatchesByItem.get(it.itemId) ?? [],
+        };
+      });
 
       setProducts(mappedProducts);
       if (!userPickedViewRef.current && mappedProducts.length > 12) {
@@ -497,25 +575,12 @@ export function ErpPosTerminalPage() {
           return prev;
         }
         const withStock = activeWarehouses.find((w) =>
-          (overviewRes.warehouseStock ?? []).some(
+          (bootRes.warehouseStock ?? []).some(
             (ws) => ws.warehouseId === w.warehouseId && Number(ws.inStockQty) > 0
           )
         );
         return withStock?.warehouseId ?? activeWarehouses[0]?.warehouseId ?? null;
       });
-
-      const open = (sessRes.sessions ?? []).find((s) => s.status === 'OPEN') ?? null;
-      setSession(open);
-      if (open) {
-        const rep = await sittoErpFetch<{
-          session: SlsPosSessionDto;
-          movements: PosCashMovementDto[];
-        }>(`/api/v1/sales/pos-sessions/${open.sessionId}/movements`);
-        setSession(rep.session);
-        setMovements(rep.movements ?? []);
-      } else {
-        setMovements([]);
-      }
     } catch (err) {
       setSession(null);
       setMovements([]);
@@ -538,7 +603,6 @@ export function ErpPosTerminalPage() {
     root.classList.toggle('sitto-dark', isDark);
   }, [isDark]);
 
-  // Cerrar menú de acciones rápidas al hacer clic afuera
   useEffect(() => {
     if (!quickMenuOpen) return;
     const onDocClick = (ev: MouseEvent) => {
@@ -584,17 +648,43 @@ export function ErpPosTerminalPage() {
     [products]
   );
 
+  const resolvedSeller = useMemo(() => {
+    if (selectedSellerKey === 'SAME_AS_CASHIER') {
+      return {
+        userId: activeCashier.userId,
+        displayName: activeCashier.displayName,
+      };
+    }
+    const found = operators.find((op) => String(op.operatorId) === selectedSellerKey);
+    if (found) {
+      return {
+        userId: found.userId || activeCashier.userId,
+        displayName: found.displayName,
+      };
+    }
+    return {
+      userId: activeCashier.userId,
+      displayName: activeCashier.displayName,
+    };
+  }, [activeCashier.displayName, activeCashier.userId, operators, selectedSellerKey]);
+
   const totals = useMemo(() => computePosCartTotals(cart), [cart]);
 
-  const settlement = useMemo(
+  const parsedPaymentSplits = useMemo<PosPaymentSplitInput[]>(
     () =>
-      computeMixedPaymentSettlement(totals.totalGrossPyg, {
-        cashTenderedPyg: Number(payCash || 0),
-        sipapQrPyg: Number(paySipap || 0),
-        cardPyg: Number(payCard || 0),
-        deferredCheckPyg: Number(payCheck || 0),
-      }),
-    [totals.totalGrossPyg, payCash, paySipap, payCard, payCheck]
+      paymentSplitsDraft
+        .map((s) => ({
+          method: s.method,
+          amountPyg: Math.max(0, Math.round(Number(s.amountStr || 0))),
+          reference: s.reference.trim() || null,
+        }))
+        .filter((s) => s.amountPyg > 0),
+    [paymentSplitsDraft]
+  );
+
+  const settlement = useMemo(
+    () => computePosMultiPaymentSettlement(totals.totalGrossPyg, parsedPaymentSplits),
+    [totals.totalGrossPyg, parsedPaymentSplits]
   );
 
   const cashSummary = useMemo(() => {
@@ -625,6 +715,8 @@ export function ErpPosTerminalPage() {
     });
   }, [session, movements, modal, countedCash]);
 
+  const hasActiveCatalogFilter = search.trim() !== '' || category !== 'Todos';
+
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
     return products.filter((p) => {
@@ -640,7 +732,6 @@ export function ErpPosTerminalPage() {
     return filteredProducts.slice(start, start + CATALOG_PAGE_SIZE);
   }, [filteredProducts, catalogPage]);
 
-  // Reiniciar página y cursor al filtrar
   useEffect(() => {
     setCatalogPage(0);
     setActiveCatalogIdx(0);
@@ -659,7 +750,6 @@ export function ErpPosTerminalPage() {
     }
   }, [activeCatalogIdx]);
 
-  // Calcular consumo acumulado en carrito por producto y por lote para validaciones en vivo
   const cartUsage = useMemo(() => {
     const byItem = new Map<string, number>();
     const byBatch = new Map<string, number>();
@@ -685,7 +775,6 @@ export function ErpPosTerminalPage() {
       setCart((prev) => {
         let chosenBatch: PosBatchOption | null = opts?.batch ?? null;
         if (chosenBatch === null && opts?.batch === undefined && availBatches.length > 0) {
-          // Elegir automáticamente el primer lote FEFO con saldo libre suficiente
           const usedByBatch = new Map<string, number>();
           for (const line of prev) {
             if (line.itemId === prod.itemId && line.batchNumber) {
@@ -708,7 +797,9 @@ export function ErpPosTerminalPage() {
         );
         const existingIdx = opts?.forceNewLine
           ? -1
-          : prev.findIndex((l) => (l.lineKey ?? makeLineKey(l.itemId, l.uomCode, l.batchNumber)) === targetKey);
+          : prev.findIndex(
+              (l) => (l.lineKey ?? makeLineKey(l.itemId, l.uomCode, l.batchNumber)) === targetKey
+            );
 
         if (existingIdx >= 0) {
           const next = prev.map((l, i) =>
@@ -718,7 +809,6 @@ export function ErpPosTerminalPage() {
           return next;
         }
 
-        // Si forceNewLine y la combinación ya existe, elegir otro lote o formato libre
         let finalBatch = chosenBatch;
         let finalFormat = format;
         if (opts?.forceNewLine && availBatches.length > 1) {
@@ -740,7 +830,11 @@ export function ErpPosTerminalPage() {
           finalFormat.uomCode,
           finalBatch?.batchNumber ?? null
         );
-        if (prev.some((l) => (l.lineKey ?? makeLineKey(l.itemId, l.uomCode, l.batchNumber)) === finalKey)) {
+        if (
+          prev.some(
+            (l) => (l.lineKey ?? makeLineKey(l.itemId, l.uomCode, l.batchNumber)) === finalKey
+          )
+        ) {
           const next = prev.map((l) =>
             (l.lineKey ?? makeLineKey(l.itemId, l.uomCode, l.batchNumber)) === finalKey
               ? { ...l, quantity: l.quantity + 1 }
@@ -838,11 +932,7 @@ export function ErpPosTerminalPage() {
           const picked = batchNumber
             ? batches.find((b) => b.batchNumber === batchNumber) ?? null
             : null;
-          const nextKey = makeLineKey(
-            l.itemId,
-            l.uomCode,
-            picked?.batchNumber ?? null
-          );
+          const nextKey = makeLineKey(l.itemId, l.uomCode, picked?.batchNumber ?? null);
           setSelectedLineKey(nextKey);
           return {
             ...l,
@@ -892,30 +982,39 @@ export function ErpPosTerminalPage() {
       emitSittoToast({ titulo: 'Agregá al menos un producto al ticket', nivel: 'info' });
       return;
     }
-    setPayCash(String(totals.totalGrossPyg));
-    setPaySipap('');
-    setPayCard('');
-    setPayCheck('');
+    setPaymentSplitsDraft([makeSplitRow('CASH', totals.totalGrossPyg)]);
     setModal('PAYMENT');
     window.setTimeout(() => {
-      cashInputRef.current?.focus();
-      cashInputRef.current?.select();
-    }, 40);
+      firstPaymentInputRef.current?.focus();
+      firstPaymentInputRef.current?.select();
+    }, 45);
   }, [session, cart.length, totals.totalGrossPyg]);
+
+  const handleQuickAddPaymentMethod = (method: PosPaymentMethodCode) => {
+    setPaymentSplitsDraft((prev) => {
+      if (prev.length === 1 && prev[0].method === 'CASH' && Number(prev[0].amountStr || 0) === totals.totalGrossPyg && settlement.isSettled) {
+        return [{ ...prev[0], method }];
+      }
+      const rem = settlement.remainingPyg;
+      const existingIdx = prev.findIndex((r) => r.method === method && Number(r.amountStr || 0) === 0);
+      if (existingIdx >= 0) {
+        return prev.map((r, i) =>
+          i === existingIdx ? { ...r, amountStr: String(rem > 0 ? rem : 0) } : r
+        );
+      }
+      return [...prev, makeSplitRow(method, rem > 0 ? rem : 0)];
+    });
+  };
 
   const handleReprintLastTicket = useCallback(() => {
     if (!ticketText) {
-      emitSittoToast({
-        titulo: 'Todavía no hay un ticket emitido en este turno',
-        nivel: 'info',
-      });
+      setModal('REPRINT');
       return;
     }
-    printPosThermalTicket80mm(ticketText, lastTicketTitle);
+    void printPosThermalTicket80mm(ticketText, lastTicketTitle, lastTicketKude);
     emitSittoToast({ titulo: 'Enviando copia 80mm a impresora', nivel: 'success' });
-  }, [lastTicketTitle, ticketText]);
+  }, [lastTicketKude, lastTicketTitle, ticketText]);
 
-  // Atajos globales de teclado para flujo rápido de caja sin mouse
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
       const target = ev.target as HTMLElement | null;
@@ -973,6 +1072,13 @@ export function ErpPosTerminalPage() {
         return;
       }
 
+      if (ev.key === 'F7') {
+        ev.preventDefault();
+        setQuickMenuOpen(false);
+        setModal('REPRINT');
+        return;
+      }
+
       if (ev.key === 'F8') {
         ev.preventDefault();
         setQuickMenuOpen(false);
@@ -992,7 +1098,13 @@ export function ErpPosTerminalPage() {
         return;
       }
 
-      // Navegación del catálogo y carrito cuando no hay modal abierto
+      if (ev.key === 'F10') {
+        ev.preventDefault();
+        setQuickMenuOpen(false);
+        setModal('OPERATOR_PIN');
+        return;
+      }
+
       if (modal) return;
 
       if (ev.altKey && (ev.key === 'ArrowDown' || ev.key === 'ArrowUp')) {
@@ -1108,6 +1220,10 @@ export function ErpPosTerminalPage() {
         }
       );
       setSession(res.session);
+      setActiveCashier((prev) => ({
+        ...prev,
+        displayName: res.session.cashierName,
+      }));
       setMovements([]);
       setModal(null);
       emitSittoToast({ titulo: `Turno #${res.session.sessionId} abierto`, nivel: 'success' });
@@ -1128,7 +1244,6 @@ export function ErpPosTerminalPage() {
     setBusy(true);
     try {
       const fallbackVoucher = `001-001-${String(localVoucherSeq).padStart(7, '0')}`;
-      const cardAmount = Number(payCard || 0);
       const res = await sittoErpFetch<{
         invoice: SalesDocHeaderSummaryDto;
         paymentTransId: number;
@@ -1144,6 +1259,10 @@ export function ErpPosTerminalPage() {
             isPosInvoicePayment: true,
             pySaleCondition: 'CONTADO',
             posSessionId: session.sessionId,
+            cashierUserId: activeCashier.userId,
+            cashierName: activeCashier.displayName,
+            sellerUserId: resolvedSeller.userId,
+            sellerName: resolvedSeller.displayName,
             postingDate: new Date().toISOString().slice(0, 10),
             currencyCode: 'PYG',
             remarks: `PDV ${session.registerCode} · ${customerLabel}${customerDoc ? ` (${customerDoc})` : ''}`,
@@ -1163,14 +1282,7 @@ export function ErpPosTerminalPage() {
             })),
           },
           payment: {
-            cashSumDoc: String(settlement.cashAppliedPyg),
-            tenderedCashDoc: String(settlement.cashTenderedPyg),
-            transferSumDoc: String(Number(paySipap || 0)),
-            creditCards:
-              cardAmount > 0
-                ? [{ accountCode: '1.1.01.002', creditSumDoc: String(cardAmount) }]
-                : undefined,
-            checkSumDoc: String(Number(payCheck || 0)),
+            paymentSplits: settlement.splits,
             posSessionId: session.sessionId,
           },
         }),
@@ -1179,40 +1291,94 @@ export function ErpPosTerminalPage() {
 
       const voucher = res.invoice?.pyVoucherNumber || `#${res.invoice?.docNum ?? fallbackVoucher}`;
       const issuerName = company?.legalName || company?.tradeName || 'Sitto ERP';
+      const issuerAddress = [company?.addressStreet, company?.pyCityName ?? company?.addressCity]
+        .filter(Boolean)
+        .join(' · ');
       const issuerRuc = company?.taxId || undefined;
       const snapshotLines = [...cart];
       const snapshotTotals = { ...totals };
       const snapshotCustomer = customerLabel;
       const snapshotDoc = customerDoc.trim() || null;
+      const snapshotSplits = settlement.splits.map((s) => ({
+        method: s.method,
+        label: POS_PAYMENT_METHOD_LABELS[s.method] ?? s.method,
+        amountPyg: s.amountPyg,
+        reference: s.reference ?? null,
+      }));
+      const issuedIso = res.invoice?.postingDate ?? new Date().toISOString().slice(0, 10);
+      const cdc44 = res.invoice?.sifenDocument?.cdc44 ?? res.invoice?.sifenCdc44 ?? null;
+      const qrUrl = buildPosOfflineQrUrl({
+        ruc: issuerRuc ?? null,
+        voucherNumber: voucher,
+        timbradoNumber: res.invoice?.timbradoNumber ?? activeTimbrado?.timbradoNumber ?? null,
+        totalPyg: snapshotTotals.totalGrossPyg,
+        issuedAtIso: issuedIso,
+        cdc44,
+        existingQrUrl: res.invoice?.sifenDocument?.qrUrl ?? res.invoice?.sifenQrUrl ?? null,
+      });
 
       const txt = buildPosThermalTicket80mmText({
         companyName: issuerName,
+        tradeName: company?.tradeName ?? null,
         companyRuc: issuerRuc,
-        timbradoNumber: res.invoice?.timbradoNumber ?? null,
+        companyAddress: issuerAddress || null,
+        companyPhone: company?.phone ?? null,
+        timbradoNumber: res.invoice?.timbradoNumber ?? activeTimbrado?.timbradoNumber ?? null,
+        timbradoValidFrom: activeTimbrado?.validFrom ?? null,
+        saleCondition: res.invoice?.pySaleCondition ?? 'CONTADO',
         receiptNumber: res.receiptNumber,
         registerCode: session.registerCode,
         voucherNumber: voucher,
         issuedAt: new Date(),
         customerLabel: snapshotCustomer,
         customerDoc: snapshotDoc,
+        cashierName: activeCashier.displayName,
+        sellerName: resolvedSeller.displayName,
+        cdc44,
+        fiscalMode: 'OFFLINE_VALIDATED',
         lines: snapshotLines,
         totals: snapshotTotals,
         settlement,
-        sipapQrPyg: Number(paySipap || 0),
-        cardPyg: cardAmount,
-        deferredCheckPyg: Number(payCheck || 0),
+        paymentSplits: settlement.splits,
       });
+
       const printTitle = `Ticket ${voucher}`;
       setTicketText(txt);
       setLastTicketTitle(printTitle);
-      setLastSaleDoc({
-        invoice: res.invoice,
+      setLastTicketKude({ qrUrl, cdc44, reprintNumber: null });
+      setPrintableSnapshot({
+        documentNumber: voucher,
+        timbradoNumber: res.invoice?.timbradoNumber ?? activeTimbrado?.timbradoNumber ?? null,
+        timbradoValidFrom: activeTimbrado?.validFrom ?? null,
+        issueDate: issuedIso,
+        saleCondition: res.invoice?.pySaleCondition ?? 'CONTADO',
         receiptNumber: res.receiptNumber,
-        voucherNumber: voucher,
-        lines: snapshotLines,
-        totals: snapshotTotals,
-        customerLabel: snapshotCustomer,
-        customerDoc: snapshotDoc,
+        currencyCode: res.invoice?.currencyCode ?? 'PYG',
+        counterpartyName: snapshotCustomer,
+        counterpartyDoc: snapshotDoc,
+        cashierName: activeCashier.displayName,
+        sellerName: resolvedSeller.displayName,
+        cdc44,
+        qrUrl,
+        reprintNumber: null,
+        paymentSplits: snapshotSplits,
+        lines: snapshotLines.map((l) => ({
+          code: l.code,
+          description: `${l.name}${l.uomCode && l.uomCode !== 'UN' ? ` (${l.uomCode})` : ''}${l.batchNumber ? ` · Lote ${l.batchNumber}` : ''}`,
+          quantity: l.quantity,
+          unitPrice: l.unitPriceGrossPyg,
+          taxCode: l.vatRate === 10 ? 'IVA10' : l.vatRate === 5 ? 'IVA5' : 'EXENTA',
+          lineTotal: Math.round(l.unitPriceGrossPyg * l.quantity),
+        })),
+        totals: {
+          exentaLc: snapshotTotals.totalExentaPyg,
+          gravada5Lc: snapshotTotals.totalGravada5Pyg,
+          gravada10Lc: snapshotTotals.totalGravada10Pyg,
+          iva5Lc: snapshotTotals.iva5Pyg,
+          iva10Lc: snapshotTotals.iva10Pyg,
+          totalLc: snapshotTotals.totalGrossPyg,
+        },
+        remarks: res.invoice?.remarks ?? null,
       });
       setLocalVoucherSeq((n) => n + 1);
       setCart([]);
@@ -1220,7 +1386,7 @@ export function ErpPosTerminalPage() {
       setModal('TICKET');
 
       if (autoPrint80mm) {
-        printPosThermalTicket80mm(txt, printTitle);
+        void printPosThermalTicket80mm(txt, printTitle, { qrUrl, cdc44, reprintNumber: null });
       }
 
       emitSittoToast({
@@ -1313,12 +1479,77 @@ export function ErpPosTerminalPage() {
     }
   };
 
+  const handleOpenA4Reprint = (inv: PosReprintInvoiceSummaryDto, reprintNumber: number) => {
+    const invLines: PosCartLine[] = (inv.lines ?? []).map((l) => {
+      const tc = String(l.taxCode ?? 'IVA10').toUpperCase();
+      return {
+        itemId: String(l.itemId ?? l.lineNum),
+        code: l.itemCode ?? String(l.lineNum),
+        name: l.description,
+        unitPriceGrossPyg: Math.round(Number(l.unitPrice || 0)),
+        quantity: Number(l.quantity || 1),
+        vatRate: tc === 'IVA5' ? 5 : tc === 'EXENTA' || tc === 'EXENTO' ? 0 : 10,
+      };
+    });
+    const invTotals = computePosCartTotals(invLines);
+    const voucher = inv.pyVoucherNumber || `#${inv.docNum}`;
+    const qrUrl = buildPosOfflineQrUrl({
+      ruc: company?.taxId ?? null,
+      voucherNumber: voucher,
+      timbradoNumber: inv.timbradoNumber ?? activeTimbrado?.timbradoNumber ?? null,
+      totalPyg: Number(inv.docTotalDoc || invTotals.totalGrossPyg),
+      issuedAtIso: inv.postingDate,
+      cdc44: inv.sifenCdc44 ?? null,
+      existingQrUrl: inv.sifenQrUrl ?? null,
+    });
+    setPrintableSnapshot({
+      documentNumber: voucher,
+      timbradoNumber: inv.timbradoNumber,
+      timbradoValidFrom: activeTimbrado?.validFrom ?? inv.timbradoValidFrom ?? null,
+      issueDate: inv.postingDate,
+      saleCondition: inv.pySaleCondition,
+      receiptNumber: inv.receiptNumber,
+      currencyCode: inv.currencyCode,
+      counterpartyName: inv.bpName,
+      counterpartyDoc: inv.bpTaxId,
+      cashierName: inv.cashierName,
+      sellerName: inv.sellerName,
+      cdc44: inv.sifenCdc44,
+      qrUrl,
+      reprintNumber,
+      paymentSplits: inv.paymentSplits.map((s) => ({
+        method: s.method,
+        label: POS_PAYMENT_METHOD_LABELS[s.method as PosPaymentMethodCode] ?? s.method,
+        amountPyg: Math.round(Number(s.amountLc || s.amountDoc || 0)),
+        reference: s.referenceText ?? null,
+      })),
+      lines: inv.lines.map((l) => ({
+        code: l.itemCode,
+        description: l.description,
+        quantity: l.quantity,
+        unitPrice: l.unitPrice,
+        taxCode: l.taxCode,
+        lineTotal: l.lineTotalDoc,
+      })),
+      totals: {
+        exentaLc: invTotals.totalExentaPyg,
+        gravada5Lc: invTotals.totalGravada5Pyg,
+        gravada10Lc: invTotals.totalGravada10Pyg,
+        iva5Lc: invTotals.iva5Pyg,
+        iva10Lc: invTotals.iva10Pyg,
+        totalLc: Number(inv.docTotalDoc || invTotals.totalGrossPyg),
+      },
+    });
+    setModal(null);
+    setPrintA4Open(true);
+  };
+
   const TicketContent = (
     <div className="flex flex-col h-full">
       <div className="p-3.5 border-b border-[var(--studio-border)] space-y-2">
         <div className="flex items-center justify-between gap-2">
           <label htmlFor="pos-customer" className="text-[11.5px] font-semibold text-[var(--studio-muted)]">
-            Cliente
+            Cliente y trazabilidad
           </label>
           {cart.length > 0 && (
             <button
@@ -1349,6 +1580,24 @@ export function ErpPosTerminalPage() {
             className={`${INPUT_CLS} min-h-[36px] text-[12.5px] font-mono`}
             aria-label="Documento del cliente"
           />
+        </div>
+        <div className="flex items-center justify-between gap-2 text-[11.5px]">
+          <span className="text-[var(--studio-muted)] shrink-0">ATC / Vendedor:</span>
+          <select
+            aria-label="Vendedor o ATC asignado a la venta"
+            value={selectedSellerKey}
+            onChange={(e) => setSelectedSellerKey(e.target.value)}
+            className={`${SELECT_COMPACT_CLS} flex-1 min-w-0 font-semibold`}
+          >
+            <option value="SAME_AS_CASHIER">
+              Mismo cajero ({activeCashier.displayName})
+            </option>
+            {operators.map((op) => (
+              <option key={op.operatorId} value={String(op.operatorId)}>
+                {op.displayName} ({op.operatorRole === 'ATC_SELLER' ? 'ATC' : op.operatorCode})
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 
@@ -1555,13 +1804,20 @@ export function ErpPosTerminalPage() {
 
   return (
     <div className="min-h-dvh flex flex-col bg-[var(--studio-canvas)] text-[var(--studio-ink)]">
-      {/* Topbar compacta sin sidebar ERP */}
+      {/* Topbar compacta adaptada al rol (aislada para CASHIER_POS / ATC_SELLER) */}
       <header className="sticky top-0 z-30 min-h-14 px-3 sm:px-4 py-1.5 border-b border-[var(--studio-border)] bg-[var(--studio-surface)] flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <Link href="/erp/sales" className={`${BTN_SECONDARY} min-h-[36px] px-2.5 shrink-0`}>
-            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">ERP</span>
-          </Link>
+          {canAccessErpBackoffice ? (
+            <Link href="/erp/sales" className={`${BTN_SECONDARY} min-h-[36px] px-2.5 shrink-0`}>
+              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">ERP</span>
+            </Link>
+          ) : (
+            <Link href="/erp/gate" className={`${BTN_SECONDARY} min-h-[36px] px-2.5 shrink-0`}>
+              <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Salir</span>
+            </Link>
+          )}
           <div className="min-w-0">
             <h1 className="text-[14px] sm:text-[15px] font-bold truncate leading-tight tabular-nums">
               {session ? `${session.registerCode} · Turno #${session.sessionId}` : 'Caja PDV'}
@@ -1579,12 +1835,22 @@ export function ErpPosTerminalPage() {
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setModal('OPERATOR_PIN')}
+            className={`${BTN_SECONDARY} min-h-[36px] px-2.5 hidden sm:inline-flex`}
+            title="Cambiar operador de mostrador por PIN (F10)"
+          >
+            <KeyRound className="w-3.5 h-3.5 text-[#6E8B14]" aria-hidden="true" />
+            <span className="max-w-[120px] truncate">{activeCashier.displayName}</span>
+          </button>
+
           {warehouses.length > 0 && (
             <select
               aria-label="Depósito activo del PDV"
               value={activeWarehouseId ?? ''}
               onChange={(e) => setActiveWarehouseId(e.target.value ? Number(e.target.value) : null)}
-              className={`${SELECT_COMPACT_CLS} min-h-[36px] max-w-[125px] sm:max-w-[175px] font-semibold`}
+              className={`${SELECT_COMPACT_CLS} min-h-[36px] max-w-[120px] sm:max-w-[165px] font-semibold`}
             >
               {warehouses.map((w) => (
                 <option key={w.warehouseId} value={w.warehouseId}>
@@ -1597,11 +1863,11 @@ export function ErpPosTerminalPage() {
           {session?.status === 'OPEN' ? (
             <button
               type="button"
-              onClick={() => setModal('GOODS_RECEIPT')}
+              onClick={() => setModal('REPRINT')}
               className={`${BTN_SECONDARY} min-h-[36px] px-2.5 hidden md:inline-flex`}
             >
-              <PackagePlus className="w-3.5 h-3.5 text-[#6E8B14]" aria-hidden="true" />
-              <span>Recepción (F6)</span>
+              <History className="w-3.5 h-3.5 text-[#6E8B14]" aria-hidden="true" />
+              <span>Reimprimir (F7)</span>
             </button>
           ) : (
             <button
@@ -1613,7 +1879,7 @@ export function ErpPosTerminalPage() {
             </button>
           )}
 
-          {/* Menú de Acciones Rápidas (Cierre + Recepción + Movimientos + Reimpresión) */}
+          {/* Menú de Acciones Rápidas */}
           <div className="relative" ref={quickMenuRef}>
             <button
               type="button"
@@ -1633,6 +1899,38 @@ export function ErpPosTerminalPage() {
                 aria-label="Menú de acciones rápidas del PDV"
                 className="absolute right-0 mt-1.5 w-72 rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-surface)] shadow-xl p-1.5 z-50 space-y-0.5"
               >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setQuickMenuOpen(false);
+                    setModal('REPRINT');
+                  }}
+                  className="w-full text-left px-3 py-2.5 rounded-[9px] hover:bg-[var(--studio-elevated)] flex items-center justify-between gap-2 cursor-pointer"
+                >
+                  <span className="flex items-center gap-2 text-[12.5px] font-semibold">
+                    <History className="w-4 h-4 text-[#6E8B14]" aria-hidden="true" />
+                    <span>Reimpresiones (10/pág o Nro.)</span>
+                  </span>
+                  <kbd className="text-[10.5px] font-mono text-[var(--studio-muted)]">F7</kbd>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setQuickMenuOpen(false);
+                    setModal('OPERATOR_PIN');
+                  }}
+                  className="w-full text-left px-3 py-2.5 rounded-[9px] hover:bg-[var(--studio-elevated)] flex items-center justify-between gap-2 cursor-pointer"
+                >
+                  <span className="flex items-center gap-2 text-[12.5px] font-semibold">
+                    <KeyRound className="w-4 h-4 text-[#6E8B14]" aria-hidden="true" />
+                    <span>Cambiar operador / PIN</span>
+                  </span>
+                  <kbd className="text-[10.5px] font-mono text-[var(--studio-muted)]">F10</kbd>
+                </button>
+
                 <button
                   type="button"
                   role="menuitem"
@@ -1705,12 +2003,11 @@ export function ErpPosTerminalPage() {
                 <button
                   type="button"
                   role="menuitem"
-                  disabled={!ticketText}
                   onClick={() => {
                     setQuickMenuOpen(false);
                     handleReprintLastTicket();
                   }}
-                  className="w-full text-left px-3 py-2.5 rounded-[9px] hover:bg-[var(--studio-elevated)] disabled:opacity-45 flex items-center justify-between gap-2 cursor-pointer"
+                  className="w-full text-left px-3 py-2.5 rounded-[9px] hover:bg-[var(--studio-elevated)] flex items-center justify-between gap-2 cursor-pointer"
                 >
                   <span className="flex items-center gap-2 text-[12.5px] font-semibold">
                     <Printer className="w-4 h-4" aria-hidden="true" />
@@ -1826,39 +2123,44 @@ export function ErpPosTerminalPage() {
               ))}
             </div>
 
-            {filteredProducts.length > CATALOG_PAGE_SIZE && (
-              <div className="flex items-center gap-1.5 text-[11.5px] tabular-nums text-[var(--studio-muted)] shrink-0">
-                <span>
-                  {catalogPage * CATALOG_PAGE_SIZE + 1}–
-                  {Math.min((catalogPage + 1) * CATALOG_PAGE_SIZE, filteredProducts.length)} de{' '}
-                  {filteredProducts.length}
-                </span>
-                <button
-                  type="button"
-                  aria-label="Página anterior de catálogo"
-                  disabled={catalogPage === 0}
-                  onClick={() => {
-                    setCatalogPage((p) => Math.max(0, p - 1));
-                    setActiveCatalogIdx(0);
-                  }}
-                  className="min-w-[30px] min-h-[30px] rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] inline-flex items-center justify-center disabled:opacity-40 cursor-pointer"
-                >
-                  <ChevronLeft className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Página siguiente de catálogo"
-                  disabled={catalogPage + 1 >= totalCatalogPages}
-                  onClick={() => {
-                    setCatalogPage((p) => Math.min(totalCatalogPages - 1, p + 1));
-                    setActiveCatalogIdx(0);
-                  }}
-                  className="min-w-[30px] min-h-[30px] rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] inline-flex items-center justify-center disabled:opacity-40 cursor-pointer"
-                >
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            )}
+            <div className="flex items-center gap-2 text-[11.5px] tabular-nums text-[var(--studio-muted)] shrink-0">
+              {!hasActiveCatalogFilter && products.length > 0 && (
+                <span className="hidden sm:inline">Orden: más populares (30d)</span>
+              )}
+              {filteredProducts.length > CATALOG_PAGE_SIZE && (
+                <>
+                  <span>
+                    {catalogPage * CATALOG_PAGE_SIZE + 1}–
+                    {Math.min((catalogPage + 1) * CATALOG_PAGE_SIZE, filteredProducts.length)} de{' '}
+                    {filteredProducts.length}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Página anterior de catálogo"
+                    disabled={catalogPage === 0}
+                    onClick={() => {
+                      setCatalogPage((p) => Math.max(0, p - 1));
+                      setActiveCatalogIdx(0);
+                    }}
+                    className="min-w-[30px] min-h-[30px] rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] inline-flex items-center justify-center disabled:opacity-40 cursor-pointer"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Página siguiente de catálogo"
+                    disabled={catalogPage + 1 >= totalCatalogPages}
+                    onClick={() => {
+                      setCatalogPage((p) => Math.min(totalCatalogPages - 1, p + 1));
+                      setActiveCatalogIdx(0);
+                    }}
+                    className="min-w-[30px] min-h-[30px] rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] inline-flex items-center justify-center disabled:opacity-40 cursor-pointer"
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </>
+              )}
+            </div>
           </div>
 
           <div className="flex-1 min-h-0">
@@ -1879,9 +2181,11 @@ export function ErpPosTerminalPage() {
                     <PackagePlus className="w-4 h-4" aria-hidden="true" />
                     <span>Cargar recepción</span>
                   </button>
-                  <Link href="/erp/inventory/items" className={BTN_SECONDARY}>
-                    Ir a Inventario
-                  </Link>
+                  {canAccessErpBackoffice && (
+                    <Link href="/erp/inventory/items" className={BTN_SECONDARY}>
+                      Ir a Inventario
+                    </Link>
+                  )}
                 </div>
               </div>
             ) : catalogView === 'GRID' ? (
@@ -1917,13 +2221,16 @@ export function ErpPosTerminalPage() {
                         )}
                         <span
                           className={`absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-[6px] text-[10.5px] font-semibold tabular-nums ${
-                            whStock > 0
-                              ? 'bg-black/75 text-white'
-                              : 'bg-rose-600 text-white'
+                            whStock > 0 ? 'bg-black/75 text-white' : 'bg-rose-600 text-white'
                           }`}
                         >
                           Stock {fmtQty(whStock)}
                         </span>
+                        {!hasActiveCatalogFilter && prod.popularityScore30d > 0 && (
+                          <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-[6px] bg-[#6E8B14] text-white text-[10px] font-semibold">
+                            Popular
+                          </span>
+                        )}
                         {whBatches.length > 0 && (
                           <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-[6px] bg-black/70 text-white text-[10px] font-semibold tabular-nums inline-flex items-center gap-1">
                             <Layers className="w-2.5 h-2.5" aria-hidden="true" />
@@ -1997,6 +2304,11 @@ export function ErpPosTerminalPage() {
                             <span className="text-[13.5px] font-semibold text-[var(--studio-ink)] truncate">
                               {prod.name}
                             </span>
+                            {!hasActiveCatalogFilter && prod.popularityScore30d > 0 && (
+                              <span className="px-1.5 py-0.5 rounded-[5px] bg-[#6E8B14]/15 text-[#495F08] dark:text-[#B4D927] text-[10.5px] font-semibold">
+                                Popular
+                              </span>
+                            )}
                             {whBatches.length > 0 && (
                               <span className="px-1.5 py-0.5 rounded-[5px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[10.5px] font-semibold tabular-nums">
                                 {whBatches.length} lote{whBatches.length > 1 ? 's' : ''}
@@ -2059,14 +2371,13 @@ export function ErpPosTerminalPage() {
             )}
           </div>
 
-          {/* Barra discreta de atajos para operación rápida por teclado */}
           <div className="hidden lg:flex items-center justify-between gap-2 px-3 py-2 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[11px] text-[var(--studio-muted)]">
             <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--studio-body)]">
               <Keyboard className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Atajos:</span>
             </span>
             <span className="font-mono truncate">
-              F1 / Buscar · ↑↓ Elegir · Enter Agregar · Alt+↑↓ Línea · +/- Cant · F3 Lote/Fmt · F2 Cobrar · F6 Recepción · F8 Cierre · F9 80mm
+              F1 / Buscar · ↑↓ Elegir · Enter Agregar · F2 Cobrar · F6 Recepción · F7 Reimprimir · F8 Cierre · F10 PIN
             </span>
           </div>
         </section>
@@ -2150,7 +2461,7 @@ export function ErpPosTerminalPage() {
         </div>
       )}
 
-      {/* Modal Cobro Mixto (F2) */}
+      {/* Modal Cobro Ágil Multi-Medio (7 medios: Efectivo, TD, TC, QR Débito, QR Crédito, Transferencia, Cheque) */}
       {modal === 'PAYMENT' && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 p-0 sm:p-4" role="dialog" aria-modal="true">
           <form
@@ -2161,13 +2472,13 @@ export function ErpPosTerminalPage() {
                 e.currentTarget.requestSubmit();
               }
             }}
-            className={`${CARD_CLS} w-full sm:max-w-lg rounded-b-none sm:rounded-[16px] p-5 space-y-4`}
+            className={`${CARD_CLS} w-full sm:max-w-xl max-h-[92dvh] rounded-b-none sm:rounded-[16px] p-4 sm:p-5 flex flex-col gap-3.5 overflow-hidden`}
           >
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between shrink-0">
               <div>
-                <h2 className="text-[17px] font-bold">Cobro mixto</h2>
+                <h2 className="text-[17px] font-bold">Cobro ágil multi-medio</h2>
                 <p className="text-[12.5px] text-[var(--studio-muted)] tabular-nums">
-                  Total a cobrar: {fmtGs(totals.totalGrossPyg)} · Ctrl+Enter confirma
+                  Total a cobrar: {fmtGs(totals.totalGrossPyg)} · Cajero: {activeCashier.displayName} · Ctrl+Enter confirma
                 </p>
               </div>
               <button type="button" onClick={() => setModal(null)} aria-label="Cerrar cobro">
@@ -2175,86 +2486,191 @@ export function ErpPosTerminalPage() {
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="flex items-center gap-1.5 text-[12px] font-semibold mb-1">
-                  <Banknote className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Efectivo recibido (Gs.)</span>
-                </label>
-                <input
-                  ref={cashInputRef}
-                  type="number"
-                  min="0"
-                  inputMode="numeric"
-                  className={`${INPUT_CLS} tabular-nums`}
-                  value={payCash}
-                  onChange={(e) => setPayCash(e.target.value)}
-                />
-                <div className="flex gap-1.5 mt-1.5">
-                  <button type="button" onClick={() => setPayCash(String(totals.totalGrossPyg))} className={`${BTN_SECONDARY} min-h-[28px] px-2 text-[11px]`}>
-                    Exacto
-                  </button>
-                  <button type="button" onClick={() => setPayCash(String(Number(payCash || 0) + 50000))} className={`${BTN_SECONDARY} min-h-[28px] px-2 text-[11px] tabular-nums`}>
-                    +50k
-                  </button>
-                  <button type="button" onClick={() => setPayCash(String(Number(payCash || 0) + 100000))} className={`${BTN_SECONDARY} min-h-[28px] px-2 text-[11px] tabular-nums`}>
-                    +100k
-                  </button>
-                </div>
-              </div>
+            {/* Botones rápidos de 1 clic para los 7 medios */}
+            <div className="flex flex-wrap gap-1.5 shrink-0">
+              {POS_PAYMENT_METHODS.map((pm) => (
+                <button
+                  key={pm.code}
+                  type="button"
+                  onClick={() => handleQuickAddPaymentMethod(pm.code)}
+                  className={`${BTN_SECONDARY} min-h-[34px] px-2.5 text-[11.5px]`}
+                >
+                  <Plus className="w-3 h-3 text-[#6E8B14]" aria-hidden="true" />
+                  <span>{pm.shortLabel}</span>
+                </button>
+              ))}
+            </div>
 
-              <div>
-                <label className="flex items-center gap-1.5 text-[12px] font-semibold mb-1">
-                  <QrCode className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>SIPAP / QR (Gs.)</span>
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  inputMode="numeric"
-                  className={`${INPUT_CLS} tabular-nums`}
-                  value={paySipap}
-                  onChange={(e) => setPaySipap(e.target.value)}
-                />
-              </div>
+            {/* Lista dinámica de líneas de pago */}
+            <div className="flex-1 overflow-y-auto space-y-2 pr-0.5">
+              {paymentSplitsDraft.map((sp, idx) => {
+                const meta = POS_PAYMENT_METHODS.find((m) => m.code === sp.method) ?? POS_PAYMENT_METHODS[0];
+                return (
+                  <div
+                    key={sp.key}
+                    className="rounded-[11px] border border-[var(--studio-border)] bg-[var(--studio-elevated)]/40 p-2.5 space-y-2"
+                  >
+                    <div className="grid grid-cols-12 gap-2 items-center">
+                      <div className="col-span-5 sm:col-span-4">
+                        <select
+                          aria-label={`Medio de pago #${idx + 1}`}
+                          value={sp.method}
+                          onChange={(e) => {
+                            const nextMethod = e.target.value as PosPaymentMethodCode;
+                            setPaymentSplitsDraft((prev) =>
+                              prev.map((row) =>
+                                row.key === sp.key ? { ...row, method: nextMethod } : row
+                              )
+                            );
+                          }}
+                          className={`${INPUT_CLS} min-h-[38px] text-[12px] font-semibold`}
+                        >
+                          {POS_PAYMENT_METHODS.map((m) => (
+                            <option key={m.code} value={m.code}>
+                              {m.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="col-span-5 sm:col-span-4">
+                        <input
+                          ref={idx === 0 ? firstPaymentInputRef : undefined}
+                          type="number"
+                          min="0"
+                          inputMode="numeric"
+                          aria-label={`Monto en ${meta.label}`}
+                          placeholder="Monto Gs."
+                          className={`${INPUT_CLS} min-h-[38px] tabular-nums font-semibold`}
+                          value={sp.amountStr}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setPaymentSplitsDraft((prev) =>
+                              prev.map((row) =>
+                                row.key === sp.key ? { ...row, amountStr: val } : row
+                              )
+                            );
+                          }}
+                        />
+                      </div>
+                      <div className="col-span-2 sm:col-span-3 flex items-center justify-end gap-1">
+                        {settlement.remainingPyg > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPaymentSplitsDraft((prev) =>
+                                prev.map((row) =>
+                                  row.key === sp.key
+                                    ? {
+                                        ...row,
+                                        amountStr: String(
+                                          Math.round(Number(row.amountStr || 0) + settlement.remainingPyg)
+                                        ),
+                                      }
+                                    : row
+                                )
+                              )
+                            }
+                            className="min-h-[32px] px-2 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[11px] font-semibold cursor-pointer"
+                          >
+                            Completar
+                          </button>
+                        )}
+                        {paymentSplitsDraft.length > 1 && (
+                          <button
+                            type="button"
+                            aria-label="Quitar medio de pago"
+                            onClick={() =>
+                              setPaymentSplitsDraft((prev) => prev.filter((row) => row.key !== sp.key))
+                            }
+                            className="min-w-[32px] min-h-[32px] rounded-[7px] text-[var(--studio-muted)] hover:text-rose-500 inline-flex items-center justify-center cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
 
-              <div>
-                <label className="flex items-center gap-1.5 text-[12px] font-semibold mb-1">
-                  <CreditCard className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Tarjeta Débito / Crédito (Gs.)</span>
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  inputMode="numeric"
-                  className={`${INPUT_CLS} tabular-nums`}
-                  value={payCard}
-                  onChange={(e) => setPayCard(e.target.value)}
-                />
-              </div>
-
-              <div>
-                <label className="block text-[12px] font-semibold mb-1">
-                  Cheque diferido (Gs.)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  inputMode="numeric"
-                  className={`${INPUT_CLS} tabular-nums`}
-                  value={payCheck}
-                  onChange={(e) => setPayCheck(e.target.value)}
-                />
-              </div>
+                    {sp.method === 'CASH' ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPaymentSplitsDraft((prev) =>
+                              prev.map((row) =>
+                                row.key === sp.key
+                                  ? {
+                                      ...row,
+                                      amountStr: String(
+                                        Math.max(0, totals.totalGrossPyg - settlement.nonCashTotalPyg)
+                                      ),
+                                    }
+                                  : row
+                              )
+                            )
+                          }
+                          className={`${BTN_SECONDARY} min-h-[28px] px-2 text-[11px]`}
+                        >
+                          Exacto
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPaymentSplitsDraft((prev) =>
+                              prev.map((row) =>
+                                row.key === sp.key
+                                  ? { ...row, amountStr: String(Number(row.amountStr || 0) + 50000) }
+                                  : row
+                              )
+                            )
+                          }
+                          className={`${BTN_SECONDARY} min-h-[28px] px-2 text-[11px] tabular-nums`}
+                        >
+                          +50k
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPaymentSplitsDraft((prev) =>
+                              prev.map((row) =>
+                                row.key === sp.key
+                                  ? { ...row, amountStr: String(Number(row.amountStr || 0) + 100000) }
+                                  : row
+                              )
+                            )
+                          }
+                          className={`${BTN_SECONDARY} min-h-[28px] px-2 text-[11px] tabular-nums`}
+                        >
+                          +100k
+                        </button>
+                      </div>
+                    ) : (
+                      <input
+                        type="text"
+                        placeholder={meta.refPlaceholder}
+                        value={sp.reference}
+                        onChange={(e) => {
+                          const ref = e.target.value;
+                          setPaymentSplitsDraft((prev) =>
+                            prev.map((row) =>
+                              row.key === sp.key ? { ...row, reference: ref } : row
+                            )
+                          );
+                        }}
+                        className={`${INPUT_CLS} min-h-[34px] text-[12px]`}
+                      />
+                    )}
+                  </div>
+                );
+              })}
             </div>
 
             {!settlement.valid && (
-              <p className="text-[12.5px] font-medium text-[#B42318] dark:text-rose-300">
+              <p className="text-[12.5px] font-medium text-[#B42318] dark:text-rose-300 shrink-0">
                 {settlement.error}
               </p>
             )}
 
-            <div className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-elevated)]/60 p-3.5 grid grid-cols-2 gap-3 tabular-nums">
+            <div className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-elevated)]/60 p-3 grid grid-cols-2 gap-3 tabular-nums shrink-0">
               <div>
                 <span className="text-[11.5px] text-[var(--studio-muted)] block">Saldo restante</span>
                 <span className="text-[18px] font-bold text-[var(--studio-ink)]">
@@ -2269,20 +2685,20 @@ export function ErpPosTerminalPage() {
               </div>
             </div>
 
-            <label className="flex items-center gap-2 text-[12.5px] text-[var(--studio-body)] cursor-pointer select-none">
+            <label className="flex items-center gap-2 text-[12px] text-[var(--studio-body)] cursor-pointer select-none shrink-0">
               <input
                 type="checkbox"
                 checked={autoPrint80mm}
                 onChange={(e) => setAutoPrint80mm(e.target.checked)}
                 className="w-4 h-4 accent-[#6E8B14]"
               />
-              <span>Imprimir automáticamente ticket térmico 80mm al confirmar</span>
+              <span>Imprimir automáticamente ticket térmico KuDE 80mm al confirmar</span>
             </label>
 
             <button
               type="submit"
               disabled={busy || !settlement.valid || !settlement.isSettled}
-              className={`${BTN_PRIMARY} w-full min-h-[48px]`}
+              className={`${BTN_PRIMARY} w-full min-h-[46px] shrink-0`}
             >
               {busy ? 'Registrando...' : 'Confirmar cobro e imprimir ticket (80mm)'}
             </button>
@@ -2295,24 +2711,24 @@ export function ErpPosTerminalPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4" role="dialog" aria-modal="true">
           <div className={`${CARD_CLS} w-full max-w-sm p-5 space-y-4`}>
             <div className="flex items-center justify-between">
-              <h2 className="text-[17px] font-bold">Ticket emitido (80mm)</h2>
+              <h2 className="text-[17px] font-bold">Ticket KuDE emitido (80mm)</h2>
               <button type="button" onClick={() => setModal(null)} aria-label="Cerrar ticket">
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <pre className="rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] p-3 font-mono text-[11px] leading-relaxed overflow-x-auto whitespace-pre">
+            <pre className="rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] p-3 font-mono text-[11px] leading-relaxed overflow-x-auto max-h-[55dvh] whitespace-pre">
               {ticketText}
             </pre>
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => printPosThermalTicket80mm(ticketText, lastTicketTitle)}
+                onClick={() => void printPosThermalTicket80mm(ticketText, lastTicketTitle, lastTicketKude)}
                 className={`${BTN_SECONDARY} flex-1`}
               >
                 <Printer className="w-4 h-4" aria-hidden="true" />
                 <span>Imprimir 80mm</span>
               </button>
-              {lastSaleDoc && (
+              {printableSnapshot && (
                 <button
                   type="button"
                   onClick={() => setPrintA4Open(true)}
@@ -2374,10 +2790,10 @@ export function ErpPosTerminalPage() {
         </div>
       )}
 
-      {/* Modales Corte X y Corte Z */}
+      {/* Modales Corte X y Corte Z con desglose de los 7 medios */}
       {(modal === 'REPORT_X' || modal === 'REPORT_Z') && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
-          <form onSubmit={handleCloseShiftZ} className={`${CARD_CLS} w-full max-w-md p-5 space-y-4`}>
+          <form onSubmit={handleCloseShiftZ} className={`${CARD_CLS} w-full max-w-md max-h-[90dvh] overflow-y-auto p-5 space-y-4`}>
             <div className="flex items-center justify-between">
               <h2 className="text-[17px] font-bold">
                 {modal === 'REPORT_X' ? 'Corte X (Parcial)' : 'Corte Z (Cierre de turno)'}
@@ -2387,24 +2803,21 @@ export function ErpPosTerminalPage() {
               </button>
             </div>
 
-            <div className="space-y-1.5 text-[13px] tabular-nums">
+            <div className="space-y-1.5 text-[12.5px] tabular-nums">
               <div className="flex justify-between">
                 <span className="text-[var(--studio-muted)]">Fondo inicial</span>
                 <span>{fmtGs(cashSummary.openingFloatPyg)}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-[var(--studio-muted)]">Ventas en efectivo</span>
-                <span>{fmtGs(cashSummary.cashSalesPyg)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-[var(--studio-muted)]">SIPAP / QR</span>
-                <span>{fmtGs(cashSummary.sipapQrSalesPyg)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-[var(--studio-muted)]">Tarjeta</span>
-                <span>{fmtGs(cashSummary.cardSalesPyg)}</span>
-              </div>
-              <div className="flex justify-between">
+              {POS_PAYMENT_METHODS.map((pm) => {
+                const amt = Number(paymentTotalsByMethod[pm.code] ?? 0);
+                return (
+                  <div key={pm.code} className="flex justify-between">
+                    <span className="text-[var(--studio-muted)]">{pm.label}</span>
+                    <span>{fmtGs(amt)}</span>
+                  </div>
+                );
+              })}
+              <div className="flex justify-between pt-1 border-t border-[var(--studio-border)]/60">
                 <span className="text-[var(--studio-muted)]">Ingresos de caja</span>
                 <span>{fmtGs(cashSummary.totalCashInPyg)}</span>
               </div>
@@ -2413,7 +2826,7 @@ export function ErpPosTerminalPage() {
                 <span>−{fmtGs(cashSummary.totalCashOutPyg)}</span>
               </div>
               <div className="flex justify-between pt-2 border-t border-[var(--studio-border)] font-bold text-[15px]">
-                <span>Efectivo esperado</span>
+                <span>Efectivo esperado en caja</span>
                 <span>{fmtGs(cashSummary.expectedDrawerCashPyg)}</span>
               </div>
             </div>
@@ -2472,10 +2885,6 @@ export function ErpPosTerminalPage() {
       <PosGoodsReceiptModal
         open={modal === 'GOODS_RECEIPT'}
         onClose={() => setModal(null)}
-        items={rawItems}
-        warehouses={warehouses}
-        bins={rawBins}
-        batches={rawBatches}
         onCompleted={async (msg) => {
           await loadPosAccessAndData();
           emitSittoToast({
@@ -2486,37 +2895,66 @@ export function ErpPosTerminalPage() {
         }}
       />
 
-      {lastSaleDoc && (
+      <PosReprintModal
+        open={modal === 'REPRINT'}
+        onClose={() => setModal(null)}
+        company={company}
+        registerCode={session?.registerCode ?? openRegister}
+        activeCashierName={activeCashier.displayName}
+        activeCashierUserId={activeCashier.userId}
+        timbradoValidFrom={activeTimbrado?.validFrom ?? null}
+        onOpenA4Reprint={handleOpenA4Reprint}
+      />
+
+      <PosOperatorPinModal
+        open={modal === 'OPERATOR_PIN'}
+        onClose={() => setModal(null)}
+        operators={operators}
+        activeOperator={activeCashier}
+        sessionId={session?.sessionId ?? null}
+        canManageOperators={canManageOperators}
+        onOperatorVerified={(op) => {
+          setActiveCashier({
+            operatorId: op.operatorId,
+            userId: op.userId,
+            displayName: op.displayName,
+            role: op.operatorRole,
+          });
+        }}
+        onOperatorSaved={(op) => {
+          setOperators((prev) => {
+            const exists = prev.some((x) => x.operatorId === op.operatorId);
+            return exists
+              ? prev.map((x) => (x.operatorId === op.operatorId ? op : x))
+              : [...prev, op];
+          });
+        }}
+      />
+
+      {printableSnapshot && (
         <ErpPrintableDocumentModal
           open={printA4Open}
           onClose={() => setPrintA4Open(false)}
           kind="INVOICE"
           company={company}
-          documentNumber={lastSaleDoc.voucherNumber}
-          timbradoNumber={lastSaleDoc.invoice?.timbradoNumber ?? null}
-          issueDate={lastSaleDoc.invoice?.postingDate ?? new Date().toISOString().slice(0, 10)}
-          saleCondition={lastSaleDoc.invoice?.pySaleCondition ?? 'CONTADO'}
-          receiptNumber={lastSaleDoc.receiptNumber}
-          currencyCode={lastSaleDoc.invoice?.currencyCode ?? 'PYG'}
-          counterpartyName={lastSaleDoc.customerLabel}
-          counterpartyDoc={lastSaleDoc.customerDoc}
-          lines={lastSaleDoc.lines.map((l) => ({
-            code: l.code,
-            description: `${l.name}${l.uomCode && l.uomCode !== 'UN' ? ` (${l.uomCode})` : ''}${l.batchNumber ? ` · Lote ${l.batchNumber}` : ''}`,
-            quantity: l.quantity,
-            unitPrice: l.unitPriceGrossPyg,
-            taxCode: l.vatRate === 10 ? 'IVA10' : l.vatRate === 5 ? 'IVA5' : 'EXENTA',
-            lineTotal: Math.round(l.unitPriceGrossPyg * l.quantity),
-          }))}
-          totals={{
-            exentaLc: lastSaleDoc.totals.totalExentaPyg,
-            gravada5Lc: lastSaleDoc.totals.totalGravada5Pyg,
-            gravada10Lc: lastSaleDoc.totals.totalGravada10Pyg,
-            iva5Lc: lastSaleDoc.totals.iva5Pyg,
-            iva10Lc: lastSaleDoc.totals.iva10Pyg,
-            totalLc: lastSaleDoc.totals.totalGrossPyg,
-          }}
-          remarks={lastSaleDoc.invoice?.remarks ?? null}
+          documentNumber={printableSnapshot.documentNumber}
+          timbradoNumber={printableSnapshot.timbradoNumber ?? null}
+          timbradoValidFrom={printableSnapshot.timbradoValidFrom ?? null}
+          issueDate={printableSnapshot.issueDate}
+          saleCondition={printableSnapshot.saleCondition ?? 'CONTADO'}
+          receiptNumber={printableSnapshot.receiptNumber ?? null}
+          currencyCode={printableSnapshot.currencyCode ?? 'PYG'}
+          counterpartyName={printableSnapshot.counterpartyName}
+          counterpartyDoc={printableSnapshot.counterpartyDoc ?? null}
+          cashierName={printableSnapshot.cashierName ?? null}
+          sellerName={printableSnapshot.sellerName ?? null}
+          cdc44={printableSnapshot.cdc44 ?? null}
+          qrUrl={printableSnapshot.qrUrl ?? null}
+          reprintNumber={printableSnapshot.reprintNumber ?? null}
+          paymentSplits={printableSnapshot.paymentSplits}
+          lines={printableSnapshot.lines}
+          totals={printableSnapshot.totals}
+          remarks={printableSnapshot.remarks ?? null}
         />
       )}
     </div>

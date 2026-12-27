@@ -1,8 +1,9 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { PackagePlus, X } from 'lucide-react';
+import { sittoErpFetch } from '@/lib/sitto-http-client';
 import type {
   InvBatchDto,
   InvBinLocationDto,
@@ -28,20 +29,46 @@ const Mod09BulkReceiptPanel = dynamic(
 export function PosGoodsReceiptModal({
   open,
   onClose,
-  items,
-  warehouses,
-  bins,
-  batches,
   onCompleted,
 }: {
   open: boolean;
   onClose: () => void;
-  items: InvItemDto[];
-  warehouses: InvWarehouseDto[];
-  bins: InvBinLocationDto[];
-  batches: InvBatchDto[];
   onCompleted: (message: string) => Promise<void>;
 }) {
+  const [loading, setLoading] = useState(false);
+  const [items, setItems] = useState<InvItemDto[]>([]);
+  const [warehouses, setWarehouses] = useState<InvWarehouseDto[]>([]);
+  const [bins, setBins] = useState<InvBinLocationDto[]>([]);
+  const [batches, setBatches] = useState<InvBatchDto[]>([]);
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    setLoading(true);
+    sittoErpFetch<{
+      items?: InvItemDto[];
+      warehouses?: InvWarehouseDto[];
+      bins?: InvBinLocationDto[];
+      batches?: InvBatchDto[];
+    }>('/api/v1/inventory/overview')
+      .then((res) => {
+        if (!active) return;
+        setItems(res.items ?? []);
+        setWarehouses((res.warehouses ?? []).filter((w) => w.isActive !== false));
+        setBins(res.bins ?? []);
+        setBatches(res.batches ?? []);
+      })
+      .catch(() => {
+        // Silencioso; mostrará estado vacío si falla
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [open]);
+
   if (!open) return null;
 
   return (
@@ -75,7 +102,11 @@ export function PosGoodsReceiptModal({
         </div>
 
         <div className="flex-1 overflow-y-auto p-3 sm:p-5">
-          {items.length === 0 || warehouses.length === 0 ? (
+          {loading ? (
+            <div className="p-8 text-center text-[13px] text-[var(--studio-muted)]">
+              Sincronizando artículos, depósitos y lotes...
+            </div>
+          ) : items.length === 0 || warehouses.length === 0 ? (
             <div className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-6 text-center space-y-2">
               <p className="text-[13.5px] font-semibold text-[var(--studio-ink)]">
                 Faltan artículos o almacenes activos en Inventario

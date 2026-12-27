@@ -98,6 +98,7 @@ const ROLE_LABELS: Record<string, string> = {
   SALES_LEAD: 'Líder Comercial',
   SALES_REP: 'Vendedor / CRM',
   CASHIER_POS: 'Cajero PDV',
+  ATC_SELLER: 'ATC / Vendedor PDV',
   INVENTORY_OPS: 'Inventario / Logística',
   EXTERNAL_ACCOUNTANT: 'Contador Externo',
 };

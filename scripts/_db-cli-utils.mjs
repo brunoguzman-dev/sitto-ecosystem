@@ -134,6 +134,7 @@ export function getDatabaseTargets(target = 'prod') {
     'prisma/erp_mod18_sprint6_py_hr_bi.sql',
     'prisma/erp_mod19_py_fiscal_phase1.sql',
     'prisma/erp_mod20_py_accounting_phase2.sql',
+    'prisma/erp_mod21_pos_commercial_v2.sql',
     'prisma/erp_mod01_rbac_governance.sql',
   ];
 

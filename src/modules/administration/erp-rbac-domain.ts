@@ -9,6 +9,7 @@ export type ErpRoleCode =
   | 'SALES_LEAD'
   | 'SALES_REP'
   | 'CASHIER_POS'
+  | 'ATC_SELLER'
   | 'INVENTORY_OPS'
   | 'EXTERNAL_ACCOUNTANT';
 
@@ -182,6 +183,22 @@ export const ERP_ROLE_MATRIX: Record<ErpRoleCode, ErpRoleDefinition> = {
       'POS.SESSION.MANAGE',
       'SALES.DOCS.READ',
       'SALES.DOCS.WRITE',
+      'INV.STOCK.READ',
+    ],
+  },
+  ATC_SELLER: {
+    code: 'ATC_SELLER',
+    label: 'ATC / Vendedor PDV',
+    description: 'Atención al cliente y ventas en mostrador con acceso directo al PDV y consulta de stock.',
+    rank: 32,
+    defaultScope: 'BRANCH',
+    landingRoute: '/erp/pos',
+    basePermissions: [
+      'POS.OPERATE',
+      'SALES.DOCS.READ',
+      'SALES.DOCS.WRITE',
+      'INV.STOCK.READ',
+      'CRM.ACCESS',
     ],
   },
 };

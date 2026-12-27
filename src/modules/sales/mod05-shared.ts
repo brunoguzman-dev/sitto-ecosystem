@@ -89,6 +89,14 @@ export interface SalesDocHeaderSummaryDto {
   linkedRemisionNumber?: string | null;
   receiptNumber?: string | null;
   debitMemoReason?: string | null;
+  cashierUserId?: number;
+  cashierName?: string | null;
+  sellerUserId?: number;
+  sellerName?: string | null;
+  reprintCount?: number;
+  paymentSplits?: PosPaymentSplitDto[];
+  sifenCdc44?: string | null;
+  sifenQrUrl?: string | null;
   sifenDocument?: {
     sifenDocId: number;
     cdc44: string;
@@ -291,6 +299,139 @@ export interface SlsPosCashMovementDto {
   movementType: 'CASH_IN' | 'CASH_OUT';
   amountLc: string;
   reason: string;
+  journalEntryId?: number | null;
   createdBy: number;
   createdAt: string;
+}
+
+export type PosPaymentSplitMethod =
+  | 'CASH'
+  | 'DEBIT_CARD'
+  | 'CREDIT_CARD'
+  | 'QR_DEBIT'
+  | 'QR_CREDIT'
+  | 'TRANSFER_SIPAP'
+  | 'CHECK';
+
+export interface PosPaymentSplitDto {
+  splitId?: number;
+  method: PosPaymentSplitMethod;
+  amountDoc: string;
+  amountLc: string;
+  referenceText?: string | null;
+  brandOrBank?: string | null;
+}
+
+export interface PosOperatorDto {
+  operatorId: number;
+  userId: number;
+  operatorCode: string;
+  displayName: string;
+  operatorRole: 'CASHIER' | 'ATC_SELLER' | 'SUPERVISOR';
+  isActive: boolean;
+}
+
+export interface PosReprintInvoiceSummaryDto {
+  docEntry: number;
+  docNum: number;
+  pyVoucherNumber: string | null;
+  receiptNumber: string | null;
+  timbradoNumber: string | null;
+  timbradoValidFrom: string | null;
+  postingDate: string;
+  bpName: string;
+  bpTaxId: string | null;
+  currencyCode: string;
+  pySaleCondition: 'CONTADO' | 'CREDITO';
+  docTotalDoc: string;
+  subtotalDoc: string;
+  taxTotalDoc: string;
+  cashierName: string | null;
+  sellerName: string | null;
+  reprintCount: number;
+  sifenCdc44: string | null;
+  sifenQrUrl: string | null;
+  paymentSplits: PosPaymentSplitDto[];
+  lines: SalesDocHeaderSummaryDto['lines'];
+}
+
+export interface PosBootstrapCatalogItemDto {
+  itemId: number;
+  itemCode: string;
+  itemName: string;
+  defaultBarcode: string | null;
+  brand: string | null;
+  imageUrl: string | null;
+  groupName: string | null;
+  uomGroupId: number;
+  invUomId: number;
+  salesUomId: number;
+  defaultTaxCode: string;
+  taxRatePct: number;
+  trackingMethod: 'NONE' | 'BATCH' | 'SERIAL';
+  salesPriceLc: string;
+  totalInStockQty: string;
+  popularityScore30d: number;
+}
+
+export interface PosBootstrapPayload {
+  companySummary: {
+    legalName: string;
+    taxId: string;
+  };
+  activeTimbrado: {
+    timbradoId: number;
+    timbradoNumber: string;
+    validFrom: string;
+    validTo: string;
+  } | null;
+  openSession: SlsPosSessionDto | null;
+  movements: SlsPosCashMovementDto[];
+  paymentTotalsByMethod: Record<PosPaymentSplitMethod, string>;
+  operators: PosOperatorDto[];
+  warehouses: Array<{
+    warehouseId: number;
+    warehouseCode: string;
+    name: string;
+    isActive: boolean;
+  }>;
+  uoms: Array<{
+    uomId: number;
+    uomCode: string;
+    uomName: string;
+    isActive: boolean;
+  }>;
+  uomGroups: Array<{
+    uomGroupId: number;
+    code: string;
+    name: string;
+    baseUomId: number;
+    lines: Array<{
+      altUomId: number;
+      altQty: string;
+      baseQty: string;
+    }>;
+  }>;
+  itemPrices: Array<{
+    priceListId: number;
+    itemId: number;
+    uomId: number;
+    price: string;
+  }>;
+  warehouseStock: Array<{
+    itemId: number;
+    warehouseId: number;
+    inStockQty: string;
+  }>;
+  batchStock: Array<{
+    batchId: number;
+    itemId: number;
+    warehouseId: number;
+    warehouseCode: string;
+    batchNumber: string;
+    expirationDate: string | null;
+    status: string;
+    onHandQty: string;
+  }>;
+  items: PosBootstrapCatalogItemDto[];
 }
