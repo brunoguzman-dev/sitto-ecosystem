@@ -245,7 +245,7 @@ export function Mod01RbacGovernancePanel() {
       <div className="rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-4">
         <div className="flex items-center gap-2 text-[14px] font-bold text-[var(--studio-ink)]">
           <UserPlus className="w-4 h-4 text-[#6E8B14]" aria-hidden="true" />
-          <span>Registrar colaborador por @handle y Credencial ERP</span>
+          <span>Agregar colaborador</span>
         </div>
         <form
           onSubmit={(e) => {
@@ -337,7 +337,7 @@ export function Mod01RbacGovernancePanel() {
       <div className="rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-4">
         <div className="flex items-center gap-2 text-[14px] font-bold text-[var(--studio-ink)]">
           <Users className="w-4 h-4 text-[#6E8B14]" aria-hidden="true" />
-          <span>Miembros, roles y revocación inmediata (session_epoch)</span>
+          <span>Miembros y permisos</span>
         </div>
 
         <div className="overflow-x-auto">

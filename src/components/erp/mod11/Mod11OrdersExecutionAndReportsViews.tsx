@@ -276,7 +276,7 @@ export function Mod11ProductionOrdersView() {
         </section>
 
         <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
-          <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Resumen Financiero WIP</h2>
+          <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Costos en proceso</h2>
           {selected ? (
             <div className="space-y-3 text-[12.5px]">
               <div className="space-y-2">
@@ -570,7 +570,7 @@ export function Mod11ReceiptFromProductionView() {
 
       <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3 max-w-3xl">
         <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-          Ingreso de Producto Terminado y Consumo Automático de Insumos
+          Ingreso de producto terminado
         </h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>

@@ -232,10 +232,10 @@ function Mod08HubView({ data, reload }: { data: Mod08OverviewPayload; reload: ()
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-              Configuración Bancaria Paraguay (BCP / SPI)
+              Bancos y cuentas
             </h2>
             <p className="text-[12.5px] text-[var(--studio-muted)]">
-              Catálogo oficial de entidades adheridas a SIPAP ({data.setup.banks.length} activas) y alta de cuenta propia.
+              Entidades bancarias ({data.setup.banks.length} activas) y cuentas propias de la empresa.
             </p>
           </div>
           <button type="button" onClick={() => void seedBanks()} className={MOD08_BTN_SECONDARY}>
@@ -387,7 +387,7 @@ function Mod08PostgreSqlIncomingPanel({ data, reload }: { data: Mod08OverviewPay
   return (
     <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-4">
       <div className="flex items-center justify-between">
-        <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Tesorería — Pagos Recibidos</h2>
+        <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Pagos recibidos</h2>
       </div>
       <Mod08Notice error={err} ok={msg} />
       <form onSubmit={submit} className="grid grid-cols-1 md:grid-cols-4 gap-3">
@@ -783,7 +783,7 @@ export function ErpBankingModule08Screens({
     <div className="space-y-4">
       <ErpModuleHeader
         title={resolved.submodule?.label ?? resolved.module.label}
-        subtitle={resolved.module.summary}
+        subtitle="Cobros, pagos, depósitos, cheques y conciliación bancaria."
       >
         <Mod08SubNav pathname={clean} />
       </ErpModuleHeader>

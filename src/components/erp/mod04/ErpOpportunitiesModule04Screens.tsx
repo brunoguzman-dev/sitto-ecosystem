@@ -29,10 +29,10 @@ export function ErpOpportunitiesModule04Screens({
 
       <div className="studio-card rounded-[14px] p-6 border border-[var(--studio-border)] space-y-3 max-w-xl">
         <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-          Redirigiendo al CRM Comercial (/crm)
+          Abriendo Sitto CRM
         </h2>
         <p className="text-[13px] text-[var(--studio-body)]">
-          Las oportunidades, pipeline comercial y prospectos operan directamente desde el espacio dedicado de Sitto CRM para evitar duplicidad entre módulos.
+          Las oportunidades y el embudo comercial se gestionan directamente desde Sitto CRM.
         </p>
         <div className="flex flex-wrap gap-2 pt-1">
           <Link href="/crm" className={MOD04_BTN_PRIMARY}>

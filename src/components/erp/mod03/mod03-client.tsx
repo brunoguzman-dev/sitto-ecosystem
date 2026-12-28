@@ -57,11 +57,11 @@ export function Mod03Notice({
 }
 
 const MOD03_NAV_ITEMS = [
-  { href: '/erp/crm', label: 'Centro Marketing y CRM', icon: Compass },
-  { href: '/erp/crm/campaigns/wizard', label: 'Asistente de Campañas', icon: Sparkles },
+  { href: '/erp/crm', label: 'Resumen', icon: Compass },
+  { href: '/erp/crm/campaigns/wizard', label: 'Crear campaña', icon: Sparkles },
   { href: '/erp/crm/campaigns', label: 'Campañas', icon: Megaphone },
-  { href: '/erp/crm/target-groups', label: 'Grupos Objetivo', icon: Users },
-  { href: '/erp/crm/reports', label: 'Informes CRM y ROI', icon: BarChart3 },
+  { href: '/erp/crm/target-groups', label: 'Grupos objetivo', icon: Users },
+  { href: '/erp/crm/reports', label: 'Informes', icon: BarChart3 },
 ] as const;
 
 export function Mod03SubNav({ pathname }: { pathname: string }) {

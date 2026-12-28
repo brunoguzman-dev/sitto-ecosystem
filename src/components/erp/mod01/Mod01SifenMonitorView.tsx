@@ -346,10 +346,10 @@ export function Mod01SifenMonitorView() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-[18px] font-bold tracking-[-0.025em] text-[var(--studio-ink)]">
-              Monitor e-Kuatia SIFEN v150 (DNIT Paraguay)
+              Monitor SIFEN
             </h2>
             <p className="text-[13px] text-[var(--studio-body)] mt-0.5">
-              Pipeline completo FE (1), AFE (4), NCE (5), NDE (6) y NRE (7): XML v150, firma XMLDSig RSA-SHA256, QR AA002, KuDE PDF y lotes rLoteDE.
+              Emisión, firma digital, código QR, KuDE y envío por lotes de comprobantes electrónicos.
             </p>
           </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -420,7 +420,7 @@ export function Mod01SifenMonitorView() {
           <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--studio-border)]">
             <h3 className="text-[14.5px] font-semibold text-[var(--studio-ink)] flex items-center gap-1.5">
               <KeyRound className="w-4 h-4 text-[#6E8B14]" />
-              <span>Bóveda Cifrada (.p12 / CSC) y Contingencia</span>
+              <span>Certificado digital y contingencia</span>
             </h3>
             <span className="text-[11px] font-mono text-[var(--studio-muted)]">AES-256-GCM</span>
           </div>
@@ -550,7 +550,7 @@ export function Mod01SifenMonitorView() {
           <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--studio-border)]">
             <h3 className="text-[14.5px] font-semibold text-[var(--studio-ink)] flex items-center gap-1.5">
               <QrCode className="w-4 h-4 text-[#6E8B14]" />
-              <span>Emitir Documento Electrónico SIFEN v150 desde ERP</span>
+              <span>Emitir documento electrónico</span>
             </h3>
             <span className="text-[11px] font-mono text-[var(--studio-muted)]">xmlgen + XMLDSig + QR</span>
           </div>
@@ -773,7 +773,7 @@ export function Mod01SifenMonitorView() {
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--studio-border)]">
             <h3 className="text-[14.5px] font-semibold text-[var(--studio-ink)] flex items-center gap-1.5">
               <Archive className="w-4 h-4 text-[#6E8B14]" />
-              <span>Lotes PKZIP + SOAP (rEnviLoteDe)</span>
+              <span>Lotes enviados</span>
             </h3>
             <button
               type="button"
@@ -821,7 +821,7 @@ export function Mod01SifenMonitorView() {
 
         <section className={`${STUDIO_CARD} lg:col-span-6 space-y-3`}>
           <h3 className="text-[14.5px] font-semibold text-[var(--studio-ink)] pb-2 border-b border-[var(--studio-border)]">
-            Eventos SIFEN Firmados (rGesEve v150)
+            Eventos SIFEN
           </h3>
 
           <form onSubmit={(e) => void handleRegisterEvent(e)} className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -958,10 +958,10 @@ export function Mod01SifenMonitorView() {
           <div>
             <h3 className="text-[14.5px] font-semibold text-[var(--studio-ink)] flex items-center gap-1.5">
               <FileCode2 className="w-4 h-4 text-[#6E8B14]" />
-              <span>Recepción de DTE de Proveedores (Inbox SIFEN y Eventos Receptor)</span>
+              <span>Comprobantes de proveedores</span>
             </h3>
             <p className="text-[12px] text-[var(--studio-muted)]">
-              Validá XML recibidos, asigná imputación de crédito IVA (Art. 89) para RG 90 Compras y firmá acuses/conformidades offline.
+              Validá XML recibidos, asigná crédito IVA y registrá acuses o conformidades.
             </p>
           </div>
           <span className="text-[11px] font-mono tabular-nums text-[var(--studio-muted)]">

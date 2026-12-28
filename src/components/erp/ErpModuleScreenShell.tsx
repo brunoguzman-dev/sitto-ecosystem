@@ -125,52 +125,52 @@ const SCREEN_CATEGORY_META: Record<
   { title: string; patterns: string[] }
 > = {
   ADMIN_CONFIG: {
-    title: 'Configuración de sociedad, sucursales y permisos',
+    title: 'Configuración de empresa y permisos',
     patterns: [
-      'Aislamiento estricto por empresa, roles de acceso y trazabilidad de cada cambio realizado.',
-      'Validación de privilegios antes de confirmar modificaciones estructurales.',
+      'Aislamiento por empresa, roles de acceso y registro de cambios.',
+      'Validación de permisos antes de aplicar cambios.',
     ],
   },
   MASTER_DATA: {
-    title: 'Ficha de dato maestro con historial operativo',
+    title: 'Fichas e historial operativo',
     patterns: [
-      'Modos Crear, Buscar y Ver/Editar con navegación secuencial entre registros.',
-      'Protección automática de datos fiscales y contables una vez iniciada la operatoria.',
+      'Modos Crear, Buscar y Editar con navegación entre registros.',
+      'Resguardo de datos fiscales y contables.',
     ],
   },
   MARKETING_DOCUMENT: {
-    title: 'Documento comercial paso a paso',
+    title: 'Documentos comerciales',
     patterns: [
-      'Conversión incremental entre etapas con cálculo automático de precios, impuestos y vista previa contable.',
-      'Trazabilidad completa entre oferta, pedido, entrega, factura y cobro.',
+      'Conversión entre etapas con cálculo automático de precios e impuestos.',
+      'Trazabilidad desde la oferta hasta el cobro o pago.',
     ],
   },
   JOURNAL_POSTING: {
-    title: 'Contabilización multimoneda cuadrada',
+    title: 'Contabilidad y asientos',
     patterns: [
-      'Control automático de cuadre Debe = Haber en moneda local, extranjera y de sistema.',
-      'Resguardo íntegro de asientos contabilizados con contra-asientos reversibles.',
+      'Control automático de cuadre entre Debe y Haber.',
+      'Resguardo de asientos confirmados con soporte de reversión.',
     ],
   },
   WIZARD_PROCESS: {
-    title: 'Asistente guiado por etapas',
+    title: 'Asistente por pasos',
     patterns: [
-      'Ejecución paso a paso con verificación previa e impacto contable o logístico inmediato.',
-      'Registro centralizado del historial operativo de la empresa.',
+      'Ejecución guiada con verificación previa.',
+      'Historial centralizado de operaciones.',
     ],
   },
   INVENTORY_OPERATION: {
-    title: 'Operación logística y control de existencias',
+    title: 'Movimientos y control de stock',
     patterns: [
-      'Actualización ordenada de existencias y reservas por almacén y artículo.',
-      'Conciliación continua entre movimientos de inventario y saldos contables.',
+      'Actualización de existencias y reservas por depósito.',
+      'Conciliación continua entre inventario y contabilidad.',
     ],
   },
   REPORT_BI: {
-    title: 'Reportes, análisis e indicadores gerenciales',
+    title: 'Informes e indicadores',
     patterns: [
-      'Consultas filtrables por sucursal, período y área con navegación directa al documento de origen.',
-      'Exportación estructurada y permisos de lectura por módulo.',
+      'Consultas filtrables por sucursal, período y área.',
+      'Exportación estructurada con control de permisos.',
     ],
   },
 };

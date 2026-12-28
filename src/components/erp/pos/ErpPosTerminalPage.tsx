@@ -2362,7 +2362,7 @@ export function ErpPosTerminalPage() {
           >
             <div className="flex items-center justify-between shrink-0">
               <div>
-                <h2 className="text-[17px] font-bold">Cobro ágil multi-medio</h2>
+                <h2 className="text-[17px] font-bold">Cobro</h2>
                 <p className="text-[12.5px] text-[var(--studio-muted)] tabular-nums">
                   Total a cobrar: {fmtGs(totals.totalGrossPyg)} · Cajero: {activeCashier.displayName} · Ctrl+Enter confirma
                 </p>
@@ -2597,7 +2597,7 @@ export function ErpPosTerminalPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4" role="dialog" aria-modal="true">
           <div className={`${CARD_CLS} w-full max-w-sm p-5 space-y-4`}>
             <div className="flex items-center justify-between">
-              <h2 className="text-[17px] font-bold">Ticket KuDE emitido (80mm)</h2>
+              <h2 className="text-[17px] font-bold">Ticket emitido (80mm)</h2>
               <button type="button" onClick={() => setModal(null)} aria-label="Cerrar ticket">
                 <X className="w-4 h-4" />
               </button>

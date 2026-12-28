@@ -333,7 +333,7 @@ export function WorkspacesReservationsPanel({
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-bold text-[var(--studio-ink)] flex items-center gap-2">
             <CalendarCheck className="h-4 w-4 text-[#495F08] dark:text-[#CBE766]" />
-            Reservas Nominales con Sitto Wallet ({reservations.length})
+            Reservas ({reservations.length})
           </h2>
           {onNavigateExplore && (
             <button
@@ -534,7 +534,7 @@ export function WorkspacesReservationsPanel({
       <div className="space-y-3">
         <h2 className="text-sm font-bold text-[var(--studio-ink)] flex items-center gap-2">
           <Coffee className="h-4 w-4 text-[#495F08] dark:text-[#CBE766]" />
-          Visitas Walk-In en Cafeterías (Sin Sitto Wallet) ({walkins.length})
+          Visitas en cafeterías ({walkins.length})
         </h2>
 
         {walkins.length === 0 ? (

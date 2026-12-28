@@ -195,7 +195,7 @@ export function Mod01ParaguayLocalizationScreen() {
                 <Landmark className="w-4 h-4" />
               </span>
               <h1 className="text-[20px] sm:text-[24px] font-bold text-[var(--studio-ink)]">
-                Localización Paraguay · Timbrados, Tributación y SIFEN
+                Localización y timbrados
               </h1>
               <span className="px-2.5 py-0.5 rounded-[6px] bg-[#243016] text-[#EBF1DC] border border-[#364720] text-[11px] font-mono font-bold">
                 e-Kuatia v150
@@ -205,9 +205,7 @@ export function Mod01ParaguayLocalizationScreen() {
               </span>
             </div>
             <p className="text-[13px] text-[var(--studio-body)] max-w-3xl leading-relaxed">
-              Administración tributaria de la sociedad activa en Paraguay: timbrados DNIT con bloqueo
-              automático por vencimiento o agotamiento, validador de RUC Módulo 11, régimen IRE/IVA 2026 y
-              preparación e-Kuatia v150 en modo offline validado.
+              Timbrados DNIT, validación de RUC, parámetros fiscales de Paraguay y facturación electrónica.
             </p>
           </div>
 
@@ -327,10 +325,10 @@ export function Mod01ParaguayLocalizationScreen() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-                Autorizaciones de Timbrado Oficial (DNIT)
+                Timbrados DNIT
               </h2>
               <p className="text-[12.5px] text-[var(--studio-muted)]">
-                Vigencia, puntos de expedición, alertas preventivas (30 días) y secuencias correlativas bloqueables en PostgreSQL.
+                Vigencia, puntos de expedición, alertas de vencimiento y rangos habilitados.
               </p>
             </div>
             <button
@@ -444,7 +442,7 @@ export function Mod01ParaguayLocalizationScreen() {
           <div className="studio-card rounded-[16px] p-5 space-y-3 border border-[var(--studio-border)]">
             <h2 className="text-[15px] font-bold text-[var(--studio-ink)] flex items-center gap-2">
               <Building2 className="w-4 h-4 text-[#495F08] dark:text-[#CBE766]" aria-hidden="true" />
-              <span>Perfil Tributario de la Sociedad Activa</span>
+              <span>Perfil tributario</span>
             </h2>
             <div className="space-y-2 text-[12.5px]">
               <div className="flex justify-between py-1.5 border-b border-[var(--studio-border)]">
@@ -488,7 +486,7 @@ export function Mod01ParaguayLocalizationScreen() {
           <div className="studio-card rounded-[16px] p-5 space-y-3 border border-[var(--studio-border)]">
             <h2 className="text-[15px] font-bold text-[var(--studio-ink)] flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-[#495F08] dark:text-[#CBE766]" aria-hidden="true" />
-              <span>Tasas Fiscales y Laborales Vigentes (Noviembre 2026)</span>
+              <span>Tasas vigentes (2026)</span>
             </h2>
             <div className="space-y-2 text-[12.5px]">
               <div className="flex justify-between py-1.5 border-b border-[var(--studio-border)]">
@@ -534,10 +532,10 @@ export function Mod01ParaguayLocalizationScreen() {
         <section className="studio-card rounded-[16px] p-5 lg:p-6 space-y-5">
           <div>
             <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-              Validador Oficial de RUC Paraguay (Algoritmo Módulo 11)
+              Validador de RUC
             </h2>
             <p className="text-[12.5px] text-[var(--studio-muted)] max-w-2xl">
-              Verificá cualquier RUC paraguayo antes de registrar clientes, proveedores o sociedades emisoras.
+              Verificá cualquier RUC paraguayo antes de registrar clientes o proveedores.
             </p>
           </div>
 
@@ -596,7 +594,7 @@ export function Mod01ParaguayLocalizationScreen() {
           <div className="flex items-center gap-2.5">
             <FileCode className="w-5 h-5 text-[#495F08] dark:text-[#CBE766]" aria-hidden="true" />
             <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-              Registro Electrónico RG 90/2021 y Formulario 120 (Marangatú)
+              RG 90 y Formulario 120
             </h2>
           </div>
           <p className="text-[13px] text-[var(--studio-body)] max-w-3xl leading-relaxed">

@@ -202,10 +202,10 @@ export function Mod06GoodsReceiptsView() {
     <div className="space-y-5">
       <div>
         <h2 className="text-[18px] font-bold text-[var(--studio-ink)]">
-          Recepciones de Mercancía (Compras)
+          Recepción de mercancías
         </h2>
         <p className="text-[12.5px] text-[var(--studio-muted)]">
-          Registra ingreso físico directo al inventario real y almacenes con control de lote/vencimiento y asiento contable automático.
+          Registrá el ingreso físico al depósito con control de lote y vencimiento.
         </p>
       </div>
 
@@ -461,10 +461,10 @@ export function Mod06ReturnRequestsView() {
     <div className="space-y-5">
       <div>
         <h2 className="text-[18px] font-bold text-[var(--studio-ink)]">
-          Solicitudes de Devolución a Proveedor
+          Solicitudes de devolución
         </h2>
         <p className="text-[12.5px] text-[var(--studio-muted)]">
-          Autoriza la devolución logística sin mover stock físico ni contabilizar hasta confirmar la salida en Devolución de Mercancías.
+          Autorizá devoluciones a proveedor antes de retirar stock del depósito.
         </p>
       </div>
       <Mod06Notice error={notice.error} ok={notice.ok} />
@@ -605,10 +605,10 @@ export function Mod06GoodsReturnsView() {
     <div className="space-y-5">
       <div>
         <h2 className="text-[18px] font-bold text-[var(--studio-ink)]">
-          Devolución de Mercancías a Proveedor
+          Devoluciones a proveedor
         </h2>
         <p className="text-[12.5px] text-[var(--studio-muted)]">
-          Reversa el stock físico y descarga la cuenta de Dotación (2.1.09.001), permitiendo reabrir automáticamente el saldo del Pedido base (PO).
+          Confirmá la salida de mercadería y reabrí el saldo de la orden de compra.
         </p>
       </div>
       <Mod06Notice error={notice.error} ok={notice.ok} />
@@ -792,10 +792,10 @@ export function Mod06LandedCostsView() {
     <div className="space-y-5">
       <div>
         <h2 className="text-[18px] font-bold text-[var(--studio-ink)]">
-          Precios de Entrega y Costos de Importación
+          Costos de importación
         </h2>
         <p className="text-[12.5px] text-[var(--studio-muted)]">
-          Motor de 5 fases (FOB, Grupo A Pre-Aduana, Base CIF y Arancel, Grupo B Post-Aduana y Prorrateo Inventario vs Stock Vendido) o liquidación de Despacho DNA / SOFIA.
+          Prorrateá fletes, seguros y gastos aduaneros o liquidá despachos SOFIA.
         </p>
       </div>
       <div className="flex flex-wrap gap-2">

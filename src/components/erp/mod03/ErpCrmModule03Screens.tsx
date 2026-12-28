@@ -87,10 +87,10 @@ function Mod03MarketingHub() {
       <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-            CRM Comercial y Marketing ERP
+            Marketing y campañas
           </h2>
           <p className="text-[12.5px] text-[var(--studio-muted)] mt-0.5">
-            Gestioná campañas y segmentos desde el ERP o abrí el CRM Comercial para embudos, prospectos y agenda.
+            Gestioná campañas y audiencias, o abrí CRM Comercial para embudos y agenda.
           </p>
         </div>
         <div className="flex flex-wrap gap-2 shrink-0">
@@ -169,7 +169,7 @@ export function ErpCrmModule03Screens({
     <div className="space-y-4">
       <ErpModuleHeader
         title={resolved.submodule.label}
-        subtitle="Campañas de marketing, grupos objetivo, reportes e integración con CRM Comercial."
+        subtitle="Campañas de marketing, audiencias, informes e integración con CRM."
       >
         <Mod03SubNav pathname={clean} />
       </ErpModuleHeader>

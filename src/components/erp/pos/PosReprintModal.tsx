@@ -261,10 +261,10 @@ export function PosReprintModal({
             <Printer className="w-4 h-4 text-[#6E8B14] shrink-0" aria-hidden="true" />
             <div className="min-w-0">
               <h2 className="text-[16px] sm:text-[17px] font-bold truncate">
-                Reimpresiones KuDE (80mm y A4 / Oficio)
+                Reimpresión de facturas
               </h2>
               <p className="text-[12px] text-[var(--studio-muted)] truncate">
-                Elegí entre las últimas 10 facturas por página o buscá por número de factura. Todas las copias quedan auditadas.
+                Consultá las últimas 10 facturas o buscá por número.
               </p>
             </div>
           </div>

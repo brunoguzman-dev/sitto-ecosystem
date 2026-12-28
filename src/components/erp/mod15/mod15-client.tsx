@@ -91,13 +91,13 @@ export function Mod15Notice({
 }
 
 const MOD15_NAV_ITEMS = [
-  { href: '/erp/projects', label: 'Centro y Catálogos', icon: Layers },
-  { href: '/erp/projects/financial-projects', label: 'Proyectos Financieros', icon: Scale },
-  { href: '/erp/projects/manage', label: 'Gestión WBS y Etapas', icon: FolderKanban },
-  { href: '/erp/projects/gantt', label: 'Gantt y Ruta Crítica', icon: GanttChartSquare },
-  { href: '/erp/projects/billing-wizard', label: 'Facturación T&M / Hitos', icon: Receipt },
-  { href: '/erp/projects/revenue-recognition', label: 'Ingresos NIIF 15', icon: Scale },
-  { href: '/erp/projects/reports', label: 'Informes y EVM', icon: BarChart3 },
+  { href: '/erp/projects', label: 'Resumen', icon: Layers },
+  { href: '/erp/projects/financial-projects', label: 'Proyectos financieros', icon: Scale },
+  { href: '/erp/projects/manage', label: 'Proyectos', icon: FolderKanban },
+  { href: '/erp/projects/gantt', label: 'Cronograma', icon: GanttChartSquare },
+  { href: '/erp/projects/billing-wizard', label: 'Facturación', icon: Receipt },
+  { href: '/erp/projects/revenue-recognition', label: 'Ingresos', icon: Scale },
+  { href: '/erp/projects/reports', label: 'Informes', icon: BarChart3 },
 ] as const;
 
 export function Mod15SubNav({ pathname }: { pathname: string }) {

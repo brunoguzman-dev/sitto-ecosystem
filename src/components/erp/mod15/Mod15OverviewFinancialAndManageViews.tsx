@@ -112,10 +112,10 @@ export function Mod15OverviewHub() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-              Catálogos Estándar de Proyectos
+              Catálogos de proyectos
             </h2>
             <p className="text-[12px] text-[var(--studio-muted)]">
-              Etapas estándar, tareas y áreas de asuntos abiertos reutilizables en estructuras WBS
+              Etapas estándar, tareas y áreas reutilizables en tus proyectos.
             </p>
           </div>
           <div className="flex gap-1.5">

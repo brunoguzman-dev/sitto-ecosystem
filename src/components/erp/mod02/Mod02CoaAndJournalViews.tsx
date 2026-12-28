@@ -67,23 +67,23 @@ export function Mod02OverviewHub() {
   }, []);
 
   const links = [
-    { href: '/erp/finance/chart-of-accounts', title: 'Plan de cuentas (8 cajones)', desc: 'Árbol jerárquico interactivo, cuentas título/activas, confidenciales y saldos roll-up.' },
-    { href: '/erp/finance/chart-of-accounts/edit', title: 'Editar plan de cuentas', desc: 'Reorganización de niveles, cajones y flags presupuestarios/revaluación.' },
-    { href: '/erp/finance/journal-entries', title: 'Asiento contable trimoneda', desc: 'Contabilización LC/SC/FC, impuestos automáticos, 5 dimensiones, Auto-Storno y simulación.' },
-    { href: '/erp/finance/journal-vouchers', title: 'Documentos preliminares (Vouchers)', desc: 'Lotes de asientos en borrador con contabilización masiva atómica.' },
-    { href: '/erp/finance/posting-templates', title: 'Modelos de contabilización', desc: 'Plantillas de distribución porcentual reutilizables.' },
-    { href: '/erp/finance/recurring-postings', title: 'Contabilizaciones periódicas', desc: 'Programación y ejecución periódica de devengos.' },
-    { href: '/erp/finance/reverse-transactions', title: 'Transacciones de anulación', desc: 'Ejecución de contra-asientos y Auto-Storno pendientes.' },
-    { href: '/erp/finance/reconciliations', title: 'Reconciliación interna G/L', desc: 'Cruce parcial/total de partidas abiertas con ajuste FX automático.' },
-    { href: '/erp/finance/fx-differences', title: 'Diferencias de tipo de cambio', desc: 'Revaluación NIC 21 al tipo de cambio de cierre con opción Auto-Storno.' },
-    { href: '/erp/finance/conversion-differences', title: 'Diferencias de conversión (SC)', desc: 'Ajuste exacto de saldos en Moneda del Sistema (SC).' },
-    { href: '/erp/finance/period-end-closing', title: 'Cierre de período', desc: 'Cierre de ingresos y gastos hacia Resultados Acumulados (TransType -3).' },
-    { href: '/erp/finance/cost-accounting', title: 'Contabilidad de costos (5D)', desc: '5 Dimensiones, Centros de Costo, Normas de Reparto históricas e informes.' },
-    { href: '/erp/finance/budgets', title: 'Presupuestos y control', desc: 'Escenarios, distribución mensual y motor de bloqueo/alerta por desviación.' },
-    { href: '/erp/finance/fixed-assets', title: 'Activos fijos (NIC 16)', desc: 'Maestro, Capitalización, Baja Bruto/Neto/Desguace, Revalorización, Depreciación y Cambio Ejercicio.' },
-    { href: '/erp/finance/report-templates', title: 'Modelos de informes financieros', desc: 'Diseño jerárquico de Balance y Estado de Resultados.' },
-    { href: '/erp/finance/reports', title: 'Informes financieros', desc: 'Libro Mayor, Sumas y Saldos, Balance General, Estado de Resultados, Diario Legal y Flujo de Caja.' },
-    { href: '/erp/finance/tax-paraguay', title: 'Tributación Paraguay (DNIT 2026)', desc: 'Calendario perpetuo, Form. 120 IVA, IRE 500/501/502, RG 90 Marangatú, Retenciones Tesakã e IDU 525.' },
+    { href: '/erp/finance/chart-of-accounts', title: 'Plan de cuentas', desc: 'Árbol contable de cuentas título, activas y saldos.' },
+    { href: '/erp/finance/chart-of-accounts/edit', title: 'Editar plan de cuentas', desc: 'Organizá niveles, grupos y reglas de cada cuenta.' },
+    { href: '/erp/finance/journal-entries', title: 'Asiento contable', desc: 'Carga de asientos en PYG o USD con impuestos y simulación.' },
+    { href: '/erp/finance/journal-vouchers', title: 'Asientos preliminares', desc: 'Borradores de asientos para revisión antes de confirmar.' },
+    { href: '/erp/finance/posting-templates', title: 'Modelos de contabilización', desc: 'Plantillas de distribución por porcentajes.' },
+    { href: '/erp/finance/recurring-postings', title: 'Contabilizaciones periódicas', desc: 'Asientos recurrentes con ejecución programada.' },
+    { href: '/erp/finance/reverse-transactions', title: 'Anulaciones', desc: 'Contra-asientos y reversiones programadas.' },
+    { href: '/erp/finance/reconciliations', title: 'Reconciliación contable', desc: 'Cruce de partidas abiertas con ajuste de cambio.' },
+    { href: '/erp/finance/fx-differences', title: 'Diferencias de cambio', desc: 'Ajuste de saldos en moneda extranjera al cierre.' },
+    { href: '/erp/finance/conversion-differences', title: 'Diferencias de conversión', desc: 'Ajuste de saldos en moneda de reporte.' },
+    { href: '/erp/finance/period-end-closing', title: 'Cierre de período', desc: 'Traslado de ingresos y gastos a resultados acumulados.' },
+    { href: '/erp/finance/cost-accounting', title: 'Contabilidad de costos', desc: 'Dimensiones, centros de costo y normas de reparto.' },
+    { href: '/erp/finance/budgets', title: 'Presupuestos', desc: 'Escenarios, metas mensuales y control de desvíos.' },
+    { href: '/erp/finance/fixed-assets', title: 'Activos fijos', desc: 'Altas, bajas, transferencias, revalúos y depreciación.' },
+    { href: '/erp/finance/report-templates', title: 'Modelos de informes', desc: 'Diseño de estructura para Balance y Resultados.' },
+    { href: '/erp/finance/reports', title: 'Informes financieros', desc: 'Libro Mayor, Balance, Estado de Resultados y Flujo de Caja.' },
+    { href: '/erp/finance/tax-paraguay', title: 'Impuestos Paraguay', desc: 'Calendario DNIT, Form. 120, IRE, RG 90, retenciones e IDU.' },
   ];
 
   return (
@@ -93,10 +93,10 @@ export function Mod02OverviewHub() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-                Cockpit Financiero y Fiscal PY
+                Resumen financiero
               </h2>
               <p className="text-[12px] text-[var(--studio-muted)]">
-                Liquidez consolidada, posición mensual de IVA (RG 90) y saldos abiertos de clientes/proveedores.
+                Liquidez actual, posición de IVA del mes y saldos pendientes.
               </p>
             </div>
             <div className="flex flex-wrap gap-1.5">

@@ -136,7 +136,7 @@ const MOD08_TABS: Array<{
   label: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { href: '/erp/banking', label: 'Tesorería y Diarios', icon: Landmark },
+  { href: '/erp/banking', label: 'Resumen', icon: Landmark },
   { href: '/erp/banking/incoming-payments', label: 'Cobros', icon: ArrowDownLeft },
   { href: '/erp/banking/deposits', label: 'Depósitos', icon: Banknote },
   { href: '/erp/banking/outgoing-payments', label: 'Pagos a Proveedores', icon: ArrowUpRight },
@@ -146,7 +146,7 @@ const MOD08_TABS: Array<{
   { href: '/erp/banking/statements', label: 'Extractos Bancarios', icon: FileSpreadsheet },
   { href: '/erp/banking/external-reconciliations', label: 'Conciliación', icon: GitCompare },
   { href: '/erp/banking/bills-of-exchange', label: 'Letras de Cambio', icon: Receipt },
-  { href: '/erp/banking/reports', label: 'Flujo de Caja / NIC 7', icon: BarChart3 },
+  { href: '/erp/banking/reports', label: 'Flujo de caja', icon: BarChart3 },
 ];
 
 export function Mod08SubNav({ pathname }: { pathname: string }) {

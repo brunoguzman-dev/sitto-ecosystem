@@ -146,10 +146,10 @@ export function Mod04PipelineFunnelScreen() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-              Embudo de Oportunidades (Pipeline Comercial y de Compras)
+              Embudo de oportunidades
             </h2>
             <p className="text-[12.5px] text-[var(--studio-muted)]">
-              Visualizá la progresión por etapa ponderada en Guaraníes con conversión multimoneda histórica o vigente.
+              Progreso ponderado en guaraníes por cada etapa comercial.
             </p>
           </div>
           <Filter className="w-4 h-4 text-[#556D10]" />
@@ -189,7 +189,7 @@ export function Mod04PipelineFunnelScreen() {
         {stageBars.length > 0 && (
           <div className="space-y-2.5 pt-2 border-t border-[var(--studio-border)]">
             <h3 className="text-[14px] font-bold text-[var(--studio-ink)]">
-              Embudo Potencial vs. Ponderado por Etapa
+              Embudo por etapa
             </h3>
             {stageBars.map((st) => {
               const potPct = Math.max(
@@ -341,10 +341,10 @@ export function Mod04OpportunitiesReportsScreen() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-              Informes de Oportunidades (Previsión, Etapas, Estadísticas y Ganadas/Perdidas)
+              Informes de oportunidades
             </h2>
             <p className="text-[12.5px] text-[var(--studio-muted)]">
-              Métricas exactas de embudo comercial y compras calculadas sobre PostgreSQL con conmutador multimoneda.
+              Previsión mensual, tasa de éxito y motivos de cierre.
             </p>
           </div>
           <div className="flex gap-2">
@@ -434,7 +434,7 @@ export function Mod04OpportunitiesReportsScreen() {
           {reportType === 'forecast-over-time' && (
             <section className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)] space-y-2.5">
               <h3 className="text-[14px] font-bold text-[var(--studio-ink)]">
-                Previsión Mensual de Cierres Abiertos
+                Previsión mensual
               </h3>
               <table className="w-full text-left border-collapse text-[12.5px]">
                 <thead>
@@ -465,7 +465,7 @@ export function Mod04OpportunitiesReportsScreen() {
             <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)] space-y-2">
                 <h3 className="text-[14px] font-bold text-[var(--studio-ink)]">
-                  Por Motivo de Cierre
+                  Motivos de cierre
                 </h3>
                 {report.wonLostAnalysis.byReason.length === 0 ? (
                   <p className="text-[12px] text-[var(--studio-muted)]">Sin motivos registrados.</p>
@@ -484,7 +484,7 @@ export function Mod04OpportunitiesReportsScreen() {
               </div>
               <div className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)] space-y-2">
                 <h3 className="text-[14px] font-bold text-[var(--studio-ink)]">
-                  Por Competidor Ganador (Perdidas)
+                  Competidores
                 </h3>
                 {report.wonLostAnalysis.byWinnerCompetitor.length === 0 ? (
                   <p className="text-[12px] text-[var(--studio-muted)]">
@@ -506,7 +506,7 @@ export function Mod04OpportunitiesReportsScreen() {
 
           <section className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)] space-y-2.5">
             <h3 className="text-[14px] font-bold text-[var(--studio-ink)]">
-              Detalle Completo ({report.rows.length} oportunidades)
+              Detalle ({report.rows.length} oportunidades)
             </h3>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-[12px]">

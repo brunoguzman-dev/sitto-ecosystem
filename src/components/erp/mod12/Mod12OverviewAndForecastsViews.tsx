@@ -170,10 +170,10 @@ export function Mod12OverviewHub() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-              Reposición rápida (Reglas de stock mínimo real)
+              Reposición rápida
             </h2>
             <p className="text-[12.5px] text-[var(--studio-muted)] mt-0.5">
-              Detecta faltantes desde tu catálogo de Inventario y genera órdenes de compra o fabricación en un clic.
+              Detectá faltantes por stock mínimo y generá órdenes en un clic.
             </p>
           </div>
           <button
@@ -336,7 +336,7 @@ export function Mod12OverviewHub() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Intervalos de Pedido (POQ)</h2>
+            <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Intervalos de pedido</h2>
             <button type="button" onClick={load} className={MOD12_BTN_SECONDARY}>
               <RefreshCw className="w-3.5 h-3.5" />
               <span>Actualizar</span>
@@ -389,7 +389,7 @@ export function Mod12OverviewHub() {
         </section>
 
         <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
-          <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Almacenes en Alcance MRP</h2>
+          <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Depósitos incluidos</h2>
           <div className="overflow-x-auto border border-[var(--studio-border)] rounded-[10px]">
             <table className="w-full text-left border-collapse text-[12.5px]">
               <thead>
@@ -510,7 +510,7 @@ export function Mod12ForecastsView() {
 
       <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
         <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-          Previsión de Demanda Básica e Inteligente
+          Previsión de demanda
         </h2>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <div>

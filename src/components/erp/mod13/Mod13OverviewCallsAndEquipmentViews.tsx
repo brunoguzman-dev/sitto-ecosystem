@@ -75,10 +75,10 @@ export function Mod13OverviewHub() {
     <div className="space-y-4">
       <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)]">
         <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-          Centro de Servicio Postventa y Configuración SLA
+          Configuración de servicio
         </h2>
         <p className="text-[12.5px] text-[var(--studio-muted)] mt-0.5">
-          Colas de soporte, estados con pausa automática de reloj SLA y plantillas contractuales.
+          Colas de soporte, estados de atención y plantillas de contrato.
         </p>
       </div>
 
@@ -406,10 +406,10 @@ export function Mod13CallsView() {
     <div className="space-y-4">
       <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)]">
         <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-          Mesa de Ayuda y Llamadas de Servicio
+          Llamadas de servicio
         </h2>
         <p className="text-[12.5px] text-[var(--studio-muted)] mt-0.5">
-          Resolución automática de contratos SLA, pausa de reloj hábil, visitas técnicas y consumo de repuestos de inventario.
+          Seguimiento de contratos, visitas técnicas y consumo de repuestos.
         </p>
       </div>
 
@@ -627,7 +627,7 @@ export function Mod13CallsView() {
         <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
           <h3 className="text-[14px] font-bold text-[var(--studio-ink)] flex items-center gap-1.5">
             <Wrench className="w-4 h-4 text-[#495F08] dark:text-[#CBE766]" />
-            <span>Panel de Gestión SLA y Van Stock</span>
+            <span>Seguimiento y repuestos</span>
           </h3>
           {selectedCall ? (
             <div className="space-y-3 text-[12.5px]">
@@ -823,10 +823,10 @@ export function Mod13EquipmentCardsView() {
     <div className="space-y-4">
       <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)]">
         <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-          Tarjeta de Equipo e Historial 360°
+          Equipos y garantías
         </h2>
         <p className="text-[12.5px] text-[var(--studio-muted)] mt-0.5">
-          Generación automática desde Entregas y Recepciones serializadas, garantías y trazabilidad completa.
+          Registro de números de serie, garantías vigentes e historial técnico.
         </p>
       </div>
 
@@ -835,7 +835,7 @@ export function Mod13EquipmentCardsView() {
       <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
         <h3 className="text-[14px] font-bold text-[var(--studio-ink)] flex items-center gap-1.5">
           <Cpu className="w-4 h-4 text-[#495F08] dark:text-[#CBE766]" />
-          <span>Registrar Equipo Serializado desde Entrega</span>
+          <span>Registrar equipo</span>
         </h3>
         <form onSubmit={mod13StopSubmit} className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
           <input className={MOD13_INPUT} placeholder="Artículo (ej. IND-001)" value={itemCode} onChange={(e) => setItemCode(e.target.value)} />

@@ -97,14 +97,14 @@ export function Mod16Notice({
 }
 
 const MOD16_NAV_ITEMS = [
-  { href: '/erp/reports', label: 'Centro BI & Búsqueda', icon: BarChart3 },
-  { href: '/erp/reports/catalog', label: 'Catálogo estándar', icon: FileSpreadsheet },
-  { href: '/erp/reports/query-manager', label: 'Query Manager SQL', icon: Database },
-  { href: '/erp/reports/layouts', label: 'Layouts e impresión', icon: Printer },
-  { href: '/erp/reports/dashboards', label: 'KPIs & Dashboards', icon: LayoutDashboard },
-  { href: '/erp/reports/pivot', label: 'Análisis Pivot', icon: Table2 },
+  { href: '/erp/reports', label: 'Resumen', icon: BarChart3 },
+  { href: '/erp/reports/catalog', label: 'Informes estándar', icon: FileSpreadsheet },
+  { href: '/erp/reports/query-manager', label: 'Consultas', icon: Database },
+  { href: '/erp/reports/layouts', label: 'Plantillas', icon: Printer },
+  { href: '/erp/reports/dashboards', label: 'Tableros', icon: LayoutDashboard },
+  { href: '/erp/reports/pivot', label: 'Tablas dinámicas', icon: Table2 },
   { href: '/erp/reports/schedules', label: 'Programados', icon: CalendarClock },
-  { href: '/erp/reports/ai-copilot', label: 'Copiloto IA (NL2SQL)', icon: Bot },
+  { href: '/erp/reports/ai-copilot', label: 'Asistente IA', icon: Bot },
 ] as const;
 
 export function Mod16SubNav({ pathname }: { pathname: string }) {

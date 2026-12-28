@@ -161,7 +161,7 @@ export function Mod16DashboardsScreen() {
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-[#6E8B14]" />
             <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-              BI Gerencial Paraguay 2026 (Datos Reales SQL)
+              Tablero gerencial
             </h2>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -463,7 +463,7 @@ export function Mod16DashboardsScreen() {
           <div className="flex items-center gap-2">
             <LayoutDashboard className="w-4 h-4 text-[#556D10]" />
             <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-              Cockpit Ejecutivo y Diseñador de KPIs (Pervasive Analytics)
+              Diseñador de indicadores
             </h2>
           </div>
           <div className="flex items-center gap-2">
@@ -550,7 +550,7 @@ export function Mod16DashboardsScreen() {
       <section className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)] space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="text-[15px] font-bold text-[var(--studio-ink)]">
-            Definir Nuevo KPI sobre Modelo Semántico ({kpis.length} activos)
+            Nuevo indicador ({kpis.length} activos)
           </h3>
           <Activity className="w-4 h-4 text-[var(--studio-muted)]" />
         </div>
@@ -709,10 +709,10 @@ export function Mod16PivotScreen() {
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-              Análisis Interactivo Multidimensional (Pivot / Cubos)
+              Tablas dinámicas
             </h2>
             <p className="text-[12px] text-[var(--studio-muted)]">
-              Agrupaciones dinámicas con validación automática de monotonicidad monetaria (no suma PYG + USD).
+              Agrupá datos por dimensión sin mezclar guaraníes con dólares.
             </p>
           </div>
           <Table2 className="w-4 h-4 text-[#556D10]" />
@@ -951,7 +951,7 @@ export function Mod16AiCopilotScreen() {
           <div className="flex items-center gap-2">
             <Bot className="w-4 h-4 text-[#556D10]" />
             <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-              Copiloto IA Analítico (NL2SQL Determinístico & Auditado)
+              Asistente analítico IA
             </h2>
           </div>
           <button
@@ -964,7 +964,7 @@ export function Mod16AiCopilotScreen() {
           </button>
         </div>
         <p className="text-[12.5px] text-[var(--studio-muted)]">
-          Los cálculos numéricos nunca provienen del modelo de lenguaje: cada pregunta genera una consulta SQL validada por el sandbox de 7 barreras y ejecutada sobre PostgreSQL en modo solo lectura.
+          Los cálculos vienen siempre de la base de datos en modo solo lectura sobre tus registros reales.
         </p>
 
         <form

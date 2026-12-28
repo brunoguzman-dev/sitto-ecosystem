@@ -105,10 +105,10 @@ export function Mod13ContractsView() {
     <div className="space-y-4">
       <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)]">
         <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-          Contratos de Servicio y Matriz Horaria SLA
+          Contratos de servicio
         </h2>
         <p className="text-[12.5px] text-[var(--studio-muted)] mt-0.5">
-          Cobertura por Número de Serie, Grupo de Artículos o Cliente con porcentajes en repuestos, mano de obra y viaje.
+          Cobertura por equipo, rubro o cliente en repuestos, mano de obra y traslados.
         </p>
       </div>
 
@@ -243,10 +243,10 @@ export function Mod13SolutionsView() {
     <div className="space-y-4">
       <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)]">
         <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-          Base de Conocimientos de Soluciones Full-Text
+          Base de conocimiento
         </h2>
         <p className="text-[12.5px] text-[var(--studio-muted)] mt-0.5">
-          Búsqueda indexada en español por síntoma y código de error con aislamiento de soluciones internas.
+          Búsqueda de fallas y soluciones por síntoma o código de error.
         </p>
       </div>
 
@@ -302,7 +302,7 @@ export function Mod13SolutionsView() {
         </section>
 
         <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-2.5">
-          <h3 className="text-[14px] font-bold text-[var(--studio-ink)]">Nueva Solución KB</h3>
+          <h3 className="text-[14px] font-bold text-[var(--studio-ink)]">Nueva solución</h3>
           <form onSubmit={mod13StopSubmit} className="space-y-2">
             <input className={MOD13_INPUT} placeholder="Código (ej. SOL-E402)" value={code} onChange={(e) => setCode(e.target.value)} />
             <select className={MOD13_INPUT} value={solStatus} onChange={(e) => setSolStatus(e.target.value as 'PUBLISH' | 'REVIEW' | 'INTERNAL')}>
@@ -377,10 +377,10 @@ export function Mod13MonitorView() {
         <div>
           <h2 className="text-[16px] font-bold text-[var(--studio-ink)] flex items-center gap-1.5">
             <Activity className="w-4 h-4 text-[#495F08] dark:text-[#CBE766]" />
-            <span>Monitor de Servicio SLA y Escalaciones</span>
+            <span>Monitor SLA</span>
           </h2>
           <p className="text-[12.5px] text-[var(--studio-muted)] mt-0.5">
-            Semáforo de tickets abiertos, riesgo pre-vencimiento (80%) y despacho automático al supervisor.
+            Control de tickets abiertos en riesgo de vencimiento y escalaciones.
           </p>
         </div>
         <button type="button" disabled={busy} onClick={onRunEscalation} className={MOD13_BTN_PRIMARY}>
@@ -412,7 +412,7 @@ export function Mod13MonitorView() {
         </section>
 
         <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-2">
-          <h3 className="text-[14px] font-bold text-[var(--studio-ink)]">Alertas Emitidas (Outbox SLA)</h3>
+          <h3 className="text-[14px] font-bold text-[var(--studio-ink)]">Alertas SLA</h3>
           <div className="space-y-2">
             {(monitor?.alertsOutbox ?? []).map((a) => (
               <div key={String(a.outbox_id)} className="rounded-[9px] studio-elevated p-3 border border-[var(--studio-border)] text-[12px]">
@@ -468,10 +468,10 @@ export function Mod13ReportsView() {
         <div>
           <h2 className="text-[16px] font-bold text-[var(--studio-ink)] flex items-center gap-1.5">
             <BarChart3 className="w-4 h-4 text-[#495F08] dark:text-[#CBE766]" />
-            <span>Informes Analíticos de Servicio y MTTR</span>
+            <span>Informes de servicio</span>
           </h2>
           <p className="text-[12.5px] text-[var(--studio-muted)] mt-0.5">
-            Consolidado por cola, tiempos promedio de respuesta y resolución, cumplimiento SLA y márgenes.
+            Tickets por cola, tiempos promedio de respuesta, cumplimiento SLA y margen.
           </p>
         </div>
         <div className="flex items-center gap-2">

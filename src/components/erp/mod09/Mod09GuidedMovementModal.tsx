@@ -356,7 +356,7 @@ export function Mod09GuidedMovementModal({
             <div>
               <h2 className="text-[17px] font-bold text-[var(--studio-ink)]">{title}</h2>
               <p className="text-[12px] text-[var(--studio-muted)]">
-                Movimiento trazable de doble entrada: nada desaparece sin registro.
+                Movimiento trazable con registro completo de origen y destino.
               </p>
             </div>
           </div>

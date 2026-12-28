@@ -255,10 +255,10 @@ export function Mod06RelationshipMapButton({
             <div className="flex items-center justify-between border-b border-[var(--studio-border)] pb-3">
               <div>
                 <h3 className="text-[16px] font-bold text-[var(--studio-ink)]">
-                  Mapa de Relaciones Documentales — {OBJ_LABELS[objType] ?? `Obj ${objType}`} #{docEntry}
+                  Documentos vinculados — {OBJ_LABELS[objType] ?? 'Comprobante'} #{docEntry}
                 </h3>
                 <p className="text-[12px] text-[var(--studio-muted)]">
-                  Trazabilidad completa de documentos origen y destino en la cadena P2P.
+                  Historial de documentos de compra relacionados.
                 </p>
               </div>
               <button type="button" onClick={() => setOpen(false)} className={MOD06_BTN_SECONDARY}>

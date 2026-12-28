@@ -116,13 +116,13 @@ export function Mod13Notice({
 }
 
 const MOD13_NAV_ITEMS = [
-  { href: '/erp/service', label: 'Centro y Configuración', icon: LifeBuoy },
+  { href: '/erp/service', label: 'Resumen', icon: LifeBuoy },
   { href: '/erp/service/calls', label: 'Llamadas de Servicio', icon: Headphones },
   { href: '/erp/service/equipment-cards', label: 'Tarjetas de Equipo', icon: Cpu },
   { href: '/erp/service/contracts', label: 'Contratos SLA', icon: FileCheck2 },
   { href: '/erp/service/solutions', label: 'Base de Soluciones', icon: BookOpen },
   { href: '/erp/service/monitor', label: 'Monitor SLA', icon: Activity },
-  { href: '/erp/service/reports', label: 'Informes de Servicio', icon: BarChart3 },
+  { href: '/erp/service/reports', label: 'Informes', icon: BarChart3 },
 ] as const;
 
 export function Mod13SubNav({ pathname }: { pathname: string }) {

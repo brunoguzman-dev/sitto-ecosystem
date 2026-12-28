@@ -118,13 +118,13 @@ export function Mod11Notice({
 }
 
 const MOD11_NAV_ITEMS = [
-  { href: '/erp/production', label: 'Centro de Producción y Rutas', icon: Factory },
-  { href: '/erp/production/boms', label: 'Listas de Materiales (BOM)', icon: Layers },
-  { href: '/erp/production/boms/management', label: 'Componentes y Roll-Up Precios', icon: Wrench },
-  { href: '/erp/production/orders', label: 'Órdenes de Fabricación', icon: ListChecks },
-  { href: '/erp/production/issue', label: 'Consumo / Devolución', icon: ArrowUpFromLine },
-  { href: '/erp/production/receipt', label: 'Ingreso de Producción', icon: ArrowDownToLine },
-  { href: '/erp/production/reports', label: 'Informes y Genealogía', icon: BarChart3 },
+  { href: '/erp/production', label: 'Resumen', icon: Factory },
+  { href: '/erp/production/boms', label: 'Listas de materiales', icon: Layers },
+  { href: '/erp/production/boms/management', label: 'Componentes y precios', icon: Wrench },
+  { href: '/erp/production/orders', label: 'Órdenes de fabricación', icon: ListChecks },
+  { href: '/erp/production/issue', label: 'Consumo y devolución', icon: ArrowUpFromLine },
+  { href: '/erp/production/receipt', label: 'Ingreso de producción', icon: ArrowDownToLine },
+  { href: '/erp/production/reports', label: 'Informes', icon: BarChart3 },
 ] as const;
 
 export function Mod11SubNav({ pathname }: { pathname: string }) {

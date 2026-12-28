@@ -233,10 +233,10 @@ export function Mod03OverviewHub() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-              Gestión Comercial y Pipeline CRM
+              Pipeline comercial
             </h2>
             <p className="text-[12.5px] text-[var(--studio-muted)]">
-              Registra oportunidades de Venta o Compra vinculadas al Socio de Negocio, avanza etapas con control de concurrencia y visualiza ponderados exactos.
+              Registrá oportunidades vinculadas a socios y seguí el avance por etapa.
             </p>
           </div>
           <Link href="/erp/crm/reports" className={MOD03_BTN_SECONDARY}>
@@ -379,7 +379,7 @@ export function Mod03OverviewHub() {
       <section className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)] space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-[15px] font-bold text-[var(--studio-ink)]">
-            Definiciones CRM (Etapas, Fuentes de Información y Motivos)
+            Configuración comercial
           </h3>
           <div className="flex gap-2">
             <input
@@ -566,10 +566,10 @@ export function Mod03ActivitiesScreen() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-              Gestión de Actividades, Recurrencia y Recordatorios
+              Actividades y recordatorios
             </h2>
             <p className="text-[12.5px] text-[var(--studio-muted)]">
-              Planificá llamadas, reuniones, tareas y seguimientos vinculados a Socios, Oportunidades y Documentos con privacidad opcional.
+              Planificá llamadas, reuniones y tareas vinculadas a socios u oportunidades.
             </p>
           </div>
           <button type="button" onClick={handleRunReminders} className={MOD03_BTN_SECONDARY}>
@@ -819,10 +819,10 @@ export function Mod03CalendarScreen() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-              Calendario Comercial y Agenda de Equipo (RFC 5545)
+              Calendario comercial
             </h2>
             <p className="text-[12.5px] text-[var(--studio-muted)]">
-              Visualizá reuniones y llamadas filtradas por rango; las actividades personales de terceros se protegen automáticamente como bloques &ldquo;Ocupado&rdquo;.
+              Visualizá reuniones y llamadas por fecha, respetando eventos personales.
             </p>
           </div>
           <button type="button" onClick={exportIcs} className={MOD03_BTN_SECONDARY}>

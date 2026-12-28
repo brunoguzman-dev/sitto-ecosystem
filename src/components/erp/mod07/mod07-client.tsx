@@ -63,13 +63,13 @@ const MOD07_TABS: Array<{
   label: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { href: '/erp/business-partners', label: 'Centro de Socios', icon: LayoutDashboard },
-  { href: '/erp/business-partners/master', label: 'Datos Maestros SN', icon: Users },
-  { href: '/erp/business-partners/catalog-numbers', label: 'Catálogo por SN', icon: Tag },
-  { href: '/erp/business-partners/blanket-agreements', label: 'Acuerdos Globales', icon: Handshake },
+  { href: '/erp/business-partners', label: 'Resumen', icon: LayoutDashboard },
+  { href: '/erp/business-partners/master', label: 'Clientes y proveedores', icon: Users },
+  { href: '/erp/business-partners/catalog-numbers', label: 'Códigos por socio', icon: Tag },
+  { href: '/erp/business-partners/blanket-agreements', label: 'Acuerdos globales', icon: Handshake },
   { href: '/erp/business-partners/reconciliations', label: 'Reconciliaciones', icon: GitCompare },
-  { href: '/erp/business-partners/dunning', label: 'Reclamaciones', icon: FileSpreadsheet },
-  { href: '/erp/business-partners/reports', label: 'Antigüedad e Informes', icon: BarChart3 },
+  { href: '/erp/business-partners/dunning', label: 'Cobranzas', icon: FileSpreadsheet },
+  { href: '/erp/business-partners/reports', label: 'Informes', icon: BarChart3 },
 ];
 
 export function Mod07SubNav({ pathname }: { pathname: string }) {

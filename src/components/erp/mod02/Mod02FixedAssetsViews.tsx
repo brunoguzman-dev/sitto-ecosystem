@@ -229,7 +229,7 @@ export function Mod02FixedAssetsScreen() {
             </div>
 
             <div className="studio-card rounded-[14px] p-5">
-              <h2 className="text-[15px] font-bold text-[var(--studio-ink)] mb-2">Simulación Decreciente + Cambio a Lineal (Primeros 12 meses)</h2>
+              <h2 className="text-[15px] font-bold text-[var(--studio-ink)] mb-2">Simulación de depreciación (12 meses)</h2>
               <table className="w-full text-left text-[12px] font-mono">
                 <thead>
                   <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
@@ -535,10 +535,10 @@ export function Mod02FixedAssetsScreen() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-                  Cuadro de Revalúo y Depreciación Fiscal Paraguay (RG N.° 77/2020 · Decreto N.° 3.182/2019)
+                  Revalúo y depreciación fiscal
                 </h2>
                 <p className="text-[12.5px] text-[var(--studio-muted)]">
-                  Valor residual máximo 20%, prorrata desde el mes siguiente de incorporación y conciliación Contable vs. Fiscal IRE.
+                  Valor residual hasta 20% y comparación entre depreciación contable y fiscal IRE.
                 </p>
               </div>
               <button

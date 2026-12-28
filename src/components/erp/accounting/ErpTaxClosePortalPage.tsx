@@ -189,10 +189,10 @@ export function ErpTaxClosePortalPage() {
       <header className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4 pb-5 border-b border-[var(--studio-border)]">
         <div className="space-y-1.5">
           <h1 className="text-[22px] sm:text-[26px] font-bold tracking-[-0.03em] text-[var(--studio-ink)] leading-tight">
-            Cierre Fiscal Mensual y Portal Contador
+            Cierre fiscal mensual
           </h1>
           <p className="text-[13.5px] text-[var(--studio-muted)] max-w-2xl">
-            Verificación previa a Marangatu, resumen Libro IVA RG 90 (Form. 120) y exportación CSV delimitada por punto y coma.
+            Control previo a Marangatú, Libro IVA RG 90 y exportación CSV.
           </p>
         </div>
 
@@ -571,7 +571,7 @@ export function ErpTaxClosePortalPage() {
         <section className="space-y-3" aria-labelledby="fiscal-recon-heading">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 id="fiscal-recon-heading" className="text-[16px] font-semibold text-[var(--studio-ink)]">
-              Conciliación Integral (SIFEN ↔ RG 90 ↔ Libro Mayor · {period})
+              Conciliación fiscal ({period})
             </h2>
             <span
               className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-semibold border ${
@@ -618,7 +618,7 @@ export function ErpTaxClosePortalPage() {
         <div className="flex items-center gap-2">
           <ShieldCheck className="w-4 h-4 text-[#6E8B14]" />
           <h2 id="rbac-heading" className="text-[15px] font-semibold text-[var(--studio-ink)]">
-            Permisos efectivos: {roleDef.label} ({roleDef.role})
+            Permisos de {roleDef.label}
           </h2>
         </div>
         <p className="text-[12.5px] text-[var(--studio-muted)]">{roleDef.shortDescription}</p>

@@ -156,22 +156,22 @@ export function Mod01OverviewHub() {
 
   const ov = data?.overview;
   const quickCards = [
-    { href: '/erp/admin/companies', title: 'Selección de sociedad', desc: 'Cambiar sociedad activa o dar de alta una nueva base fiscal.' },
-    { href: '/erp/admin/init/company-details', title: 'Detalles de la sociedad', desc: 'Razón social, identificador fiscal, sucursal matriz y contabilidad básica.' },
-    { href: '/erp/admin/init/general-settings', title: 'Parametrizaciones generales', desc: 'Monedas, inventario perpetuo, decimales, límites y candados post-transacción.' },
-    { href: '/erp/admin/init/posting-periods', title: 'Períodos contables', desc: 'Generación de ejercicio fiscal, subperíodos mensuales y control de bloqueo.' },
-    { href: '/erp/admin/init/document-numbering', title: 'Numeración documental', desc: 'Series correlativas sin huecos por sucursal y tipo de objeto.' },
-    { href: '/erp/admin/init/document-settings', title: 'Configuración documental', desc: 'Cálculo de ganancia bruta, alertas de stock mínimo y glosas.' },
-    { href: '/erp/admin/init/users', title: 'Usuarios y licencias', desc: 'Alta de usuarios, licencias nominativas y protección de superusuarios.' },
-    { href: '/erp/admin/init/authorizations', title: 'Autorizaciones RBAC', desc: 'Grupos transversales y matriz de permisos por objeto del sistema.' },
-    { href: '/erp/admin/init/data-ownership', title: 'Propiedad de datos', desc: 'Jerarquía comercial entre pares/subordinados y aislamiento por sucursal.' },
-    { href: '/erp/admin/init/opening-balances', title: 'Saldos iniciales', desc: 'Carga de apertura de Mayor, Socios e Inventario (FIFO / Promedio).' },
-    { href: '/erp/admin/definitions', title: 'Definiciones maestras', desc: 'Sucursales, condiciones de pago 100%, gastos y determinación G/L.' },
-    { href: '/erp/admin/exchange-rates', title: 'Tipos de cambio', desc: 'Tasas diarias Directa / Indirecta con aritmética decimal exacta.' },
-    { href: '/erp/admin/approvals', title: 'Aprobaciones y sustitutos', desc: 'Etapas, modelos de autorización y delegación temporal auditable.' },
-    { href: '/erp/admin/alerts', title: 'Gestión de alertas', desc: 'Consultas en sandbox PostgreSQL de solo lectura y mensajería interna.' },
-    { href: '/erp/admin/customization', title: 'Personalización', desc: 'Campos de usuario (UDF), tablas de usuario (UDT) y búsquedas formateadas.' },
-    { href: '/erp/admin/utilities', title: 'Utilidades e integridad', desc: 'Auditoría contable 4 invariantes, privacidad GDPR/LGPD y Quick Copy.' },
+    { href: '/erp/admin/companies', title: 'Empresas', desc: 'Cambiar de empresa o registrar una nueva.' },
+    { href: '/erp/admin/init/company-details', title: 'Detalles de la sociedad', desc: 'Razón social, RUC, sucursal matriz y datos legales.' },
+    { href: '/erp/admin/init/general-settings', title: 'Parametrizaciones generales', desc: 'Monedas, decimales, límites y reglas de inventario.' },
+    { href: '/erp/admin/init/posting-periods', title: 'Períodos contables', desc: 'Ejercicios fiscales, meses contables y cierres.' },
+    { href: '/erp/admin/init/document-numbering', title: 'Numeración documental', desc: 'Series correlativas por sucursal y comprobante.' },
+    { href: '/erp/admin/init/document-settings', title: 'Configuración documental', desc: 'Margen bruto, alertas de stock mínimo y glosas.' },
+    { href: '/erp/admin/init/users', title: 'Usuarios y licencias', desc: 'Alta de usuarios, licencias y accesos.' },
+    { href: '/erp/admin/init/authorizations', title: 'Autorizaciones', desc: 'Roles y permisos por módulo y pantalla.' },
+    { href: '/erp/admin/init/data-ownership', title: 'Propiedad de datos', desc: 'Jerarquía comercial y visibilidad por sucursal.' },
+    { href: '/erp/admin/init/opening-balances', title: 'Saldos iniciales', desc: 'Carga inicial contable, de socios e inventario.' },
+    { href: '/erp/admin/definitions', title: 'Definiciones', desc: 'Sucursales, condiciones de pago, gastos y cuentas.' },
+    { href: '/erp/admin/exchange-rates', title: 'Tipos de cambio', desc: 'Cotizaciones diarias y conversión de monedas.' },
+    { href: '/erp/admin/approvals', title: 'Aprobaciones', desc: 'Etapas, reglas de aprobación y sustitutos.' },
+    { href: '/erp/admin/alerts', title: 'Gestión de alertas', desc: 'Alertas automáticas y mensajería interna.' },
+    { href: '/erp/admin/customization', title: 'Campos personalizados', desc: 'Campos propios, tablas adicionales y búsquedas.' },
+    { href: '/erp/admin/utilities', title: 'Integridad y privacidad', desc: 'Control contable, privacidad de datos y exportación.' },
   ];
 
   return (
@@ -181,10 +181,10 @@ export function Mod01OverviewHub() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-                Puesta en marcha MiPyME
+                Puesta en marcha
               </h2>
               <p className="text-[12px] text-[var(--studio-muted)]">
-                Verificación en vivo de los 5 requisitos mínimos para facturar, controlar stock y operar sin fricción.
+                5 requisitos mínimos para empezar a facturar y controlar stock.
               </p>
             </div>
             <span className="tabular-nums text-[13px] font-bold text-[#495F08] dark:text-[#CBE766]">
@@ -386,7 +386,7 @@ export function Mod01CompaniesScreen() {
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-[16px] font-bold text-[var(--studio-ink)] flex items-center gap-2">
               <Building2 className="w-4 h-4 text-[#556D10] dark:text-[#CBE766]" />
-              <span>Sociedades registradas en la instancia ERP</span>
+              <span>Sociedades registradas</span>
             </h2>
             <button type="button" onClick={load} className={BTN_SECONDARY}>
               <RefreshCw className="w-3.5 h-3.5" />
@@ -452,7 +452,7 @@ export function Mod01CompaniesScreen() {
         </div>
 
         <form onSubmit={(e) => { preventSubmitDefault(e); handleCreate(); }} className="studio-card rounded-[14px] p-5 space-y-3">
-          <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">Alta de sociedad Paraguay</h2>
+          <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">Nueva sociedad</h2>
           <div className="space-y-2.5">
             <label className="block space-y-1 text-[12px] font-semibold text-[var(--studio-body)]">
               <span>Código único de sociedad</span>
@@ -756,7 +756,7 @@ export function Mod01CompanyDetailsScreen() {
       <NoticeBanner error={error} ok={ok} />
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="studio-card rounded-[14px] p-5 space-y-3">
-          <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">Identidad legal y fiscal (Paraguay)</h2>
+          <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">Datos legales y fiscales</h2>
           <label className="block space-y-1 text-[12px] font-semibold text-[var(--studio-body)]">
             <span>Razón Social</span>
             <input value={legalName} onChange={(e) => setLegalName(e.target.value)} className={INPUT_CLS} required />
@@ -837,7 +837,7 @@ export function Mod01CompanyDetailsScreen() {
 
         <div className="space-y-4">
           <div className="studio-card rounded-[14px] p-5 space-y-3">
-            <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">Actividad económica, Representante y Contador</h2>
+            <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">Actividad y responsables</h2>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <label className="block space-y-1 text-[12px] font-semibold text-[var(--studio-body)]">
                 <span>Cód. Act. Principal</span>
@@ -911,10 +911,10 @@ export function Mod01CompanyDetailsScreen() {
           <div className="studio-card rounded-[14px] p-5 space-y-4">
             <div className="space-y-1">
               <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-                Identidad y documentación visual (A4 / Oficio)
+                Identidad visual de documentos
               </h2>
               <p className="text-[12.5px] text-[var(--studio-muted)]">
-                El logotipo e imagen corporativa se incrustan automáticamente en facturas, notas de remisión y comprobantes impresos.
+                El logotipo e imagen se incluyen automáticamente en facturas y comprobantes.
               </p>
             </div>
 
@@ -1081,7 +1081,7 @@ export function Mod01CompanyDetailsScreen() {
           <div className="studio-card rounded-[14px] p-5 space-y-3">
             <h2 className="text-[16px] font-bold text-[var(--studio-ink)] flex items-center gap-2">
               <Lock className="w-4 h-4 text-[#556D10] dark:text-[#CBE766]" />
-              <span>Inicialización contable básica (bloqueada post-contabilización)</span>
+              <span>Configuración contable inicial</span>
             </h2>
             <dl className="divide-y divide-[var(--studio-border)] text-[13px]">
               <div className="py-2 flex justify-between"><dt className="text-[var(--studio-muted)]">Moneda Local (LC)</dt><dd className="font-mono font-bold text-[var(--studio-ink)]">{settings?.localCurrency ?? 'PYG'}</dd></div>
@@ -2113,7 +2113,7 @@ export function Mod01OpeningBalancesScreen() {
       </div>
 
       <div className="studio-card rounded-[14px] p-5 space-y-2">
-        <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Saldos contabilizados en PostgreSQL</h2>
+        <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Saldos registrados</h2>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-[13px]">
             <thead>

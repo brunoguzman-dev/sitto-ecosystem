@@ -389,7 +389,7 @@ function Mod07OverviewHub() {
       <div className="studio-card rounded-[12px] p-4 border border-[var(--studio-border)] space-y-3">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
           <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-            Directorio de Contactos y Socios 360° ({filteredBps.length})
+            Clientes y proveedores ({filteredBps.length})
           </h2>
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative">
@@ -689,10 +689,10 @@ function Mod07MasterEnrichedView() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-              Alta Transaccional Paraguay (Clientes, Proveedores y Leads)
+              Nuevo socio comercial
             </h2>
             <p className="text-[12px] text-[var(--studio-muted)]">
-              Validación de RUC Módulo 11, límite de crédito con bloqueo configurable y timbrado/retenciones de proveedor.
+              Clientes, proveedores y prospectos con RUC verificado y límite de crédito.
             </p>
           </div>
           <button type="button" onClick={() => void load()} className={MOD07_BTN_SECONDARY}>

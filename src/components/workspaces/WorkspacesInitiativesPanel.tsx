@@ -316,8 +316,8 @@ export function WorkspacesInitiativesPanel({
       <PlaneToolbarHeader
         headingLevel="h1"
         icon={Target}
-        title="Iniciativas Estratégicas"
-        subtitle="Agrupa múltiples proyectos bajo objetivos trimestrales con rollup automático de avance y salud."
+        title="Iniciativas"
+        subtitle="Agrupá proyectos por objetivo y seguí su avance."
         count={initiatives.length}
         countLabel="iniciativas"
         primaryAction={{

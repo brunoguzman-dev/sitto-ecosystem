@@ -52,7 +52,7 @@ export function CrmSettingsView() {
           Ajustes CRM
         </h1>
         <p className="text-[13px] text-[var(--studio-muted)]">
-          Etapas del pipeline, canales de captación y conexiones con el ecosistema Sitto.
+          Etapas, canales de origen y conexiones.
         </p>
       </div>
 

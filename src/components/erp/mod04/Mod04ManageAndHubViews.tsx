@@ -130,10 +130,10 @@ export function Mod04OpportunitiesOverviewHub() {
         >
           <div className="space-y-1">
             <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-              Oportunidad (Ventas y Compras)
+              Oportunidades
             </h2>
             <p className="text-[12.5px] text-[var(--studio-muted)]">
-              Ficha completa de 7 pestañas con ponderación trimoneda, etapas, socios, competidores, documentos vinculados y conversión de Lead.
+              Ficha completa con etapas, socios, competidores y documentos vinculados.
             </p>
           </div>
           <span className="inline-flex items-center gap-1 text-[12px] font-bold text-[#556D10] dark:text-[#A3E635]">
@@ -145,9 +145,9 @@ export function Mod04OpportunitiesOverviewHub() {
           className="studio-card rounded-[12px] p-4 border border-[var(--studio-border)] hover:border-[#556D10] transition-colors flex flex-col justify-between gap-2"
         >
           <div className="space-y-1">
-            <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Embudo / Pipeline</h2>
+            <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Embudo</h2>
             <p className="text-[12.5px] text-[var(--studio-muted)]">
-              Tablero visual por etapa comercial y de compras con conmutador entre Tasa Histórica y Tasa Vigente de Hoy.
+              Tablero por etapas con tasas históricas o vigentes.
             </p>
           </div>
           <span className="inline-flex items-center gap-1 text-[12px] font-bold text-[#556D10] dark:text-[#A3E635]">
@@ -160,10 +160,10 @@ export function Mod04OpportunitiesOverviewHub() {
         >
           <div className="space-y-1">
             <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-              Informes de Oportunidades
+              Informes de oportunidades
             </h2>
             <p className="text-[12.5px] text-[var(--studio-muted)]">
-              Previsión mensual, análisis de conversión por etapa, estadísticas por fuente y análisis de ganadas/perdidas.
+              Previsión mensual, conversión por etapa y motivos de cierre.
             </p>
           </div>
           <span className="inline-flex items-center gap-1 text-[12px] font-bold text-[#556D10] dark:text-[#A3E635]">
@@ -175,7 +175,7 @@ export function Mod04OpportunitiesOverviewHub() {
       <section className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)] space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-            Cartera Activa de Oportunidades ({opps.length})
+            Oportunidades activas ({opps.length})
           </h2>
           <Link href="/erp/opportunities/manage" className={MOD04_BTN_PRIMARY}>
             <Plus className="w-3.5 h-3.5" /> Nueva Oportunidad
@@ -778,15 +778,15 @@ export function Mod04OpportunityManageScreen() {
           <div>
             <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
               {mode === 'CREATE'
-                ? 'Nueva Oportunidad (ObjType 97)'
+                ? 'Nueva oportunidad'
                 : currentOpp
                   ? `Oportunidad #${currentOpp.oppNum} — ${currentOpp.name}`
-                  : 'Oportunidad (Ventas y Compras)'}
+                  : 'Oportunidad'}
             </h2>
             <p className="text-[12px] text-[var(--studio-muted)]">
               {currentOpp && mode !== 'CREATE'
-                ? `Estado: ${currentOpp.status} · Cierre: ${Number(currentOpp.closingPct).toFixed(0)}% · Versión #${currentOpp.version}`
-                : 'Completa cabecera, potencial en múltiples monedas y las 7 pestañas de gestión.'}
+                ? `Estado: ${currentOpp.status} · Cierre: ${Number(currentOpp.closingPct).toFixed(0)}%`
+                : 'Completá los datos principales, monto estimado y etapas.'}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -1145,7 +1145,7 @@ export function Mod04OpportunityManageScreen() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-[var(--studio-border)]">
                 <div className="space-y-2">
                   <h3 className="text-[13px] font-bold text-[var(--studio-ink)]">
-                    Avanzar a Siguiente Etapa (If-Match v{currentOpp.version})
+                    Avanzar de etapa
                   </h3>
                   <div className="flex flex-wrap gap-2">
                     <select
@@ -1174,7 +1174,7 @@ export function Mod04OpportunityManageScreen() {
 
                 <div className="space-y-2">
                   <h3 className="text-[13px] font-bold text-[var(--studio-ink)]">
-                    Vincular Documento Comercial a Etapa Actual
+                    Vincular documento
                   </h3>
                   <div className="grid grid-cols-2 gap-2">
                     <select

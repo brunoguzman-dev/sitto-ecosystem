@@ -194,10 +194,10 @@ export function Mod10ResourceCapacitiesView() {
     <div className="space-y-5">
       <div>
         <h2 className="text-[18px] font-bold text-[var(--studio-ink)]">
-          Matriz Diaria de Capacidad, Reservas (4 Métodos) y Absorción WIP
+          Capacidad diaria
         </h2>
         <p className="text-[12.5px] text-[var(--studio-muted)]">
-          Genera capacidades desde reglas semanales + feriados, aplica ajustes de planta protegidos, simula/compromete cargas y consume recursos directo a WIP contable.
+          Generá la capacidad disponible, aplicá ajustes y registrá reservas o consumos.
         </p>
       </div>
 
@@ -208,7 +208,7 @@ export function Mod10ResourceCapacitiesView() {
           <div className="flex items-center gap-2">
             <CalendarCog className="w-4 h-4 text-[#495F08] dark:text-[#CBE766]" />
             <h3 className="text-[14px] font-bold text-[var(--studio-ink)]">
-              1. Fijar Capacidades Internas Diarias desde Reglas + Feriados
+              1. Generar capacidad diaria
             </h3>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -247,7 +247,7 @@ export function Mod10ResourceCapacitiesView() {
           <div className="flex items-center gap-2">
             <Sliders className="w-4 h-4 text-[#495F08] dark:text-[#CBE766]" />
             <h3 className="text-[14px] font-bold text-[var(--studio-ink)]">
-              2. Ajuste Manual / Parada por Avería (Override Protegido)
+              2. Ajustes y paradas
             </h3>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -276,7 +276,7 @@ export function Mod10ResourceCapacitiesView() {
         <div className="flex items-center gap-2">
           <Gauge className="w-4 h-4 text-[#495F08] dark:text-[#CBE766]" />
           <h3 className="text-[14px] font-bold text-[var(--studio-ink)]">
-            3. Simulador, Compromiso de Capacidad y Emisión Real a WIP (ObjType 60/202)
+            3. Reservas y consumo en planta
           </h3>
         </div>
         <div className="grid grid-cols-2 md:grid-cols-6 gap-2.5 items-end">
@@ -340,7 +340,7 @@ export function Mod10ResourceCapacitiesView() {
 
       <section className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)] space-y-3">
         <h3 className="text-[15px] font-bold text-[var(--studio-ink)]">
-          Matriz Diaria de Capacidades (Interna · Comprometida · Consumida · Disponible)
+          Matriz de capacidad
         </h3>
         <div className="overflow-x-auto max-h-72 overflow-y-auto">
           <table className="w-full text-[12px]">
@@ -382,7 +382,7 @@ export function Mod10ResourceCapacitiesView() {
       <section className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)] space-y-2">
         <div className="flex items-center gap-2">
           <Activity className="w-4 h-4 text-[#495F08] dark:text-[#CBE766]" />
-          <h3 className="text-[14px] font-bold text-[var(--studio-ink)]">Libro Ledger de Capacidad (ObjType 291)</h3>
+          <h3 className="text-[14px] font-bold text-[var(--studio-ink)]">Historial de capacidad</h3>
         </div>
         <div className="overflow-x-auto max-h-56 overflow-y-auto">
           <table className="w-full text-[11.5px]">
@@ -443,10 +443,10 @@ export function Mod10ResourceReportsView() {
     <div className="space-y-5">
       <div>
         <h2 className="text-[18px] font-bold text-[var(--studio-ink)]">
-          Informes de Recursos (Utilización, Cuellos de Botella, Absorción WIP)
+          Informes de recursos
         </h2>
         <p className="text-[12.5px] text-[var(--studio-muted)]">
-          Análisis operativo y contable en tiempo real sobre uso de capacidad instalada, sobrecargas y desvío planificado vs. consumido.
+          Uso de capacidad instalada, sobrecargas y comparación contra lo planificado.
         </p>
       </div>
 
@@ -504,7 +504,7 @@ export function Mod10ResourceReportsView() {
 
         {tab === 'bottlenecks' && (
           <div className="space-y-3">
-            <h3 className="text-[14px] font-bold">Slots en Sobrecarga (available &lt; 0) y Alertas Emitidas</h3>
+            <h3 className="text-[14px] font-bold">Sobrecargas y alertas</h3>
             <table className="w-full text-[12px]">
               <thead>
                 <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">

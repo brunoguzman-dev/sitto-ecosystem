@@ -476,8 +476,8 @@ export function WorkspacesTypesWorkflowsPanel({
         <PlaneToolbarHeader
           headingLevel="h1"
           icon={Workflow}
-          title="Tipos de Elemento y Flujos"
-          subtitle="Define esquemas personalizados de tareas, épicas o incidencias y gobierna las transiciones entre estados."
+          title="Tipos y flujos"
+          subtitle="Configurá tipos de tareas y sus cambios de estado."
           extraActions={
             projectsOverview.length > 0 ? (
               <select

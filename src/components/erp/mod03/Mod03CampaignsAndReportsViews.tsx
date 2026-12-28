@@ -112,10 +112,10 @@ export function Mod03TargetGroupsScreen() {
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-              Grupos Objetivo y Segmentación de Audiencias
+              Grupos objetivo
             </h2>
             <p className="text-[12.5px] text-[var(--studio-muted)]">
-              Construí listas estáticas o dinámicas con deduplicación automática y control de consentimiento de marketing.
+              Listas estáticas o dinámicas con control automático de bajas.
             </p>
           </div>
           <Users className="w-4 h-4 text-[#556D10]" />
@@ -281,10 +281,10 @@ export function Mod03CampaignWizardScreen() {
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-              Asistente de Generación y Lanzamiento de Campañas
+              Crear campaña
             </h2>
             <p className="text-[12.5px] text-[var(--studio-muted)]">
-              Paso 1: definí canal y presupuesto · Paso 2: seleccioná Grupo Objetivo · Paso 3: ejecutá envíos con exclusión automática GDPR/opt-out.
+              Definí canal y presupuesto, elegí tu audiencia y enviá la campaña.
             </p>
           </div>
           <Sparkles className="w-4 h-4 text-[#556D10]" />
@@ -443,10 +443,10 @@ export function Mod03CampaignsScreen() {
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-              Campañas de Marketing y Respuestas de Destinatarios
+              Campañas de marketing
             </h2>
             <p className="text-[12.5px] text-[var(--studio-muted)]">
-              Monitoreá entregas, opt-outs legales y convertí respuestas interesadas directamente en Oportunidades.
+              Seguí entregas, bajas y convertí respuestas en oportunidades.
             </p>
           </div>
           <Megaphone className="w-4 h-4 text-[#556D10]" />
@@ -567,10 +567,10 @@ export function Mod03CrmReportsScreen() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-              Informes Analíticos CRM, Resumen de Actividades y ROI
+              Informes de marketing
             </h2>
             <p className="text-[12.5px] text-[var(--studio-muted)]">
-              Cálculo exacto de ROI deduplicado, tasa de respuesta, previsión multimoneda e inventario de actividades pendientes.
+              Retorno de inversión, tasa de respuesta y actividades pendientes.
             </p>
           </div>
           <BarChart3 className="w-4 h-4 text-[#556D10]" />
@@ -628,7 +628,7 @@ export function Mod03CrmReportsScreen() {
       {reportType === 'campaign-roi' && (
         <section className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)] space-y-3">
           <h3 className="text-[15px] font-bold text-[var(--studio-ink)]">
-            Rentabilidad y Tasa de Conversión por Campaña
+            Conversión por campaña
           </h3>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-[12.5px]">

@@ -106,10 +106,10 @@ export function Mod09VisualCatalogSection({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-            Catálogo Visual y Semáforo de Stock
+            Catálogo de productos
           </h2>
           <p className="text-[12px] text-[var(--studio-muted)]">
-            Controlá existencias por color, escaneá códigos de barras y ejecutá movimientos en un clic.
+            Controlá existencias por color, escaneá códigos y registrá movimientos rápido.
           </p>
         </div>
         <div className="inline-flex rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-0.5">

@@ -96,11 +96,11 @@ export function Mod12Notice({
 }
 
 const MOD12_NAV_ITEMS = [
-  { href: '/erp/mrp', label: 'Reposición rápida y MRP', icon: Cpu },
-  { href: '/erp/mrp/forecasts', label: 'Previsiones (Básica e Inteligente)', icon: TrendingUp },
-  { href: '/erp/mrp/wizard', label: 'Asistente MRP y Matriz', icon: Wand2 },
-  { href: '/erp/mrp/recommendations', label: 'Recomendaciones y Conversión', icon: ListTodo },
-  { href: '/erp/mrp/reports', label: 'Informes MRP', icon: BarChart3 },
+  { href: '/erp/mrp', label: 'Reposición', icon: Cpu },
+  { href: '/erp/mrp/forecasts', label: 'Previsiones', icon: TrendingUp },
+  { href: '/erp/mrp/wizard', label: 'Asistente MRP', icon: Wand2 },
+  { href: '/erp/mrp/recommendations', label: 'Recomendaciones', icon: ListTodo },
+  { href: '/erp/mrp/reports', label: 'Informes', icon: BarChart3 },
 ] as const;
 
 export function Mod12SubNav({ pathname }: { pathname: string }) {

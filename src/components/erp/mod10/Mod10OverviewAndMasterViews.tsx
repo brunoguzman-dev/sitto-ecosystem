@@ -97,10 +97,10 @@ export function Mod10OverviewHub() {
     <div className="space-y-5">
       <div>
         <h2 className="text-[18px] font-bold text-[var(--studio-ink)]">
-          Centro de Recursos Productivos y Definiciones de Planta
+          Recursos y costos
         </h2>
         <p className="text-[12.5px] text-[var(--studio-muted)]">
-          Administra maquinaria, mano de obra y puestos de ensayo con sus 10 componentes de costo estándar, feriados y absorción WIP.
+          Administrá máquinas, mano de obra, costos estándar y feriados de planta.
         </p>
       </div>
 
@@ -136,7 +136,7 @@ export function Mod10OverviewHub() {
       <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)] space-y-3">
           <h3 className="text-[15px] font-bold text-[var(--studio-ink)]">
-            Definición de los 10 Componentes de Costo Estándar
+            Componentes de costo estándar
           </h3>
           <div className="overflow-x-auto max-h-64 overflow-y-auto">
             <table className="w-full text-[12px]">
@@ -162,7 +162,7 @@ export function Mod10OverviewHub() {
 
         <div className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)] space-y-3">
           <h3 className="text-[15px] font-bold text-[var(--studio-ink)]">
-            Calendario de Feriados y Jornadas Especiales de Planta
+            Feriados y jornadas especiales
           </h3>
           <form onSubmit={(e) => void addHoliday(e)} className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-end">
             <input type="date" value={holDate} onChange={(e) => setHolDate(e.target.value)} className={MOD10_INPUT} required />
@@ -328,10 +328,10 @@ export function Mod10ResourceMasterView() {
     <div className="space-y-5">
       <div>
         <h2 className="text-[18px] font-bold text-[var(--studio-ink)]">
-          Maestro de Recursos Productivos (ObjType 290)
+          Catálogo de recursos
         </h2>
         <p className="text-[12.5px] text-[var(--studio-muted)]">
-          Define tipo (Maquinaria, Mano de Obra, Otros), costos estándar desglosados en 10 componentes, reglas de 4 factores y segregación Activos/Empleados.
+          Registrá máquinas o personal, costos por unidad y reglas diarias de capacidad.
         </p>
       </div>
 
@@ -486,7 +486,7 @@ export function Mod10ResourceMasterView() {
       <section className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)] space-y-3">
         <div className="flex items-center gap-2">
           <Cpu className="w-4 h-4 text-[#495F08] dark:text-[#CBE766]" />
-          <h3 className="text-[15px] font-bold text-[var(--studio-ink)]">Recursos Maestros Registrados</h3>
+          <h3 className="text-[15px] font-bold text-[var(--studio-ink)]">Recursos registrados</h3>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-[12px]">

@@ -463,10 +463,10 @@ export function ConnectActivityClient() {
         <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-3 border-b border-[var(--studio-border)]">
           <div>
             <h1 className="sitto-h1 text-[var(--studio-ink)]">
-              Actividad y confirmaciones de Sitto Connect
+              Mi actividad
             </h1>
             <p className="sitto-body text-[var(--studio-body)] mt-1 max-w-2xl">
-              Seguí tus contactos directos, confirmá el uso efectivo de servicios y espacios para publicar reseñas verificadas, o validá atenciones como aliado.
+              Seguí tus contactos, confirmá atenciones y calificá aliados.
             </p>
           </div>
           <Link

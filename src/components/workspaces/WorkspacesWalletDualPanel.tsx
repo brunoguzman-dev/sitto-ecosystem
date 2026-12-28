@@ -1092,7 +1092,7 @@ export function WorkspacesWalletDualPanel({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="text-sm font-bold text-[var(--studio-ink)]">
-                Libro Mayor Inmutable · {selectedWallet?.label ?? 'Wallet'}
+                Movimientos · {selectedWallet?.label ?? 'Wallet'}
               </h3>
               {integrity && (
                 <p className="text-[11px] text-[var(--studio-muted)] mt-0.5 tabular-nums">

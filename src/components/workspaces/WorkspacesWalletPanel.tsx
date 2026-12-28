@@ -578,7 +578,7 @@ export function WorkspacesWalletPanel({
           {/* Visitas Walk-In Cafeterías (Check-in / Check-out sin Wallet) */}
           <div className="p-5 rounded-[16px] studio-card space-y-3">
             <h3 className="text-[15px] font-extrabold text-[var(--studio-ink)]">
-              Visitas Cafetería · Check-in y Check-out sin Wallet ({cafeVisits.length})
+              Visitas en cafeterías ({cafeVisits.length})
             </h3>
             {cafeVisits.length === 0 ? (
               <p className="text-[12.5px] text-[var(--studio-muted)]">
@@ -688,7 +688,7 @@ export function WorkspacesWalletPanel({
             >
               <div className="flex items-center justify-between">
                 <h3 className="text-[15px] font-extrabold text-[var(--studio-ink)]">
-                  Nueva Reserva con Sitto Wallet Obligatoria
+                  Nueva reserva
                 </h3>
                 <button
                   type="button"
@@ -792,7 +792,7 @@ export function WorkspacesWalletPanel({
             >
               <div className="flex items-center justify-between">
                 <h3 className="text-[15px] font-extrabold text-[var(--studio-ink)]">
-                  Validador de Anfitrión Aliado (Check-in QR/PIN)
+                  Validar ingreso (QR o PIN)
                 </h3>
                 <button
                   type="button"
@@ -833,7 +833,7 @@ export function WorkspacesWalletPanel({
           {subTab === 'RESERVAS_ASIENTOS' && (
             <div className="p-5 rounded-[16px] studio-card space-y-3">
               <h3 className="text-[15px] font-extrabold text-[var(--studio-ink)]">
-                Visitas en Cafeterías · Check-in y Check-out sin Wallet ({cafeVisits.length})
+                Visitas en cafeterías ({cafeVisits.length})
               </h3>
               {cafeVisits.length === 0 ? (
                 <p className="text-[12.5px] text-[var(--studio-muted)]">
@@ -903,10 +903,10 @@ export function WorkspacesWalletPanel({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-[15px] font-extrabold text-[var(--studio-ink)]">
-                  Asientos por Plantilla ({seatPlans.length}) · Partida Consolidada Única
+                  Asientos por plantilla ({seatPlans.length})
                 </h3>
                 <p className="text-[12px] text-[var(--studio-muted)]">
-                  Agregá o eliminá asientos según crecimiento del equipo o rotación híbrida sin reembolsos sueltos.
+                  Agregá o eliminá asientos según el tamaño del equipo.
                 </p>
               </div>
               <button
@@ -1290,7 +1290,7 @@ export function WorkspacesWalletPanel({
               {/* Liquidación por Aliado (5% - 18%) */}
               <div className="p-5 rounded-[16px] studio-card space-y-3">
                 <h3 className="text-[15px] font-extrabold text-[var(--studio-ink)]">
-                  Liquidación de Venues &amp; Comisiones por Aliado (5%–18%)
+                  Liquidación de aliados
                 </h3>
                 {walletOverview.settlements.length === 0 ? (
                   <p className="text-[12.5px] text-[var(--studio-muted)]">

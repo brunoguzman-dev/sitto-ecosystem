@@ -399,7 +399,7 @@ export function Mod08ExternalReconAndBoeView({
   if (mode === 'vouchers') {
     return (
       <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)]">
-        <h2 className="text-[15px] font-bold text-[var(--studio-ink)] mb-2">Vouchers de Tarjetas de Crédito (PCI-DSS Compliant)</h2>
+        <h2 className="text-[15px] font-bold text-[var(--studio-ink)] mb-2">Vouchers de tarjeta</h2>
         <table className="w-full text-[12.5px]">
           <thead>
             <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
@@ -430,7 +430,7 @@ export function Mod08ExternalReconAndBoeView({
     return (
       <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
         <Mod08Notice error={null} ok={msg} />
-        <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Conciliaciones Bancarias Externas</h2>
+        <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Conciliación bancaria</h2>
         <table className="w-full text-[12.5px]">
           <thead>
             <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
@@ -478,7 +478,7 @@ export function Mod08ExternalReconAndBoeView({
   if (mode === 'boe') {
     return (
       <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)]">
-        <h2 className="text-[15px] font-bold text-[var(--studio-ink)] mb-2">Cartera de Letras de Cambio / Efectos</h2>
+        <h2 className="text-[15px] font-bold text-[var(--studio-ink)] mb-2">Letras de cambio</h2>
         <table className="w-full text-[12.5px]">
           <thead>
             <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
@@ -514,7 +514,7 @@ export function Mod08ExternalReconAndBoeView({
   return (
     <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Previsión de Flujo de Caja Multi-Nivel y NIC 7</h2>
+        <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Flujo de caja</h2>
         <div className="flex items-center gap-2">
           <span className="text-[12px] text-[var(--studio-muted)]">Nivel Seguridad (1..7):</span>
           <select className={MOD08_INPUT} value={level} onChange={(e) => setLevel(Number(e.target.value))}>

@@ -221,10 +221,10 @@ export function Mod14OverviewHub() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-                Catálogos Maestros de Recursos Humanos
+                Catálogos de RRHH
               </h2>
               <p className="text-[12px] text-[var(--studio-muted)]">
-                Cargos, estados laborales, motivos de baja, roles funcionales, equipos y actividades Time Sheet
+                Cargos, estados laborales, motivos de baja, roles, equipos y actividades.
               </p>
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -814,7 +814,7 @@ export function Mod14EmployeesView() {
 
         <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
           <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-            Alta Rápida de Empleado (171)
+            Nuevo empleado
           </h2>
           <form onSubmit={handleCreateEmployee} className="space-y-2.5">
             <div className="grid grid-cols-2 gap-2">
@@ -1031,7 +1031,7 @@ export function Mod14OrgChartView() {
           <div className="flex items-center justify-between">
             <h2 className="text-[15px] font-bold text-[var(--studio-ink)] flex items-center gap-2">
               <Network className="w-4 h-4 text-[#556D10]" />
-              <span>Árbol Jerárquico Acíclico</span>
+              <span>Organigrama</span>
             </h2>
             <span className="text-[12px] text-[var(--studio-muted)]">{nodes.length} empleados en grafo</span>
           </div>
@@ -1045,10 +1045,10 @@ export function Mod14OrgChartView() {
         <div className="space-y-4">
           <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
             <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-              Evaluador Motor 6 (Data Ownership)
+              Visibilidad de datos
             </h2>
             <p className="text-[12px] text-[var(--studio-muted)]">
-              Determina si quien consulta es SELF, SUBORDINATE, MANAGER, PEER, SAME_TEAM o SAME_DEPARTMENT
+              Verificá el nivel de relación entre dos colaboradores (propio, equipo, área o jefatura).
             </p>
             <div className="grid grid-cols-2 gap-2">
               <div>
@@ -1108,7 +1108,7 @@ export function Mod14OrgChartView() {
 
           <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
             <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-              Reasignar Jefe (Validación Anti-Ciclos CTE)
+              Reasignar jefatura
             </h2>
             <form onSubmit={handleReassignManager} className="space-y-2">
               <select

@@ -186,10 +186,10 @@ export function Mod05DebitMemosView() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-[18px] font-bold tracking-[-0.025em] text-[var(--studio-ink)]">
-              Notas de Débito de Clientes (NDE Paraguay)
+              Notas de débito
             </h2>
             <p className="text-[13px] text-[var(--studio-body)] mt-0.5">
-              Emisión fiscal con timbrado NDE vigente, registro automático en Libro Ventas RG 90 (código 111) e incremento de cuenta por cobrar.
+              Emisión con timbrado vigente y registro automático en Libro Ventas.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -217,7 +217,7 @@ export function Mod05DebitMemosView() {
           <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--studio-border)]">
             <h3 className="text-[14.5px] font-semibold text-[var(--studio-ink)] flex items-center gap-1.5">
               <FilePlus2 className="w-4 h-4 text-[#6E8B14]" />
-              <span>Emitir Nota de Débito (111)</span>
+              <span>Emitir nota de débito</span>
             </h3>
             <span className="text-[11px] font-mono text-[var(--studio-muted)]">DNIT NDE</span>
           </div>
@@ -670,10 +670,10 @@ export function Mod05OfficialReceiptsView() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-[18px] font-bold tracking-[-0.025em] text-[var(--studio-ink)]">
-              Cobranzas de Facturas a Crédito y Recibos Oficiales
+              Cobranzas y recibos
             </h2>
             <p className="text-[13px] text-[var(--studio-body)] mt-0.5">
-              Cancelación de cuotas con emisión de Recibo Oficial prenumerado, imputación bancaria SIPAP y retenciones IVA sufridas (DNIT Form. 120).
+              Cancelación de cuotas, emisión de recibo oficial y retenciones IVA.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -1245,10 +1245,10 @@ export function Mod05PosTerminalAndZCloseView() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-[18px] font-bold tracking-[-0.025em] text-[var(--studio-ink)]">
-              Factura de Clientes + Pago Atómico (POS / Mostrador)
+              Venta mostrador y cobro
             </h2>
             <p className="text-[13px] text-[var(--studio-body)] mt-0.5">
-              Facturación contado con timbrado DNIT, cobro multimedio (Efectivo PYG/USD con vuelto, SIPAP, Tarjeta, Cheque), turno de caja y Cierre Z contable.
+              Facturación contado, cobro combinado, control de turno y cierre Z.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -1579,7 +1579,7 @@ export function Mod05PosTerminalAndZCloseView() {
         <div className={`${STUDIO_CARD} lg:col-span-5 space-y-3`}>
           <h3 className="text-[14.5px] font-semibold text-[var(--studio-ink)] pb-2 border-b border-[var(--studio-border)] flex items-center gap-1.5">
             <Banknote className="w-4 h-4 text-[#6E8B14]" />
-            <span>Liquidación Multimedio (Efectivo / SIPAP / POS)</span>
+            <span>Medios de pago</span>
           </h3>
 
           <div className="grid grid-cols-2 gap-3">
@@ -1723,7 +1723,7 @@ export function Mod05PosTerminalAndZCloseView() {
       {/* Historial de Turnos POS y Cierres Z */}
       <div className={STUDIO_CARD}>
         <h3 className="text-[14.5px] font-semibold text-[var(--studio-ink)] pb-2 mb-3 border-b border-[var(--studio-border)]">
-          Historial de Turnos y Cierres Z
+          Turnos y cierres Z
         </h3>
         <div className="overflow-x-auto">
           <table className="w-full text-[12.5px] text-left">

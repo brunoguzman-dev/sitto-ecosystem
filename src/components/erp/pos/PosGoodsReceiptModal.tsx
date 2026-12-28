@@ -84,10 +84,10 @@ export function PosGoodsReceiptModal({
             <PackagePlus className="w-4 h-4 text-[#6E8B14] shrink-0" aria-hidden="true" />
             <div className="min-w-0">
               <h2 className="text-[16px] sm:text-[17px] font-bold truncate">
-                Recepción de mercaderías en mostrador
+                Recepción de mercaderías
               </h2>
               <p className="text-[12px] text-[var(--studio-muted)] truncate">
-                Ingresá uno o varios artículos con sus lotes, vencimientos y depósito antes de vender o cerrar caja.
+                Ingresá artículos con lotes, vencimientos y depósito.
               </p>
             </div>
           </div>

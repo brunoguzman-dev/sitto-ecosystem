@@ -137,7 +137,7 @@ export function PosOperatorPinModal({
           <div className="flex items-center gap-2 min-w-0">
             <KeyRound className="w-4 h-4 text-[#6E8B14] shrink-0" aria-hidden="true" />
             <div className="min-w-0">
-              <h2 className="text-[16.5px] font-bold truncate">Operador de caja y PIN rápido</h2>
+              <h2 className="text-[16.5px] font-bold truncate">Cambio de operador</h2>
               <p className="text-[11.5px] text-[var(--studio-muted)] truncate">
                 Activo: {activeOperator.displayName}
               </p>

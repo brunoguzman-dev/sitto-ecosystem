@@ -86,10 +86,10 @@ export function Mod06OverviewHub() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h2 className="text-[18px] font-bold text-[var(--studio-ink)]">
-            Compras y Proveedores — Tablero Procure-to-Pay
+            Resumen de compras
           </h2>
           <p className="text-[12.5px] text-[var(--studio-muted)]">
-            Control integral desde la solicitud interna hasta la importación, retenciones DNIT y cuentas por pagar.
+            Seguimiento desde la solicitud interna hasta el pago a proveedores.
           </p>
         </div>
         <button type="button" onClick={() => void runIntegrityAudit()} className={MOD06_BTN_PRIMARY}>
@@ -131,7 +131,7 @@ export function Mod06OverviewHub() {
         <section className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)] space-y-2">
           <div className="flex items-center justify-between">
             <h3 className="text-[14px] font-bold text-[var(--studio-ink)]">
-              Resultado de Conciliación Triple (Mayor ↔ Auditoría Stock ↔ Dotación GR/IR)
+              Conciliación de compras
             </h3>
             <span
               className={`px-2.5 py-0.5 rounded-[6px] text-[11px] font-bold ${
@@ -176,9 +176,9 @@ export function Mod06OverviewHub() {
           className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)] hover:border-[#556D10] flex items-center justify-between gap-3 transition-colors"
         >
           <div className="space-y-1">
-            <h3 className="text-[14px] font-bold text-[var(--studio-ink)]">Comparar y Adjudicar RFQ</h3>
+            <h3 className="text-[14px] font-bold text-[var(--studio-ink)]">Comparar cotizaciones</h3>
             <p className="text-[12px] text-[var(--studio-muted)]">
-              Evalúa múltiples proveedores en moneda local y convierte el ganador en Pedido de Compra.
+              Compará ofertas de proveedores y generá la orden de compra.
             </p>
           </div>
           <ArrowRight className="w-4 h-4 text-[#495F08] dark:text-[#CBE766] shrink-0" />
@@ -189,9 +189,9 @@ export function Mod06OverviewHub() {
           className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)] hover:border-[#556D10] flex items-center justify-between gap-3 transition-colors"
         >
           <div className="space-y-1">
-            <h3 className="text-[14px] font-bold text-[var(--studio-ink)]">Motor Landed Costs (5 Fases)</h3>
+            <h3 className="text-[14px] font-bold text-[var(--studio-ink)]">Costos de importación</h3>
             <p className="text-[12px] text-[var(--studio-muted)]">
-              Prorratea flete, seguro, CIF y arancel aduanero separando stock disponible y vendido.
+              Prorrateá flete, seguro y aranceles sobre el costo de tus artículos.
             </p>
           </div>
           <ArrowRight className="w-4 h-4 text-[#495F08] dark:text-[#CBE766] shrink-0" />
@@ -202,9 +202,9 @@ export function Mod06OverviewHub() {
           className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)] hover:border-[#556D10] flex items-center justify-between gap-3 transition-colors"
         >
           <div className="space-y-1">
-            <h3 className="text-[14px] font-bold text-[var(--studio-ink)]">Facturas, Retenciones y AF</h3>
+            <h3 className="text-[14px] font-bold text-[var(--studio-ink)]">Facturas y retenciones</h3>
             <p className="text-[12px] text-[var(--studio-muted)]">
-              Varianza Precio/TC, retenciones IVA/IRE, anticipos y capitalización de Activos Fijos.
+              Control de diferencias, retenciones, anticipos y activos fijos.
             </p>
           </div>
           <ArrowRight className="w-4 h-4 text-[#495F08] dark:text-[#CBE766] shrink-0" />
@@ -213,7 +213,7 @@ export function Mod06OverviewHub() {
 
       <section className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)] space-y-3">
         <h3 className="text-[15px] font-bold text-[var(--studio-ink)]">
-          Artículos Activos y Stock Ordenado (qty_ordered / Costo Promedio)
+          Artículos en pedido y costos
         </h3>
         <div className="overflow-x-auto">
           <table className="w-full text-[12px]">
@@ -332,10 +332,10 @@ export function Mod06PurchaseRequestsView() {
     <div className="space-y-5">
       <div>
         <h2 className="text-[18px] font-bold text-[var(--studio-ink)]">
-          Solicitudes de Compra Internas
+          Solicitudes de compra
         </h2>
         <p className="text-[12.5px] text-[var(--studio-muted)]">
-          Documento interno sin exigencia de proveedor obligatorio en cabecera y sin impacto contable hasta la compra.
+          Requerimientos internos sin proveedor obligatorio ni impacto contable.
         </p>
       </div>
 
@@ -539,10 +539,10 @@ export function Mod06PurchaseQuotationsView() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-[18px] font-bold text-[var(--studio-ink)]">
-            Cotizaciones de Compra / Proveedores
+            Cotizaciones de compra
           </h2>
           <p className="text-[12.5px] text-[var(--studio-muted)]">
-            Registra cotizaciones en PYG o USD agrupadas por lote comparativo para evaluación y adjudicación.
+            Registrá propuestas de proveedores en PYG o USD para comparar precios.
           </p>
         </div>
         <Link href="/erp/purchasing/quotations/compare" className={MOD06_BTN_PRIMARY}>
@@ -786,10 +786,10 @@ export function Mod06RfqCompareWizardView() {
     <div className="space-y-5">
       <div>
         <h2 className="text-[18px] font-bold text-[var(--studio-ink)]">
-          Asistente de Generación y Comparación de RFQ
+          Comparar cotizaciones
         </h2>
         <p className="text-[12.5px] text-[var(--studio-muted)]">
-          Emite lotes multi-proveedor desde Solicitudes abiertas, normaliza precios a PYG y adjudica líneas ganadoras directo a Pedido de Compra.
+          Solicitá precios a varios proveedores y convertí la mejor oferta en orden de compra.
         </p>
       </div>
 
@@ -797,7 +797,7 @@ export function Mod06RfqCompareWizardView() {
 
       <section className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)] space-y-3">
         <h3 className="text-[14px] font-bold text-[var(--studio-ink)]">
-          Paso 1: Asistente Multi-Proveedor desde Solicitud de Compra (PR)
+          Paso 1: Generar cotizaciones
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <label className="space-y-1 text-[12px] font-semibold">
@@ -849,7 +849,7 @@ export function Mod06RfqCompareWizardView() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <h3 className="text-[15px] font-bold text-[var(--studio-ink)]">
-              Paso 2: Matriz Comparativa Normalizada
+              Paso 2: Comparar ofertas
             </h3>
             <select
               value={selectedGroup}
@@ -1033,10 +1033,10 @@ export function Mod06PurchaseOrdersView() {
     <div className="space-y-5">
       <div>
         <h2 className="text-[18px] font-bold text-[var(--studio-ink)]">
-          Órdenes de Compra a Proveedores
+          Órdenes de compra
         </h2>
         <p className="text-[12.5px] text-[var(--studio-muted)]">
-          Compromete el stock en pedido, controla tolerancia de sobre-recepción y habilita la recepción de mercancías.
+          Registrá pedidos a proveedores y habilitá la recepción en depósito.
         </p>
       </div>
 

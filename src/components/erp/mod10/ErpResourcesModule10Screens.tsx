@@ -41,7 +41,7 @@ export function ErpResourcesModule10Screens({
     <div className="space-y-4">
       <ErpModuleHeader
         title={resolved.submodule?.label ?? resolved.module.label}
-        subtitle="Capacidad productiva, grupos de recursos y absorción WIP."
+        subtitle="Recursos productivos, capacidad diaria y costos de planta."
       >
         <Mod10SubNav pathname={clean} />
       </ErpModuleHeader>

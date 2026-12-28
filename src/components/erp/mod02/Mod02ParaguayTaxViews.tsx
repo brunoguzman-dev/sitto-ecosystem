@@ -449,7 +449,7 @@ export function Mod02ParaguayTaxScreen() {
       <section className="studio-card rounded-[16px] p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div className="space-y-1">
           <h2 className="text-[17px] font-bold text-[var(--studio-ink)]">
-            Tributación DNIT Paraguay 2026 (Marangatú / Tesakã / RG 90)
+            Impuestos Paraguay
           </h2>
           <p className="text-[13px] text-[var(--studio-body)]">
             {overview
@@ -562,7 +562,7 @@ export function Mod02ParaguayTaxScreen() {
           <div className="studio-card rounded-[14px] p-5 overflow-x-auto">
             <h3 className="text-[15px] font-bold text-[var(--studio-ink)] mb-3 flex items-center gap-2">
               <CalendarClock className="w-4 h-4 text-[#6E8B14]" />
-              <span>Calendario Perpetuo de Vencimientos DNIT {year} (Terminación RUC)</span>
+              <span>Vencimientos DNIT {year}</span>
             </h3>
             <table className="w-full text-left text-[12.5px]">
               <thead>
@@ -593,10 +593,10 @@ export function Mod02ParaguayTaxScreen() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="text-[15px] font-bold text-[var(--studio-ink)]">
-                Liquidación Mensual IVA — Formulario 120 ({year}-{String(month).padStart(2, '0')})
+                IVA mensual — Form. 120 ({year}-{String(month).padStart(2, '0')})
               </h3>
               <p className="text-[12.5px] text-[var(--studio-muted)]">
-                Cruce automático entre Mayor Contable y Registro RG 90 · Diferencia de conciliación: Gs. {fmtGs(overview.form120Preview.reconciliationDeltaLc)}
+                Cruce entre Mayor y RG 90 · Diferencia: Gs. {fmtGs(overview.form120Preview.reconciliationDeltaLc)}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -764,7 +764,7 @@ export function Mod02ParaguayTaxScreen() {
 
               <div className="studio-card rounded-[14px] p-5 space-y-3">
                 <h3 className="text-[15px] font-bold text-[var(--studio-ink)]">
-                  Cronograma de Anticipos IRE {ireResult.fiscalYear + 1} (Decreto N.° 3.182/2019)
+                  Anticipos IRE {ireResult.fiscalYear + 1}
                 </h3>
                 {ireResult.nextYearAdvances.exempt ? (
                   <p className="text-[13px] text-[var(--studio-body)] p-3 rounded-[10px] studio-elevated border border-[var(--studio-border)]">
@@ -796,7 +796,7 @@ export function Mod02ParaguayTaxScreen() {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h3 className="text-[15px] font-bold text-[var(--studio-ink)]">
-                      Pérdidas Fiscales Compensables (Art. 17 Ley N.° 6.380/2019 · 5 años / tope 20%)
+                      Pérdidas fiscales compensables
                     </h3>
                     <p className="text-[12px] text-[var(--studio-muted)]">
                       Saldo elegible para {year}: Gs. {fmtGs(ireResult.availableLossCarryforwardLc ?? '0')}
@@ -993,7 +993,7 @@ export function Mod02ParaguayTaxScreen() {
             <div className="studio-card rounded-[14px] p-5 space-y-3">
               <h3 className="text-[15px] font-bold text-[var(--studio-ink)] flex items-center gap-2">
                 <Percent className="w-4 h-4 text-[#6E8B14]" />
-                <span>Comprobante de Retención Tesakã (IVA / IRE)</span>
+                <span>Retenciones Tesakã</span>
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="space-y-1 text-[12px] font-semibold">
@@ -1077,7 +1077,7 @@ export function Mod02ParaguayTaxScreen() {
 
             <div className="studio-card rounded-[14px] p-5 space-y-3">
               <h3 className="text-[15px] font-bold text-[var(--studio-ink)]">
-                Distribución de Dividendos — IDU (Form. 525 · 8% / 15%)
+                Dividendos — IDU (Form. 525)
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="space-y-1 text-[12px] font-semibold">
@@ -1117,7 +1117,7 @@ export function Mod02ParaguayTaxScreen() {
           <div className="studio-card rounded-[14px] p-5 overflow-x-auto space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-[15px] font-bold text-[var(--studio-ink)]">
-                Comprobantes de Retención Emitidos y Sufridos ({overview.whtCertificates.length})
+                Retenciones registradas ({overview.whtCertificates.length})
               </h3>
               <div className="flex flex-wrap gap-2">
                 <a

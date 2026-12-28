@@ -109,7 +109,7 @@ export function Mod12WizardView() {
 
       <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
         <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-          Asistente MRP en 6 Pasos — Configuración de Escenario
+          Configuración de escenario MRP
         </h2>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <div>
@@ -172,7 +172,7 @@ export function Mod12WizardView() {
         <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-              Matriz de Resultados MRP {activeRunId ? `(Corrida #${activeRunId})` : ''}
+              Resultados MRP {activeRunId ? `(Corrida #${activeRunId})` : ''}
             </h2>
             <span className="text-[12px] text-[var(--studio-muted)]">{scenarios.length} escenario(s)</span>
           </div>
@@ -211,7 +211,7 @@ export function Mod12WizardView() {
         <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
           <div className="flex items-center gap-2">
             <GitBranch className="w-4 h-4 text-[#556D10]" />
-            <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Trazabilidad Pegging Demanda / Oferta</h2>
+            <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Cruce de demanda y oferta</h2>
           </div>
           <div className="overflow-x-auto border border-[var(--studio-border)] rounded-[10px]">
             <table className="w-full text-left border-collapse text-[12px]">

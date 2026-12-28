@@ -135,10 +135,10 @@ export function Mod06AutofacturasView() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-[18px] font-bold text-[var(--studio-ink)]">
-            Emisión de Autofacturas DNIT y Retención IRE
+            Autofacturas DNIT
           </h2>
           <p className="text-[12.5px] text-[var(--studio-muted)]">
-            Documentación de compras a personas físicas no contribuyentes (solo CI) con timbrado propio AFE, retención IRE 3,0% o 4,5% (Ley N.° 6.380/2019) y asiento automático en Libro Compras RG 90 (código 101).
+            Compras a no contribuyentes con timbrado AFE y retención IRE automática.
           </p>
         </div>
         <button
@@ -339,7 +339,7 @@ export function Mod06AutofacturasView() {
         <div className="flex items-center justify-between">
           <h3 className="text-[15px] font-bold text-[var(--studio-ink)] flex items-center gap-2">
             <FileText className="w-4 h-4 text-[#6E8B14]" />
-            <span>Autofacturas Emitidas (RG 90 Tipo 101)</span>
+            <span>Autofacturas emitidas</span>
           </h3>
           <span className="text-[12px] text-[var(--studio-muted)] tabular-nums">
             {autofacturas.length} registros
@@ -540,7 +540,7 @@ export function Mod06CustomsClearancePanel({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-[15px] font-bold text-[var(--studio-ink)] flex items-center gap-2">
             <Globe className="w-4 h-4 text-[#6E8B14]" />
-            <span>Liquidación Despacho Aduanero DNA / SOFIA</span>
+            <span>Despachos de importación</span>
           </h3>
           <span className="text-[11.5px] font-mono text-[var(--studio-muted)]">
             RG 90 Compras · Código 103
@@ -680,7 +680,7 @@ export function Mod06CustomsClearancePanel({
       </form>
 
       <section className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)] overflow-x-auto space-y-2">
-        <h3 className="text-[15px] font-bold text-[var(--studio-ink)]">Despachos de Importación SOFIA Registrados</h3>
+        <h3 className="text-[15px] font-bold text-[var(--studio-ink)]">Despachos registrados</h3>
         <table className="w-full text-[12px]">
           <thead>
             <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">

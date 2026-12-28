@@ -436,10 +436,10 @@ export function SittoWorkspacesExplorer({
         />
         <div className="relative space-y-1.5">
           <h1 className="text-[20px] sm:text-[23px] font-bold tracking-[-0.03em] text-[var(--studio-ink)] leading-tight">
-            Sitto Workspaces · Espacios en Asunción y Central
+            Espacios en Asunción y Central
           </h1>
           <p className="text-[13px] text-[var(--studio-body)] max-w-2xl">
-            Coworkings, Oficinas Privadas, Cafeterías con Check-in sin Wallet y Otros espacios con reservas vía Sitto Wallet.
+            Coworkings, oficinas privadas y cafeterías aliadas.
           </p>
         </div>
 

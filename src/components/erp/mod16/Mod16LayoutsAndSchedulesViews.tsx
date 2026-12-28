@@ -232,12 +232,12 @@ export function Mod16LayoutsScreen() {
         <section className="lg:col-span-6 studio-card rounded-[13px] p-4 border border-[var(--studio-border)] space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-              Diseñador de Plantillas (SSRF Protected)
+              Diseñador de plantillas
             </h2>
             <ShieldCheck className="w-4 h-4 text-[#556D10]" />
           </div>
           <p className="text-[12px] text-[var(--studio-muted)]">
-            Bloquea esquemas locales (file://, 169.254.169.254, 127.0.0.1) y ejecuta placeholders seguros.
+            Plantillas seguras para documentos y etiquetas térmicas.
           </p>
 
           <form
@@ -316,10 +316,10 @@ export function Mod16LayoutsScreen() {
         <section className="lg:col-span-6 space-y-4">
           <div className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)] space-y-3">
             <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-              Precedencia Jerárquica de Impresión
+              Reglas de impresión
             </h2>
             <p className="text-[12px] text-[var(--studio-muted)]">
-              Resolución automática: Socio de Negocio &gt; Usuario &gt; Sucursal &gt; Empresa &gt; Sistema.
+              Prioridad automática: Socio &gt; Usuario &gt; Sucursal &gt; Empresa &gt; Sistema.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <select
@@ -376,7 +376,7 @@ export function Mod16LayoutsScreen() {
 
           <div className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)] space-y-3">
             <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-              Previsualización y Renderizado en Vivo
+              Vista previa
             </h2>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <select
@@ -555,12 +555,12 @@ export function Mod16SchedulesScreen() {
       <section className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)] space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-            Programación Automática con Macros de Fecha Calendario
+            Informes programados
           </h2>
           <CalendarClock className="w-4 h-4 text-[#556D10]" />
         </div>
         <p className="text-[12.5px] text-[var(--studio-muted)]">
-          Soporta macros determinísticas ($CURRENT_MONTH_START, $PREVIOUS_MONTH_START, $PREVIOUS_MONTH_END) exactas para años bisiestos y envíos transaccionales.
+          Programá envíos automáticos con rangos de fecha como mes actual o mes anterior.
         </p>
 
         <form

@@ -441,10 +441,10 @@ export function WorkspacesAgileOverview({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-                    Resumen de tus asignaciones por etapa
+                    Tus tareas por estado
                   </h2>
                   <p className="text-[12px] text-[var(--studio-muted)]">
-                    Distribución en tiempo real de tus elementos activos entre los 5 grupos de estado.
+                    Avance actual de tus pendientes.
                   </p>
                 </div>
                 <button

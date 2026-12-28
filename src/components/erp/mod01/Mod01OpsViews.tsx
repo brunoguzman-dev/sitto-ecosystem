@@ -397,7 +397,7 @@ export function Mod01ExchangeRatesScreen() {
         </div>
 
         <div className="studio-card rounded-[14px] p-5 space-y-3">
-          <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">Simulador exacto (ErpDecimal sin IEEE-754)</h2>
+          <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">Simulador de cambio</h2>
           <div className="flex gap-2 items-end">
             <label className="space-y-1 text-[12px] font-semibold text-[var(--studio-body)] flex-1">
               <span>Importe en {currencyCode}</span>
@@ -524,7 +524,7 @@ export function Mod01ApprovalsScreen() {
           </ul>
         </div>
         <div className="studio-card rounded-[14px] p-5 space-y-2">
-          <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Sustitutos temporales ({substitutes.length}) y Solicitudes ({requests.length})</h2>
+          <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Sustitutos y solicitudes</h2>
           <ul className="divide-y divide-[var(--studio-border)] text-[13px]">
             {substitutes.map((s) => (
               <li key={s.substitute_id} className="py-2 flex justify-between font-mono text-[12px]">
@@ -599,7 +599,7 @@ export function Mod01AlertsScreen() {
       <div className="studio-card rounded-[14px] p-5 space-y-3">
         <h2 className="text-[16px] font-bold text-[var(--studio-ink)] flex items-center gap-2">
           <BellRing className="w-4 h-4 text-[#556D10]" />
-          <span>Alerta personalizada sobre sandbox PostgreSQL de solo lectura</span>
+          <span>Nueva alerta personalizada</span>
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <label className="space-y-1 text-[12px] font-semibold text-[var(--studio-body)]">
@@ -718,7 +718,7 @@ export function Mod01CustomizationScreen() {
       </div>
 
       <div className="studio-card rounded-[14px] p-5 space-y-2">
-        <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Campos UDF ({udfs.length}) y Búsquedas Formateadas ({fms.length})</h2>
+        <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Campos y búsquedas personalizadas</h2>
         <table className="w-full text-left text-[13px]">
           <thead>
             <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
@@ -839,7 +839,7 @@ export function Mod01UtilitiesScreen() {
         <div className="studio-card rounded-[14px] p-5 space-y-3">
           <h2 className="text-[16px] font-bold text-[var(--studio-ink)] flex items-center gap-2">
             <ShieldAlert className="w-4 h-4 text-[#556D10]" />
-            <span>Privacidad GDPR / LGPD (Anonimización de Socio)</span>
+            <span>Privacidad y anonimización</span>
           </h2>
           <div className="flex gap-2 items-end">
             <label className="space-y-1 text-[12px] font-semibold text-[var(--studio-body)] flex-1">
@@ -881,14 +881,14 @@ export function Mod01S17RoadmapView({ pathname }: { pathname: string }) {
         <Wrench className="w-4 h-4 text-[#556D10]" />
         <span>
           {isDtw
-            ? 'Importación / Exportación Masiva (DTW)'
-            : 'Localización Fiscal Paraguay (SIFEN)'}
+            ? 'Importar y exportar datos'
+            : 'Facturación electrónica SIFEN'}
         </span>
       </h2>
       <p className="text-[13px] text-[var(--studio-body)] leading-relaxed">
         {isDtw
-          ? 'Motor ETL de plantillas CSV/Excel para migración masiva de plan de cuentas, socios de negocio, artículos y saldos iniciales.'
-          : 'Gestión de certificados digitales PKCS#12, timbrados DNIT, emisión XML v150 e-Kuatia y contingencias SIFEN.'}
+          ? 'Plantillas CSV y Excel para cargar plan de cuentas, socios, artículos y saldos iniciales.'
+          : 'Certificados digitales, timbrados DNIT y emisión de comprobantes electrónicos.'}
       </p>
     </div>
   );

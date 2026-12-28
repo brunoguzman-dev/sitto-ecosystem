@@ -203,10 +203,10 @@ export function Mod09ParaguayRemisionesView({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-[18px] font-bold text-[var(--studio-ink)]">
-            Notas de Remisión DNIT y Trazabilidad de Traslado
+            Notas de remisión
           </h2>
           <p className="text-[12.5px] text-[var(--studio-muted)]">
-            Guía oficial de traslado de mercaderías (NRE) con departamentos SIFEN, chofer, chapa y vinculación a Transferencias de Stock.
+            Guía de traslado con destino, chofer, chapa y vínculo a transferencias.
           </p>
         </div>
         <button

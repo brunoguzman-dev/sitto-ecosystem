@@ -63,7 +63,7 @@ export function Mod07CatalogView() {
   return (
     <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-4">
       <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-        Catálogo de Números de Artículo por Socio de Negocios
+        Códigos de artículo por socio
       </h2>
       <Mod07Notice error={err} ok={ok} />
       <form onSubmit={handleSave} className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
@@ -168,7 +168,7 @@ export function Mod07BlanketAgreementsView() {
   return (
     <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-4">
       <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-        Acuerdos Globales de Ventas y Compras
+        Acuerdos globales
       </h2>
       <Mod07Notice error={err} ok={ok} />
       <form onSubmit={handleCreate} className="grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
@@ -286,10 +286,10 @@ export function Mod07ReconciliationsView() {
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-            Reconciliaciones Internas (Individual y Multi-SN Transacción 321)
+            Reconciliaciones internas
           </h2>
           <p className="text-[12px] text-[var(--studio-muted)]">
-            Compense partidas abiertas de clientes, proveedores o subsidiarias en moneda local/extranjera.
+            Compensá saldos abiertos de clientes y proveedores.
           </p>
         </div>
         <button type="button" onClick={() => void handleReconcile()} className={MOD07_BTN_PRIMARY}>
@@ -401,10 +401,10 @@ export function Mod07DunningView() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div>
           <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-            Asistente de Reclamaciones y Cobranzas (Dunning Wizard)
+            Gestión de cobranzas
           </h2>
           <p className="text-[12px] text-[var(--studio-muted)]">
-            Cálculo exacto de mora por cuota vencida, niveles 1..10 y auto-facturación de intereses/gastos.
+            Cálculo de mora por cuota vencida y avisos de cobro.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -495,10 +495,10 @@ export function Mod07ReportsView() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div>
           <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-            Antigüedad de Saldos Retroactiva (Historical Aging) y Cuadre Contable
+            Antigüedad de saldos
           </h2>
           <p className="text-[12px] text-[var(--studio-muted)]">
-            Reconstruye saldos abiertos exactos a la fecha de corte y verifica varianza 0.00 contra cuentas asociadas.
+            Saldos pendientes a una fecha de corte y cuadre contable.
           </p>
         </div>
         <div className="flex items-center gap-2">

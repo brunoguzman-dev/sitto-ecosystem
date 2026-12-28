@@ -56,10 +56,10 @@ export function Mod04Notice({
 }
 
 const MOD04_NAV_ITEMS = [
-  { href: '/erp/opportunities', label: 'Centro de Oportunidades', icon: Compass },
-  { href: '/erp/opportunities/manage', label: 'Oportunidad (7 Pestañas)', icon: Target },
-  { href: '/erp/opportunities/pipeline', label: 'Embudo / Pipeline', icon: Filter },
-  { href: '/erp/opportunities/reports', label: 'Informes de Oportunidades', icon: BarChart3 },
+  { href: '/erp/opportunities', label: 'Resumen', icon: Compass },
+  { href: '/erp/opportunities/manage', label: 'Oportunidades', icon: Target },
+  { href: '/erp/opportunities/pipeline', label: 'Embudo', icon: Filter },
+  { href: '/erp/opportunities/reports', label: 'Informes', icon: BarChart3 },
 ] as const;
 
 export function Mod04SubNav({ pathname }: { pathname: string }) {

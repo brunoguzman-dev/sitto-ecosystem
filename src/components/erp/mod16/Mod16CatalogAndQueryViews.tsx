@@ -132,38 +132,38 @@ export function Mod16OverviewHub() {
   const quickLinks = [
     {
       href: '/erp/reports/catalog',
-      title: 'Catálogo de informes estándar',
-      desc: 'Balance General cuadrado con resultado en curso, PyG, Sumas y Saldos, Libro Mayor y RG 90.',
+      title: 'Informes estándar',
+      desc: 'Balance General, Resultados, Sumas y Saldos, Libro Mayor y RG 90.',
     },
     {
       href: '/erp/reports/query-manager',
-      title: 'Query Manager SQL & Visual Builder',
-      desc: 'Consultas parametrizadas [%0] bajo sandbox de 7 barreras AST y exportación streaming XLSX/CSV/PDF.',
+      title: 'Consultas personalizadas',
+      desc: 'Consultas SQL de solo lectura y exportación a Excel, CSV o PDF.',
     },
     {
       href: '/erp/reports/layouts',
-      title: 'Layouts y secuencias de impresión',
-      desc: 'Precedencia Socio > Usuario > Sucursal > Empresa y generación de PDF / etiquetas térmicas ZPL.',
+      title: 'Plantillas de impresión',
+      desc: 'Diseño de comprobantes, reglas de prioridad y etiquetas.',
     },
     {
       href: '/erp/reports/dashboards',
-      title: 'KPIs y Dashboards ejecutivos',
-      desc: 'Tarjetas de indicadores con semáforos determinísticos y gráficos sobre modelos semánticos.',
+      title: 'Tableros e indicadores',
+      desc: 'Indicadores clave con semáforos y gráficos ejecutivos.',
     },
     {
       href: '/erp/reports/pivot',
-      title: 'Análisis interactivo Pivot / Cubos',
-      desc: 'Cruces multidimensionales dinámicos con regla estricta de no-suma heterogénea por moneda.',
+      title: 'Tablas dinámicas',
+      desc: 'Cruces de datos por dimensión separados por moneda.',
     },
     {
       href: '/erp/reports/schedules',
-      title: 'Informes programados y macros',
-      desc: 'Programación cron con macros calendarios exactas ($PREVIOUS_MONTH_END) y envío automático.',
+      title: 'Informes programados',
+      desc: 'Envío automático periódico con rangos de fechas.',
     },
     {
       href: '/erp/reports/ai-copilot',
-      title: 'Copiloto IA Analítico & Anomalías',
-      desc: 'Preguntas en lenguaje natural convertidas a SQL validado por AST y detección de desvíos.',
+      title: 'Asistente analítico',
+      desc: 'Preguntas en lenguaje natural con datos reales y alertas.',
     },
   ];
 
@@ -178,7 +178,7 @@ export function Mod16OverviewHub() {
         <section className="space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-              Pulso Operativo ERP (Datos en Tiempo Real)
+              Resumen operativo
             </h2>
             <Link href="/erp/reports/dashboards" className={MOD16_BTN_SECONDARY}>
               Ver Tablero Ejecutivo PY
@@ -241,10 +241,10 @@ export function Mod16OverviewHub() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-[18px] font-bold text-[var(--studio-ink)]">
-              Búsqueda Empresarial (Enterprise Search)
+              Búsqueda global
             </h2>
             <p className="text-[13px] text-[var(--studio-muted)]">
-              Localizá socios de negocio, artículos, facturas electrónicas y cuentas contables respetando RLS y confidencialidad.
+              Buscá clientes, artículos, facturas y cuentas contables en un solo lugar.
             </p>
           </div>
           <button type="button" onClick={handleReindex} className={MOD16_BTN_SECONDARY}>
@@ -335,7 +335,7 @@ export function Mod16OverviewHub() {
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-            Indicadores Clave (KPIs en tiempo real)
+            Indicadores clave
           </h2>
           <Link href="/erp/reports/dashboards" className={MOD16_BTN_SECONDARY}>
             Abrir Diseñador de Dashboards
@@ -395,7 +395,7 @@ export function Mod16OverviewHub() {
 
       <section className="space-y-3">
         <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-          Herramientas del Módulo de Informes, BI e IA
+          Herramientas de análisis
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {quickLinks.map((card) => (
@@ -509,10 +509,10 @@ export function Mod16StandardCatalogScreen() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-              Catálogo de Informes Estándar y Financieros
+              Informes estándar
             </h2>
             <p className="text-[12.5px] text-[var(--studio-muted)]">
-              Estados contables roll-up, Libro Mayor, Ventas, Libro IVA RG 90, Antigüedad y Valoración de Inventario.
+              Balance, Resultados, Libro Mayor, Ventas, IVA RG 90 e Inventario.
             </p>
           </div>
           {result && (
@@ -919,10 +919,10 @@ export function Mod16QueryManagerScreen() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-                Generador SQL Read-Only & Constructor Visual
+                Consultas personalizadas
               </h2>
               <p className="text-[12px] text-[var(--studio-muted)]">
-                7 barreras AST activas: bloquea mutaciones, comentarios maliciosos, tablas salariales y aplica vistas seguras.
+                Consultas de solo lectura sobre vistas seguras sin exponer datos salariales.
               </p>
             </div>
             <div className="flex gap-1.5">
@@ -1152,7 +1152,7 @@ export function Mod16QueryManagerScreen() {
         <div className="flex items-center gap-2">
           <ShieldAlert className="w-4 h-4 text-[#556D10]" />
           <h3 className="text-[14px] font-bold text-[var(--studio-ink)]">
-            Auditoría Forense de Consultas (rpt_query_execution_logs)
+            Historial de consultas
           </h3>
         </div>
         <div className="overflow-x-auto">

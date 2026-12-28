@@ -306,10 +306,10 @@ function Mod09HubView({ data, reload }: { data: Mod09OverviewPayload; reload: ()
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-              Movimientos de Doble Entrada (Origen → Destino)
+              Movimientos de stock
             </h2>
             <p className="text-[12px] text-[var(--studio-muted)]">
-              Cada unidad trasladada conserva registro contable y ubicación exacta desde su ingreso hasta su entrega o merma.
+              Registro trazable de entradas, salidas y traslados por depósito.
             </p>
           </div>
           <button type="button" onClick={() => void reload()} className={MOD09_BTN_SECONDARY}>
@@ -529,8 +529,8 @@ function Mod09PgItemPanel({ data, reload }: { data: Mod09OverviewPayload; reload
             </h2>
             <p className="text-[12px] text-[var(--studio-muted)]">
               {entryMode === 'BULK'
-                ? 'Cargá múltiples productos desde grilla editable, CSV o pegando desde Excel con lotes, series y precios.'
-                : 'Cargá los datos esenciales de venta, costo, stock mínimo para el semáforo y fotografía.'}
+                ? 'Cargá varios productos desde la grilla editable o archivo CSV.'
+                : 'Cargá los datos principales, costo, stock mínimo y foto del producto.'}
             </p>
           </div>
 
@@ -796,9 +796,9 @@ function Mod09WarehousesBinsView({ data, reload }: { data: Mod09OverviewPayload;
       <Mod09Notice error={err} ok={msg} />
       <form onSubmit={createWh} className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
         <div>
-          <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Crear Depósito / Almacén</h2>
+          <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Crear depósito</h2>
           <p className="text-[12px] text-[var(--studio-muted)]">
-            Creá al menos un depósito (ej. WH-01) para poder recibir mercancía y registrar movimientos.
+            Registrá un depósito (ej. WH-01) para recibir mercadería y controlar stock.
           </p>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-5 gap-3 items-end">
@@ -831,7 +831,7 @@ function Mod09WarehousesBinsView({ data, reload }: { data: Mod09OverviewPayload;
         </div>
       </form>
       <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
-        <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Depósitos y Generador de Ubicaciones</h2>
+        <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Depósitos y ubicaciones</h2>
         <div className="overflow-x-auto">
           <table className="w-full text-[12.5px]">
             <thead>
@@ -932,7 +932,7 @@ function Mod09BatchesSerialsView({ data, reload }: { data: Mod09OverviewPayload;
       <Mod09Notice error={err} ok={msg} />
       <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
         <div className="flex flex-wrap gap-2 items-center justify-between">
-          <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Control de Lotes, Vencimientos y Números de Serie</h2>
+          <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Lotes y números de serie</h2>
           <div className="flex gap-2">
             <input
               className="px-3 py-1.5 rounded-[8px] bg-[var(--studio-surface)] border border-[var(--studio-border)] text-[13px]"
@@ -1788,7 +1788,7 @@ function Mod09PricingPickReportsView({
     return (
       <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
         <Mod09Notice error={null} ok={msg} />
-        <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Gestor de Preparación y Empaque</h2>
+        <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Preparación de pedidos</h2>
         {data.pickLists.map((pk) => (
           <div key={pk.pickEntry} className="p-3 rounded border border-[var(--studio-border)] flex flex-wrap justify-between items-center gap-2">
             <div>
@@ -1860,7 +1860,7 @@ function Mod09PricingPickReportsView({
   return (
     <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3 overflow-x-auto">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Informe de Auditoría Histórica de Stock Reconciliado a GL</h2>
+        <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Auditoría de inventario</h2>
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -1960,7 +1960,7 @@ export function ErpInventoryModule09Screens({
     <div className="space-y-4">
       <ErpModuleHeader
         title={resolved.submodule?.label ?? resolved.module.label}
-        subtitle={resolved.module.summary}
+        subtitle="Productos, depósitos, lotes, movimientos y listas de precios."
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex-1 min-w-0">

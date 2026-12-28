@@ -183,7 +183,7 @@ export function Mod11OverviewHub() {
 
         <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Órdenes Activas y Cierre WIP</h2>
+            <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Órdenes activas</h2>
             <span className="text-[12px] text-[var(--studio-muted)] tabular-nums">
               Varianzas cerradas: {data ? fmtMod11Pyg(data.kpis.totalVarianceLc) : '0'} PYG
             </span>
@@ -476,7 +476,7 @@ export function Mod11BomMasterView() {
         </section>
 
         <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
-          <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Explosión Multinivel & Dónde se Usa</h2>
+          <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Estructura y usos</h2>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div className="flex gap-1.5">
@@ -542,7 +542,7 @@ export function Mod11BomMasterView() {
       </div>
 
       <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
-        <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">BOMs Registradas ({boms.length})</h2>
+        <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Listas registradas ({boms.length})</h2>
         <div className="overflow-x-auto border border-[var(--studio-border)] rounded-[10px]">
           <table className="w-full text-left border-collapse text-[12.5px]">
             <thead>
@@ -662,7 +662,7 @@ export function Mod11BomManagementView() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
-          <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Gestión Global de Componentes BOM</h2>
+          <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Gestión de componentes</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
               <label className="text-[11.5px] font-semibold text-[var(--studio-muted)] block mb-1">Acción masiva</label>
@@ -708,7 +708,7 @@ export function Mod11BomManagementView() {
 
         <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Actualización Global de Precios (Roll-Up)</h2>
+            <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Actualización de precios</h2>
             <label className="inline-flex items-center gap-2 text-[12px] font-semibold text-[var(--studio-ink)] cursor-pointer">
               <input type="checkbox" checked={dryRun} onChange={(e) => setDryRun(e.target.checked)} />
               <span>Solo simulación (Dry Run)</span>

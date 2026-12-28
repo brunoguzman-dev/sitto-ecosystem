@@ -100,7 +100,7 @@ export function Mod02ReconciliationsScreen() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-[16px] font-bold text-[var(--studio-ink)] flex items-center gap-2">
             <CheckSquare className="w-4 h-4 text-[#556D10]" />
-            <span>Partidas abiertas de Mayor G/L ({openLines.length})</span>
+            <span>Partidas abiertas ({openLines.length})</span>
           </h2>
           <div className="flex items-center gap-3">
             <label className="flex items-center gap-1.5 text-[12.5px] cursor-pointer">
@@ -461,7 +461,7 @@ export function Mod02CostAccountingScreen() {
         <div className="studio-card rounded-[14px] p-5">
           <h2 className="text-[15px] font-bold text-[var(--studio-ink)] mb-2 flex items-center gap-2">
             <Sliders className="w-4 h-4 text-[#556D10]" />
-            <span>5 Dimensiones Analíticas</span>
+            <span>Dimensiones de costo</span>
           </h2>
           <ul className="divide-y divide-[var(--studio-border)] text-[13px]">
             {overview.dimensions.map((d) => (

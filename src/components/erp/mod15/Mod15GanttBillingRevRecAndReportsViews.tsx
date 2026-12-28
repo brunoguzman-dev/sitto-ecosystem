@@ -109,7 +109,7 @@ export function Mod15GanttView() {
 
       <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
         <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-          Cronograma Gantt y Holgura Total (CPM)
+          Cronograma Gantt
         </h2>
         <div className="space-y-2.5">
           {(gantt?.stages ?? []).map((st) => {
@@ -293,7 +293,7 @@ export function Mod15BillingWizardView() {
 
         <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-2">
           <h2 className="text-[14px] font-bold text-[var(--studio-ink)]">
-            Gastos T&M Refacturables ({eligible?.linkedDocs.length ?? 0})
+            Gastos refacturables ({eligible?.linkedDocs.length ?? 0})
           </h2>
           {(eligible?.linkedDocs ?? []).map((d) => (
             <label key={d.link_id} className="flex items-center justify-between p-2 rounded-[8px] border border-[var(--studio-border)] text-[12px] cursor-pointer">
@@ -431,7 +431,7 @@ export function Mod15RevRecView() {
       {preview && (
         <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-2">
           <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-            Resultado de Corrida PoC NIIF 15
+            Reconocimiento de ingresos
           </h2>
           <pre className="p-3 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[12px] font-mono overflow-x-auto text-[var(--studio-body)]">
             {JSON.stringify(preview, null, 2)}

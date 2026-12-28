@@ -499,7 +499,7 @@ export function WorkspacesAccountSettingsPanel({
     <div className="space-y-4 max-w-7xl mx-auto">
       <PlaneToolbarHeader
         title="Configuración del Workspace"
-        subtitle="Todo en un solo lugar: Workspace, Proyectos, Invitaciones, Tipos y Flujos, y Seguridad y Privacidad."
+        subtitle="Ajustes del espacio, proyectos, miembros y seguridad."
         extraActions={
           <div className="flex items-center gap-2">
             <SittoHelpBubble

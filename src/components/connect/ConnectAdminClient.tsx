@@ -2862,10 +2862,10 @@ export function ConnectAdminClient() {
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--studio-border)]">
                   <div>
                     <h2 className="sitto-h2 text-[var(--studio-ink)]">
-                      Motor evolutivo de popularidad e inactividad
+                      Reglas de popularidad
                     </h2>
                     <p className="text-xs text-[var(--studio-body)] mt-0.5">
-                      Controla los pesos de Fase 1 (MVP) y la transición a Fase 2 (Escala) por tasa de confirmación.
+                      Ajusta el orden de las ofertas según confirmaciones y actividad.
                     </p>
                   </div>
                   <button

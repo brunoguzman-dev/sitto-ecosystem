@@ -800,7 +800,7 @@ export function Mod14PayrollBridgeView() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-[15px] font-bold text-[var(--studio-ink)] flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-[#6E8B14]" />
-            <span>Liquidador Nómina Paraguay 2026 (IPS / MTESS)</span>
+            <span>Liquidación de nómina</span>
           </h2>
           <span className="text-[12px] text-[var(--studio-muted)] tabular-nums">
             SML Gs. 3.044.000 · IPS 9% / 16,5% · Bonif. Familiar Gs. 152.200/hijo
@@ -919,7 +919,7 @@ export function Mod14PayrollBridgeView() {
 
       <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
         <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-          Lotes de Nómina y Exportación IPS / MTESS ({batches.length})
+          Lotes de nómina ({batches.length})
         </h2>
         <div className="overflow-x-auto border border-[var(--studio-border)] rounded-[10px]">
           <table className="w-full text-left text-[12.5px]">
@@ -1074,7 +1074,7 @@ export function Mod14PayrollBridgeView() {
         {xmlPreview && (
           <div className="space-y-1.5 pt-2">
             <h3 className="text-[13px] font-bold text-[var(--studio-ink)]">
-              Previsualización ISO 20022 `pain.001.001.03`
+              Vista previa de pago bancario
             </h3>
             <pre className="p-3 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[11.5px] font-mono overflow-x-auto max-h-[240px] text-[var(--studio-body)]">
               {xmlPreview}

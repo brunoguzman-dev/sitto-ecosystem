@@ -97,7 +97,7 @@ function SalesOverviewHub() {
       <div className="studio-card rounded-[12px] p-4 border border-[var(--studio-border)] space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-            Operaciones Rápidas Order-to-Cash (PostgreSQL Real)
+            Accesos rápidos de ventas
           </h2>
           <button type="button" onClick={() => void load()} className={MOD05_BTN_SECONDARY}>
             <RefreshCw className="w-3.5 h-3.5" />
@@ -407,7 +407,7 @@ function PosInvoiceWithPaymentScreen() {
   return (
     <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-4">
       <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-        Factura de Clientes + Pago Atómico (POS / Mostrador)
+        Factura con pago inmediato
       </h2>
       <Mod05Notice error={err} ok={ok} />
       <form onSubmit={handlePos} className="grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
@@ -488,10 +488,10 @@ function DocGenWizardScreen() {
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-            Asistente de Generación Masiva de Documentos (SAVEPOINT por Cliente)
+            Facturación masiva
           </h2>
           <p className="text-[12px] text-[var(--studio-muted)]">
-            {deliveries.length} entregas abiertas elegibles para consolidación a Factura por Cliente.
+            {deliveries.length} entregas listas para consolidar por cliente.
           </p>
         </div>
         <div className="flex gap-2">
@@ -673,10 +673,10 @@ function Mod05SalesReportsView() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div>
           <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-            Informes Comerciales y Libro IVA Ventas (PostgreSQL)
+            Informes de ventas
           </h2>
           <p className="text-[12px] text-[var(--studio-muted)]">
-            Consultas en tiempo real sobre documentos comerciales contabilizados del ciclo Order-to-Cash.
+            Consultas en vivo sobre ventas, documentos abiertos y Libro IVA.
           </p>
         </div>
         <button
@@ -787,7 +787,7 @@ export function ErpSalesModule05Screens({
         return (
           <GenericSalesDocScreen
             title="Ofertas de Venta"
-            subtitle="Propuestas comerciales preliminares sin compromiso de inventario ni contabilización."
+            subtitle="Propuestas comerciales sin compromiso de stock ni contabilidad."
             endpoint="/api/v1/sales/quotations"
             defaultPayloadMode="QUOTATION"
           />
@@ -796,7 +796,7 @@ export function ErpSalesModule05Screens({
         return (
           <GenericSalesDocScreen
             title="Pedidos de Clientes"
-            subtitle="Compromiso comercial con verificación de stock disponible para despacho."
+            subtitle="Pedidos confirmados con verificación de stock disponible."
             endpoint="/api/v1/sales/orders"
             defaultPayloadMode="ORDER"
           />
@@ -805,7 +805,7 @@ export function ErpSalesModule05Screens({
         return (
           <GenericSalesDocScreen
             title="Entregas / Remisiones"
-            subtitle="Salida física de almacén con contabilización automática de costo de mercaderías."
+            subtitle="Salida de mercadería del depósito con registro de costo."
             endpoint="/api/v1/sales/deliveries"
             defaultPayloadMode="DELIVERY"
           />
@@ -814,7 +814,7 @@ export function ErpSalesModule05Screens({
         return (
           <GenericSalesDocScreen
             title="Solicitudes de Devolución"
-            subtitle="Autorizaciones previas de devolución de clientes sin afectación de stock ni libro mayor."
+            subtitle="Autorizaciones previas sin modificar stock ni contabilidad."
             endpoint="/api/v1/sales/return-requests"
             defaultPayloadMode="RETURN_REQUEST"
           />
@@ -823,7 +823,7 @@ export function ErpSalesModule05Screens({
         return (
           <GenericSalesDocScreen
             title="Devoluciones de Venta"
-            subtitle="Reingreso físico al almacén con reversión de costo de ventas y reapertura opcional del pedido."
+            subtitle="Reingreso de mercadería al depósito y ajuste contable."
             endpoint="/api/v1/sales/returns"
             defaultPayloadMode="RETURN"
           />
@@ -831,8 +831,8 @@ export function ErpSalesModule05Screens({
       case '/erp/sales/down-payment-requests':
         return (
           <GenericSalesDocScreen
-            title="Solicitudes de Anticipo de Clientes"
-            subtitle="Emisión sin impacto contable inicial; se habilita para compensar tras cobro en Bancos."
+            title="Solicitudes de Anticipo"
+            subtitle="Solicitud previa de anticipo antes del cobro."
             endpoint="/api/v1/sales/down-payments"
             defaultPayloadMode="DP_REQUEST"
           />
@@ -840,8 +840,8 @@ export function ErpSalesModule05Screens({
       case '/erp/sales/down-payment-invoices':
         return (
           <GenericSalesDocScreen
-            title="Facturas de Anticipo de Clientes"
-            subtitle="Contabilización inmediata contra Cuenta Puente de Anticipos y compensación en Factura Final."
+            title="Facturas de Anticipo"
+            subtitle="Registro del anticipo recibido para descontar en la factura final."
             endpoint="/api/v1/sales/down-payments"
             defaultPayloadMode="DP_INVOICE"
           />
@@ -850,7 +850,7 @@ export function ErpSalesModule05Screens({
         return (
           <GenericSalesDocScreen
             title="Facturas de Clientes"
-            subtitle="Contabilización de cuentas por cobrar, ingresos, IVA Débito Fiscal y numeración timbrada."
+            subtitle="Facturación con timbrado vigente, IVA Débito y cuentas por cobrar."
             endpoint="/api/v1/sales/invoices?pg=1"
             defaultPayloadMode="INVOICE"
           />
@@ -864,8 +864,8 @@ export function ErpSalesModule05Screens({
       case '/erp/sales/reserve-invoices':
         return (
           <GenericSalesDocScreen
-            title="Facturas de Reserva de Clientes"
-            subtitle="Reconoce cuentas por cobrar, ingreso e IVA manteniendo el despacho de inventario diferido."
+            title="Facturas de Reserva"
+            subtitle="Factura emitida con entrega pendiente de mercadería."
             endpoint="/api/v1/sales/invoices?pg=1"
             defaultPayloadMode="RESERVE_INVOICE"
           />
@@ -873,8 +873,8 @@ export function ErpSalesModule05Screens({
       case '/erp/sales/credit-memos':
         return (
           <GenericSalesDocScreen
-            title="Notas de Crédito de Clientes"
-            subtitle="Soporta ajuste financiero puro o devolución con reingreso y reconciliación automática."
+            title="Notas de Crédito"
+            subtitle="Ajustes comerciales o devoluciones con crédito al cliente."
             endpoint="/api/v1/sales/credit-memos"
             defaultPayloadMode="CREDIT_MEMO"
           />

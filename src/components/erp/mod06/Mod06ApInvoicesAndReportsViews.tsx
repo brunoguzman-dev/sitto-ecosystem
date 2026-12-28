@@ -111,8 +111,8 @@ function Mod06DownPaymentsSharedView({ dpType }: { dpType: 'REQUEST' | 'INVOICE'
         </h2>
         <p className="text-[12.5px] text-[var(--studio-muted)]">
           {dpType === 'REQUEST'
-            ? 'Documento de autorización previa de pago anticipado (sin asiento contable hasta facturar o pagar).'
-            : 'Contabiliza DR Anticipos a Proveedores (1.1.06.001) y, una vez pagada, queda disponible para deducir en Facturas Finales.'}
+            ? 'Autorización previa de pago anticipado antes de emitir factura.'
+            : 'Registrá el anticipo pagado para aplicarlo luego en facturas finales.'}
         </p>
       </div>
       <Mod06Notice error={notice.error} ok={notice.ok} />
@@ -402,8 +402,8 @@ function Mod06ApInvoicesSharedView({ isReserveMode }: { isReserveMode: boolean }
           </h2>
           <p className="text-[12.5px] text-[var(--studio-muted)]">
             {isReserveMode
-              ? 'Registra la obligación de cuentas por pagar sin mover inventario físico hasta que arribe la recepción.'
-              : 'Control anti-duplicado de comprobante, diferencia precio/tipo de cambio, retenciones IVA/IRE, anticipos y capitalización de activos fijos.'}
+              ? 'Registrá la cuenta por pagar sin mover inventario hasta recibir la mercadería.'
+              : 'Registro de facturas con control de duplicados, retenciones y anticipos.'}
           </p>
         </div>
         {isReserveMode && (
@@ -734,7 +734,7 @@ export function Mod06ApCreditMemosView() {
           Notas de Crédito de Proveedores
         </h2>
         <p className="text-[12.5px] text-[var(--studio-muted)]">
-          Soporta devoluciones con salida de inventario o descuentos financieros / rebates sin contabilización de cantidad (ajuste de costo promedio).
+          Registrá devoluciones con salida de stock o descuentos por ajuste de valor.
         </p>
       </div>
       <Mod06Notice error={notice.error} ok={notice.ok} />
@@ -872,10 +872,10 @@ export function Mod06RecurringPurchasingView() {
     <div className="space-y-5">
       <div>
         <h2 className="text-[18px] font-bold text-[var(--studio-ink)]">
-          Transacciones Periódicas de Compras
+          Compras periódicas
         </h2>
         <p className="text-[12.5px] text-[var(--studio-muted)]">
-          Automatiza facturas recurrentes de alquileres, seguros o abonos mensuales con ejecución a demanda o programada.
+          Automatizá facturas recurrentes de alquileres, seguros o abonos mensuales.
         </p>
       </div>
       <Mod06Notice error={notice.error} ok={notice.ok} />
@@ -967,10 +967,10 @@ export function Mod06PurchasingReportsView() {
     <div className="space-y-5">
       <div>
         <h2 className="text-[18px] font-bold text-[var(--studio-ink)]">
-          Informes de Compras, Libro IVA Compras y Retenciones
+          Informes de compras
         </h2>
         <p className="text-[12.5px] text-[var(--studio-muted)]">
-          Consultas en tiempo real sobre gasto por proveedor, partidas abiertas P2P, comparativo RFQ, costos de importación y comprobantes fiscales DNIT.
+          Gastos por proveedor, partidas abiertas, costos de importación y Libro IVA.
         </p>
       </div>
       <Mod06Notice error={notice.error} ok={notice.ok} />

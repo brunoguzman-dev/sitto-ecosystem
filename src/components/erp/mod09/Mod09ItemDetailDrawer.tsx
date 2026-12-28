@@ -548,7 +548,7 @@ export function Mod09ItemDetailDrawer({
             <section className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 space-y-2.5">
               <h3 className="text-[13.5px] font-bold text-[var(--studio-ink)] inline-flex items-center gap-1.5">
                 <ArrowRight className="w-4 h-4 text-[#6E8B14]" aria-hidden="true" />
-                <span>Trazabilidad de Doble Entrada (Origen → Destino)</span>
+                <span>Historial de movimientos</span>
               </h3>
               <div className="overflow-x-auto">
                 <table className="w-full text-[11.5px]">
@@ -594,7 +594,7 @@ export function Mod09ItemDetailDrawer({
             <section className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 space-y-2.5">
               <h3 className="text-[13.5px] font-bold text-[var(--studio-ink)] inline-flex items-center gap-1.5">
                 <ImagePlus className="w-4 h-4 text-[#6E8B14]" aria-hidden="true" />
-                <span>Trazabilidad de movimientos (Kardex reciente)</span>
+                <span>Kardex reciente</span>
               </h3>
               <div className="overflow-x-auto">
                 <table className="w-full text-[11.5px]">

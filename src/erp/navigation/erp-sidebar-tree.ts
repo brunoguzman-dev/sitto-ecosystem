@@ -65,7 +65,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
     screenCategory: 'ADMIN_CONFIG',
     iconKey: 'Settings',
     summary:
-      'Sociedades, inicialización del sistema, períodos contables, numeración, autorizaciones, propiedad de datos, personalización y localización SIFEN PY.',
+      'Empresas, configuración inicial, períodos, numeración, permisos y facturación electrónica.',
     children: [
       {
         id: 'erp-01-companies',
@@ -150,7 +150,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
           {
             id: 'erp-01-init-opening-balances',
             moduleCode: '01',
-            label: 'Saldos iniciales (G/L, Socios, Inventario)',
+            label: 'Saldos iniciales',
             path: '/erp/admin/init/opening-balances',
             targetSprint: 'S02',
             screenCategory: 'JOURNAL_POSTING',
@@ -160,8 +160,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-01-definitions',
         moduleCode: '01',
-        label:
-          'Definiciones (General, Finanzas, Oportunidades, Ventas/Compras, SN, Bancos, Inventario, Recursos, Servicio, RRHH)',
+        label: 'Definiciones',
         path: '/erp/admin/definitions',
         targetSprint: 'S02',
         screenCategory: 'ADMIN_CONFIG',
@@ -177,7 +176,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-01-approvals',
         moduleCode: '01',
-        label: 'Proceso de autorización (Etapas, Modelos, Sustitutos, Informes)',
+        label: 'Aprobaciones',
         path: '/erp/admin/approvals',
         targetSprint: 'S02',
         screenCategory: 'ADMIN_CONFIG',
@@ -193,7 +192,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-01-dtw',
         moduleCode: '01',
-        label: 'Importación / Exportación (DTW)',
+        label: 'Importar y exportar',
         path: '/erp/admin/dtw',
         targetSprint: 'S17',
         screenCategory: 'WIZARD_PROCESS',
@@ -201,7 +200,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-01-localization',
         moduleCode: '01',
-        label: 'Localización & Facturación Electrónica (Certificados, Timbrados, Monitor SIFEN/EDoc)',
+        label: 'Timbrados y SIFEN',
         path: '/erp/admin/localization',
         targetSprint: 'S15',
         screenCategory: 'ADMIN_CONFIG',
@@ -209,7 +208,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-01-customization',
         moduleCode: '01',
-        label: 'Herramientas de personalización (UDF, UDT, UDO, Búsquedas Formateadas, Hooks)',
+        label: 'Campos personalizados',
         path: '/erp/admin/customization',
         targetSprint: 'S02',
         screenCategory: 'ADMIN_CONFIG',
@@ -217,7 +216,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-01-utilities',
         moduleCode: '01',
-        label: 'Utilidades e Integridad / Privacidad GDPR',
+        label: 'Integridad y privacidad',
         path: '/erp/admin/utilities',
         targetSprint: 'S02',
         screenCategory: 'ADMIN_CONFIG',
@@ -233,7 +232,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
     screenCategory: 'JOURNAL_POSTING',
     iconKey: 'BookOpen',
     summary:
-      'Plan de cuentas jerárquico, asientos contables trimoneda, vouchers, cierre de período, costos 5D, presupuestos y activos fijos NIC 16.',
+      'Plan de cuentas, asientos contables, cierre de período, costos, presupuestos y activos fijos.',
     children: [
       {
         id: 'erp-02-coa',
@@ -265,7 +264,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-02-jv',
         moduleCode: '02',
-        label: 'Documentos preliminares de asientos (Journal Vouchers)',
+        label: 'Asientos preliminares',
         path: '/erp/finance/journal-vouchers',
         targetSprint: 'S03',
         screenCategory: 'JOURNAL_POSTING',
@@ -298,7 +297,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-02-reconciliations',
         moduleCode: '02',
-        label: 'Reconciliación interna de G/L',
+        label: 'Reconciliación contable',
         path: '/erp/finance/reconciliations',
         targetSprint: 'S03',
         screenCategory: 'WIZARD_PROCESS',
@@ -330,7 +329,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-02-cost-accounting',
         moduleCode: '02',
-        label: 'Contabilidad de costos (Dimensiones, Centros de costo, Normas de reparto, Informes)',
+        label: 'Contabilidad de costos',
         path: '/erp/finance/cost-accounting',
         targetSprint: 'S03',
         screenCategory: 'ADMIN_CONFIG',
@@ -338,7 +337,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-02-budgets',
         moduleCode: '02',
-        label: 'Definición de presupuestos (Escenarios, Métodos distribución, Presupuestos)',
+        label: 'Presupuestos',
         path: '/erp/finance/budgets',
         targetSprint: 'S03',
         screenCategory: 'ADMIN_CONFIG',
@@ -346,8 +345,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-02-fixed-assets',
         moduleCode: '02',
-        label:
-          'Activos fijos (Maestro, Capitalización, NC Capitalización, Baja, Transferencia, Amortización Manual, Revalorización, Ejecución de Amortización, Cambio Ejercicio)',
+        label: 'Activos fijos',
         path: '/erp/finance/fixed-assets',
         targetSprint: 'S03',
         screenCategory: 'MASTER_DATA',
@@ -363,7 +361,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-02-reports',
         moduleCode: '02',
-        label: 'Informes financieros (Libro Mayor, Sumas y Saldos, Balance, Estado de Resultados, Flujo de Caja)',
+        label: 'Informes financieros',
         path: '/erp/finance/reports',
         targetSprint: 'S03',
         screenCategory: 'REPORT_BI',
@@ -371,7 +369,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-02-tax-paraguay',
         moduleCode: '02',
-        label: 'Tributación Paraguay (IVA 120, IRE, RG 90, IDU)',
+        label: 'Impuestos Paraguay',
         path: '/erp/finance/tax-paraguay',
         targetSprint: 'S03',
         screenCategory: 'REPORT_BI',
@@ -386,7 +384,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
     targetSprint: 'S04',
     screenCategory: 'MASTER_DATA',
     iconKey: 'Users',
-    summary: 'Actividades comerciales, agenda, asistente de campañas, grupos objetivo y retorno CRM.',
+    summary: 'Actividades comerciales, agenda, campañas y seguimiento de clientes.',
     children: [
       {
         id: 'erp-03-activities',
@@ -408,7 +406,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-03-campaigns-wizard',
         moduleCode: '03',
-        label: 'Asistente de generación de campañas',
+        label: 'Crear campaña',
         path: '/erp/crm/campaigns/wizard',
         targetSprint: 'S04',
         screenCategory: 'WIZARD_PROCESS',
@@ -432,7 +430,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-03-reports',
         moduleCode: '03',
-        label: 'Informes CRM (Resumen actividades, Mis actividades, Lista de campañas y ROI)',
+        label: 'Informes de marketing',
         path: '/erp/crm/reports',
         targetSprint: 'S04',
         screenCategory: 'REPORT_BI',
@@ -447,12 +445,12 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
     targetSprint: 'S04',
     screenCategory: 'MASTER_DATA',
     iconKey: 'Target',
-    summary: 'Gestión de oportunidades de venta y compra, embudo de etapas y previsión de cierre.',
+    summary: 'Oportunidades de venta y compra, embudo por etapas y previsión de cierre.',
     children: [
       {
         id: 'erp-04-manage',
         moduleCode: '04',
-        label: 'Oportunidad (Ventas y Compras)',
+        label: 'Oportunidades',
         path: '/erp/opportunities/manage',
         targetSprint: 'S04',
         screenCategory: 'MASTER_DATA',
@@ -461,7 +459,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-04-pipeline',
         moduleCode: '04',
-        label: 'Embudo / Pipeline',
+        label: 'Embudo',
         path: '/erp/opportunities/pipeline',
         targetSprint: 'S04',
         screenCategory: 'REPORT_BI',
@@ -469,7 +467,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-04-reports',
         moduleCode: '04',
-        label: 'Informes de oportunidades (Previsión, Análisis de etapas, Estadísticas, Ganadas/Perdidas)',
+        label: 'Informes de oportunidades',
         path: '/erp/opportunities/reports',
         targetSprint: 'S04',
         screenCategory: 'REPORT_BI',
@@ -484,7 +482,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
     targetSprint: 'S05',
     screenCategory: 'MARKETING_DOCUMENT',
     iconKey: 'ShoppingBag',
-    summary: 'Ciclo O2C completo: oferta, pedido, entrega, devolución, anticipos, facturas, notas de crédito y libro IVA Ventas.',
+    summary: 'Ofertas, pedidos, entregas, facturas, cobranzas y libro IVA Ventas.',
     children: [
       {
         id: 'erp-05-quotations',
@@ -534,7 +532,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-05-down-payment-requests',
         moduleCode: '05',
-        label: 'Solicitud de anticipo de clientes',
+        label: 'Solicitudes de anticipo',
         path: '/erp/sales/down-payment-requests',
         targetSprint: 'S05',
         screenCategory: 'MARKETING_DOCUMENT',
@@ -543,7 +541,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-05-down-payment-invoices',
         moduleCode: '05',
-        label: 'Factura de anticipo de clientes',
+        label: 'Facturas de anticipo',
         path: '/erp/sales/down-payment-invoices',
         targetSprint: 'S05',
         screenCategory: 'MARKETING_DOCUMENT',
@@ -561,7 +559,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-05-invoices-with-payment',
         moduleCode: '05',
-        label: 'Factura de clientes + Pago',
+        label: 'Factura con pago',
         path: '/erp/sales/invoices-with-payment',
         targetSprint: 'S05',
         screenCategory: 'MARKETING_DOCUMENT',
@@ -570,7 +568,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-05-reserve-invoices',
         moduleCode: '05',
-        label: 'Factura de reserva de clientes',
+        label: 'Facturas de reserva',
         path: '/erp/sales/reserve-invoices',
         targetSprint: 'S05',
         screenCategory: 'MARKETING_DOCUMENT',
@@ -579,7 +577,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-05-credit-memos',
         moduleCode: '05',
-        label: 'Nota de crédito de clientes',
+        label: 'Notas de crédito',
         path: '/erp/sales/credit-memos',
         targetSprint: 'S05',
         screenCategory: 'MARKETING_DOCUMENT',
@@ -588,7 +586,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-05-debit-memos',
         moduleCode: '05',
-        label: 'Nota de débito de clientes (NDE)',
+        label: 'Notas de débito',
         path: '/erp/sales/debit-memos',
         targetSprint: 'S05',
         screenCategory: 'MARKETING_DOCUMENT',
@@ -597,7 +595,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-05-receipts',
         moduleCode: '05',
-        label: 'Cobranzas y Recibos Oficiales',
+        label: 'Cobranzas y recibos',
         path: '/erp/sales/receipts',
         targetSprint: 'S05',
         screenCategory: 'JOURNAL_POSTING',
@@ -605,7 +603,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-05-doc-generation-wizard',
         moduleCode: '05',
-        label: 'Asistente de generación de documentos',
+        label: 'Facturación masiva',
         path: '/erp/sales/doc-generation-wizard',
         targetSprint: 'S05',
         screenCategory: 'WIZARD_PROCESS',
@@ -621,7 +619,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-05-drafts',
         moduleCode: '05',
-        label: 'Documentos preliminares de ventas',
+        label: 'Borradores de ventas',
         path: '/erp/sales/drafts',
         targetSprint: 'S05',
         screenCategory: 'MARKETING_DOCUMENT',
@@ -630,7 +628,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-05-reports',
         moduleCode: '05',
-        label: 'Informes de ventas (Análisis de ventas, Partidas abiertas, Backorder, Ganancia bruta, Libro IVA Ventas)',
+        label: 'Informes de ventas',
         path: '/erp/sales/reports',
         targetSprint: 'S05',
         screenCategory: 'REPORT_BI',
@@ -645,7 +643,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
     targetSprint: 'S06',
     screenCategory: 'MARKETING_DOCUMENT',
     iconKey: 'ShoppingCart',
-    summary: 'Ciclo P2P completo: solicitud, RFQ, comparación, pedido, GRPO, factura proveedor, landed costs y retenciones.',
+    summary: 'Solicitudes, cotizaciones, órdenes de compra, recepciones, facturas y retenciones.',
     children: [
       {
         id: 'erp-06-requests',
@@ -659,7 +657,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-06-quotations',
         moduleCode: '06',
-        label: 'Oferta de compra (RFQ)',
+        label: 'Cotizaciones de compra',
         path: '/erp/purchasing/quotations',
         targetSprint: 'S06',
         screenCategory: 'MARKETING_DOCUMENT',
@@ -668,7 +666,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-06-quotations-compare',
         moduleCode: '06',
-        label: 'Asistente de generación y comparación de RFQ',
+        label: 'Comparar cotizaciones',
         path: '/erp/purchasing/quotations/compare',
         targetSprint: 'S06',
         screenCategory: 'WIZARD_PROCESS',
@@ -685,7 +683,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-06-goods-receipts',
         moduleCode: '06',
-        label: 'Entrada de mercancías OP (GRPO)',
+        label: 'Recepción de mercancías',
         path: '/erp/purchasing/goods-receipts',
         targetSprint: 'S06',
         screenCategory: 'MARKETING_DOCUMENT',
@@ -694,7 +692,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-06-return-requests',
         moduleCode: '06',
-        label: 'Solicitud de devolución de mercancías',
+        label: 'Solicitudes de devolución',
         path: '/erp/purchasing/return-requests',
         targetSprint: 'S06',
         screenCategory: 'MARKETING_DOCUMENT',
@@ -712,7 +710,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-06-down-payment-requests',
         moduleCode: '06',
-        label: 'Solicitud de anticipo de proveedores',
+        label: 'Solicitudes de anticipo',
         path: '/erp/purchasing/down-payment-requests',
         targetSprint: 'S06',
         screenCategory: 'MARKETING_DOCUMENT',
@@ -721,7 +719,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-06-down-payment-invoices',
         moduleCode: '06',
-        label: 'Factura de anticipo de proveedores',
+        label: 'Facturas de anticipo',
         path: '/erp/purchasing/down-payment-invoices',
         targetSprint: 'S06',
         screenCategory: 'MARKETING_DOCUMENT',
@@ -739,7 +737,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-06-reserve-invoices',
         moduleCode: '06',
-        label: 'Factura de reserva de proveedores',
+        label: 'Facturas de reserva',
         path: '/erp/purchasing/reserve-invoices',
         targetSprint: 'S06',
         screenCategory: 'MARKETING_DOCUMENT',
@@ -757,7 +755,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-06-autofacturas',
         moduleCode: '06',
-        label: 'Autofacturas DNIT (AFE)',
+        label: 'Autofacturas',
         path: '/erp/purchasing/autofacturas',
         targetSprint: 'S06',
         screenCategory: 'MARKETING_DOCUMENT',
@@ -766,7 +764,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-06-landed-costs',
         moduleCode: '06',
-        label: 'Precios de entrega (Landed Costs)',
+        label: 'Costos de importación',
         path: '/erp/purchasing/landed-costs',
         targetSprint: 'S06',
         screenCategory: 'MARKETING_DOCUMENT',
@@ -783,7 +781,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-06-reports',
         moduleCode: '06',
-        label: 'Informes de compras (Análisis compras, Partidas abiertas, Libro IVA Compras, Retenciones)',
+        label: 'Informes de compras',
         path: '/erp/purchasing/reports',
         targetSprint: 'S06',
         screenCategory: 'REPORT_BI',
@@ -798,12 +796,12 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
     targetSprint: 'S07',
     screenCategory: 'MASTER_DATA',
     iconKey: 'Contact',
-    summary: 'Maestro unificado de clientes y proveedores, catálogo SN, acuerdos globales, reconciliación multi-SN y reclamaciones.',
+    summary: 'Directorio de clientes y proveedores, acuerdos comerciales, reconciliaciones y cobranzas.',
     children: [
       {
         id: 'erp-07-master',
         moduleCode: '07',
-        label: 'Datos maestros de socio de negocios',
+        label: 'Clientes y proveedores',
         path: '/erp/business-partners/master',
         targetSprint: 'S07',
         screenCategory: 'MASTER_DATA',
@@ -812,7 +810,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-07-catalog-numbers',
         moduleCode: '07',
-        label: 'Catálogo de números de artículo por SN',
+        label: 'Códigos por socio',
         path: '/erp/business-partners/catalog-numbers',
         targetSprint: 'S07',
         screenCategory: 'MASTER_DATA',
@@ -820,7 +818,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-07-blanket-agreements',
         moduleCode: '07',
-        label: 'Acuerdos globales (Blanket Agreements)',
+        label: 'Acuerdos globales',
         path: '/erp/business-partners/blanket-agreements',
         targetSprint: 'S07',
         screenCategory: 'MASTER_DATA',
@@ -829,7 +827,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-07-reconciliations',
         moduleCode: '07',
-        label: 'Reconciliaciones internas (Individual y Multi-SN)',
+        label: 'Reconciliaciones',
         path: '/erp/business-partners/reconciliations',
         targetSprint: 'S07',
         screenCategory: 'WIZARD_PROCESS',
@@ -837,7 +835,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-07-dunning',
         moduleCode: '07',
-        label: 'Asistente de reclamaciones (Dunning Wizard)',
+        label: 'Gestión de cobranzas',
         path: '/erp/business-partners/dunning',
         targetSprint: 'S07',
         screenCategory: 'WIZARD_PROCESS',
@@ -845,8 +843,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-07-reports',
         moduleCode: '07',
-        label:
-          'Informes de SN (Antigüedad Clientes, Antigüedad Proveedores, Extracto de cuenta, Cumplimiento Acuerdos)',
+        label: 'Informes de socios',
         path: '/erp/business-partners/reports',
         targetSprint: 'S07',
         screenCategory: 'REPORT_BI',
@@ -861,7 +858,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
     targetSprint: 'S08',
     screenCategory: 'JOURNAL_POSTING',
     iconKey: 'Landmark',
-    summary: 'Pagos recibidos/efectuados, depósitos, cheques, vouchers, Payment Wizard, BSP y conciliación externa.',
+    summary: 'Cobros, pagos, depósitos, cheques, extractos y conciliación bancaria.',
     children: [
       {
         id: 'erp-08-incoming-payments',
@@ -893,7 +890,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-08-checks',
         moduleCode: '08',
-        label: 'Cheques para el pago y Registro de cheques',
+        label: 'Cheques',
         path: '/erp/banking/checks',
         targetSprint: 'S08',
         screenCategory: 'JOURNAL_POSTING',
@@ -902,7 +899,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-08-credit-vouchers',
         moduleCode: '08',
-        label: 'Gestión de vouchers de tarjeta de crédito',
+        label: 'Vouchers de tarjeta',
         path: '/erp/banking/credit-vouchers',
         targetSprint: 'S08',
         screenCategory: 'JOURNAL_POSTING',
@@ -910,7 +907,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-08-payment-wizard',
         moduleCode: '08',
-        label: 'Asistente de pagos masivos (Payment Wizard)',
+        label: 'Pagos masivos',
         path: '/erp/banking/payment-wizard',
         targetSprint: 'S08',
         screenCategory: 'WIZARD_PROCESS',
@@ -918,7 +915,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-08-statements',
         moduleCode: '08',
-        label: 'Procesamiento de extractos bancarios (BSP)',
+        label: 'Extractos bancarios',
         path: '/erp/banking/statements',
         targetSprint: 'S08',
         screenCategory: 'WIZARD_PROCESS',
@@ -926,7 +923,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-08-external-reconciliations',
         moduleCode: '08',
-        label: 'Reconciliación bancaria externa',
+        label: 'Conciliación bancaria',
         path: '/erp/banking/external-reconciliations',
         targetSprint: 'S08',
         screenCategory: 'WIZARD_PROCESS',
@@ -934,7 +931,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-08-bills-of-exchange',
         moduleCode: '08',
-        label: 'Gestión de efectos / Letras de cambio',
+        label: 'Letras de cambio',
         path: '/erp/banking/bills-of-exchange',
         targetSprint: 'S08',
         screenCategory: 'JOURNAL_POSTING',
@@ -942,7 +939,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-08-reports',
         moduleCode: '08',
-        label: 'Informes bancarios (Previsión Flujo de Caja, Estado Flujo de Caja NIC 7, Conciliación)',
+        label: 'Informes bancarios',
         path: '/erp/banking/reports',
         targetSprint: 'S08',
         screenCategory: 'REPORT_BI',
@@ -957,7 +954,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
     targetSprint: 'S09',
     screenCategory: 'INVENTORY_OPERATION',
     iconKey: 'Boxes',
-    summary: 'Catálogo visual de productos, semáforo de stock, movimientos de doble entrada, lotes/series, conteos cíclicos y depósitos.',
+    summary: 'Catálogo de productos, stock por depósito, lotes, series, conteos y traslados.',
     children: [
       {
         id: 'erp-09-items',
@@ -1059,7 +1056,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
           {
             id: 'erp-09-remisiones',
             moduleCode: '09',
-            label: 'Notas de remisión DNIT (NRE)',
+            label: 'Notas de remisión',
             path: '/erp/inventory/remisiones',
             targetSprint: 'S09',
             screenCategory: 'INVENTORY_OPERATION',
@@ -1085,7 +1082,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-09-reports',
         moduleCode: '09',
-        label: 'Informes de inventario (Auditoría stock vs G/L, Simulación valoración, Kardex, Estado stock, Contenido Bins)',
+        label: 'Informes de inventario',
         path: '/erp/inventory/reports',
         targetSprint: 'S09',
         screenCategory: 'REPORT_BI',
@@ -1100,12 +1097,12 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
     targetSprint: 'S10',
     screenCategory: 'MASTER_DATA',
     iconKey: 'Wrench',
-    summary: 'Recursos productivos, capacidad diaria de planta, cuellos de botella y absorción WIP.',
+    summary: 'Recursos productivos, capacidad diaria de planta y costos operativos.',
     children: [
       {
         id: 'erp-10-master',
         moduleCode: '10',
-        label: 'Datos maestros de recursos',
+        label: 'Catálogo de recursos',
         path: '/erp/resources/master',
         targetSprint: 'S10',
         screenCategory: 'MASTER_DATA',
@@ -1114,7 +1111,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-10-capacities',
         moduleCode: '10',
-        label: 'Capacidad de recursos (Matriz diaria, Fijar internas, Ajustes, Ejecución única)',
+        label: 'Capacidad diaria',
         path: '/erp/resources/capacities',
         targetSprint: 'S10',
         screenCategory: 'ADMIN_CONFIG',
@@ -1122,7 +1119,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-10-reports',
         moduleCode: '10',
-        label: 'Informes de recursos (Utilización, Cuellos de botella, Absorción WIP)',
+        label: 'Informes de recursos',
         path: '/erp/resources/reports',
         targetSprint: 'S10',
         screenCategory: 'REPORT_BI',
@@ -1137,12 +1134,12 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
     targetSprint: 'S11',
     screenCategory: 'INVENTORY_OPERATION',
     iconKey: 'Factory',
-    summary: 'Listas de materiales (BOM), órdenes de fabricación, emisión, recibo y análisis de varianzas.',
+    summary: 'Listas de materiales, órdenes de fabricación, consumo de insumos y costos.',
     children: [
       {
         id: 'erp-11-boms',
         moduleCode: '11',
-        label: 'Lista de materiales (BOM)',
+        label: 'Listas de materiales',
         path: '/erp/production/boms',
         targetSprint: 'S11',
         screenCategory: 'MASTER_DATA',
@@ -1151,7 +1148,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-11-boms-management',
         moduleCode: '11',
-        label: 'Gestión de componentes BOM y Actualización global precios',
+        label: 'Componentes y precios',
         path: '/erp/production/boms/management',
         targetSprint: 'S11',
         screenCategory: 'WIZARD_PROCESS',
@@ -1186,7 +1183,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-11-reports',
         moduleCode: '11',
-        label: 'Informes de producción (Explosión/Implosión BOM, Partidas abiertas, Varianzas, Genealogía lotes)',
+        label: 'Informes de producción',
         path: '/erp/production/reports',
         targetSprint: 'S11',
         screenCategory: 'REPORT_BI',
@@ -1201,12 +1198,12 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
     targetSprint: 'S12',
     screenCategory: 'WIZARD_PROCESS',
     iconKey: 'Cpu',
-    summary: 'Previsiones de demanda, asistente MRP en 6 pasos, pegging multinivel y recomendaciones de pedido.',
+    summary: 'Previsiones de demanda, cálculo de reposición y recomendaciones de compra.',
     children: [
       {
         id: 'erp-12-forecasts',
         moduleCode: '12',
-        label: 'Previsiones de demanda (Básica e Inteligente)',
+        label: 'Previsiones de demanda',
         path: '/erp/mrp/forecasts',
         targetSprint: 'S12',
         screenCategory: 'MASTER_DATA',
@@ -1214,7 +1211,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-12-wizard',
         moduleCode: '12',
-        label: 'Asistente MRP (Escenarios 6 pasos y Matriz Resultados + Pegging)',
+        label: 'Asistente MRP',
         path: '/erp/mrp/wizard',
         targetSprint: 'S12',
         screenCategory: 'WIZARD_PROCESS',
@@ -1222,7 +1219,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-12-recommendations',
         moduleCode: '12',
-        label: 'Recomendaciones de pedido (y Conversión masiva)',
+        label: 'Recomendaciones',
         path: '/erp/mrp/recommendations',
         targetSprint: 'S12',
         screenCategory: 'WIZARD_PROCESS',
@@ -1230,7 +1227,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-12-reports',
         moduleCode: '12',
-        label: 'Informes MRP (Excepciones, Precisión previsiones)',
+        label: 'Informes MRP',
         path: '/erp/mrp/reports',
         targetSprint: 'S12',
         screenCategory: 'REPORT_BI',
@@ -1245,12 +1242,12 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
     targetSprint: 'S13',
     screenCategory: 'MASTER_DATA',
     iconKey: 'LifeBuoy',
-    summary: 'Llamadas de servicio, tarjetas de equipo, contratos SLA, base de conocimientos y monitor SLA.',
+    summary: 'Atención postventa, tarjetas de equipo, contratos SLA y soluciones.',
     children: [
       {
         id: 'erp-13-calls',
         moduleCode: '13',
-        label: 'Llamada de servicio (Ventas y Compras)',
+        label: 'Llamadas de servicio',
         path: '/erp/service/calls',
         targetSprint: 'S13',
         screenCategory: 'MASTER_DATA',
@@ -1277,7 +1274,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-13-solutions',
         moduleCode: '13',
-        label: 'Base de conocimientos de soluciones',
+        label: 'Base de conocimiento',
         path: '/erp/service/solutions',
         targetSprint: 'S13',
         screenCategory: 'MASTER_DATA',
@@ -1294,7 +1291,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-13-reports',
         moduleCode: '13',
-        label: 'Informes de servicio (Por cola, MTTR, Cumplimiento SLA, Rentabilidad)',
+        label: 'Informes de servicio',
         path: '/erp/service/reports',
         targetSprint: 'S13',
         screenCategory: 'REPORT_BI',
@@ -1309,12 +1306,12 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
     targetSprint: 'S14',
     screenCategory: 'MASTER_DATA',
     iconKey: 'IdCard',
-    summary: 'Maestro de empleados con protección PII, organigrama, ausencias, hojas de horas y puente de nómina.',
+    summary: 'Legajos de empleados, organigrama, ausencias, horas trabajadas y nómina.',
     children: [
       {
         id: 'erp-14-employees',
         moduleCode: '14',
-        label: 'Datos maestros de empleado',
+        label: 'Legajos',
         path: '/erp/hr/employees',
         targetSprint: 'S14',
         screenCategory: 'MASTER_DATA',
@@ -1339,7 +1336,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-14-timesheets',
         moduleCode: '14',
-        label: 'Hoja de horas (Time Sheets)',
+        label: 'Hojas de horas',
         path: '/erp/hr/timesheets',
         targetSprint: 'S14',
         screenCategory: 'MASTER_DATA',
@@ -1347,7 +1344,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-14-payroll-bridge',
         moduleCode: '14',
-        label: 'Puente de nómina externa',
+        label: 'Nómina',
         path: '/erp/hr/payroll-bridge',
         targetSprint: 'S14',
         screenCategory: 'WIZARD_PROCESS',
@@ -1355,7 +1352,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-14-reports',
         moduleCode: '14',
-        label: 'Informes RRHH (Lista empleados, Directorio, Ausencias, Utilización horas, Rotación)',
+        label: 'Informes de RRHH',
         path: '/erp/hr/reports',
         targetSprint: 'S14',
         screenCategory: 'REPORT_BI',
@@ -1370,7 +1367,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
     targetSprint: 'S15',
     screenCategory: 'MASTER_DATA',
     iconKey: 'FolderKanban',
-    summary: 'Proyectos financieros, estructura WBS, diagrama Gantt y ruta crítica, facturación de proyectos e ingresos NIIF 15.',
+    summary: 'Proyectos, etapas, cronograma Gantt, facturación e ingresos por avance.',
     children: [
       {
         id: 'erp-15-financial-projects',
@@ -1384,7 +1381,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-15-manage',
         moduleCode: '15',
-        label: 'Gestión de proyectos (WBS, Subproyectos, Etapas, Asuntos, Documentos)',
+        label: 'Gestión de proyectos',
         path: '/erp/projects/manage',
         targetSprint: 'S15',
         screenCategory: 'MASTER_DATA',
@@ -1393,7 +1390,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-15-gantt',
         moduleCode: '15',
-        label: 'Diagrama de Gantt y Ruta crítica',
+        label: 'Cronograma Gantt',
         path: '/erp/projects/gantt',
         targetSprint: 'S15',
         screenCategory: 'REPORT_BI',
@@ -1401,7 +1398,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-15-billing-wizard',
         moduleCode: '15',
-        label: 'Asistente de facturación de proyectos',
+        label: 'Facturación de proyectos',
         path: '/erp/projects/billing-wizard',
         targetSprint: 'S15',
         screenCategory: 'WIZARD_PROCESS',
@@ -1409,7 +1406,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-15-revenue-recognition',
         moduleCode: '15',
-        label: 'Reconocimiento de ingresos NIIF 15',
+        label: 'Reconocimiento de ingresos',
         path: '/erp/projects/revenue-recognition',
         targetSprint: 'S15',
         screenCategory: 'WIZARD_PROCESS',
@@ -1417,7 +1414,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-15-reports',
         moduleCode: '15',
-        label: 'Informes de proyectos (Análisis etapas, Asuntos abiertos, Rentabilidad y EVM)',
+        label: 'Informes de proyectos',
         path: '/erp/projects/reports',
         targetSprint: 'S15',
         screenCategory: 'REPORT_BI',
@@ -1427,17 +1424,17 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
   {
     id: 'erp-mod-16',
     moduleCode: '16',
-    label: '16. Informes, BI & IA',
+    label: '16. Informes y BI',
     path: '/erp/reports',
     targetSprint: 'S16',
     screenCategory: 'REPORT_BI',
     iconKey: 'BarChart3',
-    summary: 'Catálogo estándar, Query Manager SQL sandboxed, layouts, Pervasive Analytics KPIs, Pivot y Copiloto IA NL2SQL.',
+    summary: 'Informes estándar, consultas personalizadas, plantillas, tableros e indicadores.',
     children: [
       {
         id: 'erp-16-catalog',
         moduleCode: '16',
-        label: 'Catálogo de informes estándar',
+        label: 'Informes estándar',
         path: '/erp/reports/catalog',
         targetSprint: 'S16',
         screenCategory: 'REPORT_BI',
@@ -1445,7 +1442,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-16-query-manager',
         moduleCode: '16',
-        label: 'Gestor y Generador de consultas (Query Manager)',
+        label: 'Consultas personalizadas',
         path: '/erp/reports/query-manager',
         targetSprint: 'S16',
         screenCategory: 'REPORT_BI',
@@ -1453,7 +1450,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-16-layouts',
         moduleCode: '16',
-        label: 'Gestor de layouts y Secuencias de impresión',
+        label: 'Plantillas de impresión',
         path: '/erp/reports/layouts',
         targetSprint: 'S16',
         screenCategory: 'ADMIN_CONFIG',
@@ -1461,7 +1458,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-16-dashboards',
         moduleCode: '16',
-        label: 'Diseñador de KPIs y Dashboards (Pervasive Analytics)',
+        label: 'Tableros e indicadores',
         path: '/erp/reports/dashboards',
         targetSprint: 'S16',
         screenCategory: 'REPORT_BI',
@@ -1469,7 +1466,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-16-pivot',
         moduleCode: '16',
-        label: 'Análisis interactivo (Pivot / Cubos)',
+        label: 'Tablas dinámicas',
         path: '/erp/reports/pivot',
         targetSprint: 'S16',
         screenCategory: 'REPORT_BI',
@@ -1485,7 +1482,7 @@ export const ERP_16_MODULES_TREE: readonly ErpModuleRoot[] = [
       {
         id: 'erp-16-ai-copilot',
         moduleCode: '16',
-        label: 'Copiloto IA Analítico (NL2SQL)',
+        label: 'Asistente analítico',
         path: '/erp/reports/ai-copilot',
         targetSprint: 'S16',
         screenCategory: 'REPORT_BI',

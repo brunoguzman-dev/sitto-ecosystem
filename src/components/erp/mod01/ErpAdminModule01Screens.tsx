@@ -97,7 +97,7 @@ export function ErpAdminModule01Screens({
   const normalized = clean === '/erp/admin/users' ? '/erp/admin/init/users' : clean;
   const { module: mod, submodule, parentFolder, isModuleIndex } = resolved;
 
-  const pageTitle = isModuleIndex ? '01. Gestión y Administración' : submodule.label;
+  const pageTitle = isModuleIndex ? '01. Gestión' : submodule.label;
 
   const renderScreenBody = () => {
     switch (normalized) {

@@ -52,10 +52,10 @@ export function ErpRootDashboard() {
       <PlaneToolbarHeader<'CARDS' | 'LIST'>
         headingLevel="h1"
         icon={FolderTree}
-        title="Centro General · Sitto ERP"
+        title="Sitto ERP"
         subtitle={`16 módulos integrados para ${
-          activeCompany?.nombre ?? 'tu sociedad activa'
-        } · Contabilidad multimoneda, stock en vivo y facturación PY_SIFEN.`}
+          activeCompany?.nombre ?? 'tu empresa'
+        }.`}
         count={totalScreens}
         countLabel="pantallas"
         viewModes={[
@@ -95,10 +95,10 @@ export function ErpRootDashboard() {
                 className="w-4 h-4 text-[#495F08] dark:text-[#CBE766]"
                 aria-hidden="true"
               />
-              <span>Ciclo Comercial (Oferta a Cobro)</span>
+              <span>Ventas y facturación</span>
             </div>
             <p className="text-[12px] text-[var(--studio-muted)] leading-snug">
-              Ofertas, pedidos, entregas con costo de ventas, facturas KuDE/XML y cobros.
+              Ofertas, pedidos, entregas, facturas y cobros.
             </p>
           </div>
           <ArrowRight
@@ -117,10 +117,10 @@ export function ErpRootDashboard() {
                 className="w-4 h-4 text-[#495F08] dark:text-[#CBE766]"
                 aria-hidden="true"
               />
-              <span>Socios e Inventario en Vivo</span>
+              <span>Clientes e inventario</span>
             </div>
             <p className="text-[12px] text-[var(--studio-muted)] leading-snug">
-              Clientes con RUC/CI, artículos, stock disponible, comprometido y costos.
+              Clientes, proveedores, artículos, stock disponible y costos.
             </p>
           </div>
           <ArrowRight
@@ -139,10 +139,10 @@ export function ErpRootDashboard() {
                 className="w-4 h-4 text-[#495F08] dark:text-[#CBE766]"
                 aria-hidden="true"
               />
-              <span>Finanzas, Mayor e IVA RG 90</span>
+              <span>Finanzas e impuestos</span>
             </div>
             <p className="text-[12px] text-[var(--studio-muted)] leading-snug">
-              Plan de cuentas, asientos en PYG/USD, presupuestos, activos fijos y reportes.
+              Plan de cuentas, asientos contables, presupuestos y reportes.
             </p>
           </div>
           <ArrowRight
