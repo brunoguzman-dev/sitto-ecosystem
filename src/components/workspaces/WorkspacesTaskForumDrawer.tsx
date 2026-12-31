@@ -2,7 +2,6 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity,
   ArrowLeft,
   Bell,
   BellOff,
@@ -16,21 +15,17 @@ import {
   Image as ImageIcon,
   Link2,
   Maximize2,
-  MessageSquare,
   Minimize2,
+  MoreHorizontal,
   Music,
   PanelRight,
   Paperclip,
   Plus,
-  Reply,
-  Send,
-  Tag,
+  Share2,
   Trash2,
   Upload,
-  UserPlus,
   X,
 } from 'lucide-react';
-import { SittoUserAvatar } from '@/components/common/SittoUserAvatar';
 import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import {
   compressFileForUpload,
@@ -61,8 +56,20 @@ import {
 import type { TaskRelationDto } from '@/modules/workspaces/workspaces-relations-pg.service';
 import type { ProjectLabelDto } from '@/modules/workspaces/workspaces-views-pg.service';
 import type { WorkItemTypeDto } from '@/modules/workspaces/workspaces-workflows-pg.service';
+import { TaskForumSection } from './task-drawer/TaskForumSection';
+import {
+  TASK_PRIORITY_OPTIONS,
+  TASK_STATUS_OPTIONS,
+  TaskPropertiesInspector,
+} from './task-drawer/TaskPropertiesInspector';
 
 export type DrawerViewMode = 'PEEK' | 'MODAL' | 'FULL';
+type MobileDrawerTab = 'SUMMARY' | 'PROPERTIES' | 'FORUM';
+type ProgressiveSectionKey =
+  | 'subtasks'
+  | 'checklist'
+  | 'attachments'
+  | 'relations';
 
 export interface WorkspacesTaskForumDrawerProps {
   taskId: string | null;
@@ -76,54 +83,9 @@ export interface WorkspacesTaskForumDrawerProps {
   onSelectTask?: (taskId: string) => void;
 }
 
-const STATUS_OPTIONS: { id: TaskStatus; label: string }[] = [
-  { id: 'BACKLOG', label: 'Backlog' },
-  { id: 'TODO', label: 'Por hacer' },
-  { id: 'IN_PROGRESS', label: 'En curso' },
-  { id: 'IN_REVIEW', label: 'En revisión' },
-  { id: 'BLOCKED', label: 'Bloqueada' },
-  { id: 'DONE', label: 'Hecha' },
-];
-
-const PRIORITY_OPTIONS: { id: TaskPriority; label: string; cls: string }[] = [
-  {
-    id: 'URGENT',
-    label: 'Urgente',
-    cls: 'border-rose-500/40 bg-rose-500/10 text-[#B42318] dark:text-rose-300',
-  },
-  {
-    id: 'HIGH',
-    label: 'Alta',
-    cls: 'border-amber-500/40 bg-amber-500/10 text-[#B45309] dark:text-amber-300',
-  },
-  {
-    id: 'MEDIUM',
-    label: 'Media',
-    cls: 'border-[#6E8B14]/40 bg-[#B4D927]/15 text-[#495F08] dark:text-[#CBE766]',
-  },
-  {
-    id: 'LOW',
-    label: 'Baja',
-    cls: 'border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[var(--studio-muted)]',
-  },
-];
-
 function formatDateInput(iso: string | null): string {
   if (!iso) return '';
   return iso.slice(0, 10);
-}
-
-function formatDateTime(iso: string): string {
-  try {
-    return new Intl.DateTimeFormat('es-PY', {
-      day: '2-digit',
-      month: 'short',
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(new Date(iso));
-  } catch {
-    return iso;
-  }
 }
 
 function isSafeAttachmentUrl(url: string): boolean {
@@ -134,6 +96,9 @@ function isSafeAttachmentUrl(url: string): boolean {
     trimmed.startsWith('http://')
   );
 }
+
+const compactFieldCls =
+  'w-full min-h-[44px] sm:min-h-[36px] rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 text-[16px] sm:text-xs text-[var(--studio-ink)] focus:border-[#6E8B14] focus:outline-none disabled:opacity-70';
 
 export function WorkspacesTaskForumDrawer({
   taskId,
@@ -147,7 +112,18 @@ export function WorkspacesTaskForumDrawer({
   onSelectTask,
 }: WorkspacesTaskForumDrawerProps) {
   const [viewMode, setViewMode] = useState<DrawerViewMode>('PEEK');
-  const [bottomTab, setBottomTab] = useState<'COMMENTS' | 'ACTIVITY'>('COMMENTS');
+  const [mobileTab, setMobileTab] = useState<MobileDrawerTab>('SUMMARY');
+  const [bottomTab, setBottomTab] = useState<'COMMENTS' | 'ACTIVITY'>(
+    'COMMENTS'
+  );
+  const [openSections, setOpenSections] = useState<
+    Record<ProgressiveSectionKey, boolean>
+  >({
+    subtasks: false,
+    checklist: false,
+    attachments: false,
+    relations: false,
+  });
 
   const [task, setTask] = useState<TaskDetailDto | null>(null);
   const [projectLabels, setProjectLabels] = useState<ProjectLabelDto[]>([]);
@@ -156,7 +132,9 @@ export function WorkspacesTaskForumDrawer({
   const [activity, setActivity] = useState<TaskActivityDto[]>([]);
   const [peerCandidates, setPeerCandidates] = useState<TaskSummaryDto[]>([]);
   const [estimateDraft, setEstimateDraft] = useState('');
-  const [customPropsDraft, setCustomPropsDraft] = useState<Record<string, unknown>>({});
+  const [customPropsDraft, setCustomPropsDraft] = useState<
+    Record<string, unknown>
+  >({});
   const [subscribing, setSubscribing] = useState(false);
 
   const [relTargetId, setRelTargetId] = useState('');
@@ -165,6 +143,9 @@ export function WorkspacesTaskForumDrawer({
   const [loading, setLoading] = useState(false);
   const [loadingMoreComments, setLoadingMoreComments] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>(
+    'idle'
+  );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [titleDraft, setTitleDraft] = useState('');
@@ -184,7 +165,10 @@ export function WorkspacesTaskForumDrawer({
   const [attTitle, setAttTitle] = useState('');
   const [attUrl, setAttUrl] = useState('');
   const [attFile, setAttFile] = useState<File | null>(null);
-  const [brokenPreviewIds, setBrokenPreviewIds] = useState<Record<string, boolean>>({});
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const [brokenPreviewIds, setBrokenPreviewIds] = useState<
+    Record<string, boolean>
+  >({});
   const attFileInputRef = useRef<HTMLInputElement | null>(null);
   const quickCommentFileRef = useRef<HTMLInputElement | null>(null);
 
@@ -193,7 +177,16 @@ export function WorkspacesTaskForumDrawer({
     commentId: string;
     authorHandle: string;
   } | null>(null);
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [confirmDeleteTask, setConfirmDeleteTask] = useState(false);
+
+  const headerMenuRef = useRef<HTMLDivElement | null>(null);
+  const titleTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const subtasksSectionRef = useRef<HTMLDivElement | null>(null);
+  const checklistSectionRef = useRef<HTMLDivElement | null>(null);
+  const attachmentsSectionRef = useRef<HTMLDivElement | null>(null);
+  const relationsSectionRef = useRef<HTMLDivElement | null>(null);
 
   const permissions = useMemo(() => computeProjectPermissions(myRole), [myRole]);
   const isViewer = !permissions.canMutateTasks;
@@ -203,6 +196,15 @@ export function WorkspacesTaskForumDrawer({
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const loadedTaskIdRef = useRef<string | null>(null);
+
+  const clearSaveTimer = useCallback(() => {
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearSaveTimer, [clearSaveTimer]);
 
   const loadTask = useCallback(async () => {
     if (!taskId) return;
@@ -276,9 +278,20 @@ export function WorkspacesTaskForumDrawer({
   }, [taskId]);
 
   useEffect(() => {
+    clearSaveTimer();
+    setSaveState('idle');
     setConfirmDeleteTask(false);
+    setHeaderMenuOpen(false);
     setReplyTo(null);
     setBottomTab('COMMENTS');
+    setMobileTab('SUMMARY');
+    setOpenSections({
+      subtasks: false,
+      checklist: false,
+      attachments: false,
+      relations: false,
+    });
+    setAttFile(null);
     if (taskId) {
       void loadTask();
     } else {
@@ -287,20 +300,52 @@ export function WorkspacesTaskForumDrawer({
       setRelations([]);
       setActivity([]);
     }
-  }, [taskId, loadTask]);
+  }, [taskId, loadTask, clearSaveTimer]);
+
+  // Auto-ajuste de altura para el título multilínea
+  useEffect(() => {
+    const el = titleTextareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [titleDraft, task?.taskId, mobileTab, viewMode]);
 
   useEffect(() => {
     if (!taskId) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCloseRef.current();
+      if (e.key === 'Escape') {
+        if (headerMenuOpen) {
+          setHeaderMenuOpen(false);
+          setConfirmDeleteTask(false);
+        } else {
+          onCloseRef.current();
+        }
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [taskId]);
+  }, [taskId, headerMenuOpen]);
+
+  useEffect(() => {
+    if (!headerMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (
+        headerMenuRef.current &&
+        !headerMenuRef.current.contains(e.target as Node)
+      ) {
+        setHeaderMenuOpen(false);
+        setConfirmDeleteTask(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, [headerMenuOpen]);
 
   const patchTask = async (payload: Record<string, unknown>) => {
     if (!task || isViewer) return;
+    clearSaveTimer();
     setBusy(true);
+    setSaveState('saving');
     setErrorMsg(null);
     try {
       const res = await workspacesFetch<{ task: TaskDetailDto }>(
@@ -317,12 +362,22 @@ export function WorkspacesTaskForumDrawer({
       setAreaDraft(t.areaTag);
       setStartDraft(formatDateInput(t.startAt));
       setDueDraft(formatDateInput(t.dueAt));
+      setEstimateDraft(
+        t.estimatePoints !== null && t.estimatePoints !== undefined
+          ? String(t.estimatePoints)
+          : ''
+      );
+      setSaveState('saved');
+      saveTimerRef.current = setTimeout(() => {
+        setSaveState('idle');
+      }, 2500);
       const actRes = await workspacesFetch<{ activity?: TaskActivityDto[] }>(
         `/api/v1/workspaces/tasks/${task.taskId}/activity?limit=50`
       ).catch(() => null);
       if (actRes?.data.activity) setActivity(actRes.data.activity);
       onTaskChanged();
     } catch (err) {
+      setSaveState('idle');
       setErrorMsg(
         err instanceof Error
           ? err.message
@@ -330,6 +385,38 @@ export function WorkspacesTaskForumDrawer({
       );
     } finally {
       setBusy(false);
+    }
+  };
+
+  const toggleSubscribe = async () => {
+    if (!task) return;
+    setSubscribing(true);
+    try {
+      const res = await workspacesFetch<{
+        subscribed: boolean;
+        subscriberCount: number;
+      }>(`/api/v1/workspaces/tasks/${task.taskId}/subscribe`, {
+        method: task.isSubscribed ? 'DELETE' : 'POST',
+      });
+      setTask({
+        ...task,
+        isSubscribed: res.data.subscribed,
+        subscriberCount: res.data.subscriberCount,
+      });
+      emitSittoToast({
+        nivel: 'success',
+        titulo: res.data.subscribed
+          ? 'Suscripto al elemento'
+          : 'Suscripción cancelada',
+      });
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo actualizar la suscripción.'
+      );
+    } finally {
+      setSubscribing(false);
     }
   };
 
@@ -421,7 +508,10 @@ export function WorkspacesTaskForumDrawer({
     }
   };
 
-  const handleToggleSubtaskDone = async (subId: string, currentStatus: TaskStatus) => {
+  const handleToggleSubtaskDone = async (
+    subId: string,
+    currentStatus: TaskStatus
+  ) => {
     if (isViewer) return;
     setBusy(true);
     setErrorMsg(null);
@@ -561,7 +651,9 @@ export function WorkspacesTaskForumDrawer({
 
     if (attMode === 'FILE') {
       if (!attFile) {
-        setErrorMsg('Selecciona un archivo o multimedia (máx. 4 MB) para adjuntar.');
+        setErrorMsg(
+          'Selecciona un archivo o multimedia (máx. 4 MB) para adjuntar.'
+        );
         return;
       }
       await uploadBinaryAttachment(attFile, attTitle);
@@ -575,7 +667,9 @@ export function WorkspacesTaskForumDrawer({
       return;
     }
     if (!isSafeAttachmentUrl(cleanUrl)) {
-      setErrorMsg('Solo se permiten enlaces http://, https:// o rutas internas (/...).');
+      setErrorMsg(
+        'Solo se permiten enlaces http://, https:// o rutas internas (/...).'
+      );
       return;
     }
     setBusy(true);
@@ -585,7 +679,11 @@ export function WorkspacesTaskForumDrawer({
         `/api/v1/workspaces/tasks/${task.taskId}/attachments`,
         {
           method: 'POST',
-          body: JSON.stringify({ kind: attKind, title: cleanTitle, url: cleanUrl }),
+          body: JSON.stringify({
+            kind: attKind,
+            title: cleanTitle,
+            url: cleanUrl,
+          }),
         }
       );
       setAttTitle('');
@@ -728,6 +826,49 @@ export function WorkspacesTaskForumDrawer({
     }
   };
 
+  const handleCopyCode = () => {
+    if (!task?.code) return;
+    void navigator.clipboard?.writeText(task.code);
+    emitSittoToast({
+      titulo: 'Código copiado',
+      codigoReferencia: task.code,
+      nivel: 'success',
+    });
+    setHeaderMenuOpen(false);
+  };
+
+  const handleCopyLink = () => {
+    if (!task || typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    url.searchParams.set('task', task.taskId);
+    void navigator.clipboard?.writeText(url.toString());
+    emitSittoToast({
+      titulo: 'Enlace copiado',
+      codigoReferencia: task.code,
+      nivel: 'success',
+    });
+    setHeaderMenuOpen(false);
+  };
+
+  const openProgressiveSection = (key: ProgressiveSectionKey) => {
+    setOpenSections((prev) => ({ ...prev, [key]: true }));
+    const refMap: Record<
+      ProgressiveSectionKey,
+      React.RefObject<HTMLDivElement | null>
+    > = {
+      subtasks: subtasksSectionRef,
+      checklist: checklistSectionRef,
+      attachments: attachmentsSectionRef,
+      relations: relationsSectionRef,
+    };
+    requestAnimationFrame(() => {
+      refMap[key].current?.scrollIntoView?.({
+        behavior: 'smooth',
+        block: 'nearest',
+      });
+    });
+  };
+
   const threadedComments = useMemo(() => {
     if (!task) return [];
     const byParent = new Map<string, typeof task.comments>();
@@ -756,20 +897,31 @@ export function WorkspacesTaskForumDrawer({
       (currentAccountId !== null && task.createdBy === currentAccountId));
 
   const checklistDone = task?.checklist.filter((c) => c.done).length ?? 0;
+  const showSubtasksSection =
+    Boolean(task && !task.parentTaskId) &&
+    ((task?.subtasks.length ?? 0) > 0 || openSections.subtasks);
+  const showChecklistSection =
+    (task?.checklist.length ?? 0) > 0 || openSections.checklist;
+  const showAttachmentsSection =
+    (task?.attachments.length ?? 0) > 0 || openSections.attachments;
+  const showRelationsSection =
+    relations.length > 0 || openSections.relations;
 
   const overlayLayoutCls =
     viewMode === 'MODAL'
-      ? 'items-center justify-center p-4'
+      ? 'items-stretch justify-stretch p-0 sm:items-center sm:justify-center sm:p-4'
       : viewMode === 'FULL'
-      ? 'items-stretch justify-stretch p-0'
-      : 'justify-end';
+        ? 'items-stretch justify-stretch p-0'
+        : 'items-stretch justify-end p-0';
 
   const containerCls =
     viewMode === 'MODAL'
-      ? 'h-[88vh] w-full max-w-[980px] rounded-[12px] border border-[var(--studio-border)]'
+      ? 'h-[100dvh] w-full sm:h-[88dvh] sm:max-w-[1080px] sm:rounded-[14px] sm:border sm:border-[var(--studio-border)]'
       : viewMode === 'FULL'
-      ? 'h-full w-full border-0'
-      : 'h-full w-full max-w-[840px] border-l border-[var(--studio-border)]';
+        ? 'h-[100dvh] w-full border-0'
+        : 'h-[100dvh] w-full sm:max-w-[940px] sm:border-l sm:border-[var(--studio-border)]';
+
+  const commentsCount = task ? task.commentsTotalCount ?? task.comments.length : 0;
 
   return (
     <div
@@ -780,49 +932,46 @@ export function WorkspacesTaskForumDrawer({
       onClick={onClose}
     >
       <div
-        className={`studio-card overflow-y-auto shadow-2xl flex flex-col ${containerCls}`}
+        className={`studio-card overflow-y-auto overflow-x-hidden shadow-2xl flex flex-col ${containerCls}`}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-2 sm:gap-3 border-b border-[var(--studio-border)] bg-[var(--studio-rail)] px-3.5 sm:px-5 py-3">
+        {/* Cabecera limpia y ergonómica */}
+        <header className="sticky top-0 z-20 flex h-[56px] shrink-0 items-center justify-between gap-2 sm:gap-3 border-b border-[var(--studio-border)] bg-[var(--studio-rail)] px-3.5 sm:px-5">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="inline-flex items-center rounded-[6px] border border-[#6E8B14]/40 bg-[#B4D927]/15 px-2.5 py-0.5 font-[family-name:var(--font-sitto-mono)] text-[11px] font-bold tracking-wide text-[#495F08] dark:text-[#CBE766] tabular-nums">
+            <span className="inline-flex items-center rounded-[6px] border border-[#6E8B14]/40 bg-[#B4D927]/15 px-2.5 py-0.5 font-[family-name:var(--font-sitto-mono)] text-[11px] font-bold tracking-wide text-[#495F08] dark:text-[#CBE766] tabular-nums shrink-0">
               {task?.code ?? 'TAREA'}
             </span>
-            {task?.code && (
-              <button
-                type="button"
-                aria-label="Copiar código de tarea"
-                title="Copiar código"
-                onClick={() => {
-                  void navigator.clipboard?.writeText(task.code);
-                  emitSittoToast({
-                    titulo: 'Código copiado',
-                    codigoReferencia: task.code,
-                    nivel: 'success',
-                  });
-                }}
-                className="p-1 rounded-[5px] text-[var(--studio-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] cursor-pointer transition-colors"
-              >
-                <Copy className="h-3.5 w-3.5" />
-              </button>
-            )}
             {task?.projectName && (
               <span className="truncate text-xs font-medium text-[var(--studio-muted)]">
                 {task.projectName}
               </span>
             )}
             {isViewer && (
-              <span className="rounded-md border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2 py-0.5 text-[10px] font-semibold text-[var(--studio-muted)]">
+              <span className="rounded-md border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2 py-0.5 text-[10px] font-semibold text-[var(--studio-muted)] shrink-0">
                 Solo lectura
               </span>
             )}
+            {saveState !== 'idle' && (
+              <span
+                aria-live="polite"
+                className={`hidden xs:inline-flex sm:inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium shrink-0 ${
+                  saveState === 'saving'
+                    ? 'text-[var(--studio-muted)]'
+                    : 'text-[#495F08] dark:text-[#CBE766]'
+                }`}
+              >
+                {saveState === 'saved' && <Check className="h-3 w-3" />}
+                {saveState === 'saving' ? 'Guardando...' : 'Guardado'}
+              </span>
+            )}
           </div>
+
           <div className="flex items-center gap-1.5 shrink-0">
-            <div className="hidden sm:inline-flex items-center rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] p-0.5">
+            {/* Cambio de vista solo en escritorio */}
+            <div className="hidden lg:inline-flex items-center rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] p-0.5">
               <button
                 type="button"
-                aria-label="Modo panel lateral (560px)"
+                aria-label="Modo panel lateral (940px)"
                 title="Panel lateral"
                 onClick={() => setViewMode('PEEK')}
                 className={`p-1.5 rounded-[6px] cursor-pointer ${
@@ -860,44 +1009,225 @@ export function WorkspacesTaskForumDrawer({
                 <Maximize2 className="h-3.5 w-3.5" />
               </button>
             </div>
-            {canDeleteTask && (
-              <>
-                {confirmDeleteTask ? (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={handleDeleteTask}
-                    className="rounded-lg bg-rose-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
-                  >
-                    Confirmar eliminación
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => setConfirmDeleteTask(true)}
-                    aria-label="Eliminar tarea"
-                    className="inline-flex items-center justify-center gap-1 min-h-[40px] sm:min-h-0 px-2.5 py-1.5 rounded-lg border border-[var(--studio-border)] text-xs font-medium text-[#B42318] dark:text-rose-300 hover:bg-rose-500/10"
-                    title="Eliminar tarea"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Eliminar</span>
-                  </button>
+
+            {/* Menú de acciones secundarias (⋯) */}
+            {task && (
+              <div ref={headerMenuRef} className="relative">
+                <button
+                  type="button"
+                  aria-label="Más acciones"
+                  aria-expanded={headerMenuOpen}
+                  onClick={() => {
+                    setHeaderMenuOpen((prev) => !prev);
+                    setConfirmDeleteTask(false);
+                  }}
+                  className="inline-flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-lg border border-[var(--studio-border)] text-[var(--studio-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] cursor-pointer"
+                >
+                  <MoreHorizontal className="h-4 w-4" />
+                </button>
+
+                {headerMenuOpen && (
+                  <div className="absolute right-0 mt-1.5 w-56 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-1.5 shadow-xl z-30 space-y-1">
+                    <button
+                      type="button"
+                      onClick={handleCopyCode}
+                      className="w-full min-h-[40px] sm:min-h-[34px] flex items-center gap-2 rounded-[7px] px-2.5 text-xs font-medium text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] cursor-pointer"
+                    >
+                      <Copy className="h-3.5 w-3.5 text-[var(--studio-muted)]" />
+                      <span>Copiar código ({task.code})</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCopyLink}
+                      className="w-full min-h-[40px] sm:min-h-[34px] flex items-center gap-2 rounded-[7px] px-2.5 text-xs font-medium text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] cursor-pointer"
+                    >
+                      <Share2 className="h-3.5 w-3.5 text-[var(--studio-muted)]" />
+                      <span>Copiar enlace</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={subscribing}
+                      onClick={() => {
+                        void toggleSubscribe();
+                        setHeaderMenuOpen(false);
+                      }}
+                      className="w-full min-h-[40px] sm:min-h-[34px] flex items-center gap-2 rounded-[7px] px-2.5 text-xs font-medium text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] cursor-pointer disabled:opacity-50"
+                    >
+                      {task.isSubscribed ? (
+                        <BellOff className="h-3.5 w-3.5 text-[var(--studio-muted)]" />
+                      ) : (
+                        <Bell className="h-3.5 w-3.5 text-[var(--studio-muted)]" />
+                      )}
+                      <span>
+                        {task.isSubscribed
+                          ? 'Dejar de seguir'
+                          : 'Seguir actualizaciones'}
+                      </span>
+                    </button>
+                    {canDeleteTask && (
+                      <div className="pt-1 border-t border-[var(--studio-border)]">
+                        {confirmDeleteTask ? (
+                          <div className="space-y-1 p-1">
+                            <p className="text-[11px] font-medium text-[#B42318] dark:text-rose-300 px-1">
+                              ¿Eliminar esta tarea definitivamente?
+                            </p>
+                            <div className="flex gap-1">
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void handleDeleteTask()}
+                                className="flex-1 min-h-[36px] rounded-[7px] bg-rose-600 px-2.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+                              >
+                                Confirmar
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteTask(false)}
+                                className="min-h-[36px] rounded-[7px] border border-[var(--studio-border)] px-2.5 text-xs font-medium text-[var(--studio-ink)] cursor-pointer"
+                              >
+                                Cancelar
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setConfirmDeleteTask(true)}
+                            className="w-full min-h-[40px] sm:min-h-[34px] flex items-center gap-2 rounded-[7px] px-2.5 text-xs font-medium text-[#B42318] dark:text-rose-300 hover:bg-rose-500/10 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span>Eliminar tarea</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 )}
-              </>
+              </div>
             )}
+
             <button
               type="button"
               onClick={onClose}
               aria-label="Cerrar detalle"
-              className="inline-flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-lg border border-[var(--studio-border)] text-[var(--studio-muted)] hover:text-[var(--studio-ink)]"
+              className="inline-flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-lg border border-[var(--studio-border)] text-[var(--studio-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
-        </div>
+        </header>
 
-        <div className="p-4 sm:p-5 pb-[max(2rem,env(safe-area-inset-bottom,0px))] space-y-6 flex-1">
+        {/* Barra rápida móvil (< 1024px) */}
+        {task && (
+          <div className="lg:hidden border-b border-[var(--studio-border)] bg-[var(--studio-rail)] px-3.5 py-2.5">
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[10.5px] font-semibold text-[var(--studio-muted)] mb-1">
+                  {boardColumns.length > 0 && !task.parentTaskId
+                    ? 'Columna'
+                    : 'Estado'}
+                </label>
+                {boardColumns.length > 0 && !task.parentTaskId ? (
+                  <select
+                    aria-label="Columna móvil de la tarea"
+                    value={task.columnId ?? ''}
+                    disabled={isViewer || busy}
+                    onChange={(e) => void patchTask({ columnId: e.target.value })}
+                    className="w-full min-h-[44px] rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 text-[16px] font-medium text-[var(--studio-ink)]"
+                  >
+                    {boardColumns.map((col) => (
+                      <option key={col.columnId} value={col.columnId}>
+                        {col.name}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <select
+                    aria-label="Estado móvil de la tarea"
+                    value={task.status}
+                    disabled={isViewer || busy}
+                    onChange={(e) =>
+                      void patchTask({ status: e.target.value as TaskStatus })
+                    }
+                    className="w-full min-h-[44px] rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 text-[16px] font-medium text-[var(--studio-ink)]"
+                  >
+                    {TASK_STATUS_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-[10.5px] font-semibold text-[var(--studio-muted)] mb-1">
+                  Prioridad
+                </label>
+                <select
+                  aria-label="Prioridad móvil de la tarea"
+                  value={task.priority}
+                  disabled={isViewer || busy}
+                  onChange={(e) =>
+                    void patchTask({ priority: e.target.value as TaskPriority })
+                  }
+                  className="w-full min-h-[44px] rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 text-[16px] font-medium text-[var(--studio-ink)]"
+                >
+                  {TASK_PRIORITY_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Pestañas fijas en móvil (< 1024px) */}
+        {task && (
+          <nav
+            aria-label="Secciones de la tarea en móvil"
+            className="lg:hidden sticky top-[56px] z-10 grid grid-cols-3 gap-1 border-b border-[var(--studio-border)] bg-[var(--studio-rail)] px-3.5"
+          >
+            {(
+              [
+                { id: 'SUMMARY', label: 'Resumen', count: null },
+                {
+                  id: 'PROPERTIES',
+                  label: 'Propiedades',
+                  count: task.assignees.length + task.labels.length,
+                },
+                { id: 'FORUM', label: 'Foro', count: commentsCount },
+              ] as const
+            ).map((tabItem) => {
+              const active = mobileTab === tabItem.id;
+              return (
+                <button
+                  key={tabItem.id}
+                  type="button"
+                  onClick={() => setMobileTab(tabItem.id)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`min-h-[44px] inline-flex items-center justify-center gap-1.5 border-b-2 px-2 text-xs font-semibold transition-colors cursor-pointer ${
+                    active
+                      ? 'border-[#6E8B14] text-[#495F08] dark:text-[#CBE766]'
+                      : 'border-transparent text-[var(--studio-muted)] hover:text-[var(--studio-ink)]'
+                  }`}
+                >
+                  <span>{tabItem.label}</span>
+                  {tabItem.count !== null && tabItem.count > 0 && (
+                    <span className="rounded-full bg-[var(--studio-elevated)] px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-[var(--studio-ink)]">
+                      {tabItem.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        )}
+
+        <div className="p-3.5 sm:p-5 pb-[max(1.5rem,env(safe-area-inset-bottom,0px))] space-y-5 flex-1">
           {errorMsg && (
             <div className="rounded-xl border border-[#FDA29B] bg-[#FEE4E2] dark:border-rose-500/30 dark:bg-rose-500/10 px-3.5 py-2.5 text-xs font-medium text-[#B42318] dark:text-rose-300">
               {errorMsg}
@@ -909,1365 +1239,940 @@ export function WorkspacesTaskForumDrawer({
               Cargando detalle y foro de la tarea...
             </div>
           ) : task ? (
-            <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_272px] gap-6 items-start">
-              {/* Columna Principal: Título + Descripción + Subtareas + Checklist + Adjuntos + Foro */}
-              <div className="space-y-5 min-w-0">
-              <div className="space-y-3">
-                {task.parentTask && (
-                  <button
-                    type="button"
-                    onClick={() => onSelectTask?.(task.parentTask!.taskId)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 py-1 text-[11px] font-semibold text-[#495F08] dark:text-[#CBE766] hover:border-[#6E8B14]"
-                  >
-                    <ArrowLeft className="h-3 w-3" />
-                    Subtarea de {task.parentTask.code} · {task.parentTask.title}
-                  </button>
-                )}
-
-                <input
-                  type="text"
-                  maxLength={TEXT_LIMITS.TASK_TITLE_MAX}
-                  value={titleDraft}
-                  disabled={isViewer || busy}
-                  onChange={(e) => setTitleDraft(e.target.value)}
-                  onBlur={() => {
-                    if (titleDraft.trim() && titleDraft.trim() !== task.title) {
-                      void patchTask({ title: titleDraft.trim() });
-                    }
-                  }}
-                  aria-label="Título de la tarea"
-                  className="w-full rounded-[10px] border border-transparent hover:border-[var(--studio-border)] focus:border-[#6E8B14] bg-[var(--studio-elevated)]/40 focus:bg-[var(--studio-elevated)] px-3 py-2 text-[17px] font-bold tracking-[-0.02em] text-[var(--studio-ink)] focus:outline-none disabled:opacity-70 transition-colors"
-                />
-
-                {/* Barra rápida de propiedades en móvil (<1024px) para editar estado, prioridad y fecha al instante */}
-                <div className="lg:hidden grid grid-cols-2 gap-2.5 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-rail)] p-3">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-[var(--studio-muted)] mb-1">
-                      {boardColumns.length > 0 && !task.parentTaskId ? 'Columna' : 'Estado'}
-                    </label>
-                    {boardColumns.length > 0 && !task.parentTaskId ? (
-                      <select
-                        aria-label="Columna móvil de la tarea"
-                        value={task.columnId ?? ''}
-                        disabled={isViewer || busy}
-                        onChange={(e) => void patchTask({ columnId: e.target.value })}
-                        className="w-full min-h-[40px] rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 text-[16px] sm:text-xs font-medium text-[var(--studio-ink)]"
-                      >
-                        {boardColumns.map((col) => (
-                          <option key={col.columnId} value={col.columnId}>
-                            {col.name}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <select
-                        aria-label="Estado móvil de la tarea"
-                        value={task.status}
-                        disabled={isViewer || busy}
-                        onChange={(e) =>
-                          void patchTask({ status: e.target.value as TaskStatus })
-                        }
-                        className="w-full min-h-[40px] rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 text-[16px] sm:text-xs font-medium text-[var(--studio-ink)]"
-                      >
-                        {STATUS_OPTIONS.map((opt) => (
-                          <option key={opt.id} value={opt.id}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-semibold text-[var(--studio-muted)] mb-1">
-                      Prioridad
-                    </label>
-                    <select
-                      aria-label="Prioridad móvil de la tarea"
-                      value={task.priority}
-                      disabled={isViewer || busy}
-                      onChange={(e) =>
-                        void patchTask({ priority: e.target.value as TaskPriority })
-                      }
-                      className="w-full min-h-[40px] rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 text-[16px] sm:text-xs font-medium text-[var(--studio-ink)]"
+            <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_292px] gap-6 items-start">
+              {/* Columna Principal: Resumen (+ Foro en escritorio) */}
+              <div
+                className={
+                  mobileTab === 'SUMMARY'
+                    ? 'space-y-5 min-w-0'
+                    : 'hidden lg:block space-y-5 min-w-0'
+                }
+              >
+                <div className="space-y-3">
+                  {task.parentTask && (
+                    <button
+                      type="button"
+                      onClick={() => onSelectTask?.(task.parentTask!.taskId)}
+                      className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 py-1 text-[11px] font-semibold text-[#495F08] dark:text-[#CBE766] hover:border-[#6E8B14] cursor-pointer"
                     >
-                      {PRIORITY_OPTIONS.map((opt) => (
-                        <option key={opt.id} value={opt.id}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                      <ArrowLeft className="h-3 w-3 shrink-0" />
+                      <span className="truncate">
+                        Subtarea de {task.parentTask.code} ·{' '}
+                        {task.parentTask.title}
+                      </span>
+                    </button>
+                  )}
 
-                  <div className="col-span-2">
-                    <label className="block text-[11px] font-semibold text-[var(--studio-muted)] mb-1">
-                      Fecha límite
-                    </label>
-                    <input
-                      type="date"
-                      aria-label="Fecha límite móvil de la tarea"
-                      value={dueDraft}
-                      disabled={isViewer || busy}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setDueDraft(val);
-                        void patchTask({ dueAt: val ? `${val}T18:00:00Z` : null });
-                      }}
-                      className="w-full min-h-[40px] rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 text-[16px] sm:text-xs text-[var(--studio-ink)] tabular-nums"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <label className="block text-[11px] font-semibold text-[var(--studio-muted)]">
-                      Alcance y criterios de entrega
-                    </label>
-                    <span className="text-[11px] font-mono tabular-nums text-[var(--studio-muted)]">
-                      {descDraft.length}/{TEXT_LIMITS.TASK_DESC_MAX}
-                    </span>
-                  </div>
+                  {/* Título multilínea auto-ajustable */}
                   <textarea
-                    rows={4}
-                    maxLength={TEXT_LIMITS.TASK_DESC_MAX}
-                    value={descDraft}
+                    ref={titleTextareaRef}
+                    rows={1}
+                    maxLength={TEXT_LIMITS.TASK_TITLE_MAX}
+                    value={titleDraft}
                     disabled={isViewer || busy}
-                    onChange={(e) => setDescDraft(e.target.value)}
-                    placeholder="Describe objetivos, dependencias o enlaces clave..."
-                    className="w-full rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 py-2 text-xs text-[var(--studio-ink)] focus:border-[#6E8B14] focus:outline-none"
+                    onChange={(e) => setTitleDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        e.currentTarget.blur();
+                      }
+                    }}
+                    onBlur={() => {
+                      if (
+                        titleDraft.trim() &&
+                        titleDraft.trim() !== task.title
+                      ) {
+                        void patchTask({ title: titleDraft.trim() });
+                      }
+                    }}
+                    aria-label="Título de la tarea"
+                    className="w-full resize-none overflow-hidden rounded-[10px] border border-transparent hover:border-[var(--studio-border)] focus:border-[#6E8B14] bg-transparent hover:bg-[var(--studio-elevated)]/40 focus:bg-[var(--studio-elevated)] px-2.5 py-1.5 text-[18px] sm:text-[20px] font-bold leading-snug tracking-[-0.025em] text-[var(--studio-ink)] focus:outline-none disabled:opacity-70 transition-colors"
                   />
-                  {!isViewer && descDraft !== task.description && (
-                    <div className="mt-1.5 flex justify-end">
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void patchTask({ description: descDraft })}
-                        className="rounded-lg bg-[#6E8B14] px-3 py-1 text-xs font-semibold text-white hover:bg-[#556D10]"
-                      >
-                        Guardar descripción
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
 
-              {/* Subtareas (solo en tareas de primer nivel) */}
-              {!task.parentTaskId && (
-                <div className="studio-elevated rounded-xl border border-[var(--studio-border)] p-4 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--studio-ink)]">
-                      <GitBranch className="h-3.5 w-3.5 text-[#495F08] dark:text-[#CBE766]" />
-                      Subtareas
-                    </span>
-                    <span className="text-[11px] font-semibold text-[var(--studio-muted)] tabular-nums">
-                      {task.subtaskDoneCount}/{task.subtaskCount}
-                    </span>
-                  </div>
-
-                  {task.subtaskCount > 0 && (
-                    <div className="h-1.5 rounded-full bg-[var(--studio-surface)] overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-[#6E8B14]"
-                        style={{
-                          width: `${Math.round(
-                            (task.subtaskDoneCount / task.subtaskCount) * 100
-                          )}%`,
-                        }}
-                      />
-                    </div>
-                  )}
-
-                  {task.subtasks.length > 0 && (
-                    <div className="space-y-1.5">
-                      {task.subtasks.map((sub) => (
-                        <div
-                          key={sub.taskId}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] px-3 py-2"
-                        >
-                          <div className="flex items-center gap-2 min-w-0 flex-1">
-                            <input
-                              type="checkbox"
-                              checked={sub.status === 'DONE'}
-                              disabled={isViewer || busy}
-                              onChange={() =>
-                                void handleToggleSubtaskDone(
-                                  sub.taskId,
-                                  sub.status
-                                )
-                              }
-                              aria-label={`Completar subtarea ${sub.code}`}
-                              className="h-3.5 w-3.5 accent-[#6E8B14]"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => onSelectTask?.(sub.taskId)}
-                              className={`text-left text-xs truncate hover:text-[#495F08] dark:hover:text-[#CBE766] ${
-                                sub.status === 'DONE'
-                                  ? 'line-through text-[var(--studio-muted)]'
-                                  : 'font-medium text-[var(--studio-ink)]'
-                              }`}
-                            >
-                              <span className="font-mono text-[10px] font-bold mr-1.5 text-[#495F08] dark:text-[#CBE766]">
-                                {sub.code}
-                              </span>
-                              {sub.title}
-                            </button>
-                          </div>
-                          {sub.dueAt && (
-                            <span className="text-[10px] text-[var(--studio-muted)] tabular-nums shrink-0">
-                              {sub.dueAt.slice(0, 10)}
-                            </span>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {!isViewer && (
-                    <form
-                      onSubmit={handleCreateSubtask}
-                      className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1"
-                    >
-                      <input
-                        type="text"
-                        value={newSubTitle}
-                        onChange={(e) => setNewSubTitle(e.target.value)}
-                        placeholder="Nueva subtarea entregable..."
-                        className="sm:col-span-6 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 py-1.5 text-xs text-[var(--studio-ink)]"
-                      />
-                      <select
-                        aria-label="Prioridad subtarea"
-                        value={newSubPriority}
-                        onChange={(e) =>
-                          setNewSubPriority(e.target.value as TaskPriority)
-                        }
-                        className="sm:col-span-2 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2 py-1.5 text-xs text-[var(--studio-ink)]"
-                      >
-                        <option value="URGENT">Urgente</option>
-                        <option value="HIGH">Alta</option>
-                        <option value="MEDIUM">Media</option>
-                        <option value="LOW">Baja</option>
-                      </select>
-                      <input
-                        type="date"
-                        aria-label="Vencimiento subtarea"
-                        value={newSubDue}
-                        onChange={(e) => setNewSubDue(e.target.value)}
-                        className="sm:col-span-2 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2 py-1.5 text-xs text-[var(--studio-ink)] tabular-nums"
-                      />
-                      <button
-                        type="submit"
-                        disabled={busy || !newSubTitle.trim()}
-                        className="sm:col-span-2 inline-flex items-center justify-center gap-1 rounded-lg bg-[#243016] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1b2410] disabled:opacity-50"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                        Crear
-                      </button>
-                    </form>
-                  )}
-                </div>
-              )}
-
-              {/* Checklist */}
-              <div className="studio-elevated rounded-xl border border-[var(--studio-border)] p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--studio-ink)]">
-                    <CheckSquare className="h-3.5 w-3.5 text-[#495F08] dark:text-[#CBE766]" />
-                    Checklist operativo
-                  </span>
-                  <span className="text-[11px] font-semibold text-[var(--studio-muted)] tabular-nums">
-                    {checklistDone}/{task.checklist.length}
-                  </span>
-                </div>
-
-                <div className="space-y-1.5">
-                  {task.checklist.map((item) => (
-                    <div
-                      key={item.id}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] px-3 py-2"
-                    >
-                      <label className="flex items-center gap-2.5 text-xs text-[var(--studio-ink)] cursor-pointer flex-1">
-                        <input
-                          type="checkbox"
-                          checked={item.done}
-                          disabled={isViewer || busy}
-                          onChange={() => void handleToggleChecklistItem(item.id)}
-                          className="h-3.5 w-3.5 accent-[#6E8B14]"
-                        />
-                        <span
-                          className={
-                            item.done
-                              ? 'line-through text-[var(--studio-muted)]'
-                              : ''
-                          }
-                        >
-                          {item.text}
-                        </span>
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <label className="block text-[11px] font-semibold text-[var(--studio-muted)]">
+                        Alcance y criterios de entrega
                       </label>
-                      {!isViewer && (
+                      <span className="text-[11px] font-mono tabular-nums text-[var(--studio-muted)]">
+                        {descDraft.length}/{TEXT_LIMITS.TASK_DESC_MAX}
+                      </span>
+                    </div>
+                    <textarea
+                      rows={4}
+                      maxLength={TEXT_LIMITS.TASK_DESC_MAX}
+                      value={descDraft}
+                      disabled={isViewer || busy}
+                      onChange={(e) => setDescDraft(e.target.value)}
+                      placeholder="Describe objetivos, dependencias o enlaces clave..."
+                      className="w-full rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 py-2.5 text-[16px] sm:text-xs leading-relaxed text-[var(--studio-ink)] focus:border-[#6E8B14] focus:outline-none"
+                    />
+                    {!isViewer && descDraft !== task.description && (
+                      <div className="mt-2 flex items-center justify-end gap-2">
                         <button
                           type="button"
-                          onClick={() => void handleRemoveChecklistItem(item.id)}
-                          aria-label="Quitar ítem"
-                          className="text-[var(--studio-muted)] hover:text-rose-500"
+                          disabled={busy}
+                          onClick={() => setDescDraft(task.description)}
+                          className="min-h-[38px] sm:min-h-[32px] rounded-lg border border-[var(--studio-border)] px-3 py-1 text-xs font-medium text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer"
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            void patchTask({ description: descDraft })
+                          }
+                          className="min-h-[38px] sm:min-h-[32px] rounded-lg bg-[#6E8B14] px-3.5 py-1 text-xs font-semibold text-white hover:bg-[#556D10] cursor-pointer disabled:opacity-50"
+                        >
+                          Guardar descripción
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Barra de divulgación progresiva: solo expande secciones al solicitarlas */}
+                {!isViewer && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {!task.parentTaskId && !showSubtasksSection && (
+                      <button
+                        type="button"
+                        onClick={() => openProgressiveSection('subtasks')}
+                        className="min-h-[38px] sm:min-h-[32px] inline-flex items-center gap-1.5 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] px-3 py-1.5 text-xs font-medium text-[var(--studio-ink)] cursor-pointer"
+                      >
+                        <GitBranch className="h-3.5 w-3.5 text-[#6E8B14]" />
+                        <span>+ Subtarea</span>
+                      </button>
+                    )}
+                    {!showChecklistSection && (
+                      <button
+                        type="button"
+                        onClick={() => openProgressiveSection('checklist')}
+                        className="min-h-[38px] sm:min-h-[32px] inline-flex items-center gap-1.5 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] px-3 py-1.5 text-xs font-medium text-[var(--studio-ink)] cursor-pointer"
+                      >
+                        <CheckSquare className="h-3.5 w-3.5 text-[#6E8B14]" />
+                        <span>+ Checklist</span>
+                      </button>
+                    )}
+                    {!showAttachmentsSection && (
+                      <button
+                        type="button"
+                        onClick={() => openProgressiveSection('attachments')}
+                        className="min-h-[38px] sm:min-h-[32px] inline-flex items-center gap-1.5 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] px-3 py-1.5 text-xs font-medium text-[var(--studio-ink)] cursor-pointer"
+                      >
+                        <Paperclip className="h-3.5 w-3.5 text-[#6E8B14]" />
+                        <span>+ Adjunto</span>
+                      </button>
+                    )}
+                    {!showRelationsSection && (
+                      <button
+                        type="button"
+                        onClick={() => openProgressiveSection('relations')}
+                        className="min-h-[38px] sm:min-h-[32px] inline-flex items-center gap-1.5 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] px-3 py-1.5 text-xs font-medium text-[var(--studio-ink)] cursor-pointer"
+                      >
+                        <Link2 className="h-3.5 w-3.5 text-[#6E8B14]" />
+                        <span>+ Relación</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Subtareas (visible cuando tiene ítems o se abre desde barra rápida) */}
+                {showSubtasksSection && (
+                  <div
+                    ref={subtasksSectionRef}
+                    className="studio-elevated rounded-xl border border-[var(--studio-border)] p-3.5 sm:p-4 space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--studio-ink)]">
+                        <GitBranch className="h-3.5 w-3.5 text-[#495F08] dark:text-[#CBE766]" />
+                        Subtareas
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] font-semibold text-[var(--studio-muted)] tabular-nums">
+                          {task.subtaskDoneCount}/{task.subtaskCount}
+                        </span>
+                        {task.subtasks.length === 0 && (
+                          <button
+                            type="button"
+                            aria-label="Ocultar sección de subtareas"
+                            onClick={() =>
+                              setOpenSections((p) => ({ ...p, subtasks: false }))
+                            }
+                            className="text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {task.subtaskCount > 0 && (
+                      <div className="h-1.5 rounded-full bg-[var(--studio-surface)] overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-[#6E8B14]"
+                          style={{
+                            width: `${Math.round(
+                              (task.subtaskDoneCount / task.subtaskCount) * 100
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                    )}
+
+                    {task.subtasks.length > 0 && (
+                      <div className="space-y-1.5">
+                        {task.subtasks.map((sub) => (
+                          <div
+                            key={sub.taskId}
+                            className="flex items-center justify-between gap-2 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] px-3 py-2"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                              <input
+                                type="checkbox"
+                                checked={sub.status === 'DONE'}
+                                disabled={isViewer || busy}
+                                onChange={() =>
+                                  void handleToggleSubtaskDone(
+                                    sub.taskId,
+                                    sub.status
+                                  )
+                                }
+                                aria-label={`Completar subtarea ${sub.code}`}
+                                className="h-5 w-5 sm:h-4 sm:w-4 shrink-0 accent-[#6E8B14] cursor-pointer"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => onSelectTask?.(sub.taskId)}
+                                className={`min-h-[36px] sm:min-h-0 text-left text-xs truncate hover:text-[#495F08] dark:hover:text-[#CBE766] cursor-pointer ${
+                                  sub.status === 'DONE'
+                                    ? 'line-through text-[var(--studio-muted)]'
+                                    : 'font-medium text-[var(--studio-ink)]'
+                                }`}
+                              >
+                                <span className="font-mono text-[10px] font-bold mr-1.5 text-[#495F08] dark:text-[#CBE766]">
+                                  {sub.code}
+                                </span>
+                                {sub.title}
+                              </button>
+                            </div>
+                            {sub.dueAt && (
+                              <span className="text-[10px] text-[var(--studio-muted)] tabular-nums shrink-0">
+                                {sub.dueAt.slice(0, 10)}
+                              </span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {!isViewer && (
+                      <form onSubmit={handleCreateSubtask} className="space-y-2 pt-1">
+                        <input
+                          type="text"
+                          value={newSubTitle}
+                          onChange={(e) => setNewSubTitle(e.target.value)}
+                          placeholder="Nueva subtarea entregable..."
+                          aria-label="Título de nueva subtarea"
+                          className={compactFieldCls}
+                        />
+                        <div className="grid grid-cols-2 sm:grid-cols-[140px_164px_auto] gap-2">
+                          <select
+                            aria-label="Prioridad subtarea"
+                            value={newSubPriority}
+                            onChange={(e) =>
+                              setNewSubPriority(e.target.value as TaskPriority)
+                            }
+                            className={compactFieldCls}
+                          >
+                            <option value="URGENT">Urgente</option>
+                            <option value="HIGH">Alta</option>
+                            <option value="MEDIUM">Media</option>
+                            <option value="LOW">Baja</option>
+                          </select>
+                          <input
+                            type="date"
+                            aria-label="Vencimiento subtarea"
+                            value={newSubDue}
+                            onChange={(e) => setNewSubDue(e.target.value)}
+                            className={`${compactFieldCls} tabular-nums`}
+                          />
+                          <button
+                            type="submit"
+                            disabled={busy || !newSubTitle.trim()}
+                            className="col-span-2 sm:col-span-1 min-h-[44px] sm:min-h-[36px] inline-flex items-center justify-center gap-1 rounded-lg bg-[#243016] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1b2410] disabled:opacity-50 cursor-pointer"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                            <span>Crear</span>
+                          </button>
+                        </div>
+                      </form>
+                    )}
+                  </div>
+                )}
+
+                {/* Checklist operativo */}
+                {showChecklistSection && (
+                  <div
+                    ref={checklistSectionRef}
+                    className="studio-elevated rounded-xl border border-[var(--studio-border)] p-3.5 sm:p-4 space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--studio-ink)]">
+                        <CheckSquare className="h-3.5 w-3.5 text-[#495F08] dark:text-[#CBE766]" />
+                        Checklist operativo
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] font-semibold text-[var(--studio-muted)] tabular-nums">
+                          {checklistDone}/{task.checklist.length}
+                        </span>
+                        {task.checklist.length === 0 && (
+                          <button
+                            type="button"
+                            aria-label="Ocultar sección de checklist"
+                            onClick={() =>
+                              setOpenSections((p) => ({
+                                ...p,
+                                checklist: false,
+                              }))
+                            }
+                            className="text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {task.checklist.length > 0 && (
+                      <div className="space-y-1.5">
+                        {task.checklist.map((item) => (
+                          <div
+                            key={item.id}
+                            className="flex items-center justify-between gap-2 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] px-3 py-2"
+                          >
+                            <label className="flex items-center gap-2.5 text-xs text-[var(--studio-ink)] cursor-pointer flex-1 min-w-0">
+                              <input
+                                type="checkbox"
+                                checked={item.done}
+                                disabled={isViewer || busy}
+                                onChange={() =>
+                                  void handleToggleChecklistItem(item.id)
+                                }
+                                className="h-5 w-5 sm:h-4 sm:w-4 shrink-0 accent-[#6E8B14] cursor-pointer"
+                              />
+                              <span
+                                className={`break-words ${
+                                  item.done
+                                    ? 'line-through text-[var(--studio-muted)]'
+                                    : ''
+                                }`}
+                              >
+                                {item.text}
+                              </span>
+                            </label>
+                            {!isViewer && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleRemoveChecklistItem(item.id)
+                                }
+                                aria-label="Quitar ítem"
+                                className="min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center text-[var(--studio-muted)] hover:text-rose-500 cursor-pointer"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {!isViewer && (
+                      <form
+                        onSubmit={handleAddChecklistItem}
+                        className="flex flex-col sm:flex-row gap-2"
+                      >
+                        <input
+                          type="text"
+                          value={newCheckText}
+                          onChange={(e) => setNewCheckText(e.target.value)}
+                          placeholder="Agregar paso de verificación..."
+                          aria-label="Nuevo paso de checklist"
+                          className={`${compactFieldCls} flex-1 min-w-0`}
+                        />
+                        <button
+                          type="submit"
+                          disabled={busy || !newCheckText.trim()}
+                          className="min-h-[44px] sm:min-h-[36px] inline-flex items-center justify-center gap-1 rounded-lg bg-[#243016] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1b2410] disabled:opacity-50 cursor-pointer shrink-0"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>Agregar</span>
+                        </button>
+                      </form>
+                    )}
+                  </div>
+                )}
+
+                {/* Recursos y enlaces */}
+                {showAttachmentsSection && (
+                  <div
+                    ref={attachmentsSectionRef}
+                    className="studio-elevated rounded-xl border border-[var(--studio-border)] p-3.5 sm:p-4 space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--studio-ink)]">
+                        <Paperclip className="h-3.5 w-3.5 text-[#495F08] dark:text-[#CBE766]" />
+                        <span className="tabular-nums">
+                          Recursos y enlaces ({task.attachments.length})
+                        </span>
+                      </span>
+                      {task.attachments.length === 0 && (
+                        <button
+                          type="button"
+                          aria-label="Ocultar sección de adjuntos"
+                          onClick={() =>
+                            setOpenSections((p) => ({
+                              ...p,
+                              attachments: false,
+                            }))
+                          }
+                          className="text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer"
                         >
                           <X className="h-3.5 w-3.5" />
                         </button>
                       )}
                     </div>
-                  ))}
-                </div>
 
-                {!isViewer && (
-                  <form onSubmit={handleAddChecklistItem} className="flex gap-2">
-                    <input
-                      type="text"
-                      value={newCheckText}
-                      onChange={(e) => setNewCheckText(e.target.value)}
-                      placeholder="Agregar paso de verificación..."
-                      className="flex-1 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] px-3 py-1.5 text-xs text-[var(--studio-ink)]"
-                    />
-                    <button
-                      type="submit"
-                      disabled={busy || !newCheckText.trim()}
-                      className="inline-flex items-center gap-1 rounded-lg bg-[#243016] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#194d3a] disabled:opacity-50"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      Agregar
-                    </button>
-                  </form>
-                )}
-              </div>
-
-              {/* Recursos y enlaces */}
-              <div className="studio-elevated rounded-xl border border-[var(--studio-border)] p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--studio-ink)]">
-                    <Paperclip className="h-3.5 w-3.5 text-[#495F08] dark:text-[#CBE766]" />
-                    Recursos y enlaces ({task.attachments.length})
-                  </span>
-                </div>
-
-                {task.attachments.length > 0 ? (
-                  <div className="space-y-2">
-                    {task.attachments.map((att) => {
-                      const safeHref = isSafeAttachmentUrl(att.url)
-                        ? att.url
-                        : '#';
-                      const mime = (att.mimeType ?? '').toLowerCase();
-                      const isImageBinary =
-                        att.hasBinaryData &&
-                        (att.kind === 'IMAGE' || mime.startsWith('image/'));
-                      const isAudioBinary =
-                        att.hasBinaryData && mime.startsWith('audio/');
-                      const isVideoBinary =
-                        att.hasBinaryData && mime.startsWith('video/');
-                      const inlineUrl =
-                        att.hasBinaryData && safeHref !== '#'
-                          ? `${safeHref}${safeHref.includes('?') ? '&' : '?'}inline=1`
-                          : null;
-                      const Icon =
-                        att.kind === 'IMAGE' || mime.startsWith('image/')
-                          ? ImageIcon
-                          : mime.startsWith('video/')
-                            ? Film
-                            : mime.startsWith('audio/')
-                              ? Music
-                              : att.kind === 'FILE'
-                                ? FileText
-                                : Link2;
-                      return (
-                        <div
-                          key={att.attachmentId}
-                          className="rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] px-3 py-2 space-y-2"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <a
-                              href={safeHref}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="flex items-center gap-2 min-w-0 text-xs font-medium text-[var(--studio-ink)] hover:text-[#495F08] dark:hover:text-[#CBE766]"
+                    {task.attachments.length > 0 && (
+                      <div className="space-y-2">
+                        {task.attachments.map((att) => {
+                          const safeHref = isSafeAttachmentUrl(att.url)
+                            ? att.url
+                            : '#';
+                          const mime = (att.mimeType ?? '').toLowerCase();
+                          const isImageBinary =
+                            att.hasBinaryData &&
+                            (att.kind === 'IMAGE' || mime.startsWith('image/'));
+                          const isAudioBinary =
+                            att.hasBinaryData && mime.startsWith('audio/');
+                          const isVideoBinary =
+                            att.hasBinaryData && mime.startsWith('video/');
+                          const inlineUrl =
+                            att.hasBinaryData && safeHref !== '#'
+                              ? `${safeHref}${safeHref.includes('?') ? '&' : '?'}inline=1`
+                              : null;
+                          const Icon =
+                            att.kind === 'IMAGE' || mime.startsWith('image/')
+                              ? ImageIcon
+                              : mime.startsWith('video/')
+                                ? Film
+                                : mime.startsWith('audio/')
+                                  ? Music
+                                  : att.kind === 'FILE'
+                                    ? FileText
+                                    : Link2;
+                          return (
+                            <div
+                              key={att.attachmentId}
+                              className="rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] px-3 py-2.5 space-y-2"
                             >
-                              <Icon className="h-3.5 w-3.5 shrink-0 text-[#495F08] dark:text-[#CBE766]" />
-                              <span className="truncate">{att.title}</span>
-                              {att.sizeBytes !== null && (
-                                <span className="text-[10px] text-[var(--studio-muted)] tabular-nums shrink-0">
-                                  ({formatCompactFileSize(att.sizeBytes)}
-                                  {att.originalSizeBytes &&
-                                  att.originalSizeBytes > att.sizeBytes
-                                    ? ` · de ${formatCompactFileSize(att.originalSizeBytes)}`
-                                    : ''}
-                                  )
-                                </span>
-                              )}
-                              <ExternalLink className="h-3 w-3 shrink-0 text-[var(--studio-muted)]" />
-                            </a>
-                            <div className="flex items-center gap-2 shrink-0">
-                              {att.creatorHandle && (
-                                <span className="font-mono text-[10px] text-[var(--studio-muted)]">
-                                  @{att.creatorHandle}
-                                </span>
-                              )}
-                              {!isViewer &&
-                                (permissions.canDeleteAnyTask ||
-                                  att.createdBy === currentAccountId) && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      void handleDeleteAttachment(att.attachmentId)
-                                    }
-                                    className="text-[var(--studio-muted)] hover:text-rose-500 cursor-pointer"
-                                    aria-label="Eliminar adjunto"
+                              <div className="flex items-center justify-between gap-2">
+                                <a
+                                  href={safeHref}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="flex items-center gap-2 min-w-0 text-xs font-medium text-[var(--studio-ink)] hover:text-[#495F08] dark:hover:text-[#CBE766]"
+                                >
+                                  <Icon className="h-3.5 w-3.5 shrink-0 text-[#495F08] dark:text-[#CBE766]" />
+                                  <span className="truncate">{att.title}</span>
+                                  {att.sizeBytes !== null && (
+                                    <span className="text-[10px] text-[var(--studio-muted)] tabular-nums shrink-0">
+                                      ({formatCompactFileSize(att.sizeBytes)}
+                                      {att.originalSizeBytes &&
+                                      att.originalSizeBytes > att.sizeBytes
+                                        ? ` · de ${formatCompactFileSize(
+                                            att.originalSizeBytes
+                                          )}`
+                                        : ''}
+                                      )
+                                    </span>
+                                  )}
+                                  <ExternalLink className="h-3 w-3 shrink-0 text-[var(--studio-muted)]" />
+                                </a>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  {att.creatorHandle && (
+                                    <span className="font-mono text-[10px] text-[var(--studio-muted)]">
+                                      @{att.creatorHandle}
+                                    </span>
+                                  )}
+                                  {!isViewer &&
+                                    (permissions.canDeleteAnyTask ||
+                                      att.createdBy === currentAccountId) && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          void handleDeleteAttachment(
+                                            att.attachmentId
+                                          )
+                                        }
+                                        className="min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center text-[var(--studio-muted)] hover:text-rose-500 cursor-pointer"
+                                        aria-label="Eliminar adjunto"
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                      </button>
+                                    )}
+                                </div>
+                              </div>
+
+                              {isImageBinary &&
+                                inlineUrl &&
+                                (brokenPreviewIds[att.attachmentId] ? (
+                                  <a
+                                    href={inlineUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 rounded-md border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--studio-ink)] hover:border-[#6E8B14]"
                                   >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </button>
-                                )}
-                            </div>
-                          </div>
+                                    <ExternalLink className="h-3.5 w-3.5 text-[#6E8B14]" />
+                                    Abrir imagen en pestaña nueva
+                                  </a>
+                                ) : (
+                                  <a
+                                    href={inlineUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="block rounded-md overflow-hidden border border-[var(--studio-border)] bg-[var(--studio-canvas)] max-w-[260px]"
+                                  >
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img
+                                      src={inlineUrl}
+                                      alt={att.title}
+                                      loading="lazy"
+                                      onError={() =>
+                                        setBrokenPreviewIds((prev) => ({
+                                          ...prev,
+                                          [att.attachmentId]: true,
+                                        }))
+                                      }
+                                      className="max-h-36 w-full object-cover"
+                                    />
+                                  </a>
+                                ))}
 
-                          {isImageBinary && inlineUrl && (
-                            brokenPreviewIds[att.attachmentId] ? (
-                              <a
-                                href={inlineUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 rounded-md border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--studio-ink)] hover:border-[#6E8B14]"
-                              >
-                                <ExternalLink className="h-3.5 w-3.5 text-[#6E8B14]" />
-                                Abrir imagen en pestaña nueva
-                              </a>
-                            ) : (
-                              <a
-                                href={inlineUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="block rounded-md overflow-hidden border border-[var(--studio-border)] bg-[var(--studio-canvas)] max-w-[260px]"
-                              >
-                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img
+                              {isAudioBinary && inlineUrl && (
+                                <audio
+                                  controls
+                                  preload="metadata"
                                   src={inlineUrl}
-                                  alt={att.title}
-                                  loading="lazy"
-                                  onError={() =>
-                                    setBrokenPreviewIds((prev) => ({
-                                      ...prev,
-                                      [att.attachmentId]: true,
-                                    }))
-                                  }
-                                  className="max-h-36 w-full object-cover"
+                                  className="w-full h-8"
                                 />
-                              </a>
-                            )
-                          )}
+                              )}
 
-                          {isAudioBinary && inlineUrl && (
-                            <audio
-                              controls
-                              preload="metadata"
-                              src={inlineUrl}
-                              className="w-full h-8"
-                            />
-                          )}
+                              {isVideoBinary && inlineUrl && (
+                                <video
+                                  controls
+                                  preload="metadata"
+                                  src={inlineUrl}
+                                  className="w-full max-h-48 rounded-md border border-[var(--studio-border)] bg-black"
+                                />
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
 
-                          {isVideoBinary && inlineUrl && (
-                            <video
-                              controls
-                              preload="metadata"
-                              src={inlineUrl}
-                              className="w-full max-h-48 rounded-md border border-[var(--studio-border)] bg-black"
-                            />
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <p className="text-xs text-[var(--studio-muted)]">
-                    Aún no hay enlaces, documentos ni referencias adjuntas.
-                  </p>
-                )}
-
-                {!isViewer && (
-                  <div className="space-y-2 pt-1">
-                    <div className="inline-flex rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] p-0.5">
-                      <button
-                        type="button"
-                        onClick={() => setAttMode('LINK')}
-                        className={`rounded-md px-2.5 py-1 text-[11px] font-semibold ${
-                          attMode === 'LINK'
-                            ? 'bg-[#6E8B14] text-white'
-                            : 'text-[var(--studio-muted)]'
-                        }`}
-                      >
-                        Enlace externo
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAttMode('FILE')}
-                        className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold ${
-                          attMode === 'FILE'
-                            ? 'bg-[#6E8B14] text-white'
-                            : 'text-[var(--studio-muted)]'
-                        }`}
-                      >
-                        <Upload className="h-3 w-3" />
-                        Subir multimedia / archivo (≤ 4 MB)
-                      </button>
-                    </div>
-
-                    <form
-                      onSubmit={handleAddAttachment}
-                      className="grid grid-cols-1 sm:grid-cols-12 gap-2"
-                    >
-                      {attMode === 'LINK' ? (
-                        <>
-                          <select
-                            aria-label="Tipo de recurso"
-                            value={attKind}
-                            onChange={(e) =>
-                              setAttKind(e.target.value as AttachmentKind)
-                            }
-                            className="sm:col-span-3 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 py-1.5 text-xs text-[var(--studio-ink)]"
-                          >
-                            <option value="LINK">Enlace</option>
-                            <option value="FILE">Documento</option>
-                            <option value="IMAGE">Imagen</option>
-                          </select>
-                          <input
-                            type="text"
-                            value={attTitle}
-                            onChange={(e) => setAttTitle(e.target.value)}
-                            placeholder="Título del recurso"
-                            className="sm:col-span-4 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 py-1.5 text-xs text-[var(--studio-ink)]"
-                          />
-                          <input
-                            type="text"
-                            value={attUrl}
-                            onChange={(e) => setAttUrl(e.target.value)}
-                            placeholder="https://..."
-                            className="sm:col-span-3 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 py-1.5 text-xs text-[var(--studio-ink)]"
-                          />
-                        </>
-                      ) : (
-                        <>
-                          <input
-                            type="text"
-                            value={attTitle}
-                            onChange={(e) => setAttTitle(e.target.value)}
-                            placeholder="Título opcional"
-                            className="sm:col-span-4 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 py-1.5 text-xs text-[var(--studio-ink)]"
-                          />
-                          <input
-                            ref={attFileInputRef}
-                            type="file"
-                            aria-label="Seleccionar archivo adjunto"
-                            accept="image/*,video/mp4,video/webm,audio/*,.pdf,.docx,.xlsx,.pptx,.txt,.csv,.md,.json,.zip"
-                            onChange={(e) =>
-                              setAttFile(e.target.files?.[0] ?? null)
-                            }
-                            className="sm:col-span-6 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2 py-1 text-xs text-[var(--studio-ink)]"
-                          />
-                        </>
-                      )}
-                      <button
-                        type="submit"
-                        disabled={busy}
-                        className="sm:col-span-2 rounded-lg bg-[#6E8B14] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#556D10] disabled:opacity-50"
-                      >
-                        {busy && attMode === 'FILE' ? 'Subiendo...' : 'Adjuntar'}
-                      </button>
-                    </form>
-                  </div>
-                )}
-              </div>
-
-              {/* Relaciones entre tareas (Bloquea / Bloqueada por / Relacionada) */}
-              <div className="studio-elevated rounded-xl border border-[var(--studio-border)] p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--studio-ink)]">
-                    <Link2 className="h-3.5 w-3.5 text-[#495F08] dark:text-[#CBE766]" />
-                    Relaciones y Dependencias ({relations.length})
-                  </span>
-                </div>
-
-                {relations.length > 0 && (
-                  <ul className="space-y-1.5">
-                    {relations.map((rel) => {
-                      const label =
-                        rel.relationType === 'BLOCKS'
-                          ? rel.direction === 'OUTBOUND'
-                            ? 'Bloquea a'
-                            : 'Bloqueada por'
-                          : rel.relationType === 'DUPLICATE_OF'
-                          ? 'Duplicada de'
-                          : 'Relacionada con';
-                      return (
-                        <li
-                          key={rel.relationId}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 py-2 text-xs"
-                        >
+                    {!isViewer && (
+                      <div className="space-y-2.5 pt-1">
+                        <div className="inline-flex rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] p-0.5">
                           <button
                             type="button"
-                            onClick={() => onSelectTask?.(rel.peerTask.taskId)}
-                            className="flex items-center gap-2 min-w-0 text-left cursor-pointer hover:underline"
+                            onClick={() => setAttMode('FILE')}
+                            className={`min-h-[36px] sm:min-h-[28px] inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs sm:text-[11px] font-semibold cursor-pointer ${
+                              attMode === 'FILE'
+                                ? 'bg-[#6E8B14] text-white'
+                                : 'text-[var(--studio-muted)]'
+                            }`}
                           >
-                            <span
-                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${
-                                rel.relationType === 'BLOCKS'
-                                  ? 'bg-rose-500/10 text-[#B42318] dark:text-rose-300'
-                                  : 'bg-[var(--studio-elevated)] text-[var(--studio-muted)]'
-                              }`}
-                            >
-                              {label}
-                            </span>
-                            <span className="font-mono font-bold text-[#495F08] dark:text-[#CBE766] shrink-0">
-                              {rel.peerTask.code}
-                            </span>
-                            <span className="truncate text-[var(--studio-ink)]">
-                              {rel.peerTask.title}
-                            </span>
+                            <Upload className="h-3 w-3" />
+                            <span>Subir archivo</span>
                           </button>
-                          {!isViewer && (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() =>
-                                void handleDeleteRelation(rel.relationId)
-                              }
-                              aria-label={`Eliminar relación ${rel.peerTask.code}`}
-                              className="text-[var(--studio-muted)] hover:text-rose-500 shrink-0"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
+                          <button
+                            type="button"
+                            onClick={() => setAttMode('LINK')}
+                            className={`min-h-[36px] sm:min-h-[28px] rounded-md px-3 py-1 text-xs sm:text-[11px] font-semibold cursor-pointer ${
+                              attMode === 'LINK'
+                                ? 'bg-[#6E8B14] text-white'
+                                : 'text-[var(--studio-muted)]'
+                            }`}
+                          >
+                            Enlace externo
+                          </button>
+                        </div>
 
-                {!isViewer && (
-                  <form
-                    onSubmit={handleAddRelation}
-                    className="grid grid-cols-1 sm:grid-cols-12 gap-2"
-                  >
-                    <select
-                      aria-label="Tipo de relación"
-                      value={relType}
-                      onChange={(e) =>
-                        setRelType(e.target.value as TaskRelationType)
-                      }
-                      className="sm:col-span-4 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 py-1.5 text-xs text-[var(--studio-ink)]"
-                    >
-                      <option value="BLOCKS">Bloquea a</option>
-                      <option value="RELATES_TO">Relacionada con</option>
-                      <option value="DUPLICATE_OF">Duplicada de</option>
-                    </select>
-                    <select
-                      aria-label="Tarea destino"
-                      value={relTargetId}
-                      onChange={(e) => setRelTargetId(e.target.value)}
-                      className="sm:col-span-6 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 py-1.5 text-xs text-[var(--studio-ink)]"
-                    >
-                      <option value="">Seleccionar tarea del proyecto...</option>
-                      {peerCandidates.map((cand) => (
-                        <option key={cand.taskId} value={cand.taskId}>
-                          [{cand.code}] {cand.title}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="submit"
-                      disabled={busy || !relTargetId}
-                      className="sm:col-span-2 rounded-lg bg-[#6E8B14] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#556D10] disabled:opacity-50"
-                    >
-                      Vincular
-                    </button>
-                  </form>
-                )}
-              </div>
-
-              {/* Foro contextual + Bitácora de Actividad */}
-              <div className="studio-elevated rounded-xl border border-[var(--studio-border)] p-4 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--studio-border)] pb-2.5">
-                  <div className="inline-flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setBottomTab('COMMENTS')}
-                      className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold cursor-pointer ${
-                        bottomTab === 'COMMENTS'
-                          ? 'bg-[#6E8B14] text-white'
-                          : 'text-[var(--studio-muted)] hover:text-[var(--studio-ink)]'
-                      }`}
-                    >
-                      <MessageSquare className="h-3.5 w-3.5" />
-                      Comentarios ({task.commentsTotalCount ?? task.comments.length})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setBottomTab('ACTIVITY')}
-                      className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold cursor-pointer ${
-                        bottomTab === 'ACTIVITY'
-                          ? 'bg-[#6E8B14] text-white'
-                          : 'text-[var(--studio-muted)] hover:text-[var(--studio-ink)]'
-                      }`}
-                    >
-                      <Activity className="h-3.5 w-3.5" />
-                      Actividad ({activity.length})
-                    </button>
-                  </div>
-                </div>
-
-                {bottomTab === 'ACTIVITY' ? (
-                  activity.length === 0 ? (
-                    <p className="text-xs text-[var(--studio-muted)]">
-                      Aún no se registran eventos de cambio en esta tarea.
-                    </p>
-                  ) : (
-                    <ul className="space-y-2">
-                      {activity.map((ev) => (
-                        <li
-                          key={ev.activityId}
-                          className="flex items-start justify-between gap-3 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] px-3 py-2 text-xs"
-                        >
-                          <div className="min-w-0 space-y-0.5">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-mono font-bold text-[#495F08] dark:text-[#CBE766]">
-                                @{ev.actorHandle}
-                              </span>
-                              <span className="px-1.5 py-0.5 rounded bg-[var(--studio-elevated)] font-mono text-[10px] font-bold text-[var(--studio-body)]">
-                                {ev.verb}
-                              </span>
-                              <span className="font-semibold text-[var(--studio-ink)]">
-                                {ev.fieldName}
-                              </span>
-                            </div>
-                            {(ev.oldValue || ev.newValue) && (
-                              <div className="text-[11px] text-[var(--studio-muted)]">
-                                {ev.oldValue ? `${ev.oldValue} → ` : ''}
-                                <span className="text-[var(--studio-body)]">
-                                  {ev.newValue ?? ''}
-                                </span>
-                              </div>
-                            )}
-                          </div>
-                          <span className="text-[10px] text-[var(--studio-muted)] tabular-nums shrink-0">
-                            {formatDateTime(ev.createdAt)}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )
-                ) : (
-                  <>
-
-                {threadedComments.length === 0 ? (
-                  <p className="text-xs text-[var(--studio-muted)]">
-                    Sin mensajes en el hilo. Inicia la conversación técnica o de seguimiento aquí.
-                  </p>
-                ) : (
-                  <div className="space-y-3">
-                    {threadedComments.map(({ root, replies }) => (
-                      <div key={root.commentId} className="space-y-2">
-                        <div className="rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-3">
-                          <div className="flex items-center justify-between gap-2 mb-1.5">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <SittoUserAvatar
-                                name={root.authorName}
-                                avatarUrl={root.authorAvatarUrl}
-                                size="sm"
+                        <form onSubmit={handleAddAttachment} className="space-y-2">
+                          {attMode === 'LINK' ? (
+                            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                              <select
+                                aria-label="Tipo de recurso"
+                                value={attKind}
+                                onChange={(e) =>
+                                  setAttKind(e.target.value as AttachmentKind)
+                                }
+                                className={`${compactFieldCls} sm:col-span-3`}
+                              >
+                                <option value="LINK">Enlace</option>
+                                <option value="FILE">Documento</option>
+                                <option value="IMAGE">Imagen</option>
+                              </select>
+                              <input
+                                type="text"
+                                value={attTitle}
+                                onChange={(e) => setAttTitle(e.target.value)}
+                                placeholder="Título del recurso"
+                                aria-label="Título del recurso"
+                                className={`${compactFieldCls} sm:col-span-4`}
                               />
-                              <span className="text-xs font-bold text-[var(--studio-ink)] truncate">
-                                {root.authorName}
-                              </span>
-                              <span className="font-mono text-[11px] text-[#495F08] dark:text-[#CBE766] font-medium shrink-0">
-                                @{root.authorHandle}
-                              </span>
+                              <input
+                                type="text"
+                                value={attUrl}
+                                onChange={(e) => setAttUrl(e.target.value)}
+                                placeholder="https://..."
+                                aria-label="URL del recurso"
+                                className={`${compactFieldCls} sm:col-span-3`}
+                              />
+                              <button
+                                type="submit"
+                                disabled={busy}
+                                className="sm:col-span-2 min-h-[44px] sm:min-h-[36px] rounded-lg bg-[#6E8B14] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#556D10] disabled:opacity-50 cursor-pointer"
+                              >
+                                Adjuntar
+                              </button>
                             </div>
-                            <span className="text-[10px] text-[var(--studio-muted)] tabular-nums">
-                              {formatDateTime(root.createdAt)}
-                            </span>
-                          </div>
-                          <p className="text-xs leading-relaxed text-[var(--studio-ink)] whitespace-pre-wrap">
-                            {root.body}
-                          </p>
-                          {!isViewer && (
-                            <div className="mt-2 flex justify-end">
+                          ) : (
+                            <div className="space-y-2">
+                              <div
+                                onDragOver={(e) => {
+                                  e.preventDefault();
+                                  setIsDraggingFile(true);
+                                }}
+                                onDragLeave={() => setIsDraggingFile(false)}
+                                onDrop={(e) => {
+                                  e.preventDefault();
+                                  setIsDraggingFile(false);
+                                  const dropped = e.dataTransfer.files?.[0];
+                                  if (dropped) setAttFile(dropped);
+                                }}
+                                className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed px-3 py-2.5 transition-colors ${
+                                  isDraggingFile
+                                    ? 'border-[#6E8B14] bg-[#B4D927]/10'
+                                    : 'border-[var(--studio-border)] bg-[var(--studio-surface)]'
+                                }`}
+                              >
+                                <label className="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer">
+                                  <Upload className="h-4 w-4 shrink-0 text-[#6E8B14]" />
+                                  <span className="text-xs text-[var(--studio-ink)] truncate">
+                                    {attFile
+                                      ? `${attFile.name} (${formatCompactFileSize(
+                                          attFile.size
+                                        )})`
+                                      : 'Elegir o arrastrar archivo / imagen (máx. 4 MB)'}
+                                  </span>
+                                  <input
+                                    ref={attFileInputRef}
+                                    type="file"
+                                    aria-label="Seleccionar archivo adjunto"
+                                    accept="image/*,video/mp4,video/webm,audio/*,.pdf,.docx,.xlsx,.pptx,.txt,.csv,.md,.json,.zip"
+                                    onChange={(e) =>
+                                      setAttFile(e.target.files?.[0] ?? null)
+                                    }
+                                    className="sr-only"
+                                  />
+                                </label>
+                                {attFile && (
+                                  <button
+                                    type="button"
+                                    aria-label="Quitar archivo seleccionado"
+                                    onClick={() => {
+                                      setAttFile(null);
+                                      if (attFileInputRef.current) {
+                                        attFileInputRef.current.value = '';
+                                      }
+                                    }}
+                                    className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-md text-[var(--studio-muted)] hover:text-rose-500 cursor-pointer"
+                                  >
+                                    <X className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                              </div>
+
+                              <div className="flex flex-col sm:flex-row gap-2">
+                                <input
+                                  type="text"
+                                  value={attTitle}
+                                  onChange={(e) => setAttTitle(e.target.value)}
+                                  placeholder="Título opcional"
+                                  aria-label="Título opcional del archivo"
+                                  className={`${compactFieldCls} flex-1 min-w-0`}
+                                />
+                                <button
+                                  type="submit"
+                                  disabled={busy || !attFile}
+                                  className="min-h-[44px] sm:min-h-[36px] rounded-lg bg-[#6E8B14] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#556D10] disabled:opacity-50 cursor-pointer shrink-0"
+                                >
+                                  {busy ? 'Subiendo...' : 'Adjuntar'}
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </form>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Relaciones entre tareas */}
+                {showRelationsSection && (
+                  <div
+                    ref={relationsSectionRef}
+                    className="studio-elevated rounded-xl border border-[var(--studio-border)] p-3.5 sm:p-4 space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--studio-ink)]">
+                        <Link2 className="h-3.5 w-3.5 text-[#495F08] dark:text-[#CBE766]" />
+                        <span className="tabular-nums">
+                          Relaciones y Dependencias ({relations.length})
+                        </span>
+                      </span>
+                      {relations.length === 0 && (
+                        <button
+                          type="button"
+                          aria-label="Ocultar sección de relaciones"
+                          onClick={() =>
+                            setOpenSections((p) => ({ ...p, relations: false }))
+                          }
+                          className="text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    {relations.length > 0 && (
+                      <ul className="space-y-1.5">
+                        {relations.map((rel) => {
+                          const label =
+                            rel.relationType === 'BLOCKS'
+                              ? rel.direction === 'OUTBOUND'
+                                ? 'Bloquea a'
+                                : 'Bloqueada por'
+                              : rel.relationType === 'DUPLICATE_OF'
+                                ? 'Duplicada de'
+                                : 'Relacionada con';
+                          return (
+                            <li
+                              key={rel.relationId}
+                              className="flex items-center justify-between gap-2 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 py-2 text-xs"
+                            >
                               <button
                                 type="button"
                                 onClick={() =>
-                                  setReplyTo({
-                                    commentId: root.commentId,
-                                    authorHandle: root.authorHandle,
-                                  })
+                                  onSelectTask?.(rel.peerTask.taskId)
                                 }
-                                className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--studio-muted)] hover:text-[#495F08] dark:hover:text-[#CBE766]"
+                                className="flex items-center gap-2 min-w-0 text-left cursor-pointer hover:underline"
                               >
-                                <Reply className="h-3 w-3" />
-                                Responder
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${
+                                    rel.relationType === 'BLOCKS'
+                                      ? 'bg-rose-500/10 text-[#B42318] dark:text-rose-300'
+                                      : 'bg-[var(--studio-elevated)] text-[var(--studio-muted)]'
+                                  }`}
+                                >
+                                  {label}
+                                </span>
+                                <span className="font-mono font-bold text-[#495F08] dark:text-[#CBE766] shrink-0">
+                                  {rel.peerTask.code}
+                                </span>
+                                <span className="truncate text-[var(--studio-ink)]">
+                                  {rel.peerTask.title}
+                                </span>
                               </button>
-                            </div>
-                          )}
-                        </div>
+                              {!isViewer && (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    void handleDeleteRelation(rel.relationId)
+                                  }
+                                  aria-label={`Eliminar relación ${rel.peerTask.code}`}
+                                  className="min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center text-[var(--studio-muted)] hover:text-rose-500 shrink-0 cursor-pointer"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
 
-                        {replies.length > 0 && (
-                          <div className="ml-4 space-y-2 border-l border-[var(--studio-border)] pl-3">
-                            {replies.map((rep) => (
-                              <div
-                                key={rep.commentId}
-                                className="rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-2.5"
-                              >
-                                <div className="flex items-center justify-between gap-2 mb-1">
-                                  <div className="flex items-center gap-1.5 min-w-0">
-                                    <SittoUserAvatar
-                                      name={rep.authorName}
-                                      avatarUrl={rep.authorAvatarUrl}
-                                      size="xs"
-                                    />
-                                    <span className="text-xs font-semibold text-[var(--studio-ink)] truncate">
-                                      {rep.authorName}
-                                    </span>
-                                    <span className="font-mono text-[11px] text-[#495F08] dark:text-[#CBE766] shrink-0">
-                                      @{rep.authorHandle}
-                                    </span>
-                                  </div>
-                                  <span className="text-[10px] text-[var(--studio-muted)] tabular-nums">
-                                    {formatDateTime(rep.createdAt)}
-                                  </span>
-                                </div>
-                                <p className="text-xs text-[var(--studio-ink)] whitespace-pre-wrap">
-                                  {rep.body}
-                                </p>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    ))}
-
-                    {(task.commentsHasMore ||
-                      task.comments.length <
-                        (task.commentsTotalCount ?? task.comments.length)) && (
-                      <button
-                        type="button"
-                        disabled={loadingMoreComments}
-                        onClick={() => void handleLoadMoreComments()}
-                        className="w-full min-h-[36px] rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] px-3 py-1.5 text-xs font-semibold text-[#495F08] dark:text-[#CBE766] tabular-nums cursor-pointer disabled:opacity-50"
+                    {!isViewer && (
+                      <form
+                        onSubmit={handleAddRelation}
+                        className="grid grid-cols-1 sm:grid-cols-[150px_minmax(0,1fr)_auto] gap-2"
                       >
-                        {loadingMoreComments
-                          ? 'Cargando comentarios...'
-                          : `Mostrar más comentarios (${Math.max(
-                              1,
-                              (task.commentsTotalCount ?? task.comments.length) -
-                                task.comments.length
-                            )} restantes)`}
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {!isViewer && (
-                  <form onSubmit={handlePostComment} className="space-y-2 pt-1">
-                    {replyTo && (
-                      <div className="flex items-center justify-between rounded-lg border border-[#6E8B14]/40 bg-[#B4D927]/10 px-2.5 py-1 text-[11px] text-[var(--studio-ink)]">
-                        <span>
-                          Respondiendo al hilo de{' '}
-                          <strong className="font-mono">@{replyTo.authorHandle}</strong>
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setReplyTo(null)}
-                          className="text-[var(--studio-muted)] hover:text-[var(--studio-ink)]"
-                        >
-                          Cancelar
-                        </button>
-                      </div>
-                    )}
-                    <textarea
-                      rows={2}
-                      maxLength={TEXT_LIMITS.COMMENT_BODY_MAX}
-                      value={commentBody}
-                      onChange={(e) => setCommentBody(e.target.value)}
-                      placeholder="Escribe una actualización, decisión o pregunta en el hilo..."
-                      className="w-full rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] px-3 py-2 text-xs text-[var(--studio-ink)] focus:border-[#6E8B14] focus:outline-none"
-                    />
-                    <div className="flex justify-end">
-                      <span className="text-[10.5px] font-mono tabular-nums text-[var(--studio-muted)]">
-                        {commentBody.length}/{TEXT_LIMITS.COMMENT_BODY_MAX}
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <label className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] px-2.5 py-1.5 text-[11.5px] font-semibold text-[var(--studio-ink)] cursor-pointer">
-                        <ImageIcon className="h-3.5 w-3.5 text-[#6E8B14]" />
-                        <span>Adjuntar imagen o archivo</span>
-                        <input
-                          ref={quickCommentFileRef}
-                          type="file"
-                          disabled={busy}
-                          accept="image/*,video/mp4,video/webm,audio/*,.pdf,.docx,.xlsx,.pptx,.txt,.csv,.md,.json,.zip"
-                          onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            if (f) void uploadBinaryAttachment(f);
-                          }}
-                          className="sr-only"
-                        />
-                      </label>
-                      <button
-                        type="submit"
-                        disabled={busy || !commentBody.trim()}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#6E8B14] px-4 py-2 text-xs font-semibold text-white hover:bg-[#556D10] disabled:opacity-50"
-                      >
-                        <Send className="h-3.5 w-3.5" />
-                        Publicar en foro
-                      </button>
-                    </div>
-                  </form>
-                )}
-                </>
-                )}
-              </div>
-              </div>
-
-              {/* Columna Derecha: Propiedades Inspector Rail estilo Plane */}
-              <aside className="rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-rail)] p-4 space-y-4 lg:sticky lg:top-16">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-[12px] font-semibold text-[var(--studio-muted)]">
-                    Propiedades
-                  </p>
-                  <button
-                    type="button"
-                    disabled={subscribing}
-                    onClick={async () => {
-                      if (!task) return;
-                      setSubscribing(true);
-                      try {
-                        const res = await workspacesFetch<{
-                          subscribed: boolean;
-                          subscriberCount: number;
-                        }>(`/api/v1/workspaces/tasks/${task.taskId}/subscribe`, {
-                          method: task.isSubscribed ? 'DELETE' : 'POST',
-                        });
-                        setTask({
-                          ...task,
-                          isSubscribed: res.data.subscribed,
-                          subscriberCount: res.data.subscriberCount,
-                        });
-                        emitSittoToast({
-                          nivel: 'success',
-                          titulo: res.data.subscribed
-                            ? 'Suscripto al elemento'
-                            : 'Suscripción cancelada',
-                        });
-                      } catch (err) {
-                        setErrorMsg(
-                          err instanceof Error
-                            ? err.message
-                            : 'No se pudo actualizar la suscripción.'
-                        );
-                      } finally {
-                        setSubscribing(false);
-                      }
-                    }}
-                    className={`px-2.5 py-1 rounded-[7px] border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
-                      task.isSubscribed
-                        ? 'border-[#6E8B14] bg-[#B4D927]/15 text-[#495F08] dark:text-[#CBE766]'
-                        : 'border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-body)] hover:bg-[var(--studio-elevated)]'
-                    }`}
-                  >
-                    {task.isSubscribed ? (
-                      <BellOff className="w-3 h-3" />
-                    ) : (
-                      <Bell className="w-3 h-3" />
-                    )}
-                    <span className="tabular-nums">
-                      {task.isSubscribed ? 'Siguiendo' : 'Seguir'} ({task.subscriberCount ?? 0})
-                    </span>
-                  </button>
-                </div>
-
-                <div className="space-y-3">
-                  {projectTypes.length > 0 && (
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="block text-[11px] font-semibold text-[var(--studio-muted)] mb-1">
-                          Tipo de elemento
-                        </label>
                         <select
-                          aria-label="Tipo de elemento de trabajo"
-                          value={task.workItemTypeId ?? ''}
-                          disabled={isViewer || busy}
+                          aria-label="Tipo de relación"
+                          value={relType}
                           onChange={(e) =>
-                            void patchTask({
-                              workItemTypeId: e.target.value || null,
-                            })
+                            setRelType(e.target.value as TaskRelationType)
                           }
-                          className="w-full h-8 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2 text-xs font-medium text-[var(--studio-ink)]"
+                          className={compactFieldCls}
                         >
-                          {projectTypes.map((tp) => (
-                            <option key={tp.typeId} value={tp.typeId}>
-                              {tp.name}
+                          <option value="BLOCKS">Bloquea a</option>
+                          <option value="RELATES_TO">Relacionada con</option>
+                          <option value="DUPLICATE_OF">Duplicada de</option>
+                        </select>
+                        <select
+                          aria-label="Tarea destino"
+                          value={relTargetId}
+                          onChange={(e) => setRelTargetId(e.target.value)}
+                          className={compactFieldCls}
+                        >
+                          <option value="">
+                            Seleccionar tarea del proyecto...
+                          </option>
+                          {peerCandidates.map((cand) => (
+                            <option key={cand.taskId} value={cand.taskId}>
+                              [{cand.code}] {cand.title}
                             </option>
                           ))}
                         </select>
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-semibold text-[var(--studio-muted)] mb-1">
-                          Estimación (pts)
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          max={100}
-                          aria-label="Puntos de estimación"
-                          value={estimateDraft}
-                          disabled={isViewer || busy}
-                          onChange={(e) => setEstimateDraft(e.target.value)}
-                          onBlur={() => {
-                            const nextVal =
-                              estimateDraft.trim() === ''
-                                ? null
-                                : Math.max(0, Math.min(100, Number(estimateDraft)));
-                            if (nextVal !== (task.estimatePoints ?? null)) {
-                              void patchTask({ estimatePoints: nextVal });
-                            }
-                          }}
-                          placeholder="0-100"
-                          className="w-full h-8 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2 text-xs tabular-nums text-[var(--studio-ink)]"
-                        />
-                      </div>
-                    </div>
-                  )}
-                  <div>
-                    <label className="block text-[11px] font-semibold text-[var(--studio-muted)] mb-1">
-                      {boardColumns.length > 0 ? 'Columna / Estado' : 'Estado'}
-                    </label>
-                    {boardColumns.length > 0 && !task.parentTaskId ? (
-                      <select
-                        aria-label="Columna de la tarea"
-                        value={task.columnId ?? ''}
-                        disabled={isViewer || busy}
-                        onChange={(e) =>
-                          void patchTask({ columnId: e.target.value })
-                        }
-                        className="w-full h-8 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 text-xs font-medium text-[var(--studio-ink)]"
-                      >
-                        {boardColumns.map((col) => (
-                          <option key={col.columnId} value={col.columnId}>
-                            {col.name}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <select
-                        aria-label="Estado de la tarea"
-                        value={task.status}
-                        disabled={isViewer || busy}
-                        onChange={(e) =>
-                          void patchTask({ status: e.target.value as TaskStatus })
-                        }
-                        className="w-full h-8 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 text-xs font-medium text-[var(--studio-ink)]"
-                      >
-                        {STATUS_OPTIONS.map((opt) => (
-                          <option key={opt.id} value={opt.id}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-semibold text-[var(--studio-muted)] mb-1">
-                      Prioridad
-                    </label>
-                    <select
-                      aria-label="Prioridad de la tarea"
-                      value={task.priority}
-                      disabled={isViewer || busy}
-                      onChange={(e) =>
-                        void patchTask({ priority: e.target.value as TaskPriority })
-                      }
-                      className="w-full h-8 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 text-xs font-medium text-[var(--studio-ink)]"
-                    >
-                      {PRIORITY_OPTIONS.map((opt) => (
-                        <option key={opt.id} value={opt.id}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-semibold text-[var(--studio-muted)] mb-1">
-                      Área
-                    </label>
-                    <input
-                      type="text"
-                      value={areaDraft}
-                      disabled={isViewer || busy}
-                      onChange={(e) => setAreaDraft(e.target.value)}
-                      onBlur={() => {
-                        if (areaDraft.trim() && areaDraft.trim() !== task.areaTag) {
-                          void patchTask({ areaTag: areaDraft.trim() });
-                        }
-                      }}
-                      className="w-full h-8 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 text-xs text-[var(--studio-ink)]"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-[var(--studio-muted)] mb-1">
-                        Inicio
-                      </label>
-                      <input
-                        type="date"
-                        value={startDraft}
-                        disabled={isViewer || busy}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setStartDraft(val);
-                          void patchTask({
-                            startAt: val ? `${val}T09:00:00Z` : null,
-                          });
-                        }}
-                        className="w-full h-8 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2 text-[11px] text-[var(--studio-ink)] tabular-nums"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-semibold text-[var(--studio-muted)] mb-1">
-                        Límite
-                      </label>
-                      <input
-                        type="date"
-                        value={dueDraft}
-                        disabled={isViewer || busy}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setDueDraft(val);
-                          void patchTask({ dueAt: val ? `${val}T18:00:00Z` : null });
-                        }}
-                        className="w-full h-8 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2 text-[11px] text-[var(--studio-ink)] tabular-nums"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Etiquetas */}
-                <div className="pt-3 border-t border-[var(--studio-border)] space-y-2">
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--studio-muted)]">
-                    <Tag className="h-3 w-3" />
-                    Etiquetas
-                  </span>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {task.labels.map((lbl) => {
-                      const catalogMatch = projectLabels.find(
-                        (pl) => pl.name.toLowerCase() === lbl.toLowerCase()
-                      );
-                      return (
-                        <span
-                          key={lbl}
-                          className="inline-flex items-center gap-1 rounded-[5px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--studio-ink)]"
+                        <button
+                          type="submit"
+                          disabled={busy || !relTargetId}
+                          className="min-h-[44px] sm:min-h-[36px] rounded-lg bg-[#6E8B14] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#556D10] disabled:opacity-50 cursor-pointer"
                         >
-                          <span
-                            className="w-2 h-2 rounded-full shrink-0"
-                            style={{
-                              backgroundColor: catalogMatch?.color ?? '#6E8B14',
-                            }}
-                          />
-                          {lbl}
-                          {!isViewer && (
-                            <button
-                              type="button"
-                              onClick={() => void handleRemoveLabel(lbl)}
-                              aria-label={`Quitar etiqueta ${lbl}`}
-                              className="text-[var(--studio-muted)] hover:text-rose-500"
-                            >
-                              <X className="h-2.5 w-2.5" />
-                            </button>
-                          )}
-                        </span>
-                      );
-                    })}
-                    {!isViewer && (
-                      <form onSubmit={handleAddLabel} className="inline-flex gap-1">
-                        <input
-                          type="text"
-                          maxLength={TEXT_LIMITS.LABEL_NAME_MAX}
-                          value={newLabelText}
-                          onChange={(e) => setNewLabelText(e.target.value)}
-                          placeholder="+ etiqueta"
-                          className="w-24 rounded-[5px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2 py-0.5 text-[11px] text-[var(--studio-ink)]"
-                        />
+                          Vincular
+                        </button>
                       </form>
                     )}
                   </div>
-                  {!isViewer && projectLabels.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1">
-                      {projectLabels
-                        .filter(
-                          (pl) =>
-                            !task.labels.some(
-                              (l) => l.toLowerCase() === pl.name.toLowerCase()
-                            )
-                        )
-                        .map((pl) => (
-                          <button
-                            key={pl.labelId}
-                            type="button"
-                            disabled={busy}
-                            onClick={() =>
-                              void patchTask({
-                                labels: [...task.labels, pl.name],
-                              })
-                            }
-                            className="inline-flex items-center gap-1 rounded-[5px] border border-dashed border-[var(--studio-border)] hover:border-[#6E8B14] px-1.5 py-0.5 text-[10.5px] text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer"
-                          >
-                            <span
-                              className="w-1.5 h-1.5 rounded-full"
-                              style={{ backgroundColor: pl.color }}
-                            />
-                            + {pl.name}
-                          </button>
-                        ))}
-                    </div>
-                  )}
+                )}
+
+                {/* Foro y Actividad en escritorio (>= 1024px) */}
+                <div className="hidden lg:block">
+                  <TaskForumSection
+                    task={task}
+                    activity={activity}
+                    threadedComments={threadedComments}
+                    bottomTab={bottomTab}
+                    setBottomTab={setBottomTab}
+                    isViewer={isViewer}
+                    busy={busy}
+                    loadingMoreComments={loadingMoreComments}
+                    commentBody={commentBody}
+                    setCommentBody={setCommentBody}
+                    replyTo={replyTo}
+                    setReplyTo={setReplyTo}
+                    quickCommentFileRef={quickCommentFileRef}
+                    onPostComment={handlePostComment}
+                    onLoadMoreComments={handleLoadMoreComments}
+                    onUploadQuickFile={(f) => uploadBinaryAttachment(f)}
+                  />
                 </div>
+              </div>
 
-                {/* Responsables */}
-                <div className="pt-3 border-t border-[var(--studio-border)] space-y-2">
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--studio-muted)]">
-                    <UserPlus className="h-3.5 w-3.5 text-[#495F08] dark:text-[#CBE766]" />
-                    Responsables ({task.assignees.length})
-                  </span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {projectMembers.map((member) => {
-                      const active = task.assignees.some(
-                        (a) => a.sittoAccountId === member.sittoAccountId
-                      );
-                      return (
-                        <button
-                          key={member.sittoAccountId}
-                          type="button"
-                          disabled={isViewer || busy}
-                          onClick={() => void toggleAssignee(member.sittoAccountId)}
-                          className={`inline-flex items-center gap-1.5 rounded-full border pl-1 pr-2 py-0.5 text-[11px] font-medium transition cursor-pointer ${
-                            active
-                              ? 'border-[#6E8B14] bg-[#B4D927]/20 text-[var(--studio-ink)] font-semibold'
-                              : 'border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-muted)] hover:text-[var(--studio-ink)]'
-                          }`}
-                        >
-                          <SittoUserAvatar
-                            name={member.fullName || member.handle}
-                            avatarUrl={member.avatarUrl}
-                            size="xs"
-                          />
-                          {active && <Check className="w-2.5 h-2.5 text-[#6E8B14]" />}
-                          <span className="font-[family-name:var(--font-sitto-mono)]">
-                            @{member.handle}
-                          </span>
-                        </button>
-                      );
-                    })}
-                    {projectMembers.length === 0 && (
-                      <span className="text-[11px] text-[var(--studio-muted)]">
-                        Sin miembros en este proyecto.
-                      </span>
-                    )}
-                  </div>
+              {/* Pestaña móvil: Propiedades (< 1024px) */}
+              {mobileTab === 'PROPERTIES' && (
+                <div className="lg:hidden min-w-0">
+                  <TaskPropertiesInspector
+                    task={task}
+                    boardColumns={boardColumns}
+                    projectTypes={projectTypes}
+                    projectLabels={projectLabels}
+                    projectMembers={projectMembers}
+                    isViewer={isViewer}
+                    busy={busy}
+                    subscribing={subscribing}
+                    areaDraft={areaDraft}
+                    setAreaDraft={setAreaDraft}
+                    startDraft={startDraft}
+                    setStartDraft={setStartDraft}
+                    dueDraft={dueDraft}
+                    setDueDraft={setDueDraft}
+                    estimateDraft={estimateDraft}
+                    setEstimateDraft={setEstimateDraft}
+                    customPropsDraft={customPropsDraft}
+                    setCustomPropsDraft={setCustomPropsDraft}
+                    newLabelText={newLabelText}
+                    setNewLabelText={setNewLabelText}
+                    onPatchTask={patchTask}
+                    onToggleSubscribe={toggleSubscribe}
+                    onToggleAssignee={toggleAssignee}
+                    onAddLabel={handleAddLabel}
+                    onRemoveLabel={handleRemoveLabel}
+                    hideQuickFieldsOnMobile
+                  />
                 </div>
+              )}
 
-                {/* Propiedades Personalizadas del Tipo de Elemento */}
-                {(() => {
-                  const activeType = projectTypes.find(
-                    (tp) => tp.typeId === task.workItemTypeId
-                  );
-                  const activeProps = (activeType?.properties ?? []).filter(
-                    (p) => p.isActive
-                  );
-                  if (activeProps.length === 0) return null;
-                  return (
-                    <div className="pt-3 border-t border-[var(--studio-border)] space-y-2.5">
-                      <p className="text-[11px] font-semibold text-[var(--studio-muted)]">
-                        Propiedades de {activeType?.name}
-                      </p>
-                      {activeProps.map((prop) => {
-                        const rawVal = customPropsDraft[prop.propKey];
-                        const saveProp = (nextValue: unknown) => {
-                          const updated = {
-                            ...customPropsDraft,
-                            [prop.propKey]: nextValue,
-                          };
-                          setCustomPropsDraft(updated);
-                          void patchTask({ customProperties: updated });
-                        };
+              {/* Pestaña móvil: Foro (< 1024px) con compositor fijo */}
+              {mobileTab === 'FORUM' && (
+                <div className="lg:hidden min-w-0">
+                  <TaskForumSection
+                    task={task}
+                    activity={activity}
+                    threadedComments={threadedComments}
+                    bottomTab={bottomTab}
+                    setBottomTab={setBottomTab}
+                    isViewer={isViewer}
+                    busy={busy}
+                    loadingMoreComments={loadingMoreComments}
+                    commentBody={commentBody}
+                    setCommentBody={setCommentBody}
+                    replyTo={replyTo}
+                    setReplyTo={setReplyTo}
+                    quickCommentFileRef={quickCommentFileRef}
+                    onPostComment={handlePostComment}
+                    onLoadMoreComments={handleLoadMoreComments}
+                    onUploadQuickFile={(f) => uploadBinaryAttachment(f)}
+                    stickyMobileComposer
+                  />
+                </div>
+              )}
 
-                        return (
-                          <div key={prop.propertyId} className="space-y-1">
-                            <label className="block text-[11px] font-medium text-[var(--studio-body)]">
-                              {prop.displayName}
-                              {prop.isRequired ? ' *' : ''}
-                            </label>
-                            {prop.propertyType === 'SELECT' ? (
-                              <select
-                                value={String(rawVal ?? '')}
-                                disabled={isViewer || busy}
-                                onChange={(e) => saveProp(e.target.value || null)}
-                                className="w-full h-8 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2 text-xs text-[var(--studio-ink)]"
-                              >
-                                <option value="">Seleccionar...</option>
-                                {prop.options.map((opt) => (
-                                  <option key={opt} value={opt}>
-                                    {opt}
-                                  </option>
-                                ))}
-                              </select>
-                            ) : prop.propertyType === 'BOOLEAN' ? (
-                              <button
-                                type="button"
-                                disabled={isViewer || busy}
-                                onClick={() => saveProp(!Boolean(rawVal))}
-                                className={`px-2.5 py-1 rounded-[7px] border text-[11.5px] font-medium cursor-pointer ${
-                                  Boolean(rawVal)
-                                    ? 'border-[#6E8B14] bg-[#B4D927]/15 text-[#495F08] dark:text-[#CBE766]'
-                                    : 'border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-muted)]'
-                                }`}
-                              >
-                                {Boolean(rawVal) ? 'Sí' : 'No'}
-                              </button>
-                            ) : (
-                              <input
-                                type={
-                                  prop.propertyType === 'NUMBER'
-                                    ? 'number'
-                                    : prop.propertyType === 'DATE'
-                                    ? 'date'
-                                    : prop.propertyType === 'URL'
-                                    ? 'url'
-                                    : 'text'
-                                }
-                                value={String(rawVal ?? '')}
-                                disabled={isViewer || busy}
-                                onChange={(e) =>
-                                  setCustomPropsDraft((prev) => ({
-                                    ...prev,
-                                    [prop.propKey]: e.target.value,
-                                  }))
-                                }
-                                onBlur={() => {
-                                  const v = customPropsDraft[prop.propKey];
-                                  saveProp(v === '' ? null : v);
-                                }}
-                                className="w-full h-8 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2 text-xs text-[var(--studio-ink)]"
-                              />
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  );
-                })()}
+              {/* Inspector Rail de Propiedades en escritorio (>= 1024px) */}
+              <aside className="hidden lg:block lg:sticky lg:top-16 min-w-0">
+                <TaskPropertiesInspector
+                  task={task}
+                  boardColumns={boardColumns}
+                  projectTypes={projectTypes}
+                  projectLabels={projectLabels}
+                  projectMembers={projectMembers}
+                  isViewer={isViewer}
+                  busy={busy}
+                  subscribing={subscribing}
+                  areaDraft={areaDraft}
+                  setAreaDraft={setAreaDraft}
+                  startDraft={startDraft}
+                  setStartDraft={setStartDraft}
+                  dueDraft={dueDraft}
+                  setDueDraft={setDueDraft}
+                  estimateDraft={estimateDraft}
+                  setEstimateDraft={setEstimateDraft}
+                  customPropsDraft={customPropsDraft}
+                  setCustomPropsDraft={setCustomPropsDraft}
+                  newLabelText={newLabelText}
+                  setNewLabelText={setNewLabelText}
+                  onPatchTask={patchTask}
+                  onToggleSubscribe={toggleSubscribe}
+                  onToggleAssignee={toggleAssignee}
+                  onAddLabel={handleAddLabel}
+                  onRemoveLabel={handleRemoveLabel}
+                />
               </aside>
             </div>
           ) : null}
