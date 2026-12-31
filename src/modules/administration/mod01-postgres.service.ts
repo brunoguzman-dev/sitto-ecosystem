@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { Pool, type PoolClient } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { ErpDecimal } from '@/erp/kernel/core-engines/decimal';
 import {
   type DataOwnershipMode,
@@ -38,7 +38,7 @@ import {
   type PyTaxRegime,
   type PyTimbradoType,
 } from '@/lib/paraguay-catalog-2026';
-import { buildPgPoolConfig } from '@/lib/pg-ssl';
+import { getSharedPgPool } from '@/lib/pg-pool-registry';
 import { getMod02Pool } from '@/modules/finance/mod02-db';
 import { hashErpCompanyPassword } from './erp-credentials';
 
@@ -47,18 +47,10 @@ const DEFAULT_MOD01_DATABASE_URL =
   process.env.DATABASE_URL ??
   'postgresql://postgres:postgres@127.0.0.1:54322/sitto_erp_mod01_db';
 
-let singletonMod01Pool: Pool | null = null;
-
 export function getMod01Pool(): Pool {
-  if (!singletonMod01Pool) {
-    singletonMod01Pool = new Pool({
-      ...buildPgPoolConfig(DEFAULT_MOD01_DATABASE_URL),
-      max: Number(process.env.PG_POOL_MAX ?? 12),
-      connectionTimeoutMillis: 10_000,
-    });
-    singletonMod01Pool.on('error', () => undefined);
-  }
-  return singletonMod01Pool;
+  return getSharedPgPool(DEFAULT_MOD01_DATABASE_URL, {
+    label: 'mod01',
+  });
 }
 
 export interface Mod01Context {

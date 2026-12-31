@@ -14,17 +14,19 @@ const XMLNS_DS = 'http://www.w3.org/2000/09/xmldsig#';
 /* -------------------------------------------------------------------------- */
 
 function resolveVaultAesKey(): Buffer {
-  const raw = process.env.SIFEN_CERT_ENCRYPTION_KEY?.trim() ?? '';
+  const raw =
+    process.env.SIFEN_CERT_ENCRYPTION_KEY?.trim() ||
+    process.env.SIFEN_VAULT_MASTER_KEY?.trim() ||
+    '';
+  const isStrictProd =
+    process.env.NODE_ENV === 'production' &&
+    process.env.VITEST !== 'true';
   if (!raw) {
-    const isStrictProd =
-      process.env.NODE_ENV === 'production' &&
-      process.env.SITTO_DEMO_ENABLED !== 'true' &&
-      process.env.VITEST !== 'true';
     if (isStrictProd) {
       throw new SifenApiError(
         503,
         'SIFEN_VAULT_KEY_MISSING',
-        'Falta configurar SIFEN_CERT_ENCRYPTION_KEY (32 bytes) para descifrar certificados y CSC en producción.'
+        'Falta configurar SIFEN_CERT_ENCRYPTION_KEY (mínimo 32 caracteres) para descifrar certificados y CSC en producción.'
       );
     }
     return crypto
@@ -40,6 +42,13 @@ function resolveVaultAesKey(): Buffer {
     if (b64.length === 32) return b64;
   } catch {
     // fallback SHA-256 abajo
+  }
+  if (isStrictProd && raw.length < 32) {
+    throw new SifenApiError(
+      503,
+      'SIFEN_VAULT_KEY_TOO_SHORT',
+      'SIFEN_CERT_ENCRYPTION_KEY debe tener al menos 32 caracteres en producción.'
+    );
   }
   return crypto.createHash('sha256').update(raw, 'utf8').digest();
 }

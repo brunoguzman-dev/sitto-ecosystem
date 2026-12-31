@@ -12,8 +12,8 @@ import {
   Moon,
   Sparkles,
   Sun,
+  TrendingUp,
   UserPlus,
-  Wallet,
   Workflow,
 } from 'lucide-react';
 import { SittoLogo } from '@/components/brand/SittoLogo';
@@ -54,7 +54,8 @@ const FAQ = [
 ];
 
 export function SittoHomeView() {
-  const { temaVisual, setTemaVisual } = useSittoOpsStore();
+  const temaVisual = useSittoOpsStore((s) => s.temaVisual);
+  const setTemaVisual = useSittoOpsStore((s) => s.setTemaVisual);
   const erpDisponible = isSittoErpEnabled();
   const esOscuro = temaVisual !== 'CLARO';
 
@@ -176,14 +177,19 @@ export function SittoHomeView() {
                 {erpDisponible ? 'Conocer el ERP' : 'Próximamente'} <ArrowRight className="h-4 w-4" />
               </span>
             </Link>
-            <div className="rounded-2xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5">
-              <Wallet className="h-6 w-6 text-[#6E8B14]" aria-hidden="true" />
-              <h3 className="mt-3 text-base font-semibold text-[var(--studio-ink)]">Sitto Wallet</h3>
+            <Link
+              href="/crm"
+              className="group rounded-2xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 hover:border-[#6E8B14]"
+            >
+              <TrendingUp className="h-6 w-6 text-[#6E8B14]" aria-hidden="true" />
+              <h3 className="mt-3 text-base font-semibold text-[var(--studio-ink)]">Sitto CRM</h3>
               <p className="mt-1 text-sm text-[var(--studio-body)]">
-                Pagos y créditos para reservar espacios y servicios del catálogo Sitto.
+                Prospectos sin RUC, embudo comercial y seguimiento de oportunidades integrado al ERP.
               </p>
-              <span className="mt-3 inline-block text-sm font-semibold text-[var(--studio-muted)]">Próximamente</span>
-            </div>
+              <span className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-[var(--studio-ink)]">
+                Abrir CRM <ArrowRight className="h-4 w-4" />
+              </span>
+            </Link>
           </div>
 
           <div className="mt-6 rounded-2xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5">

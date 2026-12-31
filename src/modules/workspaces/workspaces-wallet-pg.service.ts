@@ -98,6 +98,8 @@ export interface ParaguayBankInstructionsDto {
   transferChannel: string;
   whatsappNumber: string;
   whatsappDisplay: string;
+  supportEmail: string;
+  isBankConfigured: boolean;
 }
 
 export interface WalletProjectCandidateDto {
@@ -212,20 +214,25 @@ function sanitizeOptionalReceiptUrl(raw: unknown): string | null {
   return parsed.toString();
 }
 
+export const SITTO_WALLET_SUPPORT_EMAIL = 'sittoadministracion@gmail.com';
+
 export function getParaguayTopupInstructions(): ParaguayBankInstructionsDto {
-  const bankName =
-    process.env.SITTO_PY_BANK_NAME?.trim() || 'Banco Itaú Paraguay S.A.';
-  const alias = process.env.SITTO_PY_BANK_ALIAS?.trim() || 'sitto.py';
-  const accountNumber =
-    process.env.SITTO_PY_BANK_ACCOUNT?.trim() || '700-452819-0';
-  const holderName =
-    process.env.SITTO_PY_BANK_HOLDER?.trim() || 'Sitto Paraguay S.A.';
-  const ruc = process.env.SITTO_PY_BANK_RUC?.trim() || '80123456-7';
-  const rawPhone = process.env.SITTO_WHATSAPP_NUMBER?.trim() || '';
-  const digits = rawPhone.replace(/\D/g, '');
-  const formatted = digits.startsWith('595')
-    ? `+595 ${digits.slice(3, 6)} ${digits.slice(6)}`
-    : `+${digits}`;
+  const isStrictProd =
+    process.env.NODE_ENV === 'production' && process.env.VITEST !== 'true';
+  const envBank = process.env.SITTO_PY_BANK_NAME?.trim() || '';
+  const envAlias = process.env.SITTO_PY_BANK_ALIAS?.trim() || '';
+  const envAcct = process.env.SITTO_PY_BANK_ACCOUNT?.trim() || '';
+  const envHolder = process.env.SITTO_PY_BANK_HOLDER?.trim() || '';
+  const envRuc = process.env.SITTO_PY_BANK_RUC?.trim() || '';
+
+  const hasProdBankEnv = Boolean(envAlias && envAcct);
+  const isBankConfigured = isStrictProd ? hasProdBankEnv : true;
+
+  const bankName = envBank || (isStrictProd ? '' : 'Banco Itaú Paraguay S.A.');
+  const alias = envAlias || (isStrictProd ? '' : 'sitto.py');
+  const accountNumber = envAcct || (isStrictProd ? '' : '700-452819-0');
+  const holderName = envHolder || (isStrictProd ? '' : 'Sitto Paraguay S.A.');
+  const ruc = envRuc || (isStrictProd ? '' : '80123456-7');
 
   return {
     bankName,
@@ -235,12 +242,14 @@ export function getParaguayTopupInstructions(): ParaguayBankInstructionsDto {
     ruc,
     currency: 'PYG',
     transferChannel: 'SIPAP 24/7 / Alias Bancario Paraguay',
-    whatsappNumber: digits,
-    whatsappDisplay: formatted.trim(),
+    whatsappNumber: '',
+    whatsappDisplay: SITTO_WALLET_SUPPORT_EMAIL,
+    supportEmail: SITTO_WALLET_SUPPORT_EMAIL,
+    isBankConfigured,
   };
 }
 
-export function buildTopupWhatsAppUrl(params: {
+export function buildTopupSupportMailtoUrl(params: {
   topupId: string;
   walletLabel: string;
   requesterHandle: string;
@@ -248,24 +257,26 @@ export function buildTopupWhatsAppUrl(params: {
   bankReference: string;
   receiptUrl?: string | null;
 }): string {
-  const bank = getParaguayTopupInstructions();
   const shortCode = params.topupId.slice(0, 8).toUpperCase();
   const formattedPyg = new Intl.NumberFormat('es-PY').format(params.amountPyg);
+  const subject = `Comprobante de recarga Sitto Wallet #${shortCode} (@${params.requesterHandle})`;
   const lines = [
     `Hola equipo Sitto Wallet Paraguay, envío comprobante de recarga:`,
-    `• Código: #${shortCode}`,
-    `• Wallet: ${params.walletLabel}`,
-    `• Solicitante: @${params.requesterHandle}`,
-    `• Monto: Gs. ${formattedPyg}`,
-    `• Referencia SIPAP/Banco: ${params.bankReference}`,
+    `- Código: #${shortCode}`,
+    `- Wallet: ${params.walletLabel}`,
+    `- Solicitante: @${params.requesterHandle}`,
+    `- Monto: Gs. ${formattedPyg}`,
+    `- Referencia SIPAP/Banco: ${params.bankReference}`,
   ];
   if (params.receiptUrl) {
-    lines.push(`• Comprobante: ${params.receiptUrl}`);
+    lines.push(`- Comprobante: ${params.receiptUrl}`);
   }
-  return `https://wa.me/${bank.whatsappNumber}?text=${encodeURIComponent(
-    lines.join('\n')
-  )}`;
+  return `mailto:${SITTO_WALLET_SUPPORT_EMAIL}?subject=${encodeURIComponent(
+    subject
+  )}&body=${encodeURIComponent(lines.join('\n'))}`;
 }
+
+export const buildTopupWhatsAppUrl = buildTopupSupportMailtoUrl;
 
 export function buildLedgerHashPayload(input: {
   prevHash: string;
@@ -420,7 +431,8 @@ async function resolveWalletAccess(
     return {
       canView: true,
       canRequestTopup: isAdmin || isLeader,
-      canApproveTopup: isAdmin,
+      // SEC: solo operadores verificados de plataforma pueden acreditar recargas bancarias
+      canApproveTopup: isPlatformOperatorAccount(actorAccountId),
       canTransferOut: isAdmin,
     };
   }
@@ -462,7 +474,8 @@ async function resolveWalletAccess(
   return {
     canView: projRole !== null || isOrgAdmin,
     canRequestTopup: isLead || isOrgAdmin,
-    canApproveTopup: projOrgId ? Boolean(isOrgAdmin) : isGlobalCorpAdmin,
+    // SEC: solo operadores verificados de plataforma pueden acreditar recargas bancarias
+    canApproveTopup: isPlatformOperatorAccount(actorAccountId),
     canTransferOut: isLead || isOrgAdmin,
   };
 }
@@ -1363,6 +1376,15 @@ export async function createTopupRequest(params: {
       422,
       'INVALID_BANK_REFERENCE',
       'La referencia bancaria o SIPAP debe tener entre 3 y 120 caracteres.'
+    );
+  }
+
+  const bankInstructions = getParaguayTopupInstructions();
+  if (!bankInstructions.isBankConfigured) {
+    throw new WorkspacesPgError(
+      503,
+      'WALLET_BANK_NOT_CONFIGURED',
+      `Las recargas bancarias SIPAP requieren configurar la cuenta recaudadora oficial. Escribinos a ${SITTO_WALLET_SUPPORT_EMAIL}.`
     );
   }
 

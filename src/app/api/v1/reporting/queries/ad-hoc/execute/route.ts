@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { assertErpPermissions } from '@/modules/administration/erp-rbac-guard';
 import {
   getMod16ReportingService,
   reportingErrorResponse,
@@ -11,6 +12,7 @@ export const dynamic = 'force-dynamic';
 export async function POST(req: NextRequest) {
   try {
     const { ctx, rights } = await resolveMod16RequestContext(req);
+    assertErpPermissions(ctx, ['RPT.STANDARD.READ']);
     const body = (await req.json().catch(() => ({}))) as {
       sqlText?: string;
       parametersSchema?: QueryParamDef[];

@@ -3,7 +3,6 @@
 // ============================================================================
 
 import { isLocalScreenshotDemoClient } from '@/lib/local-demo-screenshots';
-import { handleLocalDemoWorkspacesFetch } from '@/modules/workspaces/workspaces-local-demo';
 
 export class WorkspacesClientError extends Error {
   readonly status: number;
@@ -95,6 +94,9 @@ export async function workspacesFetch<T = Record<string, unknown>>(
   internalRetry = false
 ): Promise<WorkspacesFetchResult<T>> {
   if (isLocalScreenshotDemoClient()) {
+    const { handleLocalDemoWorkspacesFetch } = await import(
+      '@/modules/workspaces/workspaces-local-demo'
+    );
     const demoData = await handleLocalDemoWorkspacesFetch(url, options);
     if (demoData !== null) {
       return {

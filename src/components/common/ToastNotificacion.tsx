@@ -196,12 +196,14 @@ function ToastCard({
 }
 
 export function ToastNotificacion() {
-  const {
-    toastActivo,
-    cerrarToast,
-    marcarNotificacionLeida,
-    navegarDesdeNotificacion,
-  } = useSittoOpsStore();
+  const toastActivo = useSittoOpsStore((s) => s.toastActivo);
+  const cerrarToast = useSittoOpsStore((s) => s.cerrarToast);
+  const marcarNotificacionLeida = useSittoOpsStore(
+    (s) => s.marcarNotificacionLeida
+  );
+  const navegarDesdeNotificacion = useSittoOpsStore(
+    (s) => s.navegarDesdeNotificacion
+  );
 
   const [queue, setQueue] = useState<QueuedToastItem[]>([]);
   const [copiedId, setCopiedId] = useState<string | null>(null);

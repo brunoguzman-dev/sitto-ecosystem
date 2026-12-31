@@ -74,12 +74,22 @@ export function erpGateErrorResponse(err: unknown) {
       { status: err.statusCode, headers: { 'Cache-Control': 'no-store' } }
     );
   }
+  console.error(
+    JSON.stringify({
+      level: 'error',
+      scope: 'erp-auth-gate',
+      error: err instanceof Error ? err.message : String(err),
+    })
+  );
   return NextResponse.json(
     {
       type: 'https://erp.sitto.app/errors/internal',
       status: 500,
       code: 'ERP_AUTH_INTERNAL_ERROR',
-      detail: err instanceof Error ? err.message : 'Error interno del servidor.',
+      detail:
+        process.env.VITEST === 'true' && err instanceof Error
+          ? err.message
+          : 'Error interno del servidor.',
     },
     { status: 500, headers: { 'Cache-Control': 'no-store' } }
   );

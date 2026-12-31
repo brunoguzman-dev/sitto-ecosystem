@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { assertErpPermissions } from '@/modules/administration/erp-rbac-guard';
 import { type Mod02Context } from '@/modules/finance/mod02-db';
 import {
   mod02ErrorResponse,
@@ -25,17 +26,10 @@ export async function resolveMod05RequestContext(
   ctx: Mod02Context;
 }> {
   const { ctx } = await resolveMod02ContextFromRequest(req);
-  if (
-    options?.requirePermission &&
-    ctx.effectivePermissions &&
-    !ctx.effectivePermissions.includes(options.requirePermission)
-  ) {
-    throw new Mod05ApiError(
-      403,
-      'PERMISSION_DENIED',
-      `Tu rol actual no tiene el permiso '${options.requirePermission}' requerido para esta operación.`
-    );
-  }
+  assertErpPermissions(
+    ctx,
+    options?.requirePermission ? [options.requirePermission] : []
+  );
   return { ctx };
 }
 

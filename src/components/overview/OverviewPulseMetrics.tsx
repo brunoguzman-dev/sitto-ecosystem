@@ -1,5 +1,9 @@
 import React from 'react';
 import Link from 'next/link';
+import {
+  isSittoCrmRouteAccessible,
+  isSittoErpRouteAccessible,
+} from '@/lib/sitto-public-flags';
 import type {
   OverviewConnectSummary,
   OverviewCrmSummary,
@@ -34,6 +38,9 @@ export function OverviewPulseMetrics({
       ? 'Podés crear tu sociedad'
       : 'Ingresá con invitación o plan';
 
+  const erpAccessible = isSittoErpRouteAccessible();
+  const crmAccessible = isSittoCrmRouteAccessible();
+
   const cards = [
     {
       label: 'Proyectos activos',
@@ -62,23 +69,35 @@ export function OverviewPulseMetrics({
       href: '/connect/actividad',
       highlight: false,
     },
-    {
-      label: 'Oportunidades CRM',
-      value: crmSummary.openOpportunitiesCount,
-      note: crmSummary.accessible
-        ? `${crmSummary.leadsCount} prospectos activos`
-        : 'Vinculá una empresa ERP',
-      href: '/crm',
-      highlight: crmSummary.urgentActivitiesCount > 0,
-    },
-    {
-      label: 'Sitto ERP',
-      value: erpValue,
-      note: erpNote,
-      href: erpSummary.activeCompanyName ? erpSummary.landingRoute || '/erp' : '/erp/gate',
-      highlight: pendingTotal > 0 || (erpSummary.canAccessErp && erpSummary.membershipsCount > 0),
-    },
-  ] as const;
+    ...(crmAccessible
+      ? [
+          {
+            label: 'Oportunidades CRM',
+            value: crmSummary.openOpportunitiesCount,
+            note: crmSummary.accessible
+              ? `${crmSummary.leadsCount} prospectos activos`
+              : 'Vinculá una empresa ERP',
+            href: '/crm',
+            highlight: crmSummary.urgentActivitiesCount > 0,
+          },
+        ]
+      : []),
+    ...(erpAccessible
+      ? [
+          {
+            label: 'Sitto ERP',
+            value: erpValue,
+            note: erpNote,
+            href: erpSummary.activeCompanyName
+              ? erpSummary.landingRoute || '/erp'
+              : '/erp/gate',
+            highlight:
+              pendingTotal > 0 ||
+              (erpSummary.canAccessErp && erpSummary.membershipsCount > 0),
+          },
+        ]
+      : []),
+  ];
 
   return (
     <section aria-label="Indicadores operativos">

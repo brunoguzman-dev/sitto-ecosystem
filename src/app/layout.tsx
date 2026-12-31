@@ -4,6 +4,7 @@ import { JetBrains_Mono, Plus_Jakarta_Sans } from 'next/font/google';
 import './globals.css';
 import { PwaRegistrar } from '@/components/PwaRegistrar';
 import { SittoRouteProgress } from '@/components/common/SittoRouteProgress';
+import { ToastNotificacion } from '@/components/common/ToastNotificacion';
 import {
   resolveHomeMetadata,
   resolveSittoBaseUrl,
@@ -164,6 +165,7 @@ export default function RootLayout({
           <SittoRouteProgress />
         </Suspense>
         {children}
+        <ToastNotificacion />
         <PwaRegistrar />
       </body>
     </html>

@@ -104,7 +104,7 @@ export function ErpEnterpriseSearchModal({
               }
             }}
             placeholder="Buscar módulo, documento o pantalla (/erp/...)..."
-            className="flex-1 bg-transparent text-[13.5px] text-[var(--studio-ink)] placeholder:text-[var(--studio-muted)] focus:outline-none"
+            className="flex-1 bg-transparent text-[13.5px] text-[var(--studio-ink)] placeholder:text-[var(--studio-muted)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6E8B14] rounded-[6px] px-1"
           />
           <button
             type="button"

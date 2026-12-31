@@ -22,7 +22,6 @@ import {
   Target,
   UserCircle2,
   Users,
-  Wallet,
   X,
 } from 'lucide-react';
 import type { WorkspacesNavigateDetail } from '@/components/common/CommandPaletteSitto';
@@ -59,7 +58,6 @@ import {
   setActiveWorkspaceScope,
   workspacesFetch,
 } from '@/lib/sitto-workspaces-client';
-import { WORKSPACES_DEMO_SESSION } from '@/modules/workspaces/workspaces-local-demo';
 import type { IamAccountWorkspaceContextDto } from '@/iam/iam-postgres.service';
 import type {
   ProjectMemberDto,
@@ -74,8 +72,6 @@ import {
 
 const INITIAL_SPACES_ENABLED =
   process.env.NEXT_PUBLIC_SITTO_SPACES_ENABLED === 'true';
-const INITIAL_WALLET_ENABLED =
-  process.env.NEXT_PUBLIC_SITTO_WALLET_ENABLED === 'true';
 
 const AuthOnboardingModal = dynamic(
   () =>
@@ -104,19 +100,6 @@ const WorkspacesTaskForumDrawer = dynamic(
       (m) => m.WorkspacesTaskForumDrawer
     ),
   { ssr: false, loading: () => null }
-);
-
-const WorkspacesWalletDualPanel = dynamic(
-  () =>
-    import('@/components/workspaces/WorkspacesWalletDualPanel').then(
-      (m) => m.WorkspacesWalletDualPanel
-    ),
-  {
-    ssr: false,
-    loading: () => (
-      <WorkspaceLoadingCard text="Cargando Sitto Wallet y créditos..." />
-    ),
-  }
 );
 
 const WorkspacesReservationsPanel = dynamic(
@@ -194,7 +177,6 @@ export type SeccionWorkspaces =
   | 'EQUIPO'
   | 'CUENTA'
   | 'ESPACIOS'
-  | 'WALLET'
   | 'PERFIL';
 
 const TITULOS_WORKSPACES: Record<SeccionWorkspaces, string> = {
@@ -207,7 +189,6 @@ const TITULOS_WORKSPACES: Record<SeccionWorkspaces, string> = {
   EQUIPO: 'Equipos',
   CUENTA: 'Configuración del Workspace',
   ESPACIOS: 'Espacios y Mapa',
-  WALLET: 'Sitto Wallet y Créditos',
   PERFIL: 'Centro Sitto ID',
 };
 
@@ -216,15 +197,14 @@ type SubTabEspacios = 'EXPLORAR' | 'MIS_RESERVAS';
 interface CapabilitiesResponse {
   features?: {
     spacesEnabled?: boolean;
-    walletEnabled?: boolean;
   };
 }
 
 export default function SittoWorkspacesPage() {
-  const { sesionAuthActiva, setVista } = useSittoOpsStore();
+  const sesionAuthActiva = useSittoOpsStore((s) => s.sesionAuthActiva);
+  const setVista = useSittoOpsStore((s) => s.setVista);
 
   const [spacesEnabled, setSpacesEnabled] = useState(INITIAL_SPACES_ENABLED);
-  const [walletEnabled, setWalletEnabled] = useState(INITIAL_WALLET_ENABLED);
   const [sidebarProjects, setSidebarProjects] = useState<ProjectSummaryDto[]>([]);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(() =>
     getActiveWorkspaceScope()
@@ -300,9 +280,6 @@ export default function SittoWorkspacesPage() {
         const feat = res.data.features;
         if (typeof feat?.spacesEnabled === 'boolean') {
           setSpacesEnabled(feat.spacesEnabled);
-        }
-        if (typeof feat?.walletEnabled === 'boolean') {
-          setWalletEnabled(feat.walletEnabled);
         }
       })
       .catch(() => undefined);
@@ -459,7 +436,7 @@ export default function SittoWorkspacesPage() {
       } else if (upper === 'ESPACIOS') {
         next = spacesEnabled ? 'ESPACIOS' : 'PANEL';
       } else if (upper === 'WALLET') {
-        next = walletEnabled ? 'WALLET' : 'CUENTA';
+        next = 'CUENTA';
       } else if (
         upper === 'ALL_WORK' ||
         upper === 'WORK' ||
@@ -507,7 +484,7 @@ export default function SittoWorkspacesPage() {
 
       syncUrlParams({ seccion: next });
     },
-    [setVista, spacesEnabled, walletEnabled, syncUrlParams]
+    [setVista, spacesEnabled, syncUrlParams]
   );
 
   const abrirTareaDesdePanel = useCallback(
@@ -569,10 +546,15 @@ export default function SittoWorkspacesPage() {
 
     void asegurarRehidratacionSitto()
       .then(() => sincronizarSesionServidorSiAplica(isOAuthReturn))
-      .then((ok) => {
+      .then(async (ok) => {
         if (!activo || typeof window === 'undefined') return;
         if (!ok && isLocalScreenshotDemoClient()) {
-          useSittoOpsStore.setState({ sesionAuthActiva: WORKSPACES_DEMO_SESSION });
+          const { WORKSPACES_DEMO_SESSION } = await import(
+            '@/modules/workspaces/workspaces-local-demo'
+          );
+          if (activo) {
+            useSittoOpsStore.setState({ sesionAuthActiva: WORKSPACES_DEMO_SESSION });
+          }
         }
         const sp = new URLSearchParams(window.location.search);
         if (sp.has('oauth')) {
@@ -891,27 +873,19 @@ export default function SittoWorkspacesPage() {
       },
     ];
 
-    if (spacesEnabled || walletEnabled) {
-      const extItems: StudioNavItem[] = [];
-      if (spacesEnabled) {
-        extItems.push({
-          id: 'ws-espacios',
-          label: 'Espacios y Mapa',
-          active: seccion === 'ESPACIOS',
-          onClick: () => seleccionarSeccion('ESPACIOS'),
-          icon: <Compass className="w-4 h-4" />,
-        });
-      }
-      if (walletEnabled) {
-        extItems.push({
-          id: 'ws-wallet',
-          label: 'Sitto Wallet',
-          active: seccion === 'WALLET',
-          onClick: () => seleccionarSeccion('WALLET'),
-          icon: <Wallet className="w-4 h-4" />,
-        });
-      }
-      groups.push({ title: 'Red y Billetera', items: extItems });
+    if (spacesEnabled) {
+      groups.push({
+        title: 'Espacios',
+        items: [
+          {
+            id: 'ws-espacios',
+            label: 'Espacios y Mapa',
+            active: seccion === 'ESPACIOS',
+            onClick: () => seleccionarSeccion('ESPACIOS'),
+            icon: <Compass className="w-4 h-4" />,
+          },
+        ],
+      });
     }
 
     return groups;
@@ -921,7 +895,6 @@ export default function SittoWorkspacesPage() {
     selectedProjectId,
     projectView,
     spacesEnabled,
-    walletEnabled,
     seleccionarSeccion,
     openProjectAtView,
   ]);
@@ -1135,7 +1108,7 @@ export default function SittoWorkspacesPage() {
                 </span>
               </div>
               <p className="text-[10.5px] text-[var(--studio-muted)] leading-snug">
-                Coworkings, Oficinas Privadas, Cafeterías y Otros con Sitto Wallet.
+                Coworkings, Oficinas Privadas, Cafeterías y Otros verificados en Paraguay.
               </p>
             </div>
           </div>
@@ -1317,14 +1290,7 @@ export default function SittoWorkspacesPage() {
         </div>
       )}
 
-      {/* 5. SITTO WALLET */}
-      {walletEnabled && seccion === 'WALLET' && sesionAuthActiva && (
-        <WorkspacesWalletDualPanel
-          onBalanceChanged={() => setOverviewRefreshNonce((n) => n + 1)}
-        />
-      )}
-
-      {/* 6. TODO EL TRABAJO (Cross-Project Work) */}
+      {/* 5. TODO EL TRABAJO (Cross-Project Work) */}
       {seccion === 'ALL_WORK' && sesionAuthActiva && workspaceScopeReady && (
         <WorkspacesAllWorkView
           key={`allwork-${activeWorkspaceId ?? 'personal'}`}

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { assertErpPermissions } from '@/modules/administration/erp-rbac-guard';
 import {
   getSifenService,
   resolveSifenRequestContext,
@@ -11,6 +12,11 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: NextRequest) {
   try {
     const { ctx } = await resolveSifenRequestContext(req);
+    assertErpPermissions(ctx, [
+      'ADM.TIMBRADOS.MANAGE',
+      'ADM.COMPANY.MANAGE',
+      'FIN.TAX_CLOSE.READ',
+    ]);
     const config = await getSifenService().getConfig(ctx);
     return NextResponse.json(
       { config },
@@ -24,6 +30,7 @@ export async function GET(req: NextRequest) {
 export async function PUT(req: NextRequest) {
   try {
     const { ctx } = await resolveSifenRequestContext(req);
+    assertErpPermissions(ctx, ['ADM.TIMBRADOS.MANAGE', 'ADM.SECURITY.MANAGE']);
     const body = (await req.json()) as Parameters<SifenPgService['upsertConfig']>[1];
     const config = await getSifenService().upsertConfig(ctx, body);
     return NextResponse.json(
@@ -38,6 +45,7 @@ export async function PUT(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const { ctx } = await resolveSifenRequestContext(req);
+    assertErpPermissions(ctx, ['ADM.TIMBRADOS.MANAGE', 'ADM.SECURITY.MANAGE']);
     const body = (await req.json().catch(() => ({}))) as {
       action?: string;
       idCsc?: string;

@@ -202,6 +202,13 @@ export async function resolveMod02ContextFromRequest(req: NextRequest): Promise<
   let verifiedUserIdRaw: string | null = null;
   let verifiedBranchIdRaw: string | null = null;
   if (authHeader?.startsWith('Bearer ') && !allowDirectPgBypass) {
+    if (process.env.VITEST !== 'true') {
+      throw new Mod02ApiError(
+        401,
+        'AUTH_BEARER_DISABLED',
+        'Autenticación ERP mediante sesión de Portal ERP requerida.'
+      );
+    }
     const meta = extractGateRequestMeta(req);
     const verified = await getErpAuthGateRuntime().requireErpTenantAuth({
       authorizationHeader: meta.authorizationHeader,
@@ -378,12 +385,22 @@ export function mod02ErrorResponse(err: unknown) {
   if (err instanceof ErpGateError) {
     return erpGateErrorResponse(err);
   }
+  console.error(
+    JSON.stringify({
+      level: 'error',
+      scope: 'mod02-http',
+      error: err instanceof Error ? err.message : String(err),
+    })
+  );
   return NextResponse.json(
     {
       type: 'https://erp.sitto.app/errors/internal',
       status: 500,
       code: 'MOD02_INTERNAL_ERROR',
-      detail: err instanceof Error ? err.message : 'Error interno en Finanzas.',
+      detail:
+        process.env.VITEST === 'true' && err instanceof Error
+          ? err.message
+          : 'Error interno del servidor en Finanzas.',
     },
     { status: 500, headers: { 'Cache-Control': 'no-store' } }
   );

@@ -398,15 +398,16 @@ export function Mod11BomMasterView() {
 
           <div className="space-y-2">
             {draftLines.map((ln, idx) => (
-              <div key={idx} className="grid grid-cols-12 gap-1.5 items-center">
+              <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-1.5 items-center">
                 <select
+                  aria-label={`Tipo de línea ${idx + 1}`}
                   value={ln.lineType}
                   onChange={(e) =>
                     setDraftLines((prev) =>
                       prev.map((p, i) => (i === idx ? { ...p, lineType: e.target.value as BomLineDraft['lineType'] } : p))
                     )
                   }
-                  className={`${MOD11_INPUT} col-span-3`}
+                  className={`${MOD11_INPUT} sm:col-span-3`}
                 >
                   <option value="ITEM">Artículo</option>
                   <option value="RESOURCE">Recurso</option>
@@ -414,30 +415,33 @@ export function Mod11BomMasterView() {
                   <option value="TEXT">Texto</option>
                 </select>
                 <input
+                  aria-label={`Código o nota de línea ${idx + 1}`}
                   value={ln.code}
                   onChange={(e) =>
                     setDraftLines((prev) => prev.map((p, i) => (i === idx ? { ...p, code: e.target.value } : p)))
                   }
                   list={ln.lineType === 'RESOURCE' ? 'mod11-rsc-list' : 'mod11-items-list'}
                   placeholder="Código / Nota"
-                  className={`${MOD11_INPUT} col-span-4`}
+                  className={`${MOD11_INPUT} sm:col-span-4`}
                 />
                 <input
+                  aria-label={`Cantidad de línea ${idx + 1}`}
                   value={ln.quantity}
                   onChange={(e) =>
                     setDraftLines((prev) => prev.map((p, i) => (i === idx ? { ...p, quantity: e.target.value } : p)))
                   }
                   placeholder="Cant."
-                  className={`${MOD11_INPUT} col-span-2`}
+                  className={`${MOD11_INPUT} sm:col-span-2`}
                 />
                 <select
+                  aria-label={`Método de emisión de línea ${idx + 1}`}
                   value={ln.issueMethod}
                   onChange={(e) =>
                     setDraftLines((prev) =>
                       prev.map((p, i) => (i === idx ? { ...p, issueMethod: e.target.value as 'BACKFLUSH' | 'MANUAL' } : p))
                     )
                   }
-                  className={`${MOD11_INPUT} col-span-2`}
+                  className={`${MOD11_INPUT} sm:col-span-2`}
                 >
                   <option value="BACKFLUSH">Consumo automático al fabricar</option>
                   <option value="MANUAL">Manual</option>

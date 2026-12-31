@@ -7,6 +7,7 @@ import {
   mod05ErrorResponse,
   resolveMod05RequestContext,
 } from '@/modules/sales/mod05-http';
+import { withErpIdempotency } from '@/modules/shared/erp-idempotency';
 
 export const dynamic = 'force-dynamic';
 
@@ -86,13 +87,21 @@ export async function POST(req: NextRequest) {
     }
 
     const { ctx } = await resolveMod05RequestContext(req);
-    const item = await getMod05Service().createInvoice(
+    return await withErpIdempotency({
+      req,
       ctx,
-      body as unknown as Parameters<
-        ReturnType<typeof getMod05Service>['createInvoice']
-      >[1]
-    );
-    return NextResponse.json({ item, created: item }, { status: 201 });
+      endpoint: 'POST:/api/v1/sales/invoices',
+      payload: body,
+      execute: async () => {
+        const item = await getMod05Service().createInvoice(
+          ctx,
+          body as unknown as Parameters<
+            ReturnType<typeof getMod05Service>['createInvoice']
+          >[1]
+        );
+        return { status: 201, body: { item, created: item } };
+      },
+    });
   } catch (err) {
     return mod05ErrorResponse(err);
   }

@@ -6,8 +6,8 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { Pool, type PoolClient } from 'pg';
-import { buildPgPoolConfig } from '@/lib/pg-ssl';
+import type { Pool, PoolClient } from 'pg';
+import { getSharedPgPool } from '@/lib/pg-pool-registry';
 import {
   ErpDecimal,
   ISO_CURRENCY_DECIMALS,
@@ -29,11 +29,8 @@ export interface PgCompanyContext {
 export function createGate00PgPool(
   connectionString: string = DEFAULT_GATE00_DATABASE_URL
 ): Pool {
-  return new Pool({
-    ...buildPgPoolConfig(connectionString),
-    max: Number(process.env.PG_POOL_MAX_GATE00 ?? 60),
-    idleTimeoutMillis: 15_000,
-    connectionTimeoutMillis: 10_000,
+  return getSharedPgPool(connectionString, {
+    label: 'gate00',
   });
 }
 

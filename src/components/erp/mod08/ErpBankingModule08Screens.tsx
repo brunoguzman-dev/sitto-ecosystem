@@ -581,32 +581,34 @@ function Mod08DepositsView({ data, reload }: { data: Mod08OverviewPayload; reloa
 
       <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)]">
         <h3 className="text-[14px] font-bold text-[var(--studio-ink)] mb-2">Historial de Depósitos</h3>
-        <table className="w-full text-[12.5px]">
-          <thead>
-            <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-              <th className="py-2 pr-3">Nro.</th>
-              <th className="py-2 pr-3">Tipo</th>
-              <th className="py-2 pr-3">Fecha</th>
-              <th className="py-2 pr-3 text-right">Bruto</th>
-              <th className="py-2 pr-3 text-right">Comisión + IVA</th>
-              <th className="py-2 text-right">Neto Banco</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.deposits.map((d) => (
-              <tr key={d.docEntry} className="border-b border-[var(--studio-border)]/50">
-                <td className="py-2 pr-3 font-semibold">DEP-{d.docNum}</td>
-                <td className="py-2 pr-3">{d.depositType}</td>
-                <td className="py-2 pr-3 tabular-nums">{d.postingDate}</td>
-                <td className="py-2 pr-3 text-right tabular-nums">{fmtMod08Num(d.grossTotalDoc, 0)}</td>
-                <td className="py-2 pr-3 text-right tabular-nums">
-                  {fmtMod08Num(Number(d.commissionAmountDoc) + Number(d.commissionTaxDoc), 0)}
-                </td>
-                <td className="py-2 text-right tabular-nums font-bold">{fmtMod08Num(d.netDepositedLc, 0)}</td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-[12.5px]">
+            <thead>
+              <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                <th className="py-2 pr-3">Nro.</th>
+                <th className="py-2 pr-3">Tipo</th>
+                <th className="py-2 pr-3">Fecha</th>
+                <th className="py-2 pr-3 text-right">Bruto</th>
+                <th className="py-2 pr-3 text-right">Comisión + IVA</th>
+                <th className="py-2 text-right">Neto Banco</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {data.deposits.map((d) => (
+                <tr key={d.docEntry} className="border-b border-[var(--studio-border)]/50">
+                  <td className="py-2 pr-3 font-semibold">DEP-{d.docNum}</td>
+                  <td className="py-2 pr-3">{d.depositType}</td>
+                  <td className="py-2 pr-3 tabular-nums">{d.postingDate}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums">{fmtMod08Num(d.grossTotalDoc, 0)}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums">
+                    {fmtMod08Num(Number(d.commissionAmountDoc) + Number(d.commissionTaxDoc), 0)}
+                  </td>
+                  <td className="py-2 text-right tabular-nums font-bold">{fmtMod08Num(d.netDepositedLc, 0)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );
@@ -739,30 +741,32 @@ function Mod08OutgoingView({ data, reload }: { data: Mod08OverviewPayload; reloa
 
       <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)]">
         <h3 className="text-[14px] font-bold text-[var(--studio-ink)] mb-2">Pagos Efectuados Recientes</h3>
-        <table className="w-full text-[12.5px]">
-          <thead>
-            <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-              <th className="py-2 pr-3">Documento</th>
-              <th className="py-2 pr-3">Proveedor</th>
-              <th className="py-2 pr-3">Fecha</th>
-              <th className="py-2 pr-3 text-right">Retención WHT</th>
-              <th className="py-2 text-right">Total LC</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.payments
-              .filter((p) => p.direction === 'OUTGOING')
-              .map((p) => (
-                <tr key={p.docEntry} className="border-b border-[var(--studio-border)]/50">
-                  <td className="py-2 pr-3 font-semibold">{p.docNumFormatted}</td>
-                  <td className="py-2 pr-3">{p.bpName ?? 'Cuenta GL'}</td>
-                  <td className="py-2 pr-3 tabular-nums">{p.postingDate}</td>
-                  <td className="py-2 pr-3 text-right tabular-nums">{fmtMod08Num(p.whtTotalLc, 0)}</td>
-                  <td className="py-2 text-right tabular-nums font-bold">{fmtMod08Num(p.docTotalLc, 0)}</td>
-                </tr>
-              ))}
-          </tbody>
-        </table>
+        <div className="overflow-x-auto">
+          <table className="w-full text-[12.5px]">
+            <thead>
+              <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                <th className="py-2 pr-3">Documento</th>
+                <th className="py-2 pr-3">Proveedor</th>
+                <th className="py-2 pr-3">Fecha</th>
+                <th className="py-2 pr-3 text-right">Retención WHT</th>
+                <th className="py-2 text-right">Total LC</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.payments
+                .filter((p) => p.direction === 'OUTGOING')
+                .map((p) => (
+                  <tr key={p.docEntry} className="border-b border-[var(--studio-border)]/50">
+                    <td className="py-2 pr-3 font-semibold">{p.docNumFormatted}</td>
+                    <td className="py-2 pr-3">{p.bpName ?? 'Cuenta GL'}</td>
+                    <td className="py-2 pr-3 tabular-nums">{p.postingDate}</td>
+                    <td className="py-2 pr-3 text-right tabular-nums">{fmtMod08Num(p.whtTotalLc, 0)}</td>
+                    <td className="py-2 text-right tabular-nums font-bold">{fmtMod08Num(p.docTotalLc, 0)}</td>
+                  </tr>
+                ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );

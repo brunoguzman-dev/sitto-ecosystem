@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import type { ErpPermissionCode } from '@/modules/administration/erp-rbac-domain';
+import { assertErpPermissions } from '@/modules/administration/erp-rbac-guard';
 import { type Mod02Context } from '@/modules/finance/mod02-db';
 import {
   mod02ErrorResponse,
@@ -18,10 +20,14 @@ export function getMod15Service(): Mod15ProjectsPgService {
   return globalThis.__sittoMod15Service;
 }
 
-export async function resolveMod15RequestContext(req: NextRequest): Promise<{
+export async function resolveMod15RequestContext(
+  req: NextRequest,
+  options?: { requiredPermissions?: readonly ErpPermissionCode[] }
+): Promise<{
   ctx: Mod02Context;
 }> {
   const { ctx } = await resolveMod02ContextFromRequest(req);
+  assertErpPermissions(ctx, options?.requiredPermissions ?? []);
   return { ctx };
 }
 

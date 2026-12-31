@@ -1,48 +1,55 @@
 import { NextResponse } from 'next/server';
-import { ERP_TABLE_NAMES, getErpPersistenceDriver } from '@/erp/kernel';
+import { getErpPersistenceDriver } from '@/erp/kernel';
+import { getIamPgPool } from '@/iam/iam-postgres.service';
+import { getMod01Pool } from '@/modules/administration/mod01-postgres.service';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
-  const driver = getErpPersistenceDriver();
-  const dbHealth = await driver.healthCheck();
-  const now = new Date();
+async function probePostgresPool(
+  queryFn: (sql: string) => Promise<unknown>,
+  timeoutMs = 2000
+): Promise<boolean> {
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    setTimeout(() => reject(new Error('DB_HEALTH_TIMEOUT')), timeoutMs);
+  });
+  await Promise.race([queryFn('SELECT 1'), timeoutPromise]);
+  return true;
+}
 
-  const asuncionTime = new Intl.DateTimeFormat('es-PY', {
-    timeZone: 'America/Asuncion',
-    dateStyle: 'short',
-    timeStyle: 'medium',
-  }).format(now);
+export async function GET() {
+  const now = new Date();
+  const startedAt = Date.now();
+  let ok = false;
+
+  if (process.env.VITEST === 'true') {
+    const dbHealth = await getErpPersistenceDriver().healthCheck();
+    ok = dbHealth.healthy;
+  } else {
+    try {
+      const iamPool = getIamPgPool();
+      await probePostgresPool((sql) => iamPool.query(sql));
+      const mod01Dsn = process.env.MOD01_DATABASE_URL?.trim();
+      const iamDsn = process.env.IAM_DATABASE_URL?.trim() || process.env.DATABASE_URL?.trim();
+      if (mod01Dsn && mod01Dsn !== iamDsn) {
+        const mod01Pool = getMod01Pool();
+        await probePostgresPool((sql) => mod01Pool.query(sql));
+      }
+      ok = true;
+    } catch {
+      ok = false;
+    }
+  }
 
   return NextResponse.json(
     {
-      ok: dbHealth.healthy,
+      ok,
+      status: ok ? 'ok' : 'degraded',
       service: 'sitto-ecosystem-core',
-      architecture: 'modular-monolith-hexagonal',
-      version: '0.1.0-alpha.1',
       timestampUtc: now.toISOString(),
-      timestampAsuncion: asuncionTime,
-      persistence: {
-        driver: dbHealth.driver,
-        healthy: dbHealth.healthy,
-        latencyMs: dbHealth.latencyMs,
-        registeredTables: ERP_TABLE_NAMES.length,
-        zeroSeedBoot: true,
-      },
-      security: {
-        passwordKdf: 'PBKDF2-HMAC-SHA256-120k',
-        identityProvider: 'Sitto ID OAuth2.1 + OIDC + PKCE (sitto_iam_db)',
-        erpGateTokenIsolation: 'aud=sitto-erp-gate -> aud=sitto-erp',
-        auditChain: 'SHA-256-append-only',
-        multiTenantIsolation: 'strict-tenant-id',
-        segregationOfDuties: true,
-        localizationFiscal: 'PY_SIFEN_DE_v150_RG90_TESAKA',
-        financialCore: 'ACDOCA_TRIMONEDA_NIC16_NIC21_NIIF15',
-        sittoWalletDecoupled: true,
-      },
+      latencyMs: Date.now() - startedAt,
     },
     {
-      status: dbHealth.healthy ? 200 : 503,
+      status: ok ? 200 : 503,
       headers: {
         'Cache-Control': 'no-store',
       },

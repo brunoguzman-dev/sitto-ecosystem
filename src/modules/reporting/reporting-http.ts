@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isDirectPgTestBypassAllowed } from '@/lib/demo-mode';
+import type { ErpPermissionCode } from '@/modules/administration/erp-rbac-domain';
+import { assertErpPermissions } from '@/modules/administration/erp-rbac-guard';
 import {
   mod02ErrorResponse,
   resolveMod02ContextFromRequest,
@@ -76,11 +78,15 @@ export function resolveReportingRightsFromRequest(
   };
 }
 
-export async function resolveMod16RequestContext(req: NextRequest): Promise<{
+export async function resolveMod16RequestContext(
+  req: NextRequest,
+  options?: { requiredPermissions?: readonly ErpPermissionCode[] }
+): Promise<{
   ctx: Mod02Context;
   rights: ReportingAccessRights;
 }> {
   const { ctx } = await resolveMod02ContextFromRequest(req);
+  assertErpPermissions(ctx, options?.requiredPermissions ?? []);
   if (isDirectPgTestBypassAllowed() && process.env.VITEST === 'true') {
     return { ctx, rights: resolveReportingRightsFromRequest(req, true) };
   }
@@ -150,7 +156,7 @@ export function reportingErrorResponse(err: unknown): NextResponse {
         detail: err.message,
         ...(err.details ? { details: err.details } : {}),
       },
-      { status: err.statusCode }
+      { status: err.statusCode, headers: { 'Cache-Control': 'no-store' } }
     );
   }
   return mod02ErrorResponse(err);

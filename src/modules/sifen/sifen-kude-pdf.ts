@@ -1,4 +1,5 @@
 import QRCode from 'qrcode';
+import { ErpDecimal } from '@/erp/kernel/core-engines/decimal';
 import {
   SIFEN_ITIDE_MAP,
   type SifenDocTypeCode,
@@ -132,9 +133,9 @@ export function extractKudeInputFromXml(
   const iva10Lc = tagVal(xmlSigned, 'dIVA10') ?? '0';
   const gravado5Lc = tagVal(xmlSigned, 'dBaseGrav5') ?? '0';
   const iva5Lc = tagVal(xmlSigned, 'dIVA5') ?? '0';
-  const exentoLc = String(
-    Number(tagVal(xmlSigned, 'dSubExe') ?? 0) + Number(tagVal(xmlSigned, 'dSubExo') ?? 0)
-  );
+  const exentoVal = ErpDecimal.from(tagVal(xmlSigned, 'dSubExe') ?? '0', 2)
+    .add(ErpDecimal.from(tagVal(xmlSigned, 'dSubExo') ?? '0', 2));
+  const exentoLc = exentoVal.toFixed(2).replace(/\.00$/, '');
   const totalOpeLc = tagVal(xmlSigned, 'dTotGralOpe') ?? '0';
   const totalIvaLc = tagVal(xmlSigned, 'dTotIVA') ?? '0';
   const dRedonLc = tagVal(xmlSigned, 'dRedon') ?? '0';

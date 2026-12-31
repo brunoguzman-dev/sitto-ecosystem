@@ -20,6 +20,7 @@ import {
 } from '@/modules/finance/mod02-db';
 import { Mod02FinancePgService } from '@/modules/finance/mod02-postgres.service';
 import { syncMod09CatalogToOperationalInTx } from '@/modules/inventory/mod09-operational-sync';
+import { nextAtomicDocNumInTx } from '@/modules/shared/erp-doc-sequence';
 import {
   classifyAgingBucket,
   computeSimpleMoratoryInterestLc,
@@ -708,6 +709,313 @@ export class Mod07BpPgService {
     });
   }
 
+  private async bpIdsWithTransactionsInTx(
+    client: PoolClient,
+    companyId: number,
+    bpIds: number[]
+  ): Promise<Set<number>> {
+    const out = new Set<number>();
+    if (!bpIds.length) return out;
+
+    const jeRes = await client.query<{ bp_id: number | string }>(
+      `SELECT DISTINCT bp_id FROM fin_journal_entry_lines WHERE company_id = $1 AND bp_id = ANY($2::BIGINT[])`,
+      [companyId, bpIds]
+    );
+    for (const r of jeRes.rows) out.add(Number(r.bp_id));
+
+    const tblChecks = [
+      'sls_quotations',
+      'sls_orders',
+      'sls_deliveries',
+      'sls_invoices',
+      'pur_orders',
+      'pur_invoices',
+    ];
+    const tblExistRes = await client.query<{ table_name: string }>(
+      `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = ANY($1::text[])`,
+      [tblChecks]
+    );
+    for (const tRow of tblExistRes.rows) {
+      const tbl = String(tRow.table_name);
+      if (!/^[a-z0-9_]+$/.test(tbl)) continue;
+      const hitRes = await client.query<{ bp_id: number | string }>(
+        `SELECT DISTINCT bp_id FROM ${tbl} WHERE company_id = $1 AND bp_id = ANY($2::BIGINT[])`,
+        [companyId, bpIds]
+      );
+      for (const r of hitRes.rows) out.add(Number(r.bp_id));
+    }
+    return out;
+  }
+
+  private mapBpRowToDto(
+    row: Record<string, unknown>,
+    deps: {
+      contacts: Array<Record<string, unknown>>;
+      addresses: Array<Record<string, unknown>>;
+      bankAccounts: Array<Record<string, unknown>>;
+      paymentMethodCodes: string[];
+      branchIds: number[];
+      hasTransactions: boolean;
+      consolidatingBpCode: string | null;
+    }
+  ): BpMasterDto {
+    const bpId = Number(row.bp_id);
+    const companyId = Number(row.company_id);
+    const balanceLc = String(row.balance_lc ?? row.account_balance_lc ?? '0.0000');
+    const vendorTimbradoValidTo = row.vendor_timbrado_valid_to
+      ? isoDate(row.vendor_timbrado_valid_to)
+      : null;
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const vendorTimbradoExpired = Boolean(
+      vendorTimbradoValidTo && vendorTimbradoValidTo < todayIso
+    );
+
+    return {
+      bpId,
+      companyId,
+      bpCode: String(row.bp_code),
+      bpType: String(row.bp_type) as BpType,
+      bpName: String(row.bp_name),
+      foreignName: row.foreign_name ? String(row.foreign_name) : null,
+      bpGroupId: row.bp_group_id !== null && row.bp_group_id !== undefined ? Number(row.bp_group_id) : null,
+      entityClass: (row.entity_class ? String(row.entity_class) : 'COMPANY') as BpEntityClass,
+      currencyCode: String(row.currency_code ?? 'LOCAL').trim(),
+      taxId: row.tax_id ? String(row.tax_id) : null,
+      additionalId: row.additional_id ? String(row.additional_id) : null,
+      taxDocType: (row.tax_doc_type ? String(row.tax_doc_type) : 'RUC') as PyTaxDocType,
+      pyTaxpayerType: (row.py_taxpayer_type
+        ? String(row.py_taxpayer_type)
+        : 'CONTRIBUYENTE_IRE_IVA') as PyTaxpayerType,
+      creditLimitEnforcement: (row.credit_limit_enforcement
+        ? String(row.credit_limit_enforcement)
+        : 'WARN') as PyCreditEnforcement,
+      paymentConditionCode: (row.payment_condition_code
+        ? String(row.payment_condition_code)
+        : 'CONTADO') as PyPaymentConditionCode,
+      defaultWhtCode: row.default_wht_code ? String(row.default_wht_code) : null,
+      vendorTimbradoNumber: row.vendor_timbrado_number
+        ? String(row.vendor_timbrado_number).trim()
+        : null,
+      vendorTimbradoValidTo,
+      vendorTimbradoExpired,
+      pyDepartmentCode:
+        row.py_department_code !== null && row.py_department_code !== undefined
+          ? Number(row.py_department_code)
+          : null,
+      pyCityName: row.py_city_name ? String(row.py_city_name) : null,
+      phone1: row.phone1 ? String(row.phone1) : row.phone ? String(row.phone) : null,
+      mobilePhone: row.mobile_phone ? String(row.mobile_phone) : null,
+      email: row.email ? String(row.email) : null,
+      website: row.website ? String(row.website) : null,
+      salespersonId: row.salesperson_id !== null && row.salesperson_id !== undefined ? Number(row.salesperson_id) : null,
+      territoryId: row.territory_id !== null && row.territory_id !== undefined ? Number(row.territory_id) : null,
+      industryId: row.industry_id !== null && row.industry_id !== undefined ? Number(row.industry_id) : null,
+      consolidatingBpId:
+        row.consolidating_bp_id !== null && row.consolidating_bp_id !== undefined
+          ? Number(row.consolidating_bp_id)
+          : null,
+      consolidatingBpCode: deps.consolidatingBpCode,
+      consolidationType: row.consolidation_type
+        ? (String(row.consolidation_type) as BpConsolidationType)
+        : null,
+      paymentTermsId:
+        row.payment_terms_id !== null && row.payment_terms_id !== undefined
+          ? Number(row.payment_terms_id)
+          : null,
+      priceListId:
+        row.price_list_id !== null && row.price_list_id !== undefined
+          ? Number(row.price_list_id)
+          : null,
+      discountPct: String(row.discount_pct ?? '0'),
+      effectiveDiscountRule: (row.effective_discount_rule
+        ? String(row.effective_discount_rule)
+        : 'LOWEST') as EffectiveDiscountRule,
+      creditLimitLc: String(row.credit_limit_lc ?? '0'),
+      commitmentLimitLc: String(row.commitment_limit_lc ?? '0'),
+      dunningTermId:
+        row.dunning_term_id !== null && row.dunning_term_id !== undefined
+          ? Number(row.dunning_term_id)
+          : null,
+      interestRatePct: String(row.interest_rate_pct ?? '0'),
+      avgPaymentDelayDays: Number(row.avg_payment_delay_days ?? 0),
+      priorityNum: Number(row.priority_num ?? 5),
+      defaultPaymentMethod: row.default_payment_method ? String(row.default_payment_method) : null,
+      paymentBlockCode: row.payment_block_code ? String(row.payment_block_code) : null,
+      isSinglePayment: Boolean(row.is_single_payment),
+      controlAccountId:
+        row.control_account_id !== null && row.control_account_id !== undefined
+          ? Number(row.control_account_id)
+          : null,
+      controlAccountCode: row.control_account_code ? String(row.control_account_code) : null,
+      dpClearingAccountCode: row.dp_clearing_account_code
+        ? String(row.dp_clearing_account_code)
+        : null,
+      taxStatus: (row.tax_status ? String(row.tax_status) : 'LIABLE') as
+        | 'LIABLE'
+        | 'EXEMPT'
+        | 'EU',
+      defaultTaxCode: row.default_tax_code ? String(row.default_tax_code) : null,
+      whtLiable: Boolean(row.wht_liable),
+      propertiesFlags: Array.isArray(row.properties_flags)
+        ? row.properties_flags.map(Number)
+        : [],
+      accountBalanceLc: balanceLc,
+      accountBalanceSc: String(row.balance_sc ?? row.account_balance_sc ?? '0.0000'),
+      deliveriesBalanceLc: String(row.deliveries_balance_lc ?? '0.0000'),
+      ordersBalanceLc: String(row.orders_balance_lc ?? '0.0000'),
+      uncollectedChecksLc: String(row.uncollected_checks_lc ?? '0.0000'),
+      isActive: row.is_active !== undefined ? Boolean(row.is_active) : true,
+      isFrozen: Boolean(row.is_frozen),
+      frozenFrom: row.frozen_from ? isoDate(row.frozen_from) : null,
+      frozenTo: row.frozen_to ? isoDate(row.frozen_to) : null,
+      frozenRemarks: row.frozen_remarks ? String(row.frozen_remarks) : null,
+      marketingConsent:
+        row.marketing_consent !== undefined ? Boolean(row.marketing_consent) : true,
+      hasTransactions: deps.hasTransactions,
+      remarks: row.remarks ? String(row.remarks) : null,
+      contacts: deps.contacts.map((c) => ({
+        contactId: Number(c.contact_id),
+        contactCode: String(c.contact_code),
+        firstName: c.first_name ? String(c.first_name) : null,
+        lastName: c.last_name ? String(c.last_name) : null,
+        position: c.position ? String(c.position) : null,
+        phone1: c.phone1 ? String(c.phone1) : null,
+        mobilePhone: c.mobile_phone ? String(c.mobile_phone) : null,
+        email: c.email ? String(c.email) : null,
+        isDefault: Boolean(c.is_default),
+        marketingConsent: Boolean(c.marketing_consent),
+        isActive: Boolean(c.is_active),
+      })),
+      addresses: deps.addresses.map((a) => ({
+        addressId: Number(a.address_id),
+        addressType: String(a.address_type) as 'BILL_TO' | 'SHIP_TO',
+        addressName: String(a.address_name),
+        street: a.street ? String(a.street) : null,
+        city: a.city ? String(a.city) : null,
+        stateCode: a.state_code ? String(a.state_code) : null,
+        countryCode: String(a.country_code),
+        zipCode: a.zip_code ? String(a.zip_code) : null,
+        pyDepartmentCode:
+          a.py_department_code !== null && a.py_department_code !== undefined
+            ? Number(a.py_department_code)
+            : null,
+        pyDistrictName: a.py_district_name ? String(a.py_district_name) : null,
+        taxCodeOverrideId:
+          a.tax_code_override_id !== null ? Number(a.tax_code_override_id) : null,
+        glnCode: a.gln_code ? String(a.gln_code) : null,
+        isDefault: Boolean(a.is_default),
+      })),
+      bankAccounts: deps.bankAccounts.map((b) => ({
+        bpBankId: Number(b.bp_bank_id),
+        bankCountryCode: String(b.bank_country_code),
+        bankCode: String(b.bank_code),
+        accountNumber: String(b.account_number),
+        accountHolderName: b.account_holder_name ? String(b.account_holder_name) : null,
+        iban: b.iban ? String(b.iban) : null,
+        bicSwift: b.bic_swift ? String(b.bic_swift) : null,
+        isDefault: Boolean(b.is_default),
+      })),
+      paymentMethodCodes: deps.paymentMethodCodes,
+      branchIds: deps.branchIds,
+    };
+  }
+
+  private async hydrateBpDtosBatchInTx(
+    client: PoolClient,
+    companyId: number,
+    rows: Array<Record<string, unknown>>
+  ): Promise<BpMasterDto[]> {
+    if (!rows.length) return [];
+    if (rows.length === 1) {
+      return [await this.hydrateBpDtoInTx(client, rows[0])];
+    }
+    const bpIds = rows.map((r) => Number(r.bp_id));
+    const parentIds = Array.from(
+      new Set(
+        rows
+          .map((r) => (r.consolidating_bp_id ? Number(r.consolidating_bp_id) : null))
+          .filter((id): id is number => id !== null && Number.isInteger(id))
+      )
+    );
+
+    const [contactsRes, addrRes, bankRes, pmRes, brRes, txSet, parentRes] =
+      await Promise.all([
+        client.query(
+          `SELECT * FROM bp_contacts WHERE company_id = $1 AND bp_id = ANY($2::BIGINT[]) ORDER BY bp_id ASC, is_default DESC, contact_id ASC`,
+          [companyId, bpIds]
+        ),
+        client.query(
+          `SELECT * FROM bp_addresses WHERE company_id = $1 AND bp_id = ANY($2::BIGINT[]) ORDER BY bp_id ASC, address_type ASC, is_default DESC, address_id ASC`,
+          [companyId, bpIds]
+        ),
+        client.query(
+          `SELECT * FROM bp_bank_accounts WHERE company_id = $1 AND bp_id = ANY($2::BIGINT[]) ORDER BY bp_id ASC, is_default DESC, bp_bank_id ASC`,
+          [companyId, bpIds]
+        ),
+        client.query(
+          `SELECT bp_id, payment_method_code FROM bp_payment_methods WHERE company_id = $1 AND bp_id = ANY($2::BIGINT[])`,
+          [companyId, bpIds]
+        ),
+        client.query(
+          `SELECT bp_id, branch_id FROM bp_branches WHERE company_id = $1 AND bp_id = ANY($2::BIGINT[]) AND is_disabled = FALSE`,
+          [companyId, bpIds]
+        ),
+        this.bpIdsWithTransactionsInTx(client, companyId, bpIds),
+        parentIds.length > 0
+          ? client.query(
+              `SELECT bp_id, bp_code FROM bp_master WHERE company_id = $1 AND bp_id = ANY($2::BIGINT[])`,
+              [companyId, parentIds]
+            )
+          : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
+      ]);
+
+    const groupByBp = (src: Array<Record<string, unknown>>) => {
+      const m = new Map<number, Array<Record<string, unknown>>>();
+      for (const r of src) {
+        const id = Number(r.bp_id);
+        const arr = m.get(id) ?? [];
+        arr.push(r);
+        m.set(id, arr);
+      }
+      return m;
+    };
+
+    const contactsByBp = groupByBp(contactsRes.rows);
+    const addrByBp = groupByBp(addrRes.rows);
+    const bankByBp = groupByBp(bankRes.rows);
+    const pmByBp = new Map<number, string[]>();
+    for (const r of pmRes.rows) {
+      const id = Number(r.bp_id);
+      const arr = pmByBp.get(id) ?? [];
+      arr.push(String(r.payment_method_code));
+      pmByBp.set(id, arr);
+    }
+    const brByBp = new Map<number, number[]>();
+    for (const r of brRes.rows) {
+      const id = Number(r.bp_id);
+      const arr = brByBp.get(id) ?? [];
+      arr.push(Number(r.branch_id));
+      brByBp.set(id, arr);
+    }
+    const parentCodeById = new Map<number, string>(
+      parentRes.rows.map((p) => [Number(p.bp_id), String(p.bp_code)])
+    );
+
+    return rows.map((row) => {
+      const id = Number(row.bp_id);
+      const parentId = row.consolidating_bp_id ? Number(row.consolidating_bp_id) : null;
+      return this.mapBpRowToDto(row, {
+        contacts: contactsByBp.get(id) ?? [],
+        addresses: addrByBp.get(id) ?? [],
+        bankAccounts: bankByBp.get(id) ?? [],
+        paymentMethodCodes: pmByBp.get(id) ?? [],
+        branchIds: brByBp.get(id) ?? [],
+        hasTransactions: txSet.has(id),
+        consolidatingBpCode: parentId ? parentCodeById.get(parentId) ?? null : null,
+      });
+    });
+  }
+
   private async hydrateBpDtoInTx(
     client: PoolClient,
     row: Record<string, unknown>
@@ -941,10 +1249,7 @@ export class Mod07BpPgService {
         `SELECT * FROM bp_master WHERE ${whereSql} ORDER BY bp_id ASC LIMIT ${top} OFFSET ${skip}`,
         params
       );
-      const items: BpMasterDto[] = [];
-      for (const row of listRes.rows) {
-        items.push(await this.hydrateBpDtoInTx(client, row));
-      }
+      const items = await this.hydrateBpDtosBatchInTx(client, ctx.companyId, listRes.rows);
       return { items, count: Number(cntRes.rows[0]?.cnt ?? items.length) };
     });
   }
@@ -3591,11 +3896,11 @@ export class Mod07BpPgService {
             ? String(term.fee_account_code)
             : '4.2.02.002';
 
-          const nextNumRes = await client.query(
-            `SELECT COALESCE(MAX(doc_num), 0)::BIGINT + 1 AS next_num FROM sls_invoices WHERE company_id = $1`,
-            [ctx.companyId]
-          );
-          const nextDocNum = Number(nextNumRes.rows[0].next_num);
+          const nextDocNum = await nextAtomicDocNumInTx(client, {
+            companyId: ctx.companyId,
+            scopeKey: 'sls_invoices',
+            fallbackTable: 'sls_invoices',
+          });
 
           const invIns = await client.query(
             `INSERT INTO sls_invoices (

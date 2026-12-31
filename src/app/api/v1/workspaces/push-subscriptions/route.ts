@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { validateWebPushEndpoint } from '@/lib/web-push-url-guard';
 import {
   parseJsonBody,
   resolveVerifiedWorkspaceActor,
@@ -42,16 +43,17 @@ export async function POST(req: NextRequest) {
     const endpoint = String(body?.endpoint ?? '').trim();
     const p256dh = String(body?.keys?.p256dh ?? '').trim();
     const auth = String(body?.keys?.auth ?? '').trim();
-    if (!endpoint || !p256dh || !auth) {
+    const checked = validateWebPushEndpoint(endpoint);
+    if (!checked.ok || !p256dh || !auth) {
       return NextResponse.json(
-        { ok: false, error: 'Suscripción Push inválida.' },
+        { ok: false, error: 'Suscripción Push inválida o proveedor no autorizado.' },
         { status: 422 }
       );
     }
 
     const res = await upsertPushSubscription({
       sittoAccountId: actor.sittoAccountId,
-      endpoint,
+      endpoint: checked.url,
       p256dh,
       auth,
       userAgent: req.headers.get('user-agent') ?? '',

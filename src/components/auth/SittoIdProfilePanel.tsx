@@ -29,7 +29,8 @@ const ZONA_OPTIONS: { id: ZonaDto; label: string }[] = [
 ];
 
 export function SittoIdProfilePanel() {
-  const { sesionAuthActiva, cuentasRegistradas } = useSittoOpsStore();
+  const sesionAuthActiva = useSittoOpsStore((s) => s.sesionAuthActiva);
+  const cuentasRegistradas = useSittoOpsStore((s) => s.cuentasRegistradas);
 
   const cuentaLocal = sesionAuthActiva
     ? cuentasRegistradas.find((c) => c.idUsuario === sesionAuthActiva.usuarioId)

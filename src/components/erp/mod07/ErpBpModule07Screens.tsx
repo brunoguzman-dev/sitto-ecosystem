@@ -27,6 +27,7 @@ import {
   PY_TAXPAYER_TYPE_LABELS,
   PY_WHT_CODES,
   validateParaguayPartnerIdentity,
+  validateParaguayRuc,
   validateTimbradoNumber,
   type PyCreditEnforcement,
   type PyPaymentConditionCode,
@@ -669,14 +670,30 @@ function Mod07MasterEnrichedView() {
     }
   };
 
-  const handleConvertLead = async (bp: BpMasterDto) => {
+  const [convertingLeadId, setConvertingLeadId] = useState<number | null>(null);
+  const [convertLeadRuc, setConvertLeadRuc] = useState('');
+
+  const handleConvertLead = async (bp: BpMasterDto, explicitTaxId?: string) => {
+    const candidate = (explicitTaxId ?? bp.taxId ?? '').trim();
+    const rucCheck = validateParaguayRuc(candidate);
+    if (!candidate || !rucCheck.valid) {
+      setConvertingLeadId(bp.bpId);
+      setConvertLeadRuc(candidate);
+      setErr(
+        rucCheck.error ??
+          `Ingresá un RUC paraguayo válido (Módulo 11, ej. 80012345-7) para convertir al Lead '${bp.bpCode}' en Cliente.`
+      );
+      return;
+    }
     try {
       setErr(null);
       await mod07FetchJson(`/api/v1/business-partners/${bp.bpId}/convert-lead`, {
         method: 'POST',
-        body: JSON.stringify({ taxId: bp.taxId || '80099900-2' }),
+        body: JSON.stringify({ taxId: rucCheck.formatted }),
       });
-      setOk(`Lead '${bp.bpCode}' convertido a CUSTOMER.`);
+      setConvertingLeadId(null);
+      setConvertLeadRuc('');
+      setOk(`Lead '${bp.bpCode}' convertido a CUSTOMER (RUC ${rucCheck.formatted}).`);
       await load();
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : 'Error convirtiendo Lead');
@@ -896,12 +913,46 @@ function Mod07MasterEnrichedView() {
                         <Eye className="w-3.5 h-3.5" />
                         <span>Ficha 360°</span>
                       </button>
-                      {b.bpType === 'LEAD' && (
-                        <button type="button" onClick={() => void handleConvertLead(b)} className={MOD07_BTN_SECONDARY}>
+                      {b.bpType === 'LEAD' && convertingLeadId === b.bpId ? (
+                        <div className="inline-flex flex-wrap items-center gap-1.5">
+                          <input
+                            type="text"
+                            aria-label={`RUC para convertir ${b.bpCode}`}
+                            placeholder="80012345-7"
+                            value={convertLeadRuc}
+                            onChange={(e) => setConvertLeadRuc(e.target.value)}
+                            className={`${MOD07_INPUT} font-mono w-32 min-h-[32px] py-1 text-[12px]`}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => void handleConvertLead(b, convertLeadRuc)}
+                            className={MOD07_BTN_PRIMARY}
+                          >
+                            <UserCheck className="w-3.5 h-3.5" />
+                            <span>Confirmar</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setConvertingLeadId(null);
+                              setConvertLeadRuc('');
+                              setErr(null);
+                            }}
+                            className={MOD07_BTN_SECONDARY}
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      ) : b.bpType === 'LEAD' ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleConvertLead(b)}
+                          className={MOD07_BTN_SECONDARY}
+                        >
                           <UserCheck className="w-3.5 h-3.5" />
                           <span>Convertir</span>
                         </button>
-                      )}
+                      ) : null}
                     </div>
                   </td>
                 </tr>

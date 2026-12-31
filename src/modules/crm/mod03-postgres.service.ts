@@ -768,6 +768,185 @@ export class Mod03CrmPgService {
     };
   }
 
+  private async hydrateOpportunitiesBatchInTx(
+    client: PoolClient,
+    companyId: number,
+    rows: Array<Record<string, unknown>>
+  ): Promise<CrmOpportunityDto[]> {
+    if (!rows.length) return [];
+    if (rows.length === 1) {
+      return [await this.hydrateOpportunity(client, rows[0])];
+    }
+
+    const oppIds = rows.map((r) => Number(r.opp_id));
+    const bpIds = Array.from(new Set(rows.map((r) => Number(r.bp_id))));
+
+    const [stagesRes, partnersRes, compRes, intRes, reasonRes, bpRes] =
+      await Promise.all([
+        client.query(
+          `SELECT s.*, d.name AS stage_name
+           FROM crm_opportunity_stages s
+           JOIN crm_stage_definitions d ON d.stage_def_id = s.stage_def_id
+           WHERE s.company_id = $1 AND s.opp_id = ANY($2::BIGINT[])
+           ORDER BY s.opp_id DESC, s.line_num ASC`,
+          [companyId, oppIds]
+        ),
+        client.query(
+          `SELECT p.*, r.name AS relationship_name
+           FROM crm_opportunity_partners p
+           JOIN crm_partner_relationships r ON r.relationship_id = p.relationship_id
+           WHERE p.company_id = $1 AND p.opp_id = ANY($2::BIGINT[])
+           ORDER BY p.opp_id DESC, p.line_num ASC`,
+          [companyId, oppIds]
+        ),
+        client.query(
+          `SELECT c.*, cm.name AS competitor_name
+           FROM crm_opportunity_competitors c
+           JOIN crm_competitors cm ON cm.competitor_id = c.competitor_id
+           WHERE c.company_id = $1 AND c.opp_id = ANY($2::BIGINT[])
+           ORDER BY c.opp_id DESC, c.line_num ASC`,
+          [companyId, oppIds]
+        ),
+        client.query(
+          `SELECT opp_id, interest_range_id FROM crm_opportunity_interests
+           WHERE company_id = $1 AND opp_id = ANY($2::BIGINT[])`,
+          [companyId, oppIds]
+        ),
+        client.query(
+          `SELECT rl.*, rr.name AS reason_name
+           FROM crm_opportunity_reasons_log rl
+           JOIN crm_opportunity_reasons rr ON rr.reason_id = rl.reason_id
+           WHERE rl.company_id = $1 AND rl.opp_id = ANY($2::BIGINT[])`,
+          [companyId, oppIds]
+        ),
+        client.query(
+          `SELECT bp_id, bp_type FROM bp_master WHERE company_id = $1 AND bp_id = ANY($2::BIGINT[])`,
+          [companyId, bpIds]
+        ),
+      ]);
+
+    const groupByOpp = (src: Array<Record<string, unknown>>) => {
+      const m = new Map<number, Array<Record<string, unknown>>>();
+      for (const r of src) {
+        const id = Number(r.opp_id);
+        const arr = m.get(id) ?? [];
+        arr.push(r);
+        m.set(id, arr);
+      }
+      return m;
+    };
+
+    const stagesByOpp = groupByOpp(stagesRes.rows);
+    const partnersByOpp = groupByOpp(partnersRes.rows);
+    const compByOpp = groupByOpp(compRes.rows);
+    const reasonByOpp = groupByOpp(reasonRes.rows);
+    const intByOpp = new Map<number, number[]>();
+    for (const ir of intRes.rows) {
+      const id = Number(ir.opp_id);
+      const arr = intByOpp.get(id) ?? [];
+      arr.push(Number(ir.interest_range_id));
+      intByOpp.set(id, arr);
+    }
+    const bpTypeById = new Map<number, string>(
+      bpRes.rows.map((b) => [Number(b.bp_id), String(b.bp_type)])
+    );
+
+    return rows.map((row) => {
+      const oppId = Number(row.opp_id);
+      return {
+        oppId,
+        companyId,
+        oppNum: Number(row.opp_num),
+        oppType: row.opp_type as 'SALES' | 'PURCHASING',
+        name: String(row.name),
+        bpId: Number(row.bp_id),
+        bpCode: String(row.bp_code),
+        bpName: String(row.bp_name),
+        bpType: bpTypeById.get(Number(row.bp_id)),
+        contactPersonId: row.contact_person_id !== null ? Number(row.contact_person_id) : null,
+        channelBpId: row.channel_bp_id !== null ? Number(row.channel_bp_id) : null,
+        territoryId: row.territory_id !== null ? Number(row.territory_id) : null,
+        salespersonId: row.salesperson_id !== null ? Number(row.salesperson_id) : null,
+        ownerEmployeeId: row.owner_employee_id !== null ? Number(row.owner_employee_id) : null,
+        branchId: row.branch_id !== null ? Number(row.branch_id) : null,
+        projectCode: row.project_code ? String(row.project_code) : null,
+        infoSourceId: row.info_source_id !== null ? Number(row.info_source_id) : null,
+        campaignId: row.campaign_id !== null ? Number(row.campaign_id) : null,
+        techContactEmpId: row.tech_contact_emp_id !== null ? Number(row.tech_contact_emp_id) : null,
+        startDate: isoDate(row.start_date),
+        predictedClosingDate: isoDate(row.predicted_closing_date),
+        predictedClosingDays:
+          row.predicted_closing_days !== null ? Number(row.predicted_closing_days) : null,
+        actualClosingDate: row.actual_closing_date ? isoDate(row.actual_closing_date) : null,
+        status: row.status as 'OPEN' | 'WON' | 'LOST',
+        currentStageLineNum: Number(row.current_stage_line_num),
+        currentStageDefId: row.current_stage_def_id !== null ? Number(row.current_stage_def_id) : null,
+        closingPct: String(row.closing_pct),
+        interestLevelId: row.interest_level_id !== null ? Number(row.interest_level_id) : null,
+        currencyCode: String(row.currency_code).trim(),
+        exchangeRate: String(row.exchange_rate),
+        potentialAmtDoc: String(row.potential_amt_doc),
+        potentialAmtLc: String(row.potential_amt_lc),
+        potentialAmtSc: String(row.potential_amt_sc),
+        weightedAmtDoc: String(row.weighted_amt_doc),
+        weightedAmtLc: String(row.weighted_amt_lc),
+        weightedAmtSc: String(row.weighted_amt_sc),
+        grossProfitPct: String(row.gross_profit_pct),
+        grossProfitTotalDoc: String(row.gross_profit_total_doc),
+        grossProfitTotalLc: String(row.gross_profit_total_lc),
+        remarks: row.remarks ? String(row.remarks) : null,
+        linkedFinalObjType: row.linked_final_obj_type !== null ? Number(row.linked_final_obj_type) : null,
+        linkedFinalDocEntry:
+          row.linked_final_doc_entry !== null ? Number(row.linked_final_doc_entry) : null,
+        version: Number(row.version),
+        stages: (stagesByOpp.get(oppId) ?? []).map((s) => ({
+          oppId,
+          lineNum: Number(s.line_num),
+          stageDefId: Number(s.stage_def_id),
+          stageName: String(s.stage_name),
+          startDate: isoDate(s.start_date),
+          closingDate: isoDate(s.closing_date),
+          salespersonId: s.salesperson_id !== null ? Number(s.salesperson_id) : null,
+          ownerEmployeeId: s.owner_employee_id !== null ? Number(s.owner_employee_id) : null,
+          stageClosingPct: String(s.stage_closing_pct),
+          potentialAmtDoc: String(s.potential_amt_doc),
+          potentialAmtLc: String(s.potential_amt_lc),
+          weightedAmtDoc: String(s.weighted_amt_doc),
+          weightedAmtLc: String(s.weighted_amt_lc),
+          linkedObjType: s.linked_obj_type !== null ? Number(s.linked_obj_type) : null,
+          linkedDocEntry: s.linked_doc_entry !== null ? Number(s.linked_doc_entry) : null,
+          linkedDocNum: s.linked_doc_num !== null ? Number(s.linked_doc_num) : null,
+          linkedDocChkClosed: Boolean(s.linked_doc_chk_closed),
+          linkedDocCancelled: Boolean(s.linked_doc_cancelled),
+          stageStatus: s.stage_status as 'OPEN' | 'CLOSED',
+          remarks: s.remarks ? String(s.remarks) : null,
+        })),
+        partners: (partnersByOpp.get(oppId) ?? []).map((p) => ({
+          lineNum: Number(p.line_num),
+          partnerBpId: p.partner_bp_id !== null ? Number(p.partner_bp_id) : null,
+          partnerName: String(p.partner_name),
+          relationshipId: Number(p.relationship_id),
+          relationshipName: String(p.relationship_name),
+          remarks: p.remarks ? String(p.remarks) : null,
+        })),
+        competitors: (compByOpp.get(oppId) ?? []).map((c) => ({
+          lineNum: Number(c.line_num),
+          competitorId: Number(c.competitor_id),
+          competitorName: String(c.competitor_name),
+          threatLevel: c.threat_level as 'LOW' | 'MEDIUM' | 'HIGH',
+          isWinner: Boolean(c.is_winner),
+          remarks: c.remarks ? String(c.remarks) : null,
+        })),
+        interestRangeIds: intByOpp.get(oppId) ?? [],
+        reasons: (reasonByOpp.get(oppId) ?? []).map((rl) => ({
+          reasonId: Number(rl.reason_id),
+          reasonName: String(rl.reason_name),
+          remarks: rl.remarks ? String(rl.remarks) : null,
+        })),
+      };
+    });
+  }
+
   async listOpportunities(
     ctx: Mod02Context,
     filters?: { oppType?: 'SALES' | 'PURCHASING'; status?: 'OPEN' | 'WON' | 'LOST' }
@@ -797,11 +976,7 @@ export class Mod03CrmPgService {
           allowedBranches,
         ]
       );
-      const out: CrmOpportunityDto[] = [];
-      for (const r of res.rows) {
-        out.push(await this.hydrateOpportunity(client, r));
-      }
-      return out;
+      return this.hydrateOpportunitiesBatchInTx(client, ctx.companyId, res.rows);
     });
   }
 
@@ -2131,7 +2306,8 @@ export class Mod03CrmPgService {
            AND ($2::BIGINT IS NULL OR a.assigned_user_id = $2)
            AND ($3::BOOLEAN = FALSE OR a.is_closed = FALSE)
            AND ($4::BIGINT IS NULL OR a.recurrence_id = $4)
-         ORDER BY a.start_datetime ASC, a.activity_id ASC`,
+         ORDER BY a.start_datetime ASC, a.activity_id ASC
+         LIMIT 100`,
         [
           ctx.companyId,
           filters?.assignedUserId ?? null,
@@ -2685,7 +2861,7 @@ export class Mod03CrmPgService {
     await this.ensureCompanyCrmBootstrapped(ctx);
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
       const tgs = await client.query(
-        `SELECT * FROM crm_target_groups WHERE company_id = $1 ORDER BY target_group_id DESC`,
+        `SELECT * FROM crm_target_groups WHERE company_id = $1 ORDER BY target_group_id DESC LIMIT 100`,
         [ctx.companyId]
       );
       const mems = await client.query(
@@ -2870,7 +3046,7 @@ export class Mod03CrmPgService {
         `SELECT c.*, tg.name AS tg_name
          FROM crm_campaigns c
          LEFT JOIN crm_target_groups tg ON tg.target_group_id = c.target_group_id
-         WHERE c.company_id = $1 ORDER BY c.campaign_id DESC`,
+         WHERE c.company_id = $1 ORDER BY c.campaign_id DESC LIMIT 100`,
         [ctx.companyId]
       );
       const bpsRes = await client.query(

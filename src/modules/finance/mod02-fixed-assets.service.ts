@@ -11,6 +11,7 @@ import {
   isoDate,
   withMod02CompanyTx,
 } from './mod02-db';
+import { nextAtomicDocNumInTx } from '@/modules/shared/erp-doc-sequence';
 import {
   type AcquisitionConvention,
   type DepMethod,
@@ -1443,11 +1444,11 @@ export class Mod02FixedAssetsPgService {
   }
 
   private async nextFaDocNumInTx(client: PoolClient, companyId: number): Promise<number> {
-    const r = await client.query(
-      `SELECT COALESCE(MAX(doc_num), 0)::BIGINT + 1 AS next_num FROM fa_transactions WHERE company_id = $1`,
-      [companyId]
-    );
-    return Number(r.rows[0].next_num);
+    return nextAtomicDocNumInTx(client, {
+      companyId,
+      scopeKey: 'fa_transactions',
+      fallbackTable: 'fa_transactions',
+    });
   }
 
   private async getAcctCodeByIdInTx(

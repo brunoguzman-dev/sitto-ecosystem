@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import type { ErpPermissionCode } from '@/modules/administration/erp-rbac-domain';
+import { assertErpPermissions } from '@/modules/administration/erp-rbac-guard';
 import { type Mod02Context } from '@/modules/finance/mod02-db';
 import {
   mod02ErrorResponse,
@@ -18,10 +20,14 @@ export function getMod11ProductionService(): Mod11ProductionPgService {
   return globalThis.__sittoMod11ProductionService;
 }
 
-export async function resolveMod11RequestContext(req: NextRequest): Promise<{
+export async function resolveMod11RequestContext(
+  req: NextRequest,
+  options?: { requiredPermissions?: readonly ErpPermissionCode[] }
+): Promise<{
   ctx: Mod02Context;
 }> {
   const { ctx } = await resolveMod02ContextFromRequest(req);
+  assertErpPermissions(ctx, options?.requiredPermissions ?? []);
   return { ctx };
 }
 
@@ -36,7 +42,7 @@ export function mod11ErrorResponse(err: unknown): NextResponse {
         detail: err.message,
         ...(err.details ? { details: err.details } : {}),
       },
-      { status: err.statusCode }
+      { status: err.statusCode, headers: { 'Cache-Control': 'no-store' } }
     );
   }
   return mod02ErrorResponse(err);

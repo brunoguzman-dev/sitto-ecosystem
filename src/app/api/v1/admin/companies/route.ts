@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isUnauthenticatedAccessAllowed } from '@/lib/demo-mode';
+import {
+  createCompanyBodySchema,
+  parseWithSchema,
+  validationErrorResponse,
+} from '@/lib/sitto-validation';
 import { processIamSyncOutboxBatch } from '@/modules/administration/erp-governance-pg.service';
 import { resolveErpCookieIdentity } from '@/modules/administration/erp-session-auth';
 import {
@@ -60,11 +65,16 @@ export async function POST(req: NextRequest) {
       throw new Mod01ApiError(
         403,
         'ERP_COMPANY_LIMIT_REACHED',
-        `Alcanzaste el límite de ${cookieIdentity.maxErpCompanies} ${cookieIdentity.maxErpCompanies === 1 ? 'empresa' : 'empresas'} para tu plan ${cookieIdentity.effectivePlanCode} (Pro: hasta 1; Core y Enterprise: hasta 2, ampliable según demanda y precio a convenir).`
+        `Alcanzaste el límite de ${cookieIdentity.maxErpCompanies} ${cookieIdentity.maxErpCompanies === 1 ? 'empresa' : 'empresas'} para tu plan ${cookieIdentity.effectivePlanCode} (Core: hasta 1; Pro: hasta 2; Enterprise: desde 3, ampliable según demanda y precio a convenir).`
       );
     }
 
-    const body = (await req.json()) as Parameters<
+    const rawBody: unknown = await req.json();
+    const parsedBody = parseWithSchema(createCompanyBodySchema, rawBody);
+    if (!parsedBody.ok) {
+      return validationErrorResponse(parsedBody.error);
+    }
+    const body = parsedBody.data as Parameters<
       ReturnType<typeof getMod01Service>['createCompany']
     >[0];
     const idempotencyKey = req.headers.get('idempotency-key') ?? undefined;

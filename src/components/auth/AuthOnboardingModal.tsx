@@ -6,6 +6,7 @@ import {
   Box,
   Boxes,
   Check,
+  Circle,
   ImagePlus,
   Layers,
   Monitor,
@@ -170,18 +171,22 @@ export function AuthOnboardingModal({
   googleRedirectNext = '/overview',
   targetProduct = 'HOME',
 }: AuthOnboardingModalProps) {
-  const {
-    sesionAuthActiva,
-    cuentasRegistradas,
-    invitacionesEquipo,
-    equipos,
-    empresas,
-    politicaModalidad,
-    iniciarSesionAuth,
-    hidratarSesionDesdeServidor,
-    registrarCuentaPersonal,
-    registrarCuentaYEquipo,
-  } = useSittoOpsStore();
+  const sesionAuthActiva = useSittoOpsStore((s) => s.sesionAuthActiva);
+  const cuentasRegistradas = useSittoOpsStore((s) => s.cuentasRegistradas);
+  const invitacionesEquipo = useSittoOpsStore((s) => s.invitacionesEquipo);
+  const equipos = useSittoOpsStore((s) => s.equipos);
+  const empresas = useSittoOpsStore((s) => s.empresas);
+  const politicaModalidad = useSittoOpsStore((s) => s.politicaModalidad);
+  const iniciarSesionAuth = useSittoOpsStore((s) => s.iniciarSesionAuth);
+  const hidratarSesionDesdeServidor = useSittoOpsStore(
+    (s) => s.hidratarSesionDesdeServidor
+  );
+  const registrarCuentaPersonal = useSittoOpsStore(
+    (s) => s.registrarCuentaPersonal
+  );
+  const registrarCuentaYEquipo = useSittoOpsStore(
+    (s) => s.registrarCuentaYEquipo
+  );
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
 
   const tabPorDefecto =
@@ -1110,6 +1115,9 @@ export function AuthOnboardingModal({
       )}
 
       <div
+        role={!modoPantallaCompleta ? 'dialog' : undefined}
+        aria-modal={!modoPantallaCompleta ? true : undefined}
+        aria-label={!modoPantallaCompleta ? 'Cuenta y acceso Sitto ID' : undefined}
         className={`w-full ${anchoModalClass} bg-[var(--studio-surface)] rounded-[18px] border border-[var(--studio-border)] shadow-sm overflow-hidden my-auto transition-all`}
       >
         <div className="flex flex-col min-w-0">
@@ -1120,19 +1128,35 @@ export function AuthOnboardingModal({
                 {!modoPantallaCompleta && (
                   <SittoLogo variant="color" className="h-6 w-auto" />
                 )}
-                <h1 className="sitto-h2 text-[var(--studio-ink)]">
-                  {tab === 'LOGIN'
-                    ? 'Iniciá sesión en Sitto ID'
-                    : tab === 'REGISTRO'
-                      ? pasoWizard === 1
-                        ? 'Creá tu perfil.'
-                        : pasoWizard === 2
-                          ? 'Tu perfil de cuenta.'
-                          : pasoWizard === 3
-                            ? 'Configurá tu acceso.'
-                            : 'Invitá a tu equipo.'
-                      : 'Cuenta Sitto ID'}
-                </h1>
+                {modoPantallaCompleta ? (
+                  <h1 className="sitto-h2 text-[var(--studio-ink)]">
+                    {tab === 'LOGIN'
+                      ? 'Iniciá sesión en Sitto ID'
+                      : tab === 'REGISTRO'
+                        ? pasoWizard === 1
+                          ? 'Creá tu perfil.'
+                          : pasoWizard === 2
+                            ? 'Tu perfil de cuenta.'
+                            : pasoWizard === 3
+                              ? 'Configurá tu acceso.'
+                              : 'Invitá a tu equipo.'
+                        : 'Cuenta Sitto ID'}
+                  </h1>
+                ) : (
+                  <h2 className="sitto-h2 text-[var(--studio-ink)]">
+                    {tab === 'LOGIN'
+                      ? 'Iniciá sesión en Sitto ID'
+                      : tab === 'REGISTRO'
+                        ? pasoWizard === 1
+                          ? 'Creá tu perfil.'
+                          : pasoWizard === 2
+                            ? 'Tu perfil de cuenta.'
+                            : pasoWizard === 3
+                              ? 'Configurá tu acceso.'
+                              : 'Invitá a tu equipo.'
+                        : 'Cuenta Sitto ID'}
+                  </h2>
+                )}
                 <p className="text-[12px] text-[var(--studio-muted)] truncate">
                   {subtituloCabecera}
                 </p>
@@ -1886,31 +1910,46 @@ export function AuthOnboardingModal({
                           </div>
                           <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10.5px]">
                             <span
-                              className={
+                              className={`inline-flex items-center gap-1 ${
                                 regPwdChecks.minLen
                                   ? 'text-[#495F08] dark:text-[#CBE766] font-semibold'
                                   : 'text-[var(--studio-muted)]'
-                              }
+                              }`}
                             >
-                              {regPwdChecks.minLen ? '✓' : '·'} 10+ caracteres
+                              {regPwdChecks.minLen ? (
+                                <Check className="w-3 h-3" aria-hidden="true" />
+                              ) : (
+                                <Circle className="w-2.5 h-2.5" aria-hidden="true" />
+                              )}
+                              <span>10+ caracteres</span>
                             </span>
                             <span
-                              className={
+                              className={`inline-flex items-center gap-1 ${
                                 regPwdChecks.mixedCase
                                   ? 'text-[#495F08] dark:text-[#CBE766] font-semibold'
                                   : 'text-[var(--studio-muted)]'
-                              }
+                              }`}
                             >
-                              {regPwdChecks.mixedCase ? '✓' : '·'} Mayúscula y minúscula
+                              {regPwdChecks.mixedCase ? (
+                                <Check className="w-3 h-3" aria-hidden="true" />
+                              ) : (
+                                <Circle className="w-2.5 h-2.5" aria-hidden="true" />
+                              )}
+                              <span>Mayúscula y minúscula</span>
                             </span>
                             <span
-                              className={
+                              className={`inline-flex items-center gap-1 ${
                                 regPwdChecks.numOrSym
                                   ? 'text-[#495F08] dark:text-[#CBE766] font-semibold'
                                   : 'text-[var(--studio-muted)]'
-                              }
+                              }`}
                             >
-                              {regPwdChecks.numOrSym ? '✓' : '·'} Número o símbolo
+                              {regPwdChecks.numOrSym ? (
+                                <Check className="w-3 h-3" aria-hidden="true" />
+                              ) : (
+                                <Circle className="w-2.5 h-2.5" aria-hidden="true" />
+                              )}
+                              <span>Número o símbolo</span>
                             </span>
                           </div>
                         </div>

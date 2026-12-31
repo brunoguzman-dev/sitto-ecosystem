@@ -1,4 +1,5 @@
 import { ErpDecimal } from '@/erp/kernel/core-engines/decimal';
+import { validateParaguayRuc } from '@/lib/paraguay-catalog-2026';
 
 export type PosVatRate = 0 | 5 | 10;
 
@@ -934,9 +935,110 @@ export function buildPosClosureZTicket80mmText(params: {
     rows.push(`Obs: ${params.remarks.trim().slice(0, 120)}`);
   }
 
-  rows.push('');
+    rows.push('');
   rows.push('_____________________   ____________________');
   rows.push('    Firma Cajero           Recibido por');
   rows.push('');
   return rows.join('\n');
+}
+
+export interface PosBuyerNormalizedResult {
+  valid: boolean;
+  isNamedBuyer: boolean;
+  buyerName: string;
+  buyerTaxId: string;
+  docKind: 'CONSUMIDOR_FINAL' | 'RUC' | 'CI';
+  code?: 'SLS_INVALID_BUYER_TAX_ID' | 'SLS_POS_BUYER_NAME_REQUIRED';
+  error?: string;
+}
+
+/**
+ * Valida y normaliza la identidad del comprador en Caja PDV (DNIT RG 90):
+ * - Vacío, `44444401-7`, `444444017` o `0` -> Consumidor Final (`44444401-7`).
+ * - Con guion (`-`) -> Valida RUC paraguayo Módulo 11.
+ * - Solo dígitos (5..10) -> Cédula de Identidad paraguaya.
+ * - Si el comprador es nominado (RUC o CI), exige nombre o razón social distinto de "Consumidor Final".
+ */
+export function normalizePosInvoiceBuyer(input: {
+  buyerName?: string | null;
+  buyerTaxId?: string | null;
+}): PosBuyerNormalizedResult {
+  const rawName = String(input.buyerName ?? '').trim().replace(/\s+/g, ' ');
+  const rawDoc = String(input.buyerTaxId ?? '').trim().replace(/\s+/g, '');
+
+  const isCfPlaceholder =
+    !rawDoc ||
+    rawDoc === '0' ||
+    rawDoc === '44444401-7' ||
+    rawDoc === '444444017';
+
+  if (isCfPlaceholder) {
+    return {
+      valid: true,
+      isNamedBuyer: false,
+      buyerName: rawName || 'Consumidor Final / Innominado',
+      buyerTaxId: '44444401-7',
+      docKind: 'CONSUMIDOR_FINAL',
+    };
+  }
+
+  let formattedDoc = rawDoc;
+  let docKind: 'RUC' | 'CI' = 'CI';
+
+  if (rawDoc.includes('-')) {
+    const check = validateParaguayRuc(rawDoc);
+    if (!check.valid) {
+      return {
+        valid: false,
+        isNamedBuyer: true,
+        buyerName: rawName,
+        buyerTaxId: rawDoc,
+        docKind: 'RUC',
+        code: 'SLS_INVALID_BUYER_TAX_ID',
+        error: check.error ?? 'RUC paraguayo inválido (Módulo 11).',
+      };
+    }
+    formattedDoc = check.formatted;
+    docKind = 'RUC';
+  } else if (/^[1-9][0-9]{4,9}$/.test(rawDoc)) {
+    docKind = 'CI';
+  } else {
+    return {
+      valid: false,
+      isNamedBuyer: true,
+      buyerName: rawName,
+      buyerTaxId: rawDoc,
+      docKind: 'CI',
+      code: 'SLS_INVALID_BUYER_TAX_ID',
+      error:
+        'Ingresá un RUC válido con guion y dígito verificador (ej. 80012345-7) o una C.I. numérica de 5 a 10 dígitos.',
+    };
+  }
+
+  const lowerName = rawName.toLowerCase();
+  const isDefaultCfName =
+    !rawName ||
+    lowerName === 'consumidor final' ||
+    lowerName === 'consumidor final / innominado' ||
+    lowerName === 'innominado';
+  if (isDefaultCfName || rawName.length < 2) {
+    return {
+      valid: false,
+      isNamedBuyer: true,
+      buyerName: rawName,
+      buyerTaxId: formattedDoc,
+      docKind,
+      code: 'SLS_POS_BUYER_NAME_REQUIRED',
+      error:
+        'Ingresá la razón social o nombre del cliente para emitir factura con RUC/CI.',
+    };
+  }
+
+  return {
+    valid: true,
+    isNamedBuyer: true,
+    buyerName: rawName.slice(0, 200),
+    buyerTaxId: formattedDoc,
+    docKind,
+  };
 }

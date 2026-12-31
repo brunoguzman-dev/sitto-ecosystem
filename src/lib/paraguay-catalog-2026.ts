@@ -1180,18 +1180,26 @@ export function computeParaguayAutofactura2026(input: {
   grossAmountPyg: number;
   regime: PyAutofacturaRegime;
 }): PyAutofacturaComputation {
-  const gross = Math.max(0, Math.round(input.grossAmountPyg));
+  const safeRaw = Number.isFinite(Number(input.grossAmountPyg)) ? Math.max(0, Number(input.grossAmountPyg)) : 0;
+  const grossDec = ErpDecimal.from(String(safeRaw), 4).round(0);
   const cfg = PY_AUTOFACTURA_REGIMES[input.regime];
-  const presumedNetBasePyg = Math.round((gross * cfg.presumedNetPct) / 100);
-  const ireWithholdingPyg = Math.round((gross * cfg.ireWithholdingRatePct) / 100);
-  const netPayableToSellerPyg = Math.max(0, gross - ireWithholdingPyg);
+  const presumedNetDec = grossDec
+    .mul(ErpDecimal.from(String(cfg.presumedNetPct), 4), 4)
+    .div(ErpDecimal.from('100', 4), 4)
+    .round(0);
+  const ireWithholdingDec = grossDec
+    .mul(ErpDecimal.from(String(cfg.ireWithholdingRatePct), 4), 4)
+    .div(ErpDecimal.from('100', 4), 4)
+    .round(0);
+  const netPayableDec = grossDec.sub(ireWithholdingDec);
+  const safeNet = netPayableDec.lt(0) ? ErpDecimal.zero(0) : netPayableDec;
   return {
     regime: input.regime,
-    grossAmountPyg: gross,
-    presumedNetBasePyg,
+    grossAmountPyg: Number(grossDec.toFixed(0)),
+    presumedNetBasePyg: Number(presumedNetDec.toFixed(0)),
     ireWithholdingRatePct: cfg.ireWithholdingRatePct,
-    ireWithholdingPyg,
-    netPayableToSellerPyg,
+    ireWithholdingPyg: Number(ireWithholdingDec.toFixed(0)),
+    netPayableToSellerPyg: Number(safeNet.toFixed(0)),
     rg90VoucherTypeCode: '101',
     whtCode: cfg.whtCode,
   };
@@ -1254,71 +1262,92 @@ export interface PyImportClearanceResult {
 export function computeParaguayImportClearance2026(
   input: PyImportClearanceInput
 ): PyImportClearanceResult {
-  const fobUsd = Math.max(0, Number(input.fobUsd) || 0);
-  const freightUsd = Math.max(0, Number(input.freightUsd) || 0);
-  const insuranceUsd = Math.max(0, Number(input.insuranceUsd) || 0);
-  const tc = Math.max(1, Number(input.customsExchangeRatePyg) || 1);
-  const tariffRatePct = Math.max(0, Number(input.tariffRatePct) || 0);
-  const valuationFeePct =
-    input.valuationFeePct !== undefined ? Math.max(0, Number(input.valuationFeePct)) : 0.5;
-  const consularFeeUsd = Math.max(0, Number(input.consularFeeUsd ?? 0) || 0);
-  const indiRateOnConsularPct =
-    input.indiRateOnConsularPct !== undefined
-      ? Math.max(0, Number(input.indiRateOnConsularPct))
-      : 7;
-  const localBrokerAndPortPyg = Math.max(0, Math.round(Number(input.localBrokerAndPortPyg ?? 0) || 0));
+  const toNonNegDec = (v: unknown, scale = 4) => {
+    const n = Number(v ?? 0);
+    return Number.isFinite(n) && n > 0 ? ErpDecimal.from(String(n), scale) : ErpDecimal.zero(scale);
+  };
+  const fobUsdDec = toNonNegDec(input.fobUsd, 4);
+  const freightUsdDec = toNonNegDec(input.freightUsd, 4);
+  const insuranceUsdDec = toNonNegDec(input.insuranceUsd, 4);
+  const rawTc = Number(input.customsExchangeRatePyg);
+  const tcDec = Number.isFinite(rawTc) && rawTc > 1
+    ? ErpDecimal.from(String(rawTc), 4)
+    : ErpDecimal.from('1', 4);
+  const tariffRateDec = toNonNegDec(input.tariffRatePct, 4);
+  const valuationFeeDec = toNonNegDec(
+    input.valuationFeePct !== undefined ? input.valuationFeePct : 0.5,
+    4
+  );
+  const consularUsdDec = toNonNegDec(input.consularFeeUsd ?? 0, 4);
+  const indiRateDec = toNonNegDec(
+    input.indiRateOnConsularPct !== undefined ? input.indiRateOnConsularPct : 7,
+    4
+  );
+  const localBrokerDec = toNonNegDec(input.localBrokerAndPortPyg ?? 0, 4).round(0);
   const vatRatePct: 10 | 5 | 0 = input.vatRatePct === 5 || input.vatRatePct === 0 ? input.vatRatePct : 10;
   const applyIreAdvance = input.applyIreAdvance !== false;
 
-  const cifUsd = Number((fobUsd + freightUsd + insuranceUsd).toFixed(2));
-  const fobPyg = Math.round(fobUsd * tc);
-  const freightPyg = Math.round(freightUsd * tc);
-  const insurancePyg = Math.round(insuranceUsd * tc);
-  const cifPyg = fobPyg + freightPyg + insurancePyg;
+  const cifUsdDec = fobUsdDec.add(freightUsdDec).add(insuranceUsdDec).round(2);
+  const fobPygDec = fobUsdDec.mul(tcDec, 4).round(0);
+  const freightPygDec = freightUsdDec.mul(tcDec, 4).round(0);
+  const insurancePygDec = insuranceUsdDec.mul(tcDec, 4).round(0);
+  const cifPygDec = fobPygDec.add(freightPygDec).add(insurancePygDec);
 
-  const customsDutyPyg = Math.round((cifPyg * tariffRatePct) / 100);
-  const valuationFeePyg = Math.round((cifPyg * valuationFeePct) / 100);
-  const consularFeePyg = Math.round(consularFeeUsd * tc);
-  const indiFeePyg = Math.round((consularFeePyg * indiRateOnConsularPct) / 100);
+  const customsDutyDec = cifPygDec.mul(tariffRateDec, 4).div(ErpDecimal.from('100', 4), 4).round(0);
+  const valuationFeePygDec = cifPygDec.mul(valuationFeeDec, 4).div(ErpDecimal.from('100', 4), 4).round(0);
+  const consularFeePygDec = consularUsdDec.mul(tcDec, 4).round(0);
+  const indiFeePygDec = consularFeePygDec.mul(indiRateDec, 4).div(ErpDecimal.from('100', 4), 4).round(0);
 
-  const addedLandedCostPyg =
-    freightPyg +
-    insurancePyg +
-    customsDutyPyg +
-    valuationFeePyg +
-    consularFeePyg +
-    indiFeePyg +
-    localBrokerAndPortPyg;
-  const totalCapitalizableLandedPyg = fobPyg + addedLandedCostPyg;
+  const addedLandedDec = freightPygDec
+    .add(insurancePygDec)
+    .add(customsDutyDec)
+    .add(valuationFeePygDec)
+    .add(consularFeePygDec)
+    .add(indiFeePygDec)
+    .add(localBrokerDec);
+  const totalCapitalizableDec = fobPygDec.add(addedLandedDec);
 
-  const vatTaxableBasePyg = cifPyg + customsDutyPyg + valuationFeePyg + consularFeePyg + indiFeePyg;
-  const importVatPyg = Math.round((vatTaxableBasePyg * vatRatePct) / 100);
-  const ireAdvancePyg = applyIreAdvance ? Math.round(vatTaxableBasePyg * 0.004) : 0;
-  const totalCustomsTaxesPayablePyg =
-    customsDutyPyg + valuationFeePyg + consularFeePyg + indiFeePyg + importVatPyg + ireAdvancePyg;
+  const vatTaxableBaseDec = cifPygDec
+    .add(customsDutyDec)
+    .add(valuationFeePygDec)
+    .add(consularFeePygDec)
+    .add(indiFeePygDec);
+  const importVatDec = vatTaxableBaseDec
+    .mul(ErpDecimal.from(String(vatRatePct), 4), 4)
+    .div(ErpDecimal.from('100', 4), 4)
+    .round(0);
+  const ireAdvanceDec = applyIreAdvance
+    ? vatTaxableBaseDec.mul(ErpDecimal.from('0.004', 4), 4).round(0)
+    : ErpDecimal.zero(0);
+  const totalTaxesDec = customsDutyDec
+    .add(valuationFeePygDec)
+    .add(consularFeePygDec)
+    .add(indiFeePygDec)
+    .add(importVatDec)
+    .add(ireAdvanceDec);
 
   return {
-    fobUsd,
-    freightUsd,
-    insuranceUsd,
-    cifUsd,
-    customsExchangeRatePyg: tc,
-    fobPyg,
-    freightPyg,
-    insurancePyg,
-    cifPyg,
-    customsDutyPyg,
-    valuationFeePyg,
-    consularFeePyg,
-    indiFeePyg,
-    localBrokerAndPortPyg,
-    addedLandedCostPyg,
-    totalCapitalizableLandedPyg,
-    vatTaxableBasePyg,
+    fobUsd: Number(fobUsdDec.toFixed(4)),
+    freightUsd: Number(freightUsdDec.toFixed(4)),
+    insuranceUsd: Number(insuranceUsdDec.toFixed(4)),
+    cifUsd: Number(cifUsdDec.toFixed(2)),
+    customsExchangeRatePyg: Number(tcDec.toFixed(4)),
+    fobPyg: Number(fobPygDec.toFixed(0)),
+    freightPyg: Number(freightPygDec.toFixed(0)),
+    insurancePyg: Number(insurancePygDec.toFixed(0)),
+    cifPyg: Number(cifPygDec.toFixed(0)),
+    customsDutyPyg: Number(customsDutyDec.toFixed(0)),
+    valuationFeePyg: Number(valuationFeePygDec.toFixed(0)),
+    consularFeePyg: Number(consularFeePygDec.toFixed(0)),
+    indiFeePyg: Number(indiFeePygDec.toFixed(0)),
+    localBrokerAndPortPyg: Number(localBrokerDec.toFixed(0)),
+    addedLandedCostPyg: Number(addedLandedDec.toFixed(0)),
+    totalCapitalizableLandedPyg: Number(totalCapitalizableDec.toFixed(0)),
+    vatTaxableBasePyg: Number(vatTaxableBaseDec.toFixed(0)),
     vatRatePct,
-    importVatPyg,
-    ireAdvancePyg,
-    totalCustomsTaxesPayablePyg,
+    importVatPyg: Number(importVatDec.toFixed(0)),
+    ireAdvancePyg: Number(ireAdvanceDec.toFixed(0)),
+    totalCustomsTaxesPayablePyg: Number(totalTaxesDec.toFixed(0)),
   };
 }
 
@@ -1695,20 +1724,37 @@ export function computeParaguayPayrollSlip2026(
   const salaryUnit: 'MONTHLY' | 'DAILY' = input.salaryUnit ?? 'MONTHLY';
   const shiftType: PyWorkShiftType = input.shiftType ?? 'DIURNO';
   const defaultDays = salaryUnit === 'DAILY' ? 26 : 30;
-  const workedDays = Math.max(0, Number(input.workedDays ?? defaultDays));
-  const baseSalaryPyg = Math.max(0, Math.round(Number(input.baseMonthlySalaryPyg || 0)));
-  const ot50Hours = Math.max(0, Number(input.overtime50Hours ?? 0));
-  const ot100Hours = Math.max(0, Number(input.overtime100Hours ?? 0));
-  const commissionsPyg = Math.max(0, Math.round(Number(input.commissionsPyg ?? 0)));
+  const rawWorkedDays = Number(input.workedDays ?? defaultDays);
+  const workedDays = Number.isFinite(rawWorkedDays) && rawWorkedDays > 0 ? rawWorkedDays : 0;
+  const baseSalaryDec = Number.isFinite(Number(input.baseMonthlySalaryPyg)) && Number(input.baseMonthlySalaryPyg) > 0
+    ? ErpDecimal.from(String(Number(input.baseMonthlySalaryPyg)), 4).round(0)
+    : ErpDecimal.zero(0);
+  const ot50Hours = Number.isFinite(Number(input.overtime50Hours ?? 0)) && Number(input.overtime50Hours ?? 0) > 0
+    ? Number(input.overtime50Hours ?? 0)
+    : 0;
+  const ot100Hours = Number.isFinite(Number(input.overtime100Hours ?? 0)) && Number(input.overtime100Hours ?? 0) > 0
+    ? Number(input.overtime100Hours ?? 0)
+    : 0;
+  const commissionsDec = Number.isFinite(Number(input.commissionsPyg ?? 0)) && Number(input.commissionsPyg ?? 0) > 0
+    ? ErpDecimal.from(String(Number(input.commissionsPyg ?? 0)), 4).round(0)
+    : ErpDecimal.zero(0);
   const childrenCount = Math.max(0, Math.trunc(Number(input.childrenCount ?? 0)));
   const ipsSubject = input.ipsSubject !== false;
-  const otherDeductionsPyg = Math.max(0, Math.round(Number(input.otherDeductionsPyg ?? 0)));
+  const otherDedDec = Number.isFinite(Number(input.otherDeductionsPyg ?? 0)) && Number(input.otherDeductionsPyg ?? 0) > 0
+    ? ErpDecimal.from(String(Number(input.otherDeductionsPyg ?? 0)), 4).round(0)
+    : ErpDecimal.zero(0);
+  const baseSalaryPyg = Number(baseSalaryDec.toFixed(0));
+  const otherDeductionsPyg = Number(otherDedDec.toFixed(0));
   const warnings: string[] = [];
 
   if (payrollType === 'BONUS_AGUINALDO') {
-    const ytd = Math.max(0, Math.round(Number(input.ytdTaxableEarningsPyg ?? 0)));
-    const aguinaldoPyg = Math.round(ytd / 12);
-    const netPayablePyg = Math.max(0, aguinaldoPyg - otherDeductionsPyg);
+    const ytdDec = Number.isFinite(Number(input.ytdTaxableEarningsPyg ?? 0)) && Number(input.ytdTaxableEarningsPyg ?? 0) > 0
+      ? ErpDecimal.from(String(Number(input.ytdTaxableEarningsPyg ?? 0)), 4).round(0)
+      : ErpDecimal.zero(0);
+    const aguinaldoDec = ytdDec.div('12', 4).round(0);
+    const netDec = aguinaldoDec.sub(otherDedDec);
+    const safeNet = netDec.lt(0) ? ErpDecimal.zero(0) : netDec;
+    const aguinaldoPyg = Number(aguinaldoDec.toFixed(0));
     return {
       payrollType,
       salaryUnit,
@@ -1736,30 +1782,35 @@ export function computeParaguayPayrollSlip2026(
       otherDeductionsPyg,
       totalEarningsPyg: aguinaldoPyg,
       totalDeductionsPyg: otherDeductionsPyg,
-      netPayablePyg,
+      netPayablePyg: Number(safeNet.toFixed(0)),
       warnings,
     };
   }
 
-  const proportionalSalaryPyg =
+  const proportionalSalaryDec =
     salaryUnit === 'DAILY'
-      ? Math.round(baseSalaryPyg * workedDays)
+      ? baseSalaryDec.mul(ErpDecimal.from(String(workedDays), 4), 4).round(0)
       : workedDays === 30
-        ? baseSalaryPyg
-        : Math.round((baseSalaryPyg * workedDays) / 30);
+        ? baseSalaryDec
+        : baseSalaryDec
+            .mul(ErpDecimal.from(String(workedDays), 4), 4)
+            .div(ErpDecimal.from('30', 4), 4)
+            .round(0);
 
-  const nightSurchargePyg =
+  const nightSurchargeDec =
     shiftType === 'NOCTURNO' && input.applyNightSurcharge
-      ? Math.round(proportionalSalaryPyg * 0.3)
-      : 0;
+      ? proportionalSalaryDec.mul(ErpDecimal.from('0.3', 4), 4).round(0)
+      : ErpDecimal.zero(0);
 
-  const equivalentFullMonthPyg =
-    salaryUnit === 'DAILY' ? Math.round(baseSalaryPyg * 26) : baseSalaryPyg;
-  const effectiveMonthlyWithNightPyg =
-    equivalentFullMonthPyg +
-    (shiftType === 'NOCTURNO' && input.applyNightSurcharge
-      ? Math.round(equivalentFullMonthPyg * 0.3)
-      : 0);
+  const equivalentFullMonthDec =
+    salaryUnit === 'DAILY' ? baseSalaryDec.mul(ErpDecimal.from('26', 4), 4).round(0) : baseSalaryDec;
+  const effectiveMonthlyWithNightDec =
+    shiftType === 'NOCTURNO' && input.applyNightSurcharge
+      ? equivalentFullMonthDec.add(equivalentFullMonthDec.mul(ErpDecimal.from('0.3', 4), 4).round(0))
+      : equivalentFullMonthDec;
+
+  const equivalentFullMonthPyg = Number(equivalentFullMonthDec.toFixed(0));
+  const effectiveMonthlyWithNightPyg = Number(effectiveMonthlyWithNightDec.toFixed(0));
 
   const requiredMinMonthly =
     shiftType === 'NOCTURNO'
@@ -1772,17 +1823,28 @@ export function computeParaguayPayrollSlip2026(
     );
   }
 
-  const hourlyRatePyg =
-    salaryUnit === 'DAILY' ? Math.round(baseSalaryPyg / 8) : Math.round(baseSalaryPyg / 240);
-  const overtime50Pyg = Math.round(ot50Hours * hourlyRatePyg * 1.5);
-  const overtime100Pyg = Math.round(ot100Hours * hourlyRatePyg * 2.0);
+  const hourlyRateDec =
+    salaryUnit === 'DAILY'
+      ? baseSalaryDec.div(ErpDecimal.from('8', 4), 4).round(0)
+      : baseSalaryDec.div(ErpDecimal.from('240', 4), 4).round(0);
+  const overtime50Dec = hourlyRateDec
+    .mul(ErpDecimal.from(String(ot50Hours), 4), 4)
+    .mul(ErpDecimal.from('1.5', 4), 4)
+    .round(0);
+  const overtime100Dec = hourlyRateDec
+    .mul(ErpDecimal.from(String(ot100Hours), 4), 4)
+    .mul(ErpDecimal.from('2', 4), 4)
+    .round(0);
 
   // Art. 261 CT: Bonificación Familiar 5% del SML por hijo hasta 200% del SML (Gs. 6.088.000)
   const familyBonusThreshold = PARAGUAY_NORMATIVE_2026.minWageMonthlyPyg * 2;
-  const familyBonusPyg =
+  const familyBonusDec =
     childrenCount > 0 && equivalentFullMonthPyg <= familyBonusThreshold
-      ? childrenCount * PARAGUAY_NORMATIVE_2026.familyBonusPerChildPyg
-      : 0;
+      ? ErpDecimal.from(String(PARAGUAY_NORMATIVE_2026.familyBonusPerChildPyg), 0).mul(
+          ErpDecimal.from(String(childrenCount), 0),
+          0
+        )
+      : ErpDecimal.zero(0);
 
   if (childrenCount > 0 && equivalentFullMonthPyg > familyBonusThreshold) {
     warnings.push(
@@ -1790,24 +1852,40 @@ export function computeParaguayPayrollSlip2026(
     );
   }
 
-  const ipsTaxableBasePyg =
-    proportionalSalaryPyg + nightSurchargePyg + overtime50Pyg + overtime100Pyg + commissionsPyg;
+  const ipsTaxableBaseDec = proportionalSalaryDec
+    .add(nightSurchargeDec)
+    .add(overtime50Dec)
+    .add(overtime100Dec)
+    .add(commissionsDec);
 
-  const ipsEmployee9Pyg = ipsSubject
-    ? Math.round(ipsTaxableBasePyg * (PARAGUAY_NORMATIVE_2026.ipsEmployeePct / 100))
-    : 0;
-  const ipsEmployer165Pyg = ipsSubject
-    ? Math.round(ipsTaxableBasePyg * (PARAGUAY_NORMATIVE_2026.ipsEmployerPct / 100))
-    : 0;
+  const ipsEmployee9Dec = ipsSubject
+    ? ipsTaxableBaseDec
+        .mul(ErpDecimal.from(String(PARAGUAY_NORMATIVE_2026.ipsEmployeePct), 4), 4)
+        .div(ErpDecimal.from('100', 4), 4)
+        .round(0)
+    : ErpDecimal.zero(0);
+  const ipsEmployer165Dec = ipsSubject
+    ? ipsTaxableBaseDec
+        .mul(ErpDecimal.from(String(PARAGUAY_NORMATIVE_2026.ipsEmployerPct), 4), 4)
+        .div(ErpDecimal.from('100', 4), 4)
+        .round(0)
+    : ErpDecimal.zero(0);
 
-  const ipsPrevision14Pyg = ipsSubject ? Math.round(ipsTaxableBasePyg * 0.14) : 0;
-  const mspbs15Pyg = ipsSubject ? Math.round(ipsTaxableBasePyg * 0.015) : 0;
-  const snppSinafocal1Pyg = Math.max(0, ipsEmployer165Pyg - ipsPrevision14Pyg - mspbs15Pyg);
+  const ipsPrevision14Dec = ipsSubject
+    ? ipsTaxableBaseDec.mul(ErpDecimal.from('0.14', 4), 4).round(0)
+    : ErpDecimal.zero(0);
+  const mspbs15Dec = ipsSubject
+    ? ipsTaxableBaseDec.mul(ErpDecimal.from('0.015', 4), 4).round(0)
+    : ErpDecimal.zero(0);
+  const rawSnpp = ipsEmployer165Dec.sub(ipsPrevision14Dec).sub(mspbs15Dec);
+  const snppSinafocal1Dec = rawSnpp.lt(0) ? ErpDecimal.zero(0) : rawSnpp;
 
-  const aguinaldoProvisionPyg = Math.round(ipsTaxableBasePyg / 12);
-  const totalEarningsPyg = ipsTaxableBasePyg + familyBonusPyg;
-  const totalDeductionsPyg = ipsEmployee9Pyg + otherDeductionsPyg;
-  const netPayablePyg = totalEarningsPyg - totalDeductionsPyg;
+  const aguinaldoProvisionDec = ipsTaxableBaseDec
+    .div(ErpDecimal.from('12', 4), 4)
+    .round(0);
+  const totalEarningsDec = ipsTaxableBaseDec.add(familyBonusDec);
+  const totalDeductionsDec = ipsEmployee9Dec.add(otherDedDec);
+  const netPayableDec = totalEarningsDec.sub(totalDeductionsDec);
 
   return {
     payrollType,
@@ -1815,28 +1893,28 @@ export function computeParaguayPayrollSlip2026(
     shiftType,
     workedDays,
     baseSalaryPyg,
-    proportionalSalaryPyg,
-    nightSurchargePyg,
-    hourlyRatePyg,
+    proportionalSalaryPyg: Number(proportionalSalaryDec.toFixed(0)),
+    nightSurchargePyg: Number(nightSurchargeDec.toFixed(0)),
+    hourlyRatePyg: Number(hourlyRateDec.toFixed(0)),
     overtime50Hours: ot50Hours,
-    overtime50Pyg,
+    overtime50Pyg: Number(overtime50Dec.toFixed(0)),
     overtime100Hours: ot100Hours,
-    overtime100Pyg,
-    commissionsPyg,
-    familyBonusPyg,
-    ipsTaxableBasePyg,
-    ipsEmployee9Pyg,
-    ipsEmployer165Pyg,
+    overtime100Pyg: Number(overtime100Dec.toFixed(0)),
+    commissionsPyg: Number(commissionsDec.toFixed(0)),
+    familyBonusPyg: Number(familyBonusDec.toFixed(0)),
+    ipsTaxableBasePyg: Number(ipsTaxableBaseDec.toFixed(0)),
+    ipsEmployee9Pyg: Number(ipsEmployee9Dec.toFixed(0)),
+    ipsEmployer165Pyg: Number(ipsEmployer165Dec.toFixed(0)),
     ipsEmployerBreakdown: {
-      ipsPrevision14Pyg,
-      mspbs15Pyg,
-      snppSinafocal1Pyg,
+      ipsPrevision14Pyg: Number(ipsPrevision14Dec.toFixed(0)),
+      mspbs15Pyg: Number(mspbs15Dec.toFixed(0)),
+      snppSinafocal1Pyg: Number(snppSinafocal1Dec.toFixed(0)),
     },
-    aguinaldoProvisionPyg,
+    aguinaldoProvisionPyg: Number(aguinaldoProvisionDec.toFixed(0)),
     otherDeductionsPyg,
-    totalEarningsPyg,
-    totalDeductionsPyg,
-    netPayablePyg,
+    totalEarningsPyg: Number(totalEarningsDec.toFixed(0)),
+    totalDeductionsPyg: Number(totalDeductionsDec.toFixed(0)),
+    netPayablePyg: Number(netPayableDec.toFixed(0)),
     warnings,
   };
 }

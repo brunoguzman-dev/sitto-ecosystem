@@ -2,6 +2,10 @@ import React from 'react';
 import Link from 'next/link';
 import { ArrowUpRight } from 'lucide-react';
 import { SittoUserAvatar } from '@/components/common/SittoUserAvatar';
+import {
+  isSittoCrmRouteAccessible,
+  isSittoErpRouteAccessible,
+} from '@/lib/sitto-public-flags';
 import type {
   OverviewConnectSummary,
   OverviewErpSummary,
@@ -17,6 +21,8 @@ export function OverviewHeader({
   erpSummary?: OverviewErpSummary;
 }) {
   const firstName = user.fullName.trim().split(/\s+/)[0] || user.handle;
+  const erpAccessible = isSittoErpRouteAccessible();
+  const crmAccessible = isSittoCrmRouteAccessible();
   const erpHref = erpSummary?.activeCompanyName
     ? erpSummary.landingRoute || '/erp'
     : '/erp/gate';
@@ -50,19 +56,23 @@ export function OverviewHeader({
             <ArrowUpRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" aria-hidden="true" />
           </Link>
 
-          <Link
-            href="/crm"
-            className="sitto-motion-btn inline-flex min-h-[42px] w-full sm:w-auto items-center justify-center rounded-xl border border-[var(--studio-border-strong)] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold text-[var(--studio-ink)] whitespace-nowrap"
-          >
-            Abrir CRM
-          </Link>
+          {crmAccessible && (
+            <Link
+              href="/crm"
+              className="sitto-motion-btn inline-flex min-h-[42px] w-full sm:w-auto items-center justify-center rounded-xl border border-[var(--studio-border-strong)] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold text-[var(--studio-ink)] whitespace-nowrap"
+            >
+              Abrir CRM
+            </Link>
+          )}
 
-          <Link
-            href={erpHref}
-            className="sitto-motion-btn inline-flex min-h-[42px] w-full sm:w-auto items-center justify-center rounded-xl border border-[var(--studio-border-strong)] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold text-[var(--studio-ink)] whitespace-nowrap"
-          >
-            {erpSummary?.activeCompanyName ? 'Ir a Sitto ERP' : 'Acceso ERP'}
-          </Link>
+          {erpAccessible && (
+            <Link
+              href={erpHref}
+              className="sitto-motion-btn inline-flex min-h-[42px] w-full sm:w-auto items-center justify-center rounded-xl border border-[var(--studio-border-strong)] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold text-[var(--studio-ink)] whitespace-nowrap"
+            >
+              {erpSummary?.activeCompanyName ? 'Ir a Sitto ERP' : 'Acceso ERP'}
+            </Link>
+          )}
 
           <Link
             href="/connect"

@@ -11,6 +11,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  CloudUpload,
   History,
   Keyboard,
   KeyRound,
@@ -30,6 +31,7 @@ import {
   Split,
   Sun,
   Trash2,
+  WifiOff,
   X,
   Zap,
 } from 'lucide-react';
@@ -37,6 +39,12 @@ import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import { ErpAccessRequestView } from '@/components/erp/ErpAccessRequestView';
 import type { ErpAccessRequestDto } from '@/iam/erp-access-requests-pg.service';
 import type { SittoProductEntitlementsDto } from '@/iam/sitto-id-domain';
+import {
+  enqueueOfflineSale,
+  flushOfflineSalesQueue,
+  listOfflineSales,
+  type PosOfflineQueuedSale,
+} from '@/lib/pos-offline-queue';
 import { getActiveErpCompanyId, sittoErpFetch } from '@/lib/sitto-http-client';
 import type { Mod01CompanyDto } from '@/modules/administration/mod01-shared';
 import type {
@@ -53,6 +61,7 @@ import {
   buildPosThermalTicket80mmText,
   computePosCartTotals,
   computePosMultiPaymentSettlement,
+  normalizePosInvoiceBuyer,
   POS_PAYMENT_METHOD_LABELS,
   POS_PAYMENT_METHODS,
   type PosCartLine,
@@ -229,7 +238,9 @@ type ActiveModal =
   | 'OPERATOR_PIN';
 
 export function ErpPosTerminalPage() {
-  const { temaVisual, setTemaVisual, sesionAuthActiva } = useSittoOpsStore();
+  const temaVisual = useSittoOpsStore((s) => s.temaVisual);
+  const setTemaVisual = useSittoOpsStore((s) => s.setTemaVisual);
+  const sesionAuthActiva = useSittoOpsStore((s) => s.sesionAuthActiva);
   const isDark = temaVisual === 'OSCURO';
 
   const [session, setSession] = useState<SlsPosSessionDto | null>(null);
@@ -306,6 +317,9 @@ export function ErpPosTerminalPage() {
   const [selectedLineKey, setSelectedLineKey] = useState<string | null>(null);
   const [quickMenuOpen, setQuickMenuOpen] = useState(false);
   const [autoPrint80mm, setAutoPrint80mm] = useState(true);
+  const [isOnline, setIsOnline] = useState(true);
+  const [offlineQueue, setOfflineQueue] = useState<PosOfflineQueuedSale[]>([]);
+  const [syncingQueue, setSyncingQueue] = useState(false);
 
   const [printableSnapshot, setPrintableSnapshot] = useState<PrintableSaleSnapshot | null>(null);
   const [printA4Open, setPrintA4Open] = useState(false);
@@ -347,6 +361,16 @@ export function ErpPosTerminalPage() {
   const quickMenuRef = useRef<HTMLDivElement>(null);
   const catalogRowRefs = useRef<Array<HTMLDivElement | HTMLButtonElement | null>>([]);
   const cartSelectRefs = useRef<Record<string, HTMLSelectElement | null>>({});
+  const checkoutIdempotencyRef = useRef<{ fingerprint: string; key: string } | null>(null);
+
+  const buyerValidation = useMemo(
+    () =>
+      normalizePosInvoiceBuyer({
+        buyerName: customerLabel,
+        buyerTaxId: customerDoc,
+      }),
+    [customerLabel, customerDoc]
+  );
 
   const canAccessErpBackoffice = useMemo(() => {
     if (rbacInfo.effectivePermissions.length === 0) return true;
@@ -1000,13 +1024,21 @@ export function ErpPosTerminalPage() {
       emitSittoToast({ titulo: 'Agregá al menos un producto al ticket', nivel: 'info' });
       return;
     }
+    if (!buyerValidation.valid) {
+      emitSittoToast({
+        titulo: 'Datos fiscales del comprador incompletos',
+        mensaje: buyerValidation.error ?? 'Verificá el RUC/CI y nombre del cliente.',
+        nivel: 'warning',
+      });
+      return;
+    }
     setPaymentSplitsDraft([makeSplitRow('CASH', totals.totalGrossPyg)]);
     setModal('PAYMENT');
     window.setTimeout(() => {
       firstPaymentInputRef.current?.focus();
       firstPaymentInputRef.current?.select();
     }, 45);
-  }, [session, activeCashier.displayName, cart.length, totals.totalGrossPyg]);
+  }, [session, activeCashier.displayName, cart.length, buyerValidation, totals.totalGrossPyg]);
 
   const handleQuickAddPaymentMethod = (method: PosPaymentMethodCode) => {
     setPaymentSplitsDraft((prev) => {
@@ -1220,6 +1252,83 @@ export function ErpPosTerminalPage() {
     }
   };
 
+  const refreshOfflineQueue = useCallback(() => {
+    setOfflineQueue(listOfflineSales());
+  }, []);
+
+  const syncOfflineQueue = useCallback(
+    async (silent = false) => {
+      const pending = listOfflineSales();
+      if (pending.length === 0) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        if (!silent) {
+          emitSittoToast({
+            titulo: 'Sin conexión a internet',
+            mensaje: 'La cola offline se sincronizará automáticamente al volver la red.',
+            nivel: 'warning',
+          });
+        }
+        return;
+      }
+      setSyncingQueue(true);
+      try {
+        const result = await flushOfflineSalesQueue(async (queuedItem) => {
+          await sittoErpFetch('/api/v1/sales/invoices/with-payment', {
+            method: 'POST',
+            skipIdempotencyKey: true,
+            headers: {
+              'Idempotency-Key': queuedItem.idempotencyKey,
+              ...(operatorTokenRef.current
+                ? { 'x-pos-operator-token': operatorTokenRef.current }
+                : {}),
+            },
+            body: queuedItem.payloadJson,
+          });
+        });
+        refreshOfflineQueue();
+        if (result.synced > 0) {
+          await loadPosAccessAndData();
+          emitSittoToast({
+            titulo: `Cola sincronizada (${result.synced})`,
+            mensaje:
+              result.remaining > 0
+                ? `${result.synced} venta(s) enviadas. Quedan ${result.remaining} pendiente(s).`
+                : 'Todas las ventas offline se registraron en el servidor.',
+            nivel: result.remaining > 0 ? 'warning' : 'success',
+          });
+        } else if (!silent && result.failed > 0) {
+          emitSittoToast({
+            titulo: 'No se pudo sincronizar la cola',
+            mensaje: `${result.failed} comprobante(s) siguen en espera.`,
+            nivel: 'error',
+          });
+        }
+      } finally {
+        setSyncingQueue(false);
+      }
+    },
+    [loadPosAccessAndData, refreshOfflineQueue]
+  );
+
+  useEffect(() => {
+    refreshOfflineQueue();
+    if (typeof window === 'undefined') return;
+    setIsOnline(window.navigator.onLine);
+    const onOnline = () => {
+      setIsOnline(true);
+      void syncOfflineQueue(false);
+    };
+    const onOffline = () => {
+      setIsOnline(false);
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [refreshOfflineQueue, syncOfflineQueue]);
+
   const handleConfirmSale = async (ev: React.FormEvent) => {
     ev.preventDefault();
     if (!session || session.status !== 'OPEN' || !activeCashier.displayName.trim()) {
@@ -1231,10 +1340,77 @@ export function ErpPosTerminalPage() {
       });
       return;
     }
+    if (!buyerValidation.valid) {
+      emitSittoToast({
+        titulo: 'Datos fiscales del comprador inválidos',
+        mensaje: buyerValidation.error ?? 'Verificá RUC o razón social antes de cobrar.',
+        nivel: 'warning',
+      });
+      return;
+    }
     if (!settlement.valid || !settlement.isSettled) return;
     setBusy(true);
+    let requestBodyJson = '';
+    let idempKey = '';
+    let fallbackVoucher = '';
     try {
-      const fallbackVoucher = `001-001-${String(localVoucherSeq).padStart(7, '0')}`;
+      const fingerprint = JSON.stringify({
+        s: session.sessionId,
+        b: buyerValidation.buyerTaxId,
+        n: buyerValidation.buyerName,
+        l: cart.map((c) => [c.code, c.quantity, c.unitPriceGrossPyg, c.batchNumber ?? '', c.uomCode ?? '']),
+        p: settlement.splits.map((sp) => [sp.method, sp.amountPyg, sp.reference ?? '']),
+      });
+      if (!checkoutIdempotencyRef.current || checkoutIdempotencyRef.current.fingerprint !== fingerprint) {
+        const genKey =
+          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? `pos-${crypto.randomUUID()}`
+            : `pos-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+        checkoutIdempotencyRef.current = { fingerprint, key: genKey };
+      }
+      idempKey = checkoutIdempotencyRef.current.key;
+      const headers: Record<string, string> = {
+        'Idempotency-Key': idempKey,
+        ...(operatorToken ? { 'x-pos-operator-token': operatorToken } : {}),
+      };
+
+      fallbackVoucher = `001-001-${String(localVoucherSeq).padStart(7, '0')}`;
+      requestBodyJson = JSON.stringify({
+        invoice: {
+          bpCode: 'CF-0001',
+          buyerName: buyerValidation.buyerName,
+          buyerTaxId: buyerValidation.buyerTaxId,
+          docType: 'ITEM',
+          isPosInvoicePayment: true,
+          pySaleCondition: 'CONTADO',
+          posSessionId: session.sessionId,
+          cashierUserId: activeCashier.userId,
+          cashierName: activeCashier.displayName,
+          sellerUserId: resolvedSeller.userId,
+          sellerName: resolvedSeller.displayName,
+          postingDate: new Date().toISOString().slice(0, 10),
+          currencyCode: 'PYG',
+          remarks: `PDV ${session.registerCode} · ${buyerValidation.buyerName} (${buyerValidation.buyerTaxId})`,
+          lines: cart.map((l) => ({
+            itemCode: l.code,
+            description: l.uomCode && l.uomCode !== 'UN' ? `${l.name} (${l.uomCode})` : l.name,
+            warehouseId: activeWarehouseId,
+            warehouseCode: activeWarehouse?.warehouseCode,
+            quantity: String(l.quantity),
+            uomId: l.uomId ?? undefined,
+            uomCode: l.uomCode ?? 'UN',
+            uomFactor: String(l.uomFactor ?? 1),
+            batchId: l.batchId ?? undefined,
+            batchNumber: l.batchNumber ?? undefined,
+            unitPrice: String(l.unitPriceGrossPyg),
+            taxCode: l.vatRate === 10 ? 'IVA10' : l.vatRate === 5 ? 'IVA5' : 'EXENTO',
+          })),
+        },
+        payment: {
+          paymentSplits: settlement.splits,
+          posSessionId: session.sessionId,
+        },
+      });
       const res = await sittoErpFetch<{
         invoice: SalesDocHeaderSummaryDto;
         paymentTransId: number;
@@ -1243,42 +1419,11 @@ export function ErpPosTerminalPage() {
         changeGivenLc: string;
       }>('/api/v1/sales/invoices/with-payment', {
         method: 'POST',
-        headers: operatorToken ? { 'x-pos-operator-token': operatorToken } : undefined,
-        body: JSON.stringify({
-          invoice: {
-            bpCode: 'CF-0001',
-            docType: 'ITEM',
-            isPosInvoicePayment: true,
-            pySaleCondition: 'CONTADO',
-            posSessionId: session.sessionId,
-            cashierUserId: activeCashier.userId,
-            cashierName: activeCashier.displayName,
-            sellerUserId: resolvedSeller.userId,
-            sellerName: resolvedSeller.displayName,
-            postingDate: new Date().toISOString().slice(0, 10),
-            currencyCode: 'PYG',
-            remarks: `PDV ${session.registerCode} · ${customerLabel}${customerDoc ? ` (${customerDoc})` : ''}`,
-            lines: cart.map((l) => ({
-              itemCode: l.code,
-              description: l.uomCode && l.uomCode !== 'UN' ? `${l.name} (${l.uomCode})` : l.name,
-              warehouseId: activeWarehouseId,
-              warehouseCode: activeWarehouse?.warehouseCode,
-              quantity: String(l.quantity),
-              uomId: l.uomId ?? undefined,
-              uomCode: l.uomCode ?? 'UN',
-              uomFactor: String(l.uomFactor ?? 1),
-              batchId: l.batchId ?? undefined,
-              batchNumber: l.batchNumber ?? undefined,
-              unitPrice: String(l.unitPriceGrossPyg),
-              taxCode: l.vatRate === 10 ? 'IVA10' : l.vatRate === 5 ? 'IVA5' : 'EXENTO',
-            })),
-          },
-          payment: {
-            paymentSplits: settlement.splits,
-            posSessionId: session.sessionId,
-          },
-        }),
+        skipIdempotencyKey: true,
+        headers,
+        body: requestBodyJson,
       });
+      checkoutIdempotencyRef.current = null;
       await loadPosAccessAndData();
 
       const voucher = res.invoice?.pyVoucherNumber || `#${res.invoice?.docNum ?? fallbackVoucher}`;
@@ -1289,8 +1434,8 @@ export function ErpPosTerminalPage() {
       const issuerRuc = company?.taxId || undefined;
       const snapshotLines = [...cart];
       const snapshotTotals = { ...totals };
-      const snapshotCustomer = customerLabel;
-      const snapshotDoc = customerDoc.trim() || null;
+      const snapshotCustomer = res.invoice?.bpName?.trim() || buyerValidation.buyerName;
+      const snapshotDoc = res.invoice?.bpTaxId?.trim() || buyerValidation.buyerTaxId || null;
       const snapshotSplits = settlement.splits.map((s) => ({
         method: s.method,
         label: POS_PAYMENT_METHOD_LABELS[s.method] ?? s.method,
@@ -1387,11 +1532,75 @@ export function ErpPosTerminalPage() {
         nivel: 'success',
       });
     } catch (err) {
-      emitSittoToast({
-        titulo: 'No se pudo confirmar el cobro',
-        mensaje: err instanceof Error ? err.message : 'Intentá de nuevo.',
-        nivel: 'error',
-      });
+      const isOfflineNetworkError =
+        Boolean(requestBodyJson && idempKey) &&
+        ((typeof navigator !== 'undefined' && !navigator.onLine) ||
+          err instanceof TypeError ||
+          (err instanceof Error &&
+            /failed to fetch|network|fetch|load failed|timeout|502|503|504/i.test(err.message)));
+
+      if (isOfflineNetworkError) {
+        const nextQueue = enqueueOfflineSale({
+          queueId: idempKey,
+          idempotencyKey: idempKey,
+          queuedAtIso: new Date().toISOString(),
+          payloadJson: requestBodyJson,
+          buyerName: buyerValidation.buyerName,
+          totalGrossPyg: totals.totalGrossPyg,
+          voucherPreview: fallbackVoucher,
+        });
+        setOfflineQueue(nextQueue);
+        const offlineVoucher = `${fallbackVoucher} (OFFLINE)`;
+        const snapshotLines = [...cart];
+        const snapshotTotals = { ...totals };
+        const issuerName = company?.legalName || company?.tradeName || 'Sitto ERP';
+        const issuerAddress = [company?.addressStreet, company?.pyCityName ?? company?.addressCity]
+          .filter(Boolean)
+          .join(' · ');
+        const offlineTxt = buildPosThermalTicket80mmText({
+          companyName: issuerName,
+          tradeName: company?.tradeName ?? null,
+          companyRuc: company?.taxId ?? undefined,
+          companyAddress: issuerAddress || null,
+          companyPhone: company?.phone ?? null,
+          timbradoNumber: activeTimbrado?.timbradoNumber ?? null,
+          timbradoValidFrom: activeTimbrado?.validFrom ?? null,
+          saleCondition: 'CONTADO',
+          receiptNumber: `OFF-${Date.now().toString(36).toUpperCase()}`,
+          registerCode: session.registerCode,
+          voucherNumber: offlineVoucher,
+          issuedAt: new Date(),
+          customerLabel: buyerValidation.buyerName,
+          customerDoc: buyerValidation.buyerTaxId || null,
+          cashierName: activeCashier.displayName,
+          sellerName: resolvedSeller.displayName,
+          cdc44: null,
+          fiscalMode: 'OFFLINE_VALIDATED',
+          lines: snapshotLines,
+          totals: snapshotTotals,
+          settlement,
+          paymentSplits: settlement.splits,
+        });
+        setTicketText(offlineTxt);
+        setLastTicketTitle(`Contingencia ${offlineVoucher}`);
+        setLastTicketKude({ qrUrl: null, cdc44: null, reprintNumber: null });
+        checkoutIdempotencyRef.current = null;
+        setLocalVoucherSeq((n) => n + 1);
+        setCart([]);
+        setSelectedLineKey(null);
+        setModal('TICKET');
+        emitSittoToast({
+          titulo: 'Venta guardada en cola offline',
+          mensaje: `Sin red: comprobante ${offlineVoucher} listo para sincronizar al reconectar.`,
+          nivel: 'warning',
+        });
+      } else {
+        emitSittoToast({
+          titulo: 'No se pudo confirmar el cobro',
+          mensaje: err instanceof Error ? err.message : 'Intentá de nuevo.',
+          nivel: 'error',
+        });
+      }
     } finally {
       setBusy(false);
     }
@@ -1486,6 +1695,7 @@ export function ErpPosTerminalPage() {
           <input
             id="pos-customer"
             type="text"
+            placeholder="Razón social / Nombre"
             value={customerLabel}
             onChange={(e) => setCustomerLabel(e.target.value)}
             className={`${INPUT_CLS} min-h-[36px] text-[12.5px]`}
@@ -1495,10 +1705,16 @@ export function ErpPosTerminalPage() {
             placeholder="RUC o CI (opcional)"
             value={customerDoc}
             onChange={(e) => setCustomerDoc(e.target.value)}
-            className={`${INPUT_CLS} min-h-[36px] text-[12.5px] font-mono`}
+            aria-invalid={!buyerValidation.valid}
+            className={`${INPUT_CLS} min-h-[36px] text-[12.5px] font-mono ${!buyerValidation.valid ? 'border-rose-500/70' : ''}`}
             aria-label="Documento del cliente"
           />
         </div>
+        {!buyerValidation.valid && buyerValidation.error && (
+          <p className="text-[11.5px] text-rose-500 font-medium" role="alert">
+            {buyerValidation.error}
+          </p>
+        )}
         <div className="flex items-center justify-between gap-2 text-[11.5px]">
           <span className="text-[var(--studio-muted)] shrink-0">ATC / Vendedor:</span>
           <select
@@ -1540,8 +1756,16 @@ export function ErpPosTerminalPage() {
             return (
               <div
                 key={lineKey}
+                tabIndex={0}
+                role="button"
                 onClick={() => setSelectedLineKey(lineKey)}
-                className={`rounded-[10px] border p-2.5 space-y-2 transition-colors ${
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setSelectedLineKey(lineKey);
+                  }
+                }}
+                className={`rounded-[10px] border p-2.5 space-y-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6E8B14] ${
                   isSelected
                     ? 'border-[#6E8B14] bg-[var(--studio-elevated)]/65'
                     : 'border-[var(--studio-border)] bg-[var(--studio-elevated)]/35'
@@ -1753,6 +1977,29 @@ export function ErpPosTerminalPage() {
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {!isOnline && (
+            <span
+              role="status"
+              className="inline-flex items-center gap-1 min-h-[32px] px-2.5 rounded-[8px] border border-amber-500/40 bg-amber-500/10 text-amber-500 text-[11px] font-bold"
+            >
+              <WifiOff className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Offline</span>
+            </span>
+          )}
+
+          {offlineQueue.length > 0 && (
+            <button
+              type="button"
+              disabled={syncingQueue}
+              onClick={() => void syncOfflineQueue(false)}
+              className={`${BTN_SECONDARY} min-h-[36px] px-2.5 border-amber-500/45 text-amber-600 dark:text-amber-300 tabular-nums`}
+              title="Sincronizar ventas pendientes guardadas en cola offline"
+            >
+              <CloudUpload className={`w-3.5 h-3.5 ${syncingQueue ? 'animate-pulse' : ''}`} aria-hidden="true" />
+              <span>Sincronizar cola ({offlineQueue.length})</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setModal('OPERATOR_PIN')}
@@ -2396,8 +2643,8 @@ export function ErpPosTerminalPage() {
                     key={sp.key}
                     className="rounded-[11px] border border-[var(--studio-border)] bg-[var(--studio-elevated)]/40 p-2.5 space-y-2"
                   >
-                    <div className="grid grid-cols-12 gap-2 items-center">
-                      <div className="col-span-5 sm:col-span-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                      <div className="sm:col-span-4">
                         <select
                           aria-label={`Medio de pago #${idx + 1}`}
                           value={sp.method}
@@ -2409,7 +2656,7 @@ export function ErpPosTerminalPage() {
                               )
                             );
                           }}
-                          className={`${INPUT_CLS} min-h-[38px] text-[12px] font-semibold`}
+                          className={`${INPUT_CLS} min-h-[40px] text-[12px] font-semibold`}
                         >
                           {POS_PAYMENT_METHODS.map((m) => (
                             <option key={m.code} value={m.code}>
@@ -2418,7 +2665,7 @@ export function ErpPosTerminalPage() {
                           ))}
                         </select>
                       </div>
-                      <div className="col-span-5 sm:col-span-4">
+                      <div className="sm:col-span-4">
                         <input
                           ref={idx === 0 ? firstPaymentInputRef : undefined}
                           type="number"
@@ -2426,7 +2673,7 @@ export function ErpPosTerminalPage() {
                           inputMode="numeric"
                           aria-label={`Monto en ${meta.label}`}
                           placeholder="Monto Gs."
-                          className={`${INPUT_CLS} min-h-[38px] tabular-nums font-semibold`}
+                          className={`${INPUT_CLS} min-h-[40px] tabular-nums font-semibold`}
                           value={sp.amountStr}
                           onChange={(e) => {
                             const val = e.target.value;
@@ -2438,7 +2685,7 @@ export function ErpPosTerminalPage() {
                           }}
                         />
                       </div>
-                      <div className="col-span-2 sm:col-span-3 flex items-center justify-end gap-1">
+                      <div className="sm:col-span-3 flex items-center justify-end gap-1">
                         {settlement.remainingPyg > 0 && (
                           <button
                             type="button"

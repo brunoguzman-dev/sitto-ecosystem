@@ -413,7 +413,7 @@ export const SITTO_PUBLIC_FAQ_CATEGORIES: readonly SittoFaqCategory[] = [
         id: 'faq-sec-erp',
         question: '¿Cómo funciona el acceso a Sitto ERP y CRM?',
         answer:
-          'El acceso empresarial opera mediante el Portal Gate con regla 1 a 1: Centro ID aporta tu usuario, y vos ingresás con el Código de Empresa y tu credencial dedicada a una sola empresa por sesión. Podés crear hasta 1 empresa en Pro o hasta 2 en Core y Enterprise, y operar los 16 módulos desde celular o escritorio.',
+          'El acceso empresarial opera mediante el Portal Gate con regla 1 a 1: Centro ID aporta tu usuario, y vos ingresás con el Código de Empresa y tu credencial dedicada a una sola empresa por sesión. Podés crear hasta 1 empresa en Core, hasta 2 en Pro o 3+ en Enterprise, y operar los 16 módulos desde celular o escritorio.',
       },
     ],
   },

@@ -31,7 +31,7 @@ interface CrmGateAccessState {
 }
 
 export function CrmGateGuard({ children }: { children: React.ReactNode }) {
-  const { sesionAuthActiva } = useSittoOpsStore();
+  const sesionAuthActiva = useSittoOpsStore((s) => s.sesionAuthActiva);
   const [accessState, setAccessState] = useState<CrmGateAccessState>({
     status: 'IDLE',
     account: null,

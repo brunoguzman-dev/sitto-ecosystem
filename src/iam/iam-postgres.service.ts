@@ -9,7 +9,7 @@
 // ============================================================================
 
 import { NextRequest, NextResponse } from 'next/server';
-import { Pool, type PoolClient } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import {
   bytesToHex,
   executeDummyPasswordWork,
@@ -37,7 +37,7 @@ import {
   type SittoAccountProfiling,
   type SittoAccountSegment,
 } from '@/iam/sitto-id-domain';
-import { buildPgPoolConfig } from '@/lib/pg-ssl';
+import { getSharedPgPool } from '@/lib/pg-pool-registry';
 import { optimizeAvatarDataUrlServer } from '@/lib/server-media-optimizer';
 import { getWorkspacesPgPool } from '@/modules/workspaces/workspaces-pg';
 import { createWorkspaceNotifications } from '@/modules/workspaces/workspaces-notifications-pg.service';
@@ -168,7 +168,7 @@ export function applyPersistentSessionCookies(
   req: NextRequest,
   tokens: { sessionToken: string; refreshToken?: string | null }
 ): void {
-  const secure = isSecureRequestProtocol(req);
+  const secure = process.env.NODE_ENV === 'production' || isSecureRequestProtocol(req);
   res.cookies.set(SITTO_SESSION_COOKIE_NAME, tokens.sessionToken, {
     httpOnly: true,
     sameSite: 'lax',
@@ -195,7 +195,7 @@ export function clearAllSittoSessionCookies(
   req: NextRequest,
   options?: { clearSiteData?: boolean }
 ): void {
-  const secure = isSecureRequestProtocol(req);
+  const secure = process.env.NODE_ENV === 'production' || isSecureRequestProtocol(req);
   const expiredOpts = {
     httpOnly: true,
     sameSite: 'lax' as const,
@@ -205,6 +205,7 @@ export function clearAllSittoSessionCookies(
   };
   res.cookies.set(SITTO_SESSION_COOKIE_NAME, '', expiredOpts);
   res.cookies.set(SITTO_REFRESH_COOKIE_NAME, '', expiredOpts);
+  res.cookies.set('sitto_erp_session', '', expiredOpts);
   res.cookies.set('sitto_iam_session', '', expiredOpts);
   res.cookies.set('sitto_iam_rt', '', expiredOpts);
   res.headers.set('Cache-Control', 'private, no-store, no-cache, must-revalidate');
@@ -230,8 +231,6 @@ const WEAK_PASSWORDS = new Set([
   'paraguay123',
 ]);
 
-let sharedIamPool: Pool | null = null;
-let sharedErpGatePool: Pool | null = null;
 let schemaEnsurePromise: Promise<void> | null = null;
 
 // Sliding-window in-process IP rate limiter (por acción e IP)
@@ -255,32 +254,18 @@ export function isErpDbSyncAvailable(): boolean {
 }
 
 export function getIamPgPool(): Pool {
-  if (!sharedIamPool) {
-    const url =
-      process.env.IAM_DATABASE_URL?.trim() ||
-      process.env.DATABASE_URL?.trim() ||
-      'postgresql://postgres:postgres@127.0.0.1:54322/sitto_iam_db';
-    sharedIamPool = new Pool({
-      ...buildPgPoolConfig(url),
-      max: Number(process.env.PG_POOL_MAX ?? 5),
-      idleTimeoutMillis: 15_000,
-    });
-  }
-  return sharedIamPool;
+  const url =
+    process.env.IAM_DATABASE_URL?.trim() ||
+    process.env.DATABASE_URL?.trim() ||
+    'postgresql://postgres:postgres@127.0.0.1:54322/sitto_iam_db';
+  return getSharedPgPool(url, { label: 'iam' });
 }
 
 export function getErpGatePgPool(): Pool {
-  if (!sharedErpGatePool) {
-    const url =
-      process.env.ERP_GATE_DATABASE_URL?.trim() ||
-      'postgresql://postgres:postgres@127.0.0.1:54322/sitto_erp_db';
-    sharedErpGatePool = new Pool({
-      ...buildPgPoolConfig(url),
-      max: Number(process.env.PG_POOL_MAX ?? 5),
-      idleTimeoutMillis: 15_000,
-    });
-  }
-  return sharedErpGatePool;
+  const url =
+    process.env.ERP_GATE_DATABASE_URL?.trim() ||
+    'postgresql://postgres:postgres@127.0.0.1:54322/sitto_erp_db';
+  return getSharedPgPool(url, { label: 'erpGate' });
 }
 
 export function extractIamRequestMeta(req: NextRequest): {

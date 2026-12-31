@@ -505,24 +505,51 @@ export function Mod10ResourceReportsView() {
         {tab === 'bottlenecks' && (
           <div className="space-y-3">
             <h3 className="text-[14px] font-bold">Sobrecargas y alertas</h3>
+            <div className="overflow-x-auto">
+              <table className="w-full text-[12px]">
+                <thead>
+                  <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
+                    <th className="py-2 pr-3">Fecha</th>
+                    <th className="py-2 pr-3">Recurso</th>
+                    <th className="py-2 pr-3 text-right">Interna</th>
+                    <th className="py-2 pr-3 text-right">Comprometida</th>
+                    <th className="py-2 text-right">Déficit</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {((report?.overloadedSlots as Array<Record<string, unknown>>) ?? []).map((s, idx) => (
+                    <tr key={idx} className="border-b border-[var(--studio-border)]/50">
+                      <td className="py-2 pr-3 font-mono">{String(s.capacity_date)}</td>
+                      <td className="py-2 pr-3 font-semibold">{String(s.resource_code)}</td>
+                      <td className="py-2 pr-3 text-right tabular-nums">{fmtMod10Num(String(s.internal_cap))}</td>
+                      <td className="py-2 pr-3 text-right tabular-nums">{fmtMod10Num(String(s.committed_cap))}</td>
+                      <td className="py-2 text-right tabular-nums font-bold text-[#B42318]">{fmtMod10Num(String(s.available_cap))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {tab === 'cost-absorption' && (
+          <div className="overflow-x-auto">
             <table className="w-full text-[12px]">
               <thead>
                 <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
-                  <th className="py-2 pr-3">Fecha</th>
                   <th className="py-2 pr-3">Recurso</th>
-                  <th className="py-2 pr-3 text-right">Interna</th>
-                  <th className="py-2 pr-3 text-right">Comprometida</th>
-                  <th className="py-2 text-right">Déficit</th>
+                  <th className="py-2 pr-3 text-right">Emisiones</th>
+                  <th className="py-2 pr-3 text-right">Cantidad Consumida</th>
+                  <th className="py-2 text-right">Absorbido a WIP (PYG)</th>
                 </tr>
               </thead>
               <tbody>
-                {((report?.overloadedSlots as Array<Record<string, unknown>>) ?? []).map((s, idx) => (
-                  <tr key={idx} className="border-b border-[var(--studio-border)]/50">
-                    <td className="py-2 pr-3 font-mono">{String(s.capacity_date)}</td>
-                    <td className="py-2 pr-3 font-semibold">{String(s.resource_code)}</td>
-                    <td className="py-2 pr-3 text-right tabular-nums">{fmtMod10Num(String(s.internal_cap))}</td>
-                    <td className="py-2 pr-3 text-right tabular-nums">{fmtMod10Num(String(s.committed_cap))}</td>
-                    <td className="py-2 text-right tabular-nums font-bold text-[#B42318]">{fmtMod10Num(String(s.available_cap))}</td>
+                {((report?.rows as Array<Record<string, unknown>>) ?? []).map((r) => (
+                  <tr key={String(r.resource_code)} className="border-b border-[var(--studio-border)]/50">
+                    <td className="py-2 pr-3 font-semibold">{String(r.resource_code)} — {String(r.resource_name)}</td>
+                    <td className="py-2 pr-3 text-right tabular-nums">{String(r.consume_events)}</td>
+                    <td className="py-2 pr-3 text-right tabular-nums">{fmtMod10Num(String(r.total_qty_consumed))}</td>
+                    <td className="py-2 text-right tabular-nums font-bold">Gs. {fmtMod10Pyg(String(r.total_wip_absorbed_lc))}</td>
                   </tr>
                 ))}
               </tbody>
@@ -530,52 +557,31 @@ export function Mod10ResourceReportsView() {
           </div>
         )}
 
-        {tab === 'cost-absorption' && (
-          <table className="w-full text-[12px]">
-            <thead>
-              <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
-                <th className="py-2 pr-3">Recurso</th>
-                <th className="py-2 pr-3 text-right">Emisiones</th>
-                <th className="py-2 pr-3 text-right">Cantidad Consumida</th>
-                <th className="py-2 text-right">Absorbido a WIP (PYG)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {((report?.rows as Array<Record<string, unknown>>) ?? []).map((r) => (
-                <tr key={String(r.resource_code)} className="border-b border-[var(--studio-border)]/50">
-                  <td className="py-2 pr-3 font-semibold">{String(r.resource_code)} — {String(r.resource_name)}</td>
-                  <td className="py-2 pr-3 text-right tabular-nums">{String(r.consume_events)}</td>
-                  <td className="py-2 pr-3 text-right tabular-nums">{fmtMod10Num(String(r.total_qty_consumed))}</td>
-                  <td className="py-2 text-right tabular-nums font-bold">Gs. {fmtMod10Pyg(String(r.total_wip_absorbed_lc))}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-
         {tab === 'planned-vs-actual' && (
-          <table className="w-full text-[12px]">
-            <thead>
-              <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
-                <th className="py-2 pr-3">Orden Fab. #</th>
-                <th className="py-2 pr-3">Recurso</th>
-                <th className="py-2 pr-3 text-right">Planificado</th>
-                <th className="py-2 pr-3 text-right">Consumido</th>
-                <th className="py-2 text-right">Costo WIP PYG</th>
-              </tr>
-            </thead>
-            <tbody>
-              {((report?.rows as Array<Record<string, unknown>>) ?? []).map((r, i) => (
-                <tr key={i} className="border-b border-[var(--studio-border)]/50">
-                  <td className="py-2 pr-3 font-mono font-bold">OF-{String(r.source_doc_entry)}</td>
-                  <td className="py-2 pr-3">{String(r.resource_code)}</td>
-                  <td className="py-2 pr-3 text-right tabular-nums">{fmtMod10Num(String(r.planned_qty))}</td>
-                  <td className="py-2 pr-3 text-right tabular-nums">{fmtMod10Num(String(r.actual_consumed_qty))}</td>
-                  <td className="py-2 text-right tabular-nums font-bold">Gs. {fmtMod10Pyg(String(r.total_cost_lc))}</td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-[12px]">
+              <thead>
+                <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
+                  <th className="py-2 pr-3">Orden Fab. #</th>
+                  <th className="py-2 pr-3">Recurso</th>
+                  <th className="py-2 pr-3 text-right">Planificado</th>
+                  <th className="py-2 pr-3 text-right">Consumido</th>
+                  <th className="py-2 text-right">Costo WIP PYG</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {((report?.rows as Array<Record<string, unknown>>) ?? []).map((r, i) => (
+                  <tr key={i} className="border-b border-[var(--studio-border)]/50">
+                    <td className="py-2 pr-3 font-mono font-bold">OF-{String(r.source_doc_entry)}</td>
+                    <td className="py-2 pr-3">{String(r.resource_code)}</td>
+                    <td className="py-2 pr-3 text-right tabular-nums">{fmtMod10Num(String(r.planned_qty))}</td>
+                    <td className="py-2 pr-3 text-right tabular-nums">{fmtMod10Num(String(r.actual_consumed_qty))}</td>
+                    <td className="py-2 text-right tabular-nums font-bold">Gs. {fmtMod10Pyg(String(r.total_cost_lc))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
     </div>

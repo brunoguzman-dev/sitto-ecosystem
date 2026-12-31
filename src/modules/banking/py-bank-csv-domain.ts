@@ -1,3 +1,5 @@
+import { ErpDecimal } from '@/erp/kernel/core-engines/decimal';
+
 export interface ParsedBankCsvLine {
   date: string;
   reference: string;
@@ -174,8 +176,8 @@ export function parseParaguayBankStatementCsv(csvText: string): ParsedBankCsvLin
       date,
       reference,
       memo,
-      debit: Math.round(debit * 100) / 100,
-      credit: Math.round(credit * 100) / 100,
+      debit: Number(ErpDecimal.from(String(debit), 4).round(2).toFixed(2)),
+      credit: Number(ErpDecimal.from(String(credit), 4).round(2).toFixed(2)),
       opCode,
     });
   }
@@ -210,13 +212,21 @@ export function matchBankCsvLinesWithLedger(
   let matchedCount = 0;
 
   const results: BankCsvMatchResult[] = csvLines.map((line) => {
-    const net = Math.round((line.credit - line.debit) * 100) / 100;
+    const netDec = ErpDecimal.from(String(line.credit), 4)
+      .sub(ErpDecimal.from(String(line.debit), 4))
+      .round(2);
     const normRef = line.reference.trim().toLowerCase();
+    const withinCent = (itemNetAmount: number) => {
+      const itemDec = ErpDecimal.from(String(itemNetAmount), 4).round(2);
+      const diff = itemDec.sub(netDec);
+      const absDiff = diff.lt(0) ? diff.mul('-1', 2) : diff;
+      return absDiff.lt('0.01');
+    };
 
     const exact = ledgerItems.find(
       (item) =>
         !usedIds.has(item.id) &&
-        Math.abs(item.netAmount - net) < 0.01 &&
+        withinCent(item.netAmount) &&
         normRef.length > 0 &&
         item.reference.trim().toLowerCase() === normRef
     );
@@ -233,7 +243,7 @@ export function matchBankCsvLinesWithLedger(
     const byWindow = ledgerItems.find(
       (item) =>
         !usedIds.has(item.id) &&
-        Math.abs(item.netAmount - net) < 0.01 &&
+        withinCent(item.netAmount) &&
         diffDays(item.date, line.date) <= toleranceDays
     );
     if (byWindow) {

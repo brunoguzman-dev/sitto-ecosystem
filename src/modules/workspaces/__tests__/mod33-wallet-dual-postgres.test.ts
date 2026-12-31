@@ -228,7 +228,7 @@ describe('Módulo 3.3 — Sitto Wallet Dual (Personal + Corporativa + Proyecto),
       );
       expect(xssTopupRes.status).toBe(422);
 
-      // Solicitud válida sobre wallet personal de Marcos -> 201 + wa.me
+      // Solicitud válida sobre wallet personal de Marcos -> 201 + mailto oficial
       const memberTopupRes = await walletTopupsPost(
         new NextRequest('http://localhost:3000/api/v1/workspaces/wallet/topups', {
           method: 'POST',
@@ -249,7 +249,7 @@ describe('Módulo 3.3 — Sitto Wallet Dual (Personal + Corporativa + Proyecto),
         topup: { topupId: string };
         whatsappUrl: string;
       };
-      expect(memberTopupJson.whatsappUrl.startsWith('https://wa.me/')).toBe(true);
+      expect(memberTopupJson.whatsappUrl.startsWith('mailto:sittoadministracion@gmail.com')).toBe(true);
       const memberTopupId = memberTopupJson.topup.topupId;
 
       // Marcar notificación WhatsApp
@@ -367,7 +367,8 @@ describe('Módulo 3.3 — Sitto Wallet Dual (Personal + Corporativa + Proyecto),
       expect(corpTopupRes.status).toBe(201);
       const corpTopupId = (await corpTopupRes.json()).topup.topupId as string;
 
-      const approveCorpRes = await walletTopupPatch(
+      // ADMIN_CORP externo sin privilegio de operador de plataforma NO puede auto-aprobar recarga corporativa -> 403
+      const selfApproveCorpRes = await walletTopupPatch(
         new NextRequest(
           `http://localhost:3000/api/v1/workspaces/wallet/topups/${corpTopupId}`,
           {
@@ -378,33 +379,62 @@ describe('Módulo 3.3 — Sitto Wallet Dual (Personal + Corporativa + Proyecto),
             },
             body: JSON.stringify({
               action: 'APPROVE',
-              reviewNote: 'Acreditado en Itaú',
+              reviewNote: 'Autoaprobación bloqueada',
             }),
           }
         ),
         { params: { topupId: corpTopupId } }
       );
-      expect(approveCorpRes.status).toBe(200);
-      expect((await approveCorpRes.json()).ledgerEntry.balanceAfterPyg).toBe(
-        1_000_000
-      );
+      expect(selfApproveCorpRes.status).toBe(403);
 
-      // Doble aprobación bloqueada -> 409
-      const doubleApproveRes = await walletTopupPatch(
-        new NextRequest(
-          `http://localhost:3000/api/v1/workspaces/wallet/topups/${corpTopupId}`,
-          {
-            method: 'PATCH',
-            headers: {
-              'content-type': 'application/json',
-              authorization: `Bearer ${adminUser.token}`,
-            },
-            body: JSON.stringify({ action: 'APPROVE' }),
-          }
-        ),
-        { params: { topupId: corpTopupId } }
-      );
-      expect(doubleApproveRes.status).toBe(409);
+      const prevOpEnvCorp = process.env.SITTO_PLATFORM_OPERATORS;
+      process.env.SITTO_PLATFORM_OPERATORS = adminUser.sittoAccountId;
+      try {
+        const approveCorpRes = await walletTopupPatch(
+          new NextRequest(
+            `http://localhost:3000/api/v1/workspaces/wallet/topups/${corpTopupId}`,
+            {
+              method: 'PATCH',
+              headers: {
+                'content-type': 'application/json',
+                authorization: `Bearer ${adminUser.token}`,
+              },
+              body: JSON.stringify({
+                action: 'APPROVE',
+                reviewNote: 'Acreditado en Itaú',
+              }),
+            }
+          ),
+          { params: { topupId: corpTopupId } }
+        );
+        expect(approveCorpRes.status).toBe(200);
+        expect((await approveCorpRes.json()).ledgerEntry.balanceAfterPyg).toBe(
+          1_000_000
+        );
+
+        // Doble aprobación bloqueada -> 409
+        const doubleApproveRes = await walletTopupPatch(
+          new NextRequest(
+            `http://localhost:3000/api/v1/workspaces/wallet/topups/${corpTopupId}`,
+            {
+              method: 'PATCH',
+              headers: {
+                'content-type': 'application/json',
+                authorization: `Bearer ${adminUser.token}`,
+              },
+              body: JSON.stringify({ action: 'APPROVE' }),
+            }
+          ),
+          { params: { topupId: corpTopupId } }
+        );
+        expect(doubleApproveRes.status).toBe(409);
+      } finally {
+        if (prevOpEnvCorp === undefined) {
+          delete process.env.SITTO_PLATFORM_OPERATORS;
+        } else {
+          process.env.SITTO_PLATFORM_OPERATORS = prevOpEnvCorp;
+        }
+      }
 
       // --------------------------------------------------------------------
       // 3. Transferencias Corporativa -> Personal (idempotente + RBAC + límites)

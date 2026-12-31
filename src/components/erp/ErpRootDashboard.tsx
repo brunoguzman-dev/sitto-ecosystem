@@ -39,7 +39,8 @@ export function ErpRootDashboard() {
   const [catalogViewMode, setCatalogViewMode] = useState<'CARDS' | 'LIST'>(
     'CARDS'
   );
-  const { empresas, empresaActivaId } = useSittoOpsStore();
+  const empresas = useSittoOpsStore((s) => s.empresas);
+  const empresaActivaId = useSittoOpsStore((s) => s.empresaActivaId);
   const activeCompany = empresas.find((e) => e.id === empresaActivaId);
 
   const totalScreens = ERP_16_MODULES_TREE.reduce(

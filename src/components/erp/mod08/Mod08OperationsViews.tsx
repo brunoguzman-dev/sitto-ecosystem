@@ -55,77 +55,81 @@ export function Mod08ChecksView({ data, reload }: { data: Mod08OverviewPayload; 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)]">
           <h2 className="text-[14px] font-bold text-[var(--studio-ink)] mb-2">Cheques Recibidos en Cartera</h2>
-          <table className="w-full text-[12.5px]">
-            <thead>
-              <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-                <th className="py-2 pr-2">Nro.</th>
-                <th className="py-2 pr-2">Pago / Pres. (30d)</th>
-                <th className="py-2 pr-2">Estado Legal</th>
-                <th className="py-2 pr-2 text-right">Monto</th>
-                <th className="py-2 text-right">Acción</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.receivedChecks.map((c) => (
-                <tr key={c.checkKey} className="border-b border-[var(--studio-border)]/50">
-                  <td className="py-2 pr-2 font-semibold font-mono">#{c.checkNumber}</td>
-                  <td className="py-2 pr-2 font-mono text-[11.5px] tabular-nums">
-                    {c.dueDate} · Lim. {c.presentationDeadline ?? c.dueDate}
-                  </td>
-                  <td className="py-2 pr-2 font-mono text-[11.5px]">
-                    {c.status} {c.legalStatus ? `· ${c.legalStatus}` : ''}
-                  </td>
-                  <td className="py-2 pr-2 text-right tabular-nums">{fmtMod08Num(c.checkSumLc, 0)}</td>
-                  <td className="py-2 text-right">
-                    {['IN_HAND', 'DEPOSITED', 'DEPOSITED_POSTDATED'].includes(c.status) && (
-                      <button type="button" onClick={() => void actReceived(c.checkKey)} className={MOD08_BTN_SECONDARY}>
-                        Rechazar
-                      </button>
-                    )}
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-[12.5px]">
+              <thead>
+                <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                  <th className="py-2 pr-2">Nro.</th>
+                  <th className="py-2 pr-2">Pago / Pres. (30d)</th>
+                  <th className="py-2 pr-2">Estado Legal</th>
+                  <th className="py-2 pr-2 text-right">Monto</th>
+                  <th className="py-2 text-right">Acción</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {data.receivedChecks.map((c) => (
+                  <tr key={c.checkKey} className="border-b border-[var(--studio-border)]/50">
+                    <td className="py-2 pr-2 font-semibold font-mono">#{c.checkNumber}</td>
+                    <td className="py-2 pr-2 font-mono text-[11.5px] tabular-nums">
+                      {c.dueDate} · Lim. {c.presentationDeadline ?? c.dueDate}
+                    </td>
+                    <td className="py-2 pr-2 font-mono text-[11.5px]">
+                      {c.status} {c.legalStatus ? `· ${c.legalStatus}` : ''}
+                    </td>
+                    <td className="py-2 pr-2 text-right tabular-nums">{fmtMod08Num(c.checkSumLc, 0)}</td>
+                    <td className="py-2 text-right">
+                      {['IN_HAND', 'DEPOSITED', 'DEPOSITED_POSTDATED'].includes(c.status) && (
+                        <button type="button" onClick={() => void actReceived(c.checkKey)} className={MOD08_BTN_SECONDARY}>
+                          Rechazar
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
 
         <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)]">
           <h2 className="text-[14px] font-bold text-[var(--studio-ink)] mb-2">Cheques Emitidos</h2>
-          <table className="w-full text-[12.5px]">
-            <thead>
-              <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-                <th className="py-2 pr-2">Nro.</th>
-                <th className="py-2 pr-2">Beneficiario</th>
-                <th className="py-2 pr-2">Pres. (30d) / Estado</th>
-                <th className="py-2 pr-2 text-right">Monto</th>
-                <th className="py-2 text-right">Acciones</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.issuedChecks.map((c) => (
-                <tr key={c.checkKey} className="border-b border-[var(--studio-border)]/50">
-                  <td className="py-2 pr-2 font-semibold tabular-nums">#{c.checkNumber}</td>
-                  <td className="py-2 pr-2">{c.payeeName}</td>
-                  <td className="py-2 pr-2 font-mono text-[11.5px] tabular-nums">
-                    {c.presentationDeadline ?? c.dueDate} · {c.status}
-                  </td>
-                  <td className="py-2 pr-2 text-right tabular-nums">{fmtMod08Num(c.checkSumLc, 0)}</td>
-                  <td className="py-2 text-right flex justify-end gap-1">
-                    {c.status === 'ISSUED' && (
-                      <button type="button" onClick={() => void actIssued(c.checkKey, 'PRINT')} className={MOD08_BTN_SECONDARY}>
-                        Imprimir
-                      </button>
-                    )}
-                    {(c.status === 'ISSUED' || c.status === 'PRINTED') && (
-                      <button type="button" onClick={() => void actIssued(c.checkKey, 'REISSUE')} className={MOD08_BTN_SECONDARY}>
-                        <RotateCcw className="w-3 h-3" /> Reemitir
-                      </button>
-                    )}
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-[12.5px]">
+              <thead>
+                <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                  <th className="py-2 pr-2">Nro.</th>
+                  <th className="py-2 pr-2">Beneficiario</th>
+                  <th className="py-2 pr-2">Pres. (30d) / Estado</th>
+                  <th className="py-2 pr-2 text-right">Monto</th>
+                  <th className="py-2 text-right">Acciones</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {data.issuedChecks.map((c) => (
+                  <tr key={c.checkKey} className="border-b border-[var(--studio-border)]/50">
+                    <td className="py-2 pr-2 font-semibold tabular-nums">#{c.checkNumber}</td>
+                    <td className="py-2 pr-2">{c.payeeName}</td>
+                    <td className="py-2 pr-2 font-mono text-[11.5px] tabular-nums">
+                      {c.presentationDeadline ?? c.dueDate} · {c.status}
+                    </td>
+                    <td className="py-2 pr-2 text-right tabular-nums">{fmtMod08Num(c.checkSumLc, 0)}</td>
+                    <td className="py-2 text-right flex justify-end gap-1">
+                      {c.status === 'ISSUED' && (
+                        <button type="button" onClick={() => void actIssued(c.checkKey, 'PRINT')} className={MOD08_BTN_SECONDARY}>
+                          Imprimir
+                        </button>
+                      )}
+                      {(c.status === 'ISSUED' || c.status === 'PRINTED') && (
+                        <button type="button" onClick={() => void actIssued(c.checkKey, 'REISSUE')} className={MOD08_BTN_SECONDARY}>
+                          <RotateCcw className="w-3 h-3" /> Reemitir
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     </div>
@@ -400,28 +404,30 @@ export function Mod08ExternalReconAndBoeView({
     return (
       <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)]">
         <h2 className="text-[15px] font-bold text-[var(--studio-ink)] mb-2">Vouchers de tarjeta</h2>
-        <table className="w-full text-[12.5px]">
-          <thead>
-            <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-              <th className="py-2 pr-3">Tarjeta</th>
-              <th className="py-2 pr-3">Últ. 4</th>
-              <th className="py-2 pr-3">Voucher</th>
-              <th className="py-2 pr-3">Estado</th>
-              <th className="py-2 text-right">Monto</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.vouchers.map((v) => (
-              <tr key={v.voucherId} className="border-b border-[var(--studio-border)]/50">
-                <td className="py-2 pr-3 font-semibold">{v.creditCardName}</td>
-                <td className="py-2 pr-3 font-mono">**** {v.cardLast4 ?? '0000'}</td>
-                <td className="py-2 pr-3">{v.voucherNumber}</td>
-                <td className="py-2 pr-3">{v.status}</td>
-                <td className="py-2 text-right tabular-nums">{fmtMod08Num(v.voucherSumLc, 0)}</td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-[12.5px]">
+            <thead>
+              <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                <th className="py-2 pr-3">Tarjeta</th>
+                <th className="py-2 pr-3">Últ. 4</th>
+                <th className="py-2 pr-3">Voucher</th>
+                <th className="py-2 pr-3">Estado</th>
+                <th className="py-2 text-right">Monto</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {data.vouchers.map((v) => (
+                <tr key={v.voucherId} className="border-b border-[var(--studio-border)]/50">
+                  <td className="py-2 pr-3 font-semibold">{v.creditCardName}</td>
+                  <td className="py-2 pr-3 font-mono">**** {v.cardLast4 ?? '0000'}</td>
+                  <td className="py-2 pr-3">{v.voucherNumber}</td>
+                  <td className="py-2 pr-3">{v.status}</td>
+                  <td className="py-2 text-right tabular-nums">{fmtMod08Num(v.voucherSumLc, 0)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     );
   }
@@ -431,46 +437,48 @@ export function Mod08ExternalReconAndBoeView({
       <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
         <Mod08Notice error={null} ok={msg} />
         <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Conciliación bancaria</h2>
-        <table className="w-full text-[12.5px]">
-          <thead>
-            <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-              <th className="py-2 pr-3">Nro. Concil</th>
-              <th className="py-2 pr-3">Fecha</th>
-              <th className="py-2 pr-3">Tipo</th>
-              <th className="py-2 pr-3 text-right">Total Conciliado</th>
-              <th className="py-2 text-right">Estado</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.externalRecons.map((r) => (
-              <tr key={r.extReconNum} className="border-b border-[var(--studio-border)]/50">
-                <td className="py-2 pr-3 font-semibold">REC-{r.extReconNum}</td>
-                <td className="py-2 pr-3">{r.reconDate}</td>
-                <td className="py-2 pr-3">{r.reconType}</td>
-                <td className="py-2 pr-3 text-right tabular-nums">{fmtMod08Num(r.totalReconciledDoc, 0)}</td>
-                <td className="py-2 text-right">
-                  {r.isCancelled ? (
-                    'Cancelada'
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await mod08FetchJson(`/api/v1/banking/external-reconciliations/${r.extReconNum}/cancel`, {
-                          method: 'POST',
-                        });
-                        setMsg(`Conciliación #${r.extReconNum} revertida.`);
-                        await reload();
-                      }}
-                      className={MOD08_BTN_SECONDARY}
-                    >
-                      Cancelar
-                    </button>
-                  )}
-                </td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-[12.5px]">
+            <thead>
+              <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                <th className="py-2 pr-3">Nro. Concil</th>
+                <th className="py-2 pr-3">Fecha</th>
+                <th className="py-2 pr-3">Tipo</th>
+                <th className="py-2 pr-3 text-right">Total Conciliado</th>
+                <th className="py-2 text-right">Estado</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {data.externalRecons.map((r) => (
+                <tr key={r.extReconNum} className="border-b border-[var(--studio-border)]/50">
+                  <td className="py-2 pr-3 font-semibold">REC-{r.extReconNum}</td>
+                  <td className="py-2 pr-3">{r.reconDate}</td>
+                  <td className="py-2 pr-3">{r.reconType}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums">{fmtMod08Num(r.totalReconciledDoc, 0)}</td>
+                  <td className="py-2 text-right">
+                    {r.isCancelled ? (
+                      'Cancelada'
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await mod08FetchJson(`/api/v1/banking/external-reconciliations/${r.extReconNum}/cancel`, {
+                            method: 'POST',
+                          });
+                          setMsg(`Conciliación #${r.extReconNum} revertida.`);
+                          await reload();
+                        }}
+                        className={MOD08_BTN_SECONDARY}
+                      >
+                        Cancelar
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     );
   }
@@ -479,30 +487,32 @@ export function Mod08ExternalReconAndBoeView({
     return (
       <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)]">
         <h2 className="text-[15px] font-bold text-[var(--studio-ink)] mb-2">Letras de cambio</h2>
-        <table className="w-full text-[12.5px]">
-          <thead>
-            <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-              <th className="py-2 pr-3">Letra</th>
-              <th className="py-2 pr-3">Dirección</th>
-              <th className="py-2 pr-3">Socio</th>
-              <th className="py-2 pr-3">Vence</th>
-              <th className="py-2 pr-3">Estado</th>
-              <th className="py-2 text-right">Importe</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.billsOfExchange.map((b) => (
-              <tr key={b.boeKey} className="border-b border-[var(--studio-border)]/50">
-                <td className="py-2 pr-3 font-semibold">BOE-{b.boeNum}</td>
-                <td className="py-2 pr-3">{b.direction}</td>
-                <td className="py-2 pr-3">{b.bpName ?? '-'}</td>
-                <td className="py-2 pr-3 tabular-nums">{b.dueDate}</td>
-                <td className="py-2 pr-3">{b.status}</td>
-                <td className="py-2 text-right tabular-nums">{fmtMod08Num(b.amountLc, 0)}</td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-[12.5px]">
+            <thead>
+              <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                <th className="py-2 pr-3">Letra</th>
+                <th className="py-2 pr-3">Dirección</th>
+                <th className="py-2 pr-3">Socio</th>
+                <th className="py-2 pr-3">Vence</th>
+                <th className="py-2 pr-3">Estado</th>
+                <th className="py-2 text-right">Importe</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {data.billsOfExchange.map((b) => (
+                <tr key={b.boeKey} className="border-b border-[var(--studio-border)]/50">
+                  <td className="py-2 pr-3 font-semibold">BOE-{b.boeNum}</td>
+                  <td className="py-2 pr-3">{b.direction}</td>
+                  <td className="py-2 pr-3">{b.bpName ?? '-'}</td>
+                  <td className="py-2 pr-3 tabular-nums">{b.dueDate}</td>
+                  <td className="py-2 pr-3">{b.status}</td>
+                  <td className="py-2 text-right tabular-nums">{fmtMod08Num(b.amountLc, 0)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     );
   }
@@ -526,26 +536,28 @@ export function Mod08ExternalReconAndBoeView({
           </select>
         </div>
       </div>
-      <table className="w-full text-[12.5px]">
-        <thead>
-          <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-            <th className="py-2 pr-3">Nivel</th>
-            <th className="py-2 pr-3">Origen de Liquidez</th>
-            <th className="py-2 pr-3 text-right">Entradas Proyectadas</th>
-            <th className="py-2 text-right">Salidas Proyectadas</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.level} className="border-b border-[var(--studio-border)]/50">
-              <td className="py-2 pr-3 font-semibold">N{r.level}</td>
-              <td className="py-2 pr-3">{r.source}</td>
-              <td className="py-2 pr-3 text-right tabular-nums">{fmtMod08Num(r.inflowLc, 0)}</td>
-              <td className="py-2 text-right tabular-nums">{fmtMod08Num(r.outflowLc, 0)}</td>
+      <div className="overflow-x-auto">
+        <table className="w-full text-[12.5px]">
+          <thead>
+            <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+              <th className="py-2 pr-3">Nivel</th>
+              <th className="py-2 pr-3">Origen de Liquidez</th>
+              <th className="py-2 pr-3 text-right">Entradas Proyectadas</th>
+              <th className="py-2 text-right">Salidas Proyectadas</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.level} className="border-b border-[var(--studio-border)]/50">
+                <td className="py-2 pr-3 font-semibold">N{r.level}</td>
+                <td className="py-2 pr-3">{r.source}</td>
+                <td className="py-2 pr-3 text-right tabular-nums">{fmtMod08Num(r.inflowLc, 0)}</td>
+                <td className="py-2 text-right tabular-nums">{fmtMod08Num(r.outflowLc, 0)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       {forecast?.netProjectedLiquidityLc !== undefined && (
         <div className="text-right text-[14px] font-bold tabular-nums text-[var(--studio-ink)]">
           Liquidez Neta Proyectada: Gs. {fmtMod08Num(String(forecast.netProjectedLiquidityLc), 0)}

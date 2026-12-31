@@ -990,10 +990,15 @@ export function WorkspacesTypesWorkflowsPanel({
 
       {/* Modal Nuevo Tipo */}
       {createTypeOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Nuevo Tipo de Elemento"
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+        >
           <form
             onSubmit={handleCreateType}
-            className="w-full max-w-md rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-3.5 shadow-2xl"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-3.5 shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-[var(--studio-border)] pb-3">
               <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
@@ -1062,10 +1067,15 @@ export function WorkspacesTypesWorkflowsPanel({
 
       {/* Modal Nuevo Flujo */}
       {createWfOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Nuevo Flujo de Trabajo"
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+        >
           <form
             onSubmit={handleCreateWorkflow}
-            className="w-full max-w-md rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-3.5 shadow-2xl"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-3.5 shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-[var(--studio-border)] pb-3">
               <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">

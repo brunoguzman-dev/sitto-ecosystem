@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isDirectPgTestBypassAllowed } from '@/lib/demo-mode';
+import type { ErpPermissionCode } from '@/modules/administration/erp-rbac-domain';
+import { assertErpPermissions } from '@/modules/administration/erp-rbac-guard';
 import { type Mod02Context } from '@/modules/finance/mod02-db';
 import {
   mod02ErrorResponse,
@@ -34,11 +36,15 @@ export function resolveSimulatedHrPermissions(req: NextRequest): string[] | unde
   return parsed.length ? parsed : undefined;
 }
 
-export async function resolveMod14RequestContext(req: NextRequest): Promise<{
+export async function resolveMod14RequestContext(
+  req: NextRequest,
+  options?: { requiredPermissions?: readonly ErpPermissionCode[] }
+): Promise<{
   ctx: Mod02Context;
   actorOpts: HrRequestActorOptions;
 }> {
   const { ctx } = await resolveMod02ContextFromRequest(req);
+  assertErpPermissions(ctx, options?.requiredPermissions ?? []);
   const simulatePermissions = resolveSimulatedHrPermissions(req);
   const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null;
   return {

@@ -353,6 +353,7 @@ describe('Sprint 1 — Plane Engine Helpers, Cursors, Fail-Fast Secrets y Featur
       process.env.SITTO_ERP_BACKCHANNEL_SECRET = strongSecret;
       process.env.SIFEN_CERT_ENCRYPTION_KEY = strongSecret;
       process.env.SITTO_PII_ENCRYPTION_KEY = strongSecret;
+      process.env.ERP_SESSION_SECRET = strongSecret;
       expect(() => validateProductionSecretsOrThrow()).not.toThrow();
     } finally {
       process.env = origEnv;

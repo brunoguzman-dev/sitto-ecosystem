@@ -14,6 +14,11 @@ import {
 } from '@/lib/paraguay-catalog-2026';
 import { getMod01Pool } from '@/modules/administration/mod01-postgres.service';
 import {
+  allocatePyTimbradoInTx,
+  PyTimbradoDomainError,
+} from '@/modules/administration/py-timbrado-allocator';
+import { nextAtomicDocNumInTx } from '@/modules/shared/erp-doc-sequence';
+import {
   getCompanyFinanceSettingsInTx,
   getMod02Pool,
   isoDate,
@@ -31,6 +36,7 @@ import {
   computePosCashReport,
   computePosMultiChannelReconciliation,
   computePygDenominationsTotal,
+  normalizePosInvoiceBuyer,
   type PosCashMovementDto,
   type PosCashMovementType,
   type PosCashReportSummary,
@@ -387,11 +393,11 @@ export class Mod05SalesPgService {
     table: string,
     companyId: number
   ): Promise<number> {
-    const res = await client.query(
-      `SELECT COALESCE(MAX(doc_num), 0)::BIGINT + 1 AS next_num FROM ${table} WHERE company_id = $1`,
-      [companyId]
-    );
-    return Number(res.rows[0].next_num);
+    return nextAtomicDocNumInTx(client, {
+      companyId,
+      scopeKey: table,
+      fallbackTable: table,
+    });
   }
 
   private async nextReceiptNumberInTx(
@@ -451,88 +457,34 @@ export class Mod05SalesPgService {
 
     const est = (input.establishmentCode ?? '001').trim().padStart(3, '0');
     const pun = (input.emissionPointCode ?? '001').trim().padStart(3, '0');
-    const compRes = await client.query(
-      `SELECT company_code FROM adm_companies WHERE company_id = $1 LIMIT 1`,
-      [ctx.companyId]
-    );
-    const companyCode = compRes.rows[0] ? String(compRes.rows[0].company_code) : null;
 
-    if (companyCode) {
-      const mod01Pool = getMod01Pool();
-      const mod01Client = await mod01Pool.connect();
-      try {
-        const cRes = await mod01Client.query(
-          `SELECT company_id FROM adm_companies WHERE company_code = $1 LIMIT 1`,
-          [companyCode]
-        );
-        if (cRes.rows.length > 0) {
-          const mod01Cid = Number(cRes.rows[0].company_id);
-          await mod01Client.query('BEGIN');
-          await mod01Client.query(
-            `SELECT set_config('app.current_company_id', $1, true)`,
-            [String(mod01Cid)]
-          );
-          const mod01DocTypes =
-            input.docTypeCode === 'FAC' ? ['FE', 'FAC'] : [input.docTypeCode];
-          const sel = input.timbradoId
-            ? await mod01Client.query(
-                `SELECT * FROM adm_py_timbrados WHERE company_id = $1 AND timbrado_id = $2 FOR UPDATE`,
-                [mod01Cid, input.timbradoId]
-              )
-            : await mod01Client.query(
-                `SELECT * FROM adm_py_timbrados
-                 WHERE company_id = $1 AND doc_type_code = ANY($2::text[])
-                   AND establishment_code = $3 AND emission_point_code = $4 AND is_active = TRUE
-                 ORDER BY valid_to DESC, timbrado_id DESC LIMIT 1 FOR UPDATE`,
-                [mod01Cid, mod01DocTypes, est, pun]
-              );
-
-          if (sel.rows.length > 0) {
-            const row = sel.rows[0];
-            const validFrom = isoDate(row.valid_from);
-            const validTo = isoDate(row.valid_to);
-            const nextNum = Number(row.next_number);
-            const numberTo = Number(row.number_to);
-            const tNum = String(row.timbrado_number).trim();
-
-            if (!Boolean(row.is_active)) {
-              throw new Mod05ApiError(422, 'SLS_TIMBRADO_INACTIVE', `El timbrado ${tNum} está inactivo.`);
-            }
-            if (input.asOfDate > validTo || input.asOfDate < validFrom) {
-              throw new Mod05ApiError(
-                422,
-                'SLS_TIMBRADO_EXPIRED',
-                `Timbrado ${tNum} fuera de vigencia (${validFrom} al ${validTo}) para fecha ${input.asOfDate}.`
-              );
-            }
-            if (nextNum > numberTo) {
-              throw new Mod05ApiError(
-                422,
-                'SLS_TIMBRADO_EXHAUSTED',
-                `Timbrado ${tNum} agotó su rango autorizado hasta ${numberTo}.`
-              );
-            }
-            await mod01Client.query(
-              `UPDATE adm_py_timbrados SET next_number = next_number + 1, updated_at = NOW()
-               WHERE company_id = $1 AND timbrado_id = $2`,
-              [mod01Cid, Number(row.timbrado_id)]
-            );
-            await mod01Client.query('COMMIT');
-            const formatted = `${String(row.establishment_code).trim()}-${String(row.emission_point_code).trim()}-${String(nextNum).padStart(7, '0')}`;
-            return {
-              timbradoId: Number(row.timbrado_id),
-              timbradoNumber: tNum,
-              pyVoucherNumber: manualVouch || formatted,
-            };
-          }
-          await mod01Client.query('ROLLBACK');
-        }
-      } catch (err) {
-        await mod01Client.query('ROLLBACK').catch(() => {});
-        if (err instanceof Mod05ApiError) throw err;
-      } finally {
-        mod01Client.release();
+    try {
+      const alloc = await allocatePyTimbradoInTx(client, ctx, {
+        docTypeCode: input.docTypeCode,
+        asOfDate: input.asOfDate,
+        timbradoId: input.timbradoId ?? null,
+        establishmentCode: est,
+        emissionPointCode: pun,
+        manualVoucherNumber: manualVouch,
+      });
+      if (alloc) {
+        return {
+          timbradoId: alloc.timbradoId,
+          timbradoNumber: alloc.timbradoNumber,
+          pyVoucherNumber: alloc.voucherNumber,
+        };
       }
+    } catch (err) {
+      if (err instanceof PyTimbradoDomainError) {
+        const mappedCode =
+          err.code === 'TIMBRADO_INACTIVE'
+            ? 'SLS_TIMBRADO_INACTIVE'
+            : err.code === 'TIMBRADO_EXPIRED'
+              ? 'SLS_TIMBRADO_EXPIRED'
+              : 'SLS_TIMBRADO_EXHAUSTED';
+        throw new Mod05ApiError(422, mappedCode, err.message);
+      }
+      throw err;
     }
 
     if (input.requirePyTimbrado) {
@@ -1716,6 +1668,55 @@ export class Mod05SalesPgService {
       `SELECT * FROM ${lineTable} WHERE company_id = $1 AND doc_entry = $2 ORDER BY line_num ASC`,
       [Number(hdr.company_id), Number(hdr.doc_entry)]
     );
+    return this.mapHeaderWithLines(objType, hdr, linesRes.rows);
+  }
+
+  private async mapHeaderDocsBatchInTx(
+    client: PoolClient,
+    objType: number,
+    hdrs: Record<string, unknown>[],
+    lineTable: string
+  ): Promise<SalesDocHeaderSummaryDto[]> {
+    if (!hdrs.length) return [];
+    if (!/^[a-z0-9_]+$/.test(lineTable)) {
+      throw new Mod05ApiError(500, 'SLS_INVALID_LINE_TABLE', 'Tabla de líneas inválida.');
+    }
+    const companyId = Number(hdrs[0].company_id);
+    const docEntries = hdrs
+      .map((h) => Number(h.doc_entry))
+      .filter((id) => Number.isFinite(id));
+    const linesRes = docEntries.length
+      ? await client.query(
+          `SELECT * FROM ${lineTable}
+           WHERE company_id = $1 AND doc_entry = ANY($2::BIGINT[])
+           ORDER BY doc_entry DESC, line_num ASC`,
+          [companyId, docEntries]
+        )
+      : { rows: [] as Record<string, unknown>[] };
+    const linesByDocEntry = new Map<number, Record<string, unknown>[]>();
+    for (const row of linesRes.rows) {
+      const entry = Number(row.doc_entry);
+      const bucket = linesByDocEntry.get(entry);
+      if (bucket) {
+        bucket.push(row);
+      } else {
+        linesByDocEntry.set(entry, [row]);
+      }
+    }
+    return hdrs.map((hdr) =>
+      this.mapHeaderWithLines(
+        objType,
+        hdr,
+        linesByDocEntry.get(Number(hdr.doc_entry)) ?? []
+      )
+    );
+  }
+
+  private mapHeaderWithLines(
+    objType: number,
+    hdr: Record<string, unknown>,
+    lineRows: Record<string, unknown>[]
+  ): SalesDocHeaderSummaryDto {
     return {
       objType,
       docEntry: Number(hdr.doc_entry),
@@ -1824,7 +1825,7 @@ export class Mod05SalesPgService {
           ? Number(hdr.reprint_count)
           : 0,
       remarks: hdr.remarks ? String(hdr.remarks) : null,
-      lines: linesRes.rows.map((l) => ({
+      lines: lineRows.map((l) => ({
         lineNum: Number(l.line_num),
         lineStatus: l.line_status ? String(l.line_status) : undefined,
         treeType: l.tree_type ? String(l.tree_type) : undefined,
@@ -1882,11 +1883,7 @@ export class Mod05SalesPgService {
         `SELECT * FROM sls_quotations WHERE company_id = $1 ORDER BY doc_entry DESC LIMIT 100`,
         [ctx.companyId]
       );
-      const out: SalesDocHeaderSummaryDto[] = [];
-      for (const r of res.rows) {
-        out.push(await this.mapHeaderDocInTx(client, 23, r, 'sls_quotation_lines'));
-      }
-      return out;
+      return this.mapHeaderDocsBatchInTx(client, 23, res.rows, 'sls_quotation_lines');
     });
   }
 
@@ -2035,11 +2032,7 @@ export class Mod05SalesPgService {
         `SELECT * FROM sls_orders WHERE company_id = $1 ORDER BY doc_entry DESC LIMIT 100`,
         [ctx.companyId]
       );
-      const out: SalesDocHeaderSummaryDto[] = [];
-      for (const r of res.rows) {
-        out.push(await this.mapHeaderDocInTx(client, 17, r, 'sls_order_lines'));
-      }
-      return out;
+      return this.mapHeaderDocsBatchInTx(client, 17, res.rows, 'sls_order_lines');
     });
   }
 
@@ -2048,6 +2041,10 @@ export class Mod05SalesPgService {
     input: {
       bpId?: number;
       bpCode?: string;
+      buyerName?: string | null;
+      buyerTaxId?: string | null;
+      customerName?: string | null;
+      customerDoc?: string | null;
       convertLeadTaxId?: string;
       docType?: 'ITEM' | 'SERVICE';
       postingDate: string;
@@ -2328,10 +2325,11 @@ export class Mod05SalesPgService {
       );
       let poDocEntry: number | null = null;
       if (hasPurOrders.rows.length > 0 && linesRes.rows.length > 0) {
-        const poNumRes = await client.query(
-          `SELECT COALESCE(MAX(doc_num), 0)::BIGINT + 1 AS next_num FROM pur_orders WHERE company_id = $1`,
-          [ctx.companyId]
-        );
+        const nextPoNum = await nextAtomicDocNumInTx(client, {
+          companyId: ctx.companyId,
+          scopeKey: 'pur_orders',
+          fallbackTable: 'pur_orders',
+        });
         const poIns = await client.query(
           `INSERT INTO pur_orders (
              company_id, doc_num, bp_id, bp_code, bp_name, doc_status,
@@ -2340,7 +2338,7 @@ export class Mod05SalesPgService {
            RETURNING doc_entry`,
           [
             ctx.companyId,
-            Number(poNumRes.rows[0].next_num),
+            nextPoNum,
             Number(vendor.bp_id),
             String(vendor.bp_code),
             String(vendor.bp_name),
@@ -2439,11 +2437,7 @@ export class Mod05SalesPgService {
         `SELECT * FROM sls_deliveries WHERE company_id = $1 ORDER BY doc_entry DESC LIMIT 100`,
         [ctx.companyId]
       );
-      const out: SalesDocHeaderSummaryDto[] = [];
-      for (const r of res.rows) {
-        out.push(await this.mapHeaderDocInTx(client, 15, r, 'sls_delivery_lines'));
-      }
-      return out;
+      return this.mapHeaderDocsBatchInTx(client, 15, res.rows, 'sls_delivery_lines');
     });
   }
 
@@ -2452,6 +2446,10 @@ export class Mod05SalesPgService {
     input: {
       bpId?: number;
       bpCode?: string;
+      buyerName?: string | null;
+      buyerTaxId?: string | null;
+      customerName?: string | null;
+      customerDoc?: string | null;
       convertLeadTaxId?: string;
       docType?: 'ITEM' | 'SERVICE';
       postingDate: string;
@@ -2834,11 +2832,7 @@ export class Mod05SalesPgService {
         `SELECT * FROM sls_return_requests WHERE company_id = $1 ORDER BY doc_entry DESC LIMIT 100`,
         [ctx.companyId]
       );
-      const out: SalesDocHeaderSummaryDto[] = [];
-      for (const r of res.rows) {
-        out.push(await this.mapHeaderDocInTx(client, 234000031, r, 'sls_return_request_lines'));
-      }
-      return out;
+      return this.mapHeaderDocsBatchInTx(client, 234000031, res.rows, 'sls_return_request_lines');
     });
   }
 
@@ -2939,11 +2933,7 @@ export class Mod05SalesPgService {
         `SELECT * FROM sls_returns WHERE company_id = $1 ORDER BY doc_entry DESC LIMIT 100`,
         [ctx.companyId]
       );
-      const out: SalesDocHeaderSummaryDto[] = [];
-      for (const r of res.rows) {
-        out.push(await this.mapHeaderDocInTx(client, 16, r, 'sls_return_lines'));
-      }
-      return out;
+      return this.mapHeaderDocsBatchInTx(client, 16, res.rows, 'sls_return_lines');
     });
   }
 
@@ -3211,11 +3201,7 @@ export class Mod05SalesPgService {
         `SELECT * FROM sls_down_payments WHERE company_id = $1 ORDER BY doc_entry DESC LIMIT 100`,
         [ctx.companyId]
       );
-      const out: SalesDocHeaderSummaryDto[] = [];
-      for (const r of res.rows) {
-        out.push(await this.mapHeaderDocInTx(client, 203, r, 'sls_down_payment_lines'));
-      }
-      return out;
+      return this.mapHeaderDocsBatchInTx(client, 203, res.rows, 'sls_down_payment_lines');
     });
   }
 
@@ -3231,11 +3217,7 @@ export class Mod05SalesPgService {
          ORDER BY doc_entry ASC`,
         [ctx.companyId, bpId]
       );
-      const out: SalesDocHeaderSummaryDto[] = [];
-      for (const r of res.rows) {
-        out.push(await this.mapHeaderDocInTx(client, 203, r, 'sls_down_payment_lines'));
-      }
-      return out;
+      return this.mapHeaderDocsBatchInTx(client, 203, res.rows, 'sls_down_payment_lines');
     });
   }
 
@@ -3595,11 +3577,7 @@ export class Mod05SalesPgService {
         `SELECT * FROM sls_invoices WHERE company_id = $1 ORDER BY doc_entry DESC LIMIT 100`,
         [ctx.companyId]
       );
-      const out: SalesDocHeaderSummaryDto[] = [];
-      for (const r of res.rows) {
-        out.push(await this.mapHeaderDocInTx(client, 13, r, 'sls_invoice_lines'));
-      }
-      return out;
+      return this.mapHeaderDocsBatchInTx(client, 13, res.rows, 'sls_invoice_lines');
     });
   }
 
@@ -3609,6 +3587,10 @@ export class Mod05SalesPgService {
     input: {
       bpId?: number;
       bpCode?: string;
+      buyerName?: string | null;
+      buyerTaxId?: string | null;
+      customerName?: string | null;
+      customerDoc?: string | null;
       convertLeadTaxId?: string;
       docType?: 'ITEM' | 'SERVICE';
       isReserveInvoice?: boolean;
@@ -3650,13 +3632,56 @@ export class Mod05SalesPgService {
     totalLc: string;
   }> {
     const settings = await getCompanyFinanceSettingsInTx(client, ctx.companyId);
+    const rawBuyerName = input.buyerName ?? input.customerName ?? null;
+    const rawBuyerDoc = input.buyerTaxId ?? input.customerDoc ?? null;
+    const hasExplicitBuyerInput =
+      rawBuyerDoc !== undefined && rawBuyerDoc !== null && String(rawBuyerDoc).trim().length > 0;
+
+    let normalizedBuyer: ReturnType<typeof normalizePosInvoiceBuyer> | null = null;
+    let resolvedBpId = input.bpId;
+    if (hasExplicitBuyerInput) {
+      normalizedBuyer = normalizePosInvoiceBuyer({
+        buyerName: rawBuyerName,
+        buyerTaxId: rawBuyerDoc,
+      });
+      if (!normalizedBuyer.valid) {
+        throw new Mod05ApiError(
+          422,
+          normalizedBuyer.code ?? 'SLS_INVALID_BUYER_TAX_ID',
+          normalizedBuyer.error ?? 'Datos fiscales del comprador inválidos.'
+        );
+      }
+      if (normalizedBuyer.isNamedBuyer && !resolvedBpId) {
+        const existingBp = await client.query<{ bp_id: number | string }>(
+          `SELECT bp_id FROM bp_master
+           WHERE company_id = $1 AND tax_id = $2 AND bp_type IN ('CUSTOMER', 'BOTH')
+           ORDER BY bp_id ASC LIMIT 1`,
+          [ctx.companyId, normalizedBuyer.buyerTaxId]
+        );
+        if (existingBp.rows.length > 0) {
+          resolvedBpId = Number(existingBp.rows[0].bp_id);
+        }
+      }
+    }
+
     const bp = await this.resolveBpInTx(client, ctx, {
-      bpId: input.bpId,
-      bpCode: input.bpCode,
+      bpId: resolvedBpId,
+      bpCode: resolvedBpId ? undefined : input.bpCode,
       postingDate: input.postingDate,
       allowLead: false,
       convertLeadTaxId: input.convertLeadTaxId,
     });
+
+    const effectiveBuyerName =
+      normalizedBuyer?.isNamedBuyer
+        ? normalizedBuyer.buyerName
+        : normalizedBuyer && rawBuyerName?.trim()
+          ? normalizedBuyer.buyerName
+          : bp.bpName;
+    const effectiveBuyerTaxId =
+      normalizedBuyer?.isNamedBuyer
+        ? normalizedBuyer.buyerTaxId
+        : bp.taxId;
 
     const sysSetRes = await client.query(
       `SELECT use_perpetual_inventory, gsni_account_code, ar_dp_clearing_acct_code, ar_dp_tax_clearing_acct_code
@@ -3904,8 +3929,8 @@ export class Mod05SalesPgService {
         input.sellerName?.trim() || input.cashierName?.trim() || null,
         bp.bpId,
         bp.bpCode,
-        bp.bpName,
-        bp.taxId,
+        effectiveBuyerName,
+        effectiveBuyerTaxId,
         input.postingDate,
         input.dueDate ?? input.postingDate,
         input.taxDate ?? input.postingDate,
@@ -4107,7 +4132,7 @@ export class Mod05SalesPgService {
         postingDate: input.postingDate,
         dueDate: input.dueDate ?? input.postingDate,
         taxDate: input.taxDate ?? input.postingDate,
-        memo: `Factura Clientes #${docNum} - ${bp.bpName}${isReserve ? ' (Reserva)' : ''}`,
+        memo: `Factura Clientes #${docNum} - ${effectiveBuyerName}${isReserve ? ' (Reserva)' : ''}`,
         lines: jeLines,
       },
       { bypassBudgetCheck: true, sourceObjType: 13, sourceDocEntry: docEntry }
@@ -4255,8 +4280,8 @@ export class Mod05SalesPgService {
       docNum,
       sourceType: pyDocType === 'NDE' ? 'SALES_DEBIT_MEMO' : 'SALES_INVOICE',
       voucherTypeCode: pyDocType === 'NDE' ? '111' : '109',
-      bpTaxId: bp.taxId,
-      bpName: bp.bpName,
+      bpTaxId: effectiveBuyerTaxId,
+      bpName: effectiveBuyerName,
       timbradoNumber: timbradoRes.timbradoNumber,
       voucherNumber: timbradoRes.pyVoucherNumber,
       issueDate: (input.taxDate ?? input.postingDate).slice(0, 10),
@@ -5115,11 +5140,7 @@ export class Mod05SalesPgService {
         `SELECT * FROM sls_credit_memos WHERE company_id = $1 ORDER BY doc_entry DESC LIMIT 100`,
         [ctx.companyId]
       );
-      const out: SalesDocHeaderSummaryDto[] = [];
-      for (const r of res.rows) {
-        out.push(await this.mapHeaderDocInTx(client, 14, r, 'sls_credit_memo_lines'));
-      }
-      return out;
+      return this.mapHeaderDocsBatchInTx(client, 14, res.rows, 'sls_credit_memo_lines');
     });
   }
 
@@ -6126,11 +6147,7 @@ export class Mod05SalesPgService {
          ORDER BY doc_entry DESC LIMIT 100`,
         [ctx.companyId]
       );
-      const out: SalesDocHeaderSummaryDto[] = [];
-      for (const r of res.rows) {
-        out.push(await this.mapHeaderDocInTx(client, 13, r, 'sls_invoice_lines'));
-      }
-      return out;
+      return this.mapHeaderDocsBatchInTx(client, 13, res.rows, 'sls_invoice_lines');
     });
   }
 
@@ -8021,11 +8038,14 @@ export class Mod05SalesPgService {
         };
       }
 
-      const netMovements = movements.reduce(
-        (sum, m) => sum + (m.movementType === 'CASH_IN' ? Number(m.amountLc) : -Number(m.amountLc)),
-        0
+      const netMovementsDec = movements.reduce((sum, m) => {
+        const amt = ErpDecimal.from(String(m.amountLc || '0'), 2);
+        return m.movementType === 'CASH_IN' ? sum.add(amt) : sum.sub(amt);
+      }, ErpDecimal.zero(2));
+      const cashSalesDec = ErpDecimal.from(String(rawSession.expectedCashLc || '0'), 2).sub(
+        netMovementsDec
       );
-      const cashSalesPyg = Math.max(0, Number(rawSession.expectedCashLc) - netMovements);
+      const cashSalesPyg = cashSalesDec.gt(0) ? cashSalesDec.toFixed(0) : '0';
 
       const summary = computePosCashReport({
         openingFloatPyg: rawSession.openingFloatLc,
@@ -8576,7 +8596,7 @@ export class Mod05SalesPgService {
       let whereClause = `i.company_id = $1 AND i.cancel_status = 'NONE'`;
       if (rawQ) {
         params.push(`%${rawQ}%`);
-        whereClause += ` AND (COALESCE(i.py_voucher_number, '') ILIKE $2 OR i.doc_num::TEXT ILIKE $2 OR COALESCE(i.receipt_number, '') ILIKE $2 OR i.bp_name ILIKE $2)`;
+        whereClause += ` AND (COALESCE(i.py_voucher_number, '') ILIKE $2 OR i.doc_num::TEXT ILIKE $2 OR COALESCE(i.receipt_number, '') ILIKE $2 OR i.bp_name ILIKE $2 OR COALESCE(i.bp_tax_id, '') ILIKE $2)`;
       }
 
       const cntRes = await client.query(

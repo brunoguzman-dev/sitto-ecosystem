@@ -13,10 +13,8 @@ import {
   X,
 } from 'lucide-react';
 import { emitSittoToast } from '@/components/common/ToastNotificacion';
-import {
-  SITTO_ADMIN_SUBSCRIPTION_EMAIL,
-  buildSubscriptionRequestEmail,
-} from '@/lib/sitto-subscription-mail';
+import { SITTO_ADMIN_SUBSCRIPTION_EMAIL, buildSubscriptionRequestEmail } from '@/lib/sitto-subscription-mail';
+import { SITTO_PRICING_PLANS } from '@/lib/sitto-pricing-catalog';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
 
 export interface WorkspacesPlanUpgradeModalProps {
@@ -206,9 +204,11 @@ export function WorkspacesPlanUpgradeModal({
                 }
                 className="w-full min-h-[40px] px-3 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[12.5px] font-semibold text-[var(--studio-ink)]"
               >
-                <option value="CORE">CORE (hasta 25 asientos / 20 proyectos)</option>
-                <option value="PRO">PRO (hasta 100 asientos / 100 proyectos)</option>
-                <option value="ENTERPRISE">ENTERPRISE (escala corporativa)</option>
+                {SITTO_PRICING_PLANS.filter((p) => p.planCode !== 'FREE').map((p) => (
+                  <option key={p.planCode} value={p.planCode}>
+                    {p.planCode} · Gs. {p.pricePerSeatPyg.toLocaleString('es-PY')}/asiento ({p.maxErpCompanies === 1 ? '1 empresa' : `${p.maxErpCompanies}+ emp.`}, {p.seatLimit} asientos)
+                  </option>
+                ))}
               </select>
             </div>
             <div>
@@ -216,7 +216,7 @@ export function WorkspacesPlanUpgradeModal({
                 htmlFor="ws-upgrade-phone"
                 className="block text-[11px] font-semibold text-[var(--studio-muted)] mb-1"
               >
-                WhatsApp o teléfono de contacto
+                Teléfono de contacto
               </label>
               <input
                 id="ws-upgrade-phone"

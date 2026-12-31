@@ -318,13 +318,15 @@ describe('Sprint 1 — ERP Kernel Services, Seguridad Real, Persistencia ACID y 
     expect(resp.status).toBe(200);
     const body = (await resp.json()) as {
       ok: boolean;
-      persistence: { zeroSeedBoot: boolean; registeredTables: number };
-      security: { passwordKdf: string; segregationOfDuties: boolean };
+      status: string;
+      service: string;
+      security?: unknown;
+      persistence?: unknown;
     };
     expect(body.ok).toBe(true);
-    expect(body.persistence.zeroSeedBoot).toBe(true);
-    expect(body.persistence.registeredTables).toBeGreaterThanOrEqual(40);
-    expect(body.security.passwordKdf).toBe('PBKDF2-HMAC-SHA256-120k');
-    expect(body.security.segregationOfDuties).toBe(true);
+    expect(body.status).toBe('ok');
+    expect(body.service).toBe('sitto-ecosystem-core');
+    expect(body.security).toBeUndefined();
+    expect(body.persistence).toBeUndefined();
   });
 });

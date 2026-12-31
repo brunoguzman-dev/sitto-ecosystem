@@ -16,6 +16,7 @@ import {
   type Mod02Context,
 } from '@/modules/finance/mod02-db';
 import { Mod02FinancePgService } from '@/modules/finance/mod02-postgres.service';
+import { nextAtomicDocNumInTx } from '@/modules/shared/erp-doc-sequence';
 import type { JournalEntryLineInput } from '@/modules/finance/mod02-shared';
 import {
   ALL_HR_PERMISSIONS,
@@ -319,9 +320,13 @@ export class Mod14HrPgService {
 
         const client = await this.pool.connect();
         try {
-          await client.query('SELECT pg_advisory_lock(140018)');
+          await client.query('BEGIN');
+          await client.query('SELECT pg_advisory_xact_lock(140018)');
           const rechk = await client.query(schemaCheckSql);
-          if (rechk.rowCount && rechk.rowCount > 0) return;
+          if (rechk.rowCount && rechk.rowCount > 0) {
+            await client.query('COMMIT');
+            return;
+          }
 
           const sqlPath = path.join(process.cwd(), 'prisma', 'erp_mod14_hr.sql');
           const sql = fs.readFileSync(sqlPath, 'utf8');
@@ -330,8 +335,11 @@ export class Mod14HrPgService {
           if (fs.existsSync(s6Path)) {
             await client.query(fs.readFileSync(s6Path, 'utf8'));
           }
+          await client.query('COMMIT');
+        } catch (err) {
+          await client.query('ROLLBACK').catch(() => {});
+          throw err;
         } finally {
-          await client.query('SELECT pg_advisory_unlock(140018)').catch(() => {});
           client.release();
         }
       })().catch((err) => {
@@ -2728,12 +2736,12 @@ export class Mod14HrPgService {
       let tsEntry = existingTsId;
       if (!tsEntry) {
         const seriesId = input.seriesId ?? 70;
-        const nextNumRes = await client.query(
-          `SELECT COALESCE(MAX(doc_num), 0)::bigint + 1 AS next_num
-           FROM hr_timesheets WHERE company_id = $1 AND series_id = $2`,
-          [ctx.companyId, seriesId]
-        );
-        const docNum = Number(nextNumRes.rows[0].next_num);
+        const docNum = await nextAtomicDocNumInTx(client, {
+          companyId: ctx.companyId,
+          scopeKey: `hr_timesheets:series_id:${seriesId}`,
+          fallbackTable: 'hr_timesheets',
+          fallbackFilter: { col: 'series_id', value: seriesId },
+        });
         const insTs = await client.query(
           `INSERT INTO hr_timesheets (
              company_id, series_id, doc_num, employee_id, department_id, date_from, date_to,
@@ -4320,13 +4328,13 @@ export class Mod14HrPgService {
       const includeAguinaldoProv =
         input.payrollType === 'REGULAR' && input.includeAguinaldoProvision !== false;
 
-      let totalTaxablePyg = 0;
-      let totalIpsEmp9Pyg = 0;
-      let totalIpsPat165Pyg = 0;
-      let totalFamilyBonusPyg = 0;
-      let totalAguinaldoProvPyg = 0;
-      let totalGrossPyg = 0;
-      let totalNetPyg = 0;
+      let totalTaxableDec = ErpDecimal.zero(0);
+      let totalIpsEmp9Dec = ErpDecimal.zero(0);
+      let totalIpsPat165Dec = ErpDecimal.zero(0);
+      let totalFamilyBonusDec = ErpDecimal.zero(0);
+      let totalAguinaldoProvDec = ErpDecimal.zero(0);
+      let totalGrossDec = ErpDecimal.zero(0);
+      let totalNetDec = ErpDecimal.zero(0);
 
       for (const emp of empRes.rows) {
         const eid = Number(emp.employee_id);
@@ -4351,15 +4359,18 @@ export class Mod14HrPgService {
                AND b.status <> 'CANCELLED'`,
             [ctx.companyId, eid, String(year)]
           );
-          ytdTaxable = Number(ytdRes.rows[0]?.ytd_base ?? 0);
+          ytdTaxable = Number(ErpDecimal.from(String(ytdRes.rows[0]?.ytd_base ?? '0'), 0).toFixed(0));
           if (ytdTaxable <= 0) {
             const start = isoDate(emp.start_date);
             const startYear = Number(start.slice(0, 4));
             const startMonth = Number(start.slice(5, 7));
             const monthsActive =
               startYear < year ? month : startYear === year ? Math.max(1, month - startMonth + 1) : 1;
-            const eqMonthly = salaryUnit === 'DAILY' ? Math.round(salaryAmt * 26) : salaryAmt;
-            ytdTaxable = eqMonthly * monthsActive;
+            const eqMonthlyDec =
+              salaryUnit === 'DAILY'
+                ? ErpDecimal.from(String(salaryAmt), 2).mul('26', 2).round(0)
+                : ErpDecimal.from(String(salaryAmt), 2).round(0);
+            ytdTaxable = Number(eqMonthlyDec.mul(String(monthsActive), 0).toFixed(0));
           }
         }
 
@@ -4489,13 +4500,15 @@ export class Mod14HrPgService {
           });
         }
 
-        totalTaxablePyg += calc.ipsTaxableBasePyg;
-        totalIpsEmp9Pyg += calc.ipsEmployee9Pyg;
-        totalIpsPat165Pyg += calc.ipsEmployer165Pyg;
-        totalFamilyBonusPyg += calc.familyBonusPyg;
-        totalAguinaldoProvPyg += includeAguinaldoProv ? calc.aguinaldoProvisionPyg : 0;
-        totalGrossPyg += calc.totalEarningsPyg;
-        totalNetPyg += calc.netPayablePyg;
+        totalTaxableDec = totalTaxableDec.add(ErpDecimal.from(String(calc.ipsTaxableBasePyg), 0));
+        totalIpsEmp9Dec = totalIpsEmp9Dec.add(ErpDecimal.from(String(calc.ipsEmployee9Pyg), 0));
+        totalIpsPat165Dec = totalIpsPat165Dec.add(ErpDecimal.from(String(calc.ipsEmployer165Pyg), 0));
+        totalFamilyBonusDec = totalFamilyBonusDec.add(ErpDecimal.from(String(calc.familyBonusPyg), 0));
+        totalAguinaldoProvDec = totalAguinaldoProvDec.add(
+          ErpDecimal.from(String(includeAguinaldoProv ? calc.aguinaldoProvisionPyg : 0), 0)
+        );
+        totalGrossDec = totalGrossDec.add(ErpDecimal.from(String(calc.totalEarningsPyg), 0));
+        totalNetDec = totalNetDec.add(ErpDecimal.from(String(calc.netPayablePyg), 0));
 
         computedSlips.push({
           employeeId: eid,
@@ -4601,6 +4614,13 @@ export class Mod14HrPgService {
         );
       }
 
+      const totalTaxablePyg = Number(totalTaxableDec.toFixed(0));
+      const totalIpsEmp9Pyg = Number(totalIpsEmp9Dec.toFixed(0));
+      const totalIpsPat165Pyg = Number(totalIpsPat165Dec.toFixed(0));
+      const totalFamilyBonusPyg = Number(totalFamilyBonusDec.toFixed(0));
+      const totalAguinaldoProvPyg = Number(totalAguinaldoProvDec.toFixed(0));
+      const totalGrossPyg = Number(totalGrossDec.toFixed(0));
+      const totalNetPyg = Number(totalNetDec.toFixed(0));
       const fullBatch = await this.getPayrollBatchByIdInTx(client, ctx.companyId, batchId);
       return {
         batch: fullBatch,
@@ -4611,7 +4631,7 @@ export class Mod14HrPgService {
           totalTaxablePyg,
           totalIpsEmployee9Pyg: totalIpsEmp9Pyg,
           totalIpsEmployer165Pyg: totalIpsPat165Pyg,
-          totalIpsCombined255Pyg: totalIpsEmp9Pyg + totalIpsPat165Pyg,
+          totalIpsCombined255Pyg: Number(totalIpsEmp9Dec.add(totalIpsPat165Dec).toFixed(0)),
           totalFamilyBonusPyg,
           totalAguinaldoProvisionPyg: totalAguinaldoProvPyg,
           totalGrossPyg,

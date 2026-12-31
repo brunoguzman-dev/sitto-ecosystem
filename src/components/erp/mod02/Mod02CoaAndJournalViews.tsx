@@ -895,34 +895,36 @@ export function Mod02JournalVouchersScreen() {
       </div>
 
       <div className="studio-card rounded-[14px] p-5">
-        <table className="w-full text-left text-[13px]">
-          <thead>
-            <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-              <th className="py-2 pr-3">Lote</th>
-              <th className="py-2 pr-3">Descripción</th>
-              <th className="py-2 pr-3">Total LC</th>
-              <th className="py-2 pr-3">Estado</th>
-              <th className="py-2 text-right">Acción</th>
-            </tr>
-          </thead>
-          <tbody>
-            {batches.map((b) => (
-              <tr key={b.batch_id} className="border-b border-[var(--studio-border)]/60">
-                <td className="py-2.5 pr-3 font-mono font-bold">LOTE-{b.batch_num}</td>
-                <td className="py-2.5 pr-3">{b.description}</td>
-                <td className="py-2.5 pr-3 font-mono">{b.total_debit_lc}</td>
-                <td className="py-2.5 pr-3 font-mono">{b.status}</td>
-                <td className="py-2.5 text-right">
-                  {b.status === 'OPEN' && (
-                    <button type="button" onClick={() => handlePostBatch(b.batch_id)} className={MOD02_BTN_PRIMARY}>
-                      Contabilizar lote atómico
-                    </button>
-                  )}
-                </td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-[13px]">
+            <thead>
+              <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                <th className="py-2 pr-3">Lote</th>
+                <th className="py-2 pr-3">Descripción</th>
+                <th className="py-2 pr-3">Total LC</th>
+                <th className="py-2 pr-3">Estado</th>
+                <th className="py-2 text-right">Acción</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {batches.map((b) => (
+                <tr key={b.batch_id} className="border-b border-[var(--studio-border)]/60">
+                  <td className="py-2.5 pr-3 font-mono font-bold">LOTE-{b.batch_num}</td>
+                  <td className="py-2.5 pr-3">{b.description}</td>
+                  <td className="py-2.5 pr-3 font-mono">{b.total_debit_lc}</td>
+                  <td className="py-2.5 pr-3 font-mono">{b.status}</td>
+                  <td className="py-2.5 text-right">
+                    {b.status === 'OPEN' && (
+                      <button type="button" onClick={() => handlePostBatch(b.batch_id)} className={MOD02_BTN_PRIMARY}>
+                        Contabilizar lote atómico
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );
@@ -1075,28 +1077,30 @@ export function Mod02RecurringPostingsScreen() {
         </button>
       </div>
       <div className="studio-card rounded-[14px] p-5">
-        <table className="w-full text-left text-[13px]">
-          <thead>
-            <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-              <th className="py-2 pr-3">Código</th>
-              <th className="py-2 pr-3">Descripción</th>
-              <th className="py-2 pr-3">Frecuencia</th>
-              <th className="py-2 pr-3">Próxima Fecha</th>
-              <th className="py-2">Ejecuciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((i) => (
-              <tr key={i.recurring_id} className="border-b border-[var(--studio-border)]/60">
-                <td className="py-2 pr-3 font-mono font-bold">{i.code}</td>
-                <td className="py-2 pr-3">{i.description}</td>
-                <td className="py-2 pr-3 font-mono">{i.frequency}</td>
-                <td className="py-2 pr-3 font-mono">{i.next_execution_date ? String(i.next_execution_date).slice(0, 10) : 'Completado'}</td>
-                <td className="py-2 font-mono">{i.executed_count}</td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-[13px]">
+            <thead>
+              <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                <th className="py-2 pr-3">Código</th>
+                <th className="py-2 pr-3">Descripción</th>
+                <th className="py-2 pr-3">Frecuencia</th>
+                <th className="py-2 pr-3">Próxima Fecha</th>
+                <th className="py-2">Ejecuciones</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {items.map((i) => (
+                <tr key={i.recurring_id} className="border-b border-[var(--studio-border)]/60">
+                  <td className="py-2 pr-3 font-mono font-bold">{i.code}</td>
+                  <td className="py-2 pr-3">{i.description}</td>
+                  <td className="py-2 pr-3 font-mono">{i.frequency}</td>
+                  <td className="py-2 pr-3 font-mono">{i.next_execution_date ? String(i.next_execution_date).slice(0, 10) : 'Completado'}</td>
+                  <td className="py-2 font-mono">{i.executed_count}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );

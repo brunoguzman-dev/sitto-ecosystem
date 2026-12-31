@@ -69,17 +69,27 @@ export async function requireConnectLocalAdmin(
     );
   }
 
+  const allowRemoteAdmin = process.env.SITTO_CONNECT_ADMIN_ALLOW_REMOTE === 'true';
   const hostname = extractRequestHostname(req);
-  if (
-    hostname &&
-    !isLoopbackHostname(hostname) &&
-    process.env.SITTO_CONNECT_ADMIN_ENABLED !== 'true'
-  ) {
-    throw new ConnectPgError(
-      403,
-      'CONNECT_ADMIN_LOCAL_ONLY',
-      'El portal administrativo de Sitto Connect solo acepta peticiones locales (localhost / 127.0.0.1).'
-    );
+  if (!allowRemoteAdmin) {
+    if (!hostname || !isLoopbackHostname(hostname)) {
+      throw new ConnectPgError(
+        403,
+        'CONNECT_ADMIN_LOCAL_ONLY',
+        'El portal administrativo de Sitto Connect solo acepta peticiones locales (localhost / 127.0.0.1).'
+      );
+    }
+    const forwardedFor = req.headers.get('x-forwarded-for')?.trim() ?? '';
+    if (forwardedFor) {
+      const clientHop = forwardedFor.split(',')[0]?.trim() ?? '';
+      if (clientHop && !isLoopbackHostname(clientHop)) {
+        throw new ConnectPgError(
+          403,
+          'CONNECT_ADMIN_LOCAL_ONLY',
+          'El portal administrativo local rechazó una petición reenviada desde IP no local.'
+        );
+      }
+    }
   }
 
   const expectedAdminKey = process.env.SITTO_CONNECT_ADMIN_KEY?.trim() ?? '';

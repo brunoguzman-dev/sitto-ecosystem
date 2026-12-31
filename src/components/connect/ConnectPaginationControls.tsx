@@ -68,7 +68,7 @@ export function ConnectPaginationControls({
           <button
             type="button"
             onClick={() => onModeChange('PAGES')}
-            className={`px-2 py-0.5 rounded font-semibold transition-colors ${
+            className={`min-h-[40px] px-3 py-1 rounded font-semibold transition-colors ${
               mode === 'PAGES'
                 ? 'bg-[#6E8B14] text-white'
                 : 'text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
@@ -79,7 +79,7 @@ export function ConnectPaginationControls({
           <button
             type="button"
             onClick={() => onModeChange('LOAD_MORE')}
-            className={`px-2 py-0.5 rounded font-semibold transition-colors ${
+            className={`min-h-[40px] px-3 py-1 rounded font-semibold transition-colors ${
               mode === 'LOAD_MORE'
                 ? 'bg-[#6E8B14] text-white'
                 : 'text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
@@ -93,7 +93,7 @@ export function ConnectPaginationControls({
           aria-label="Elementos por lote"
           value={limit}
           onChange={(e) => onLimitChange(Number(e.target.value) || 15)}
-          className="h-7 px-1.5 rounded-md border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[11px] font-semibold text-[var(--studio-ink)] tabular-nums"
+          className="min-h-[40px] px-2 rounded-md border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[11px] font-semibold text-[var(--studio-ink)] tabular-nums"
         >
           <option value={10}>10 / lote</option>
           <option value={15}>15 / lote</option>
@@ -109,7 +109,7 @@ export function ConnectPaginationControls({
             disabled={loading || page <= 1}
             onClick={() => onPageChange(page - 1)}
             aria-label="Página anterior"
-            className="h-7 px-2 rounded-md border border-[var(--studio-border)] hover:border-[#6E8B14] disabled:opacity-45 text-[11px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-0.5"
+            className="min-h-[40px] px-2.5 rounded-md border border-[var(--studio-border)] hover:border-[#6E8B14] disabled:opacity-45 text-[11px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-0.5"
           >
             <ChevronLeft className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Anterior</span>
@@ -122,7 +122,7 @@ export function ConnectPaginationControls({
               disabled={loading}
               onClick={() => onPageChange(p)}
               aria-current={p === page ? 'page' : undefined}
-              className={`h-7 min-w-[28px] px-2 rounded-md text-[11px] font-semibold tabular-nums transition-colors ${
+              className={`min-h-[40px] min-w-[40px] px-2 rounded-md text-[11px] font-semibold tabular-nums transition-colors ${
                 p === page
                   ? 'bg-[#6E8B14] text-white'
                   : 'border border-[var(--studio-border)] text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
@@ -137,7 +137,7 @@ export function ConnectPaginationControls({
             disabled={loading || page >= totalPages}
             onClick={() => onPageChange(page + 1)}
             aria-label="Página siguiente"
-            className="h-7 px-2 rounded-md border border-[var(--studio-border)] hover:border-[#6E8B14] disabled:opacity-45 text-[11px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-0.5"
+            className="min-h-[40px] px-2.5 rounded-md border border-[var(--studio-border)] hover:border-[#6E8B14] disabled:opacity-45 text-[11px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-0.5"
           >
             <span className="hidden sm:inline">Siguiente</span>
             <ChevronRight className="w-3.5 h-3.5" />
@@ -150,7 +150,7 @@ export function ConnectPaginationControls({
               type="button"
               disabled={loading}
               onClick={onLoadMore}
-              className="h-7 px-3 rounded-md bg-[#6E8B14] hover:bg-[#5E7810] disabled:opacity-50 text-[11px] font-semibold text-white inline-flex items-center gap-1 tabular-nums"
+              className="min-h-[40px] px-3 rounded-md bg-[#6E8B14] hover:bg-[#5E7810] disabled:opacity-50 text-[11px] font-semibold text-white inline-flex items-center gap-1 tabular-nums"
             >
               <Plus className="w-3 h-3" />
               <span>

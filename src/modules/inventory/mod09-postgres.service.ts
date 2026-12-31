@@ -12,7 +12,11 @@ import {
   type Mod02Context,
 } from '@/modules/finance/mod02-db';
 import { Mod02FinancePgService } from '@/modules/finance/mod02-postgres.service';
-import { getMod01Pool } from '@/modules/administration/mod01-postgres.service';
+import {
+  allocatePyTimbradoInTx,
+  PyTimbradoDomainError,
+} from '@/modules/administration/py-timbrado-allocator';
+import { nextAtomicDocNumInTx } from '@/modules/shared/erp-doc-sequence';
 import {
   resolveSifenUomCode,
   validateParaguayNcmCode,
@@ -3270,11 +3274,12 @@ export class Mod09InventoryPgService {
       const settings = await getCompanyFinanceSettingsInTx(client, ctx.companyId);
       const dec = settings.decimalsAmounts;
 
-      const nextRes = await client.query(
-        `SELECT COALESCE(MAX(doc_num), 0)::BIGINT + 1 AS next_num FROM inv_stock_adjustments WHERE company_id = $1 AND obj_type = 59`,
-        [ctx.companyId]
-      );
-      const docNum = Number(nextRes.rows[0].next_num);
+      const docNum = await nextAtomicDocNumInTx(client, {
+        companyId: ctx.companyId,
+        scopeKey: 'inv_stock_adjustments:obj_type:59',
+        fallbackTable: 'inv_stock_adjustments',
+        fallbackFilter: { col: 'obj_type', value: 59 },
+      });
       const formatted = `EM-${String(docNum).padStart(6, '0')}`;
 
       const hdrRes = await client.query(
@@ -3449,11 +3454,12 @@ export class Mod09InventoryPgService {
       const settings = await getCompanyFinanceSettingsInTx(client, ctx.companyId);
       const dec = settings.decimalsAmounts;
 
-      const nextRes = await client.query(
-        `SELECT COALESCE(MAX(doc_num), 0)::BIGINT + 1 AS next_num FROM inv_stock_adjustments WHERE company_id = $1 AND obj_type = 60`,
-        [ctx.companyId]
-      );
-      const docNum = Number(nextRes.rows[0].next_num);
+      const docNum = await nextAtomicDocNumInTx(client, {
+        companyId: ctx.companyId,
+        scopeKey: 'inv_stock_adjustments:obj_type:60',
+        fallbackTable: 'inv_stock_adjustments',
+        fallbackFilter: { col: 'obj_type', value: 60 },
+      });
       const formatted = `SM-${String(docNum).padStart(6, '0')}`;
 
       const hdrRes = await client.query(
@@ -3623,11 +3629,12 @@ export class Mod09InventoryPgService {
       const fromWh = fromWhRes.rows[0];
       const toWh = toWhRes.rows[0];
 
-      const nextRes = await client.query(
-        `SELECT COALESCE(MAX(doc_num), 0)::BIGINT + 1 AS next_num FROM inv_stock_transfers WHERE company_id = $1 AND obj_type = $2`,
-        [ctx.companyId, objType]
-      );
-      const docNum = Number(nextRes.rows[0].next_num);
+      const docNum = await nextAtomicDocNumInTx(client, {
+        companyId: ctx.companyId,
+        scopeKey: `inv_stock_transfers:obj_type:${objType}`,
+        fallbackTable: 'inv_stock_transfers',
+        fallbackFilter: { col: 'obj_type', value: objType },
+      });
       const formatted = `${objType === 67 ? 'TR' : 'ST'}-${String(docNum).padStart(6, '0')}`;
 
       const hdrRes = await client.query(
@@ -3877,11 +3884,11 @@ export class Mod09InventoryPgService {
   ): Promise<Record<string, unknown>> {
     await this.ensureSeedData(ctx);
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
-      const nextRes = await client.query(
-        `SELECT COALESCE(MAX(doc_num), 0)::BIGINT + 1 AS next_num FROM inv_countings WHERE company_id = $1`,
-        [ctx.companyId]
-      );
-      const docNum = Number(nextRes.rows[0].next_num);
+      const docNum = await nextAtomicDocNumInTx(client, {
+        companyId: ctx.companyId,
+        scopeKey: 'inv_countings',
+        fallbackTable: 'inv_countings',
+      });
       const cntHdr = await client.query(
         `INSERT INTO inv_countings (
            company_id, doc_num, counting_type, count_date, status, remarks, created_by
@@ -4016,11 +4023,11 @@ export class Mod09InventoryPgService {
         `SELECT * FROM inv_counting_lines WHERE company_id = $1 AND doc_entry = $2 AND is_counted = TRUE ORDER BY line_num FOR UPDATE`,
         [ctx.companyId, input.countingDocEntry]
       );
-      const nextRes = await client.query(
-        `SELECT COALESCE(MAX(doc_num), 0)::BIGINT + 1 AS next_num FROM inv_stock_postings WHERE company_id = $1`,
-        [ctx.companyId]
-      );
-      const docNum = Number(nextRes.rows[0].next_num);
+      const docNum = await nextAtomicDocNumInTx(client, {
+        companyId: ctx.companyId,
+        scopeKey: 'inv_stock_postings',
+        fallbackTable: 'inv_stock_postings',
+      });
 
       const postHdr = await client.query(
         `INSERT INTO inv_stock_postings (
@@ -4242,11 +4249,11 @@ export class Mod09InventoryPgService {
       const settings = await getCompanyFinanceSettingsInTx(client, ctx.companyId);
       const dec = settings.decimalsAmounts;
 
-      const nextRes = await client.query(
-        `SELECT COALESCE(MAX(doc_num), 0)::BIGINT + 1 AS next_num FROM inv_revaluations WHERE company_id = $1`,
-        [ctx.companyId]
-      );
-      const docNum = Number(nextRes.rows[0].next_num);
+      const docNum = await nextAtomicDocNumInTx(client, {
+        companyId: ctx.companyId,
+        scopeKey: 'inv_revaluations',
+        fallbackTable: 'inv_revaluations',
+      });
       const hdr = await client.query(
         `INSERT INTO inv_revaluations (
            company_id, doc_num, reval_type, posting_date, doc_date, remarks, created_by
@@ -5154,8 +5161,11 @@ export class Mod09InventoryPgService {
         const soRes = await client.query(`SELECT * FROM sls_orders WHERE company_id = $1 AND doc_entry = $2 FOR UPDATE`, [ctx.companyId, soEntry]);
         if (!soRes.rows.length) continue;
         const so = soRes.rows[0];
-        const nextDelNum = await client.query(`SELECT COALESCE(MAX(doc_num), 0)::BIGINT + 1 AS n FROM sls_deliveries WHERE company_id = $1`, [ctx.companyId]);
-        const delNum = Number(nextDelNum.rows[0].n);
+        const delNum = await nextAtomicDocNumInTx(client, {
+          companyId: ctx.companyId,
+          scopeKey: 'sls_deliveries',
+          fallbackTable: 'sls_deliveries',
+        });
 
         const delHdr = await client.query(
           `INSERT INTO sls_deliveries (
@@ -5317,85 +5327,39 @@ export class Mod09InventoryPgService {
   ): Promise<{ timbradoId: number | null; timbradoNumber: string; remisionNumber: string }> {
     const est = (input.establishmentCode ?? '001').trim().padStart(3, '0');
     const pun = (input.emissionPointCode ?? '001').trim().padStart(3, '0');
-    const compRes = await client.query(
-      `SELECT company_code FROM adm_companies WHERE company_id = $1 LIMIT 1`,
-      [ctx.companyId]
-    );
-    const companyCode = compRes.rows[0] ? String(compRes.rows[0].company_code) : null;
 
-    if (companyCode && (!input.timbradoNumber || input.timbradoId)) {
-      const mod01Pool = getMod01Pool();
-      const mod01Client = await mod01Pool.connect();
+    if (!input.timbradoNumber || input.timbradoId) {
       try {
-        const cRes = await mod01Client.query(
-          `SELECT company_id FROM adm_companies WHERE company_code = $1 LIMIT 1`,
-          [companyCode]
-        );
-        if (cRes.rows.length > 0) {
-          const mod01Cid = Number(cRes.rows[0].company_id);
-          await mod01Client.query('BEGIN');
-          await mod01Client.query(
-            `SELECT set_config('app.current_company_id', $1, true)`,
-            [String(mod01Cid)]
-          );
-          const sel = input.timbradoId
-            ? await mod01Client.query(
-                `SELECT * FROM adm_py_timbrados WHERE company_id = $1 AND timbrado_id = $2 FOR UPDATE`,
-                [mod01Cid, input.timbradoId]
-              )
-            : await mod01Client.query(
-                `SELECT * FROM adm_py_timbrados
-                 WHERE company_id = $1 AND doc_type_code = 'NRE'
-                   AND establishment_code = $2 AND emission_point_code = $3 AND is_active = TRUE
-                 ORDER BY valid_to DESC, timbrado_id DESC LIMIT 1 FOR UPDATE`,
-                [mod01Cid, est, pun]
-              );
-
-          if (sel.rows.length > 0) {
-            const row = sel.rows[0];
-            const validFrom = isoDate(row.valid_from);
-            const validTo = isoDate(row.valid_to);
-            const nextNum = Number(row.next_number);
-            const numberTo = Number(row.number_to);
-            const tNum = String(row.timbrado_number).trim();
-
-            if (!Boolean(row.is_active)) {
-              throw new Mod09ApiError(422, 'INV_TIMBRADO_INACTIVE', `El timbrado NRE ${tNum} está inactivo.`);
-            }
-            if (input.asOfDate > validTo || input.asOfDate < validFrom) {
-              throw new Mod09ApiError(
-                422,
-                'INV_TIMBRADO_EXPIRED',
-                `Timbrado NRE ${tNum} fuera de vigencia (${validFrom} al ${validTo}) para fecha ${input.asOfDate}.`
-              );
-            }
-            if (nextNum > numberTo) {
-              throw new Mod09ApiError(
-                422,
-                'INV_TIMBRADO_EXHAUSTED',
-                `Timbrado NRE ${tNum} agotó su rango autorizado hasta ${numberTo}.`
-              );
-            }
-            await mod01Client.query(
-              `UPDATE adm_py_timbrados SET next_number = next_number + 1, updated_at = NOW()
-               WHERE company_id = $1 AND timbrado_id = $2`,
-              [mod01Cid, Number(row.timbrado_id)]
-            );
-            await mod01Client.query('COMMIT');
-            const formatted = `${String(row.establishment_code).trim()}-${String(row.emission_point_code).trim()}-${String(nextNum).padStart(7, '0')}`;
-            return {
-              timbradoId: Number(row.timbrado_id),
-              timbradoNumber: tNum,
-              remisionNumber: input.remisionNumber?.trim() || formatted,
-            };
-          }
-          await mod01Client.query('ROLLBACK');
+        const alloc = await allocatePyTimbradoInTx(client, ctx, {
+          docTypeCode: 'NRE',
+          asOfDate: input.asOfDate,
+          timbradoId: input.timbradoId ?? null,
+          establishmentCode: est,
+          emissionPointCode: pun,
+          manualVoucherNumber: input.remisionNumber?.trim() || null,
+        });
+        if (alloc) {
+          return {
+            timbradoId: alloc.timbradoId,
+            timbradoNumber: alloc.timbradoNumber,
+            remisionNumber: alloc.voucherNumber,
+          };
         }
       } catch (err) {
-        await mod01Client.query('ROLLBACK').catch(() => {});
-        if (err instanceof Mod09ApiError) throw err;
-      } finally {
-        mod01Client.release();
+        if (err instanceof PyTimbradoDomainError) {
+          const mappedCode =
+            err.code === 'TIMBRADO_INACTIVE'
+              ? 'INV_TIMBRADO_INACTIVE'
+              : err.code === 'TIMBRADO_EXPIRED'
+                ? 'INV_TIMBRADO_EXPIRED'
+                : 'INV_TIMBRADO_EXHAUSTED';
+          throw new Mod09ApiError(
+            422,
+            mappedCode,
+            err.message.replace(/^El timbrado /, 'El timbrado NRE ').replace(/^Timbrado /, 'Timbrado NRE ')
+          );
+        }
+        throw err;
       }
     }
 

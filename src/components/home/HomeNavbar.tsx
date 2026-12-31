@@ -20,7 +20,8 @@ export function HomeNavbar({
 }: {
   isAuthenticated: boolean;
 }) {
-  const { temaVisual, setTemaVisual } = useSittoOpsStore();
+  const temaVisual = useSittoOpsStore((s) => s.temaVisual);
+  const setTemaVisual = useSittoOpsStore((s) => s.setTemaVisual);
   const esOscuro = temaVisual !== 'CLARO';
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 

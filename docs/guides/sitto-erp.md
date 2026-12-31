@@ -21,12 +21,12 @@ Una vez dentro de tu empresa, podés alternar en el encabezado entre dos modos d
 
 El permiso para crear nuevas sociedades en **Sitto ERP** depende del plan activo de tu cuenta en **Centro ID**:
 
-| Plan en Centro ID | Límite de creación de empresas | Qué incluye |
-| :--- | :--- | :--- |
-| **Free** | **0 empresas propias** | Podés operar como miembro invitado dentro de una empresa vigente que te asigne su Código de Empresa, rol y credencial. |
-| **Pro** | Hasta **1 empresa** propia | Administración completa de una sociedad, sus sucursales, timbrados, usuarios internos y módulos operativos. |
-| **Core** | Hasta **2 empresas** propias | Permite crear y gobernar hasta dos sociedades separadas con sesiones 1 a 1 *(ampliable según demanda y precio a convenir)*. |
-| **Enterprise** | Hasta **2 empresas** base | Pensado para grupos empresariales, con cupos adicionales escalables según demanda y acuerdo comercial. |
+| Plan en Centro ID | Precio de referencia | Límite de creación de empresas | Qué incluye |
+| :--- | :--- | :--- | :--- |
+| **Free** | **Gs. 0 / mes** | **0 empresas propias** | Podés operar como miembro invitado dentro de una empresa vigente que te asigne su Código de Empresa, rol y credencial. |
+| **Core (MiPyME)** | **Gs. 55.000 / usuario / mes** *(base 4 usuarios: Gs. 220.000/mes)* | Hasta **1 empresa** propia | Administración completa de una sociedad, sus sucursales, timbrados, Caja PDV, Libro IVA RG 90 y hasta 25 asientos. |
+| **Pro (Crecimiento)** | **Gs. 85.000 / usuario / mes** *(base 5 usuarios: Gs. 425.000/mes)* | Hasta **2 empresas** propias | Permite crear y gobernar hasta dos sociedades separadas con los 16 módulos completos, SIFEN y BI hasta 100 asientos. |
+| **Enterprise** | **Gs. 125.000 / usuario / mes** *(o a convenir desde 10 usuarios)* | Desde **3 empresas** base | Pensado para grupos empresariales e industrias multi-sucursal, con cupos adicionales escalables y SLA dedicado. |
 
 ### Qué se crea al registrar una empresa
 

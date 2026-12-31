@@ -197,24 +197,26 @@ export function Mod01DefinitionsScreen() {
               <span>Asistente Activación Tardía Multi-Branch</span>
             </button>
           </div>
-          <table className="w-full text-left text-[13px]">
-            <thead>
-              <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-                <th className="py-2 pr-3">Código</th>
-                <th className="py-2 pr-3">Nombre</th>
-                <th className="py-2">Tipo</th>
-              </tr>
-            </thead>
-            <tbody>
-              {branches.map((b) => (
-                <tr key={b.branchId} className="border-b border-[var(--studio-border)]/60">
-                  <td className="py-2 pr-3 font-mono font-bold">{b.branchCode}</td>
-                  <td className="py-2 pr-3">{b.name}</td>
-                  <td className="py-2">{b.isMainBranch ? 'Principal (MAIN)' : 'Operativa'}</td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-[13px]">
+              <thead>
+                <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                  <th className="py-2 pr-3">Código</th>
+                  <th className="py-2 pr-3">Nombre</th>
+                  <th className="py-2">Tipo</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {branches.map((b) => (
+                  <tr key={b.branchId} className="border-b border-[var(--studio-border)]/60">
+                    <td className="py-2 pr-3 font-mono font-bold">{b.branchCode}</td>
+                    <td className="py-2 pr-3">{b.name}</td>
+                    <td className="py-2">{b.isMainBranch ? 'Principal (MAIN)' : 'Operativa'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -258,47 +260,51 @@ export function Mod01DefinitionsScreen() {
             </label>
             <button type="button" onClick={handleCreateGlRule} className={BTN_PRIMARY}>Guardar regla G/L</button>
           </div>
-          <table className="w-full text-left text-[13px]">
-            <thead>
-              <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-                <th className="py-2 pr-3">Alcance</th>
-                <th className="py-2 pr-3">Rol Contable</th>
-                <th className="py-2">Cuenta G/L</th>
-              </tr>
-            </thead>
-            <tbody>
-              {glRules.map((r) => (
-                <tr key={r.rule_id} className="border-b border-[var(--studio-border)]/60">
-                  <td className="py-2 pr-3 font-mono">{r.scope_type} ({r.scope_code})</td>
-                  <td className="py-2 pr-3 font-semibold">{r.gl_role}</td>
-                  <td className="py-2 font-mono font-bold">{r.account_code}</td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-[13px]">
+              <thead>
+                <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                  <th className="py-2 pr-3">Alcance</th>
+                  <th className="py-2 pr-3">Rol Contable</th>
+                  <th className="py-2">Cuenta G/L</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {glRules.map((r) => (
+                  <tr key={r.rule_id} className="border-b border-[var(--studio-border)]/60">
+                    <td className="py-2 pr-3 font-mono">{r.scope_type} ({r.scope_code})</td>
+                    <td className="py-2 pr-3 font-semibold">{r.gl_role}</td>
+                    <td className="py-2 font-mono font-bold">{r.account_code}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
       {subTab === 'WAREHOUSES' && (
         <div className="studio-card rounded-[14px] p-5">
-          <table className="w-full text-left text-[13px]">
-            <thead>
-              <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-                <th className="py-2 pr-3">Código Almacén</th>
-                <th className="py-2 pr-3">Nombre</th>
-                <th className="py-2">Sucursal asignada</th>
-              </tr>
-            </thead>
-            <tbody>
-              {warehouses.map((w) => (
-                <tr key={w.warehouse_id} className="border-b border-[var(--studio-border)]/60">
-                  <td className="py-2 pr-3 font-mono font-bold">{w.warehouse_code}</td>
-                  <td className="py-2 pr-3">{w.name}</td>
-                  <td className="py-2 font-mono">{w.branch_id ?? 'Sin asignar'}</td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-[13px]">
+              <thead>
+                <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                  <th className="py-2 pr-3">Código Almacén</th>
+                  <th className="py-2 pr-3">Nombre</th>
+                  <th className="py-2">Sucursal asignada</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {warehouses.map((w) => (
+                  <tr key={w.warehouse_id} className="border-b border-[var(--studio-border)]/60">
+                    <td className="py-2 pr-3 font-mono font-bold">{w.warehouse_code}</td>
+                    <td className="py-2 pr-3">{w.name}</td>
+                    <td className="py-2 font-mono">{w.branch_id ?? 'Sin asignar'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </div>
@@ -719,26 +725,28 @@ export function Mod01CustomizationScreen() {
 
       <div className="studio-card rounded-[14px] p-5 space-y-2">
         <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Campos y búsquedas personalizadas</h2>
-        <table className="w-full text-left text-[13px]">
-          <thead>
-            <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-              <th className="py-2 pr-3">Tabla</th>
-              <th className="py-2 pr-3">Campo</th>
-              <th className="py-2 pr-3">Tipo</th>
-              <th className="py-2">Descripción</th>
-            </tr>
-          </thead>
-          <tbody>
-            {udfs.map((u) => (
-              <tr key={u.udf_id} className="border-b border-[var(--studio-border)]/60">
-                <td className="py-2 pr-3 font-mono">{u.target_table}</td>
-                <td className="py-2 pr-3 font-mono font-bold">{u.field_name}</td>
-                <td className="py-2 pr-3 font-mono text-[12px]">{u.data_type}</td>
-                <td className="py-2">{u.description}</td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-[13px]">
+            <thead>
+              <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                <th className="py-2 pr-3">Tabla</th>
+                <th className="py-2 pr-3">Campo</th>
+                <th className="py-2 pr-3">Tipo</th>
+                <th className="py-2">Descripción</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {udfs.map((u) => (
+                <tr key={u.udf_id} className="border-b border-[var(--studio-border)]/60">
+                  <td className="py-2 pr-3 font-mono">{u.target_table}</td>
+                  <td className="py-2 pr-3 font-mono font-bold">{u.field_name}</td>
+                  <td className="py-2 pr-3 font-mono text-[12px]">{u.data_type}</td>
+                  <td className="py-2">{u.description}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );

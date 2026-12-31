@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { NextResponse } from 'next/server';
-import { Pool } from 'pg';
-import { buildPgPoolConfig } from '@/lib/pg-ssl';
+import type { Pool } from 'pg';
+import { getSharedPgPool } from '@/lib/pg-pool-registry';
 import { getWorkspacesPgPool } from '@/modules/workspaces/workspaces-pg';
 
 export class ConnectPgError extends Error {
@@ -42,21 +42,12 @@ export function connectPgErrorResponse(err: unknown): NextResponse {
   );
 }
 
-let customConnectPool: Pool | null = null;
 let connectSchemaPromise: Promise<void> | null = null;
 
 export function getConnectPgPool(): Pool {
   const customUrl = process.env.CONNECT_DATABASE_URL?.trim();
   if (customUrl) {
-    if (!customConnectPool) {
-      customConnectPool = new Pool({
-        ...buildPgPoolConfig(customUrl),
-        max: Number(process.env.PG_POOL_MAX ?? 5),
-        idleTimeoutMillis: 15_000,
-        statement_timeout: Number(process.env.PG_STATEMENT_TIMEOUT_MS ?? 5000),
-      });
-    }
-    return customConnectPool;
+    return getSharedPgPool(customUrl, { label: 'connect' });
   }
   return getWorkspacesPgPool();
 }

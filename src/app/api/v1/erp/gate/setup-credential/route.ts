@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { completeGateFirstLoginCredentialSetup } from '@/modules/administration/erp-governance-pg.service';
+import { assertErpGateRateLimit } from '@/modules/administration/erp-gate-rate-limit';
 import {
   buildErpSessionCookieOptions,
   resolveErpCookieIdentity,
@@ -47,16 +48,24 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const ipAddress = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null;
+    if (process.env.VITEST !== 'true') {
+      assertErpGateRateLimit(
+        `setup:${identity.sittoAccountId}:${ipAddress ?? 'unknown'}`
+      );
+    }
+
     const created = await completeGateFirstLoginCredentialSetup({
       sittoAccountId: identity.sittoAccountId,
       sittoHandle: identity.session.account.handle,
+      sittoEmail: identity.session.account.email,
       companyCode,
       currentCredential,
       newErpPassword,
       branchId: body.branchId ?? null,
       posRegister: body.posRegister ?? null,
       mfaVerified: Boolean(identity.session.account.mfaEnabled),
-      ipAddress: req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null,
+      ipAddress,
       userAgent: req.headers.get('user-agent') ?? null,
     });
 

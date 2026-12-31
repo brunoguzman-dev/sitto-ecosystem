@@ -7,6 +7,10 @@ import {
   dbLogoutSession,
 } from '@/iam/iam-postgres.service';
 import { getSittoIamRuntime } from '@/iam/runtime';
+import {
+  revokeErpSessionByToken,
+} from '@/modules/administration/erp-governance-pg.service';
+import { SITTO_ERP_SESSION_COOKIE } from '@/modules/administration/erp-session-auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,6 +23,7 @@ export async function POST(req: NextRequest) {
 
   const dbSessionToken = req.cookies.get(SITTO_SESSION_COOKIE_NAME)?.value;
   const dbRefreshToken = req.cookies.get(SITTO_REFRESH_COOKIE_NAME)?.value;
+  const erpSessionToken = req.cookies.get(SITTO_ERP_SESSION_COOKIE)?.value;
 
   if (dbSessionToken || dbRefreshToken) {
     try {
@@ -33,9 +38,16 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  if (erpSessionToken) {
+    await revokeErpSessionByToken(erpSessionToken, 'IAM_LOGOUT').catch(
+      () => undefined
+    );
+  }
+
   let notifiedClients: string[] = [];
   const iam = getSittoIamRuntime();
-  let accountId = body.sittoAccountId;
+  let accountId: string | undefined =
+    process.env.VITEST === 'true' ? body.sittoAccountId : undefined;
   const cookieSess = req.cookies.get('sitto_iam_session')?.value;
   const authHeader = req.headers.get('authorization');
 

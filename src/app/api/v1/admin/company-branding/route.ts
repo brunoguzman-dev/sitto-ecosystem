@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { assertErpPermissions } from '@/modules/administration/erp-rbac-guard';
 import {
   getMod01Service,
   mod01ErrorResponse,
@@ -16,18 +17,7 @@ function assertCanManageBranding(ctx: {
   roleCode?: string;
   effectivePermissions?: string[];
 }) {
-  if (!ctx.roleCode) return;
-  const allowed =
-    ctx.roleCode === 'OWNER_ADMIN' ||
-    ctx.roleCode === 'GENERAL_MANAGER' ||
-    (ctx.effectivePermissions ?? []).includes('erp:settings:manage');
-  if (!allowed) {
-    throw new Mod01ApiError(
-      403,
-      'ADM_BRANDING_FORBIDDEN',
-      'Solo Administración o Gerencia General puede actualizar la identidad visual de la empresa.'
-    );
-  }
+  assertErpPermissions(ctx, ['ADM.COMPANY.MANAGE']);
 }
 
 function parseSlot(raw: unknown): 'logo' | 'header' {

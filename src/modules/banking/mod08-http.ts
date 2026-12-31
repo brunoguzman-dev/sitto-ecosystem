@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import type { ErpPermissionCode } from '@/modules/administration/erp-rbac-domain';
+import { assertErpPermissions } from '@/modules/administration/erp-rbac-guard';
 import { type Mod02Context } from '@/modules/finance/mod02-db';
 import {
   mod02ErrorResponse,
@@ -18,10 +20,21 @@ export function getMod08Service(): Mod08BankingPgService {
   return globalThis.__sittoMod08Service;
 }
 
-export async function resolveMod08RequestContext(req: NextRequest): Promise<{
+export async function resolveMod08RequestContext(
+  req: NextRequest,
+  options?: { requiredPermissions?: readonly ErpPermissionCode[] }
+): Promise<{
   ctx: Mod02Context;
 }> {
   const { ctx } = await resolveMod02ContextFromRequest(req);
+  const isWrite =
+    req.method === 'POST' ||
+    req.method === 'PUT' ||
+    req.method === 'PATCH' ||
+    req.method === 'DELETE';
+  const perms =
+    options?.requiredPermissions ?? (isWrite ? (['FIN.LEDGER.POST'] as const) : []);
+  assertErpPermissions(ctx, perms);
   return { ctx };
 }
 

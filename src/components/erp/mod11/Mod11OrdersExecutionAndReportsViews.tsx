@@ -224,8 +224,16 @@ export function Mod11ProductionOrdersView() {
                   return (
                     <tr
                       key={de}
+                      tabIndex={0}
+                      role="button"
                       onClick={() => setSelected(o)}
-                      className="border-b border-[var(--studio-border)] last:border-0 hover:bg-[var(--studio-elevated)] cursor-pointer"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSelected(o);
+                        }
+                      }}
+                      className="border-b border-[var(--studio-border)] last:border-0 hover:bg-[var(--studio-elevated)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#6E8B14]"
                     >
                       <td className="py-2 px-3 font-bold font-mono text-[var(--studio-ink)]">{String(o.doc_num_formatted)}</td>
                       <td className="py-2 px-3">{String(o.parent_item_code)}</td>

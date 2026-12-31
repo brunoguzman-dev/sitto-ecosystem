@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "crons": [
+    {
+      "path": "/api/v1/internal/cron/iam-outbox?limit=50",
+      "schedule": "*/5 * * * *"
+    }
+  ]
+}

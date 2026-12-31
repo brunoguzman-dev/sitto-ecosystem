@@ -11,6 +11,7 @@ import {
 import { Mod06PurchasingPgService } from '@/modules/purchasing/mod06-postgres.service';
 import { Mod11ProductionPgService } from '@/modules/production/mod11-postgres.service';
 import { syncMod09CatalogToOperationalInTx } from '@/modules/inventory/mod09-operational-sync';
+import { nextAtomicDocNumInTx } from '@/modules/shared/erp-doc-sequence';
 import {
   applyMrpLotSizing,
   computeLowLevelCodesAndDetectCycles,
@@ -2084,11 +2085,11 @@ export class Mod12MrpPgService {
             if (!rec.from_warehouse_code || rec.from_warehouse_code === rec.warehouse_code) {
               throw new Mod12ApiError(422, 'INVALID_TRANSFER_WAREHOUSES', 'Almacén origen y destino inválidos.');
             }
-            const nextTrNumRes = await client.query(
-              `SELECT COALESCE(MAX(doc_num), 0)::BIGINT + 1 AS next_num FROM mrp_transfer_requests WHERE company_id = $1`,
-              [ctx.companyId]
-            );
-            const trNum = Number(nextTrNumRes.rows[0].next_num);
+            const trNum = await nextAtomicDocNumInTx(client, {
+              companyId: ctx.companyId,
+              scopeKey: 'mrp_transfer_requests',
+              fallbackTable: 'mrp_transfer_requests',
+            });
             const trIns = await client.query(
               `INSERT INTO mrp_transfer_requests (
                  company_id, doc_num, posting_date, due_date, from_warehouse_code, to_warehouse_code,

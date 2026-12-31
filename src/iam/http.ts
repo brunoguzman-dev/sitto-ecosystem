@@ -20,11 +20,21 @@ export function iamErrorResponse(err: unknown) {
       { status: err.statusCode, headers: { 'Cache-Control': 'no-store' } }
     );
   }
+  console.error(
+    JSON.stringify({
+      level: 'error',
+      scope: 'iam-http',
+      error: err instanceof Error ? err.message : String(err),
+    })
+  );
   return NextResponse.json(
     {
       error: 'IAM_INTERNAL_ERROR',
       code: 'IAM_INTERNAL_ERROR',
-      message: err instanceof Error ? err.message : 'Error interno de identidad.',
+      message:
+        process.env.VITEST === 'true' && err instanceof Error
+          ? err.message
+          : 'Error interno de identidad.',
     },
     { status: 500, headers: { 'Cache-Control': 'no-store' } }
   );

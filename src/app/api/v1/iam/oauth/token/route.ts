@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { extractRequestMeta, iamErrorResponse } from '@/iam/http';
 import { getSittoIamRuntime } from '@/iam/runtime';
+import { rejectLegacyRouteOutsideTest } from '@/lib/legacy-route-guard';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
+  const retired = rejectLegacyRouteOutsideTest();
+  if (retired) return retired;
   try {
     const body = (await req.json()) as {
       clientId?: string;
@@ -29,6 +32,7 @@ export async function POST(req: NextRequest) {
     response.cookies.set('sitto_iam_rt', exchanged.refreshToken, {
       httpOnly: true,
       sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
       path: '/api/v1/iam/token',
     });
     return response;

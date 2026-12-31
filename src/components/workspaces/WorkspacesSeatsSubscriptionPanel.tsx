@@ -56,7 +56,7 @@ const PLAN_LABELS: Record<string, { label: string; cls: string }> = {
   },
   ENTERPRISE: {
     label: 'Plan Enterprise',
-    cls: 'border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300',
+    cls: 'border-[#143D2E]/40 dark:border-[#CBE766]/40 bg-[#143D2E]/10 dark:bg-[#143D2E]/30 text-[#143D2E] dark:text-[#CBE766]',
   },
 };
 

@@ -6,6 +6,7 @@
 
 import crypto from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
+import { isIpAllowedByPolicy } from '@/erp/auth-gate/cidr';
 import { generateUuidV7 } from '@/iam/crypto';
 import { getIamPgPool, verifyAccountPasswordById } from '@/iam/iam-postgres.service';
 import { getMod02Pool } from '@/modules/finance/mod02-db';
@@ -386,10 +387,31 @@ export async function revokeAllActiveErpSessionsForAccount(
   return res.rowCount ?? 0;
 }
 
+function normalizePolicyStringList(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw.map((x) => String(x ?? '').trim()).filter(Boolean);
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.map((x) => String(x ?? '').trim()).filter(Boolean);
+      }
+    } catch {
+      return raw
+        .split(',')
+        .map((x) => x.trim())
+        .filter(Boolean);
+    }
+  }
+  return [];
+}
+
 export async function createErpSession(params: {
   companyId: number;
   userId: number;
   sittoAccountId: string;
+  sittoEmail?: string | null;
   branchId?: number | null;
   posRegister?: string | null;
   mfaVerified?: boolean;
@@ -488,7 +510,7 @@ export async function createErpSession(params: {
     }
 
     const polRes = await client.query<Record<string, unknown>>(
-      `SELECT require_mfa_in_erp, erp_session_max_hours
+      `SELECT require_mfa_in_erp, erp_session_max_hours, ip_allowlist, allowed_email_domains
          FROM adm_company_auth_policies
         WHERE company_id = $1
         LIMIT 1`,
@@ -501,6 +523,33 @@ export async function createErpSession(params: {
         'ERP_MFA_REQUIRED',
         'Esta empresa exige verificación de segundo factor (2FA TOTP) activa en tu Sitto ID.'
       );
+    }
+
+    const ipAllowlist = normalizePolicyStringList(pol?.ip_allowlist);
+    if (ipAllowlist.length > 0 && !isIpAllowedByPolicy(params.ipAddress, ipAllowlist)) {
+      throw new Mod01ApiError(
+        403,
+        'ERP_IP_NOT_ALLOWED',
+        'Tu dirección IP actual no está autorizada por la política de acceso de esta sociedad.'
+      );
+    }
+
+    const allowedDomains = normalizePolicyStringList(pol?.allowed_email_domains).map((d) =>
+      d.toLowerCase().replace(/^@/, '')
+    );
+    if (allowedDomains.length > 0) {
+      const emailDomain =
+        String(params.sittoEmail ?? '')
+          .trim()
+          .toLowerCase()
+          .split('@')[1] ?? '';
+      if (!emailDomain || !allowedDomains.includes(emailDomain)) {
+        throw new Mod01ApiError(
+          403,
+          'ERP_EMAIL_DOMAIN_DENIED',
+          'Tu dominio de correo no está autorizado por la política corporativa de esta sociedad.'
+        );
+      }
     }
 
     const maxHours = Math.max(1, Math.min(168, Number(pol?.erp_session_max_hours ?? 12)));
@@ -616,6 +665,7 @@ export type ErpGateEntryResult =
 export async function authenticateGateCompanyEntry(params: {
   sittoAccountId: string;
   sittoHandle: string;
+  sittoEmail?: string | null;
   companyCode: string;
   credential: string;
   branchId?: number | null;
@@ -759,6 +809,7 @@ export async function authenticateGateCompanyEntry(params: {
     companyId,
     userId,
     sittoAccountId: params.sittoAccountId,
+    sittoEmail: params.sittoEmail ?? null,
     branchId:
       params.branchId ??
       (row.default_branch_id !== null && row.default_branch_id !== undefined
@@ -788,6 +839,7 @@ export async function authenticateGateCompanyEntry(params: {
 export async function completeGateFirstLoginCredentialSetup(params: {
   sittoAccountId: string;
   sittoHandle: string;
+  sittoEmail?: string | null;
   companyCode: string;
   currentCredential: string;
   newErpPassword: string;
@@ -935,6 +987,7 @@ export async function completeGateFirstLoginCredentialSetup(params: {
     companyId,
     userId,
     sittoAccountId: params.sittoAccountId,
+    sittoEmail: params.sittoEmail ?? null,
     branchId:
       params.branchId ??
       (row.default_branch_id !== null && row.default_branch_id !== undefined

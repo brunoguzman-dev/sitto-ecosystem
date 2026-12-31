@@ -7,6 +7,8 @@ import {
   randomBytes,
 } from 'node:crypto';
 import { generateUuidV7 } from '@/iam/crypto';
+import { validateWebPushEndpoint } from '@/lib/web-push-url-guard';
+import { WorkspacesPgError } from '@/modules/workspaces/workspaces-errors';
 import {
   ensureWorkspacesPgSchema,
   getWorkspacesPgPool,
@@ -167,14 +169,20 @@ async function dispatchWebPushBestEffort(
   await Promise.all(
     subsRes.rows.map(async (sub) => {
       try {
-        const auth = buildVapidAuthHeader(sub.endpoint, publicKey, privateKey);
+        const endpointCheck = validateWebPushEndpoint(sub.endpoint);
+        if (!endpointCheck.ok) {
+          failed += 1;
+          lastError = 'ENDPOINT_BLOCKED';
+          return;
+        }
+        const auth = buildVapidAuthHeader(endpointCheck.url, publicKey, privateKey);
         const encrypted = encryptWebPushPayload(sub.p256dh, sub.auth_secret, jsonBody);
         if (!auth || !encrypted) {
           failed += 1;
           lastError = !auth ? 'VAPID_SIGN_FAILED' : 'ENCRYPT_FAILED';
           return;
         }
-        const res = await fetch(sub.endpoint, {
+        const res = await fetch(endpointCheck.url, {
           method: 'POST',
           headers: {
             Authorization: auth,
@@ -191,8 +199,12 @@ async function dispatchWebPushBestEffort(
         } else {
           failed += 1;
           const errText = await res.text().catch(() => '');
-          lastError = errText.slice(0, 180) || `HTTP ${res.status}`;
-          console.warn('[ws-push] Push rechazado:', res.status, lastError);
+          lastError = `HTTP_${res.status}`;
+          console.warn(
+            '[ws-push] Push rechazado:',
+            res.status,
+            errText.slice(0, 180)
+          );
           if (res.status === 404 || res.status === 410) {
             await pool
               .query(`DELETE FROM ws_push_subscriptions WHERE subscription_id = $1`, [
@@ -203,7 +215,11 @@ async function dispatchWebPushBestEffort(
         }
       } catch (err) {
         failed += 1;
-        lastError = err instanceof Error ? err.message : String(err);
+        lastError = 'PUSH_NETWORK_ERROR';
+        console.warn(
+          '[ws-push] Error de red:',
+          err instanceof Error ? err.message : String(err)
+        );
       }
     })
   );
@@ -430,11 +446,11 @@ export async function upsertPushSubscription(params: {
        subscription_id, sitto_account_id, endpoint, p256dh, auth_secret, user_agent, updated_at
      ) VALUES ($1, $2, $3, $4, $5, $6, NOW())
      ON CONFLICT (endpoint) DO UPDATE
-     SET sitto_account_id = EXCLUDED.sitto_account_id,
-         p256dh = EXCLUDED.p256dh,
+     SET p256dh = EXCLUDED.p256dh,
          auth_secret = EXCLUDED.auth_secret,
          user_agent = EXCLUDED.user_agent,
          updated_at = NOW()
+     WHERE ws_push_subscriptions.sitto_account_id = EXCLUDED.sitto_account_id
      RETURNING subscription_id`,
     [
       id,
@@ -445,7 +461,14 @@ export async function upsertPushSubscription(params: {
       (params.userAgent ?? '').trim().slice(0, 200),
     ]
   );
-  return { subscriptionId: String(res.rows[0]?.subscription_id ?? id) };
+  if (!res.rows[0]?.subscription_id) {
+    throw new WorkspacesPgError(
+      409,
+      'PUSH_ENDPOINT_IN_USE',
+      'Esta suscripción Push ya está vinculada a otra cuenta.'
+    );
+  }
+  return { subscriptionId: String(res.rows[0].subscription_id) };
 }
 
 export async function removePushSubscription(params: {

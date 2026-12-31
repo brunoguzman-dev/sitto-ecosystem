@@ -126,7 +126,7 @@ export function ErpAccessRequestView({
           </h1>
           <p className="text-[14px] text-[var(--studio-body)] leading-relaxed">
             {entitlements.erpBlockedReason ??
-              'Tu cuenta Sitto ID está activa en Workspaces. Para operar contabilidad, inventario, ventas, caja PDV y facturación en Sitto ERP, solicitá la habilitación explícita de tu empresa.'}
+              'Tu cuenta Sitto ID está activa. Para operar contabilidad, inventario, ventas, caja PDV y facturación en Sitto ERP, solicitá la habilitación explícita de tu empresa.'}
           </p>
         </div>
 

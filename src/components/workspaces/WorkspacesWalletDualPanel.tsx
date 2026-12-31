@@ -9,7 +9,7 @@ import {
   ExternalLink,
   FolderKanban,
   Lock,
-  MessageCircle,
+  Mail,
   Plus,
   RefreshCw,
   ShieldCheck,
@@ -52,8 +52,8 @@ const ENTRY_TYPE_LABELS: Record<LedgerEntryType, string> = {
 const QUICK_TOPUP_AMOUNTS = [100_000, 250_000, 500_000, 1_500_000];
 
 function isSafeExternalLink(url: string): boolean {
-  const t = url.trim();
-  return t.startsWith('https://') || t.startsWith('http://');
+  const t = url.trim().toLowerCase();
+  return t.startsWith('https://') || t.startsWith('http://') || t.startsWith('mailto:');
 }
 
 export function WorkspacesWalletDualPanel({
@@ -243,7 +243,7 @@ export function WorkspacesWalletDualPanel({
       setMensaje({
         tipo: 'ok',
         texto:
-          'Solicitud de recarga registrada. Envía el comprobante por WhatsApp Corporativo para su validación.',
+          'Solicitud de recarga registrada. Envía el comprobante por correo oficial (sittoadministracion@gmail.com) para su validación.',
       });
       await loadDashboard();
     } finally {
@@ -386,7 +386,7 @@ export function WorkspacesWalletDualPanel({
       <div className="space-y-4 max-w-6xl mx-auto">
         <div className="studio-card rounded-2xl border border-[#6E8B14]/30 bg-[#B4D927]/10 px-4 py-3 text-xs text-[var(--studio-ink)]">
           <span className="font-bold">Sitto Wallet Dual (vista previa):</span>{' '}
-          Inicia sesión con <strong>Sitto ID</strong> para operar wallets reales en Guaraníes (PYG), recargas SIPAP vía WhatsApp Corporativo y libro mayor SHA-256 en PostgreSQL.
+          Inicia sesión con <strong>Sitto ID</strong> para operar wallets reales en Guaraníes (PYG), recargas SIPAP vía comprobante a correo oficial y libro mayor SHA-256 en PostgreSQL.
         </div>
         <WorkspacesWalletPanel activeTab="WALLET" hideInternalSubTabs={true} />
       </div>
@@ -536,8 +536,8 @@ export function WorkspacesWalletDualPanel({
             id: 'RECARGAS',
             label:
               dashboard.summary.pendingTopupCount > 0
-                ? `Recargas SIPAP y WhatsApp (${dashboard.summary.pendingTopupCount})`
-                : 'Recargas SIPAP y WhatsApp',
+                ? `Recargas SIPAP (${dashboard.summary.pendingTopupCount})`
+                : 'Recargas SIPAP',
           },
           { id: 'ASIGNACIONES', label: 'Asignar y Transferir Saldo' },
           { id: 'MOVIMIENTOS', label: 'Libro Mayor SHA-256' },
@@ -609,18 +609,26 @@ export function WorkspacesWalletDualPanel({
                   </div>
                   <div className="flex justify-between gap-2 pt-1.5 border-t border-[var(--studio-border)]">
                     <span className="text-[var(--studio-muted)]">
-                      WhatsApp Tesorería
+                      Correo Tesorería
                     </span>
-                    <strong className="font-mono text-[#495F08] dark:text-[#CBE766] tabular-nums">
-                      {dashboard.bankInstructions.whatsappDisplay}
+                    <strong className="font-mono text-[#495F08] dark:text-[#CBE766]">
+                      {dashboard.bankInstructions.supportEmail}
                     </strong>
                   </div>
                 </div>
 
-                <p className="text-[11px] text-[var(--studio-muted)] leading-relaxed">
-                  1. Realizá la transferencia por SIPAP o app bancaria al alias{' '}
-                  <strong className="font-mono">{dashboard.bankInstructions.alias}</strong>. 2. Registrá la referencia en el formulario y enviá tu comprobante directo al WhatsApp Corporativo para acreditación.
-                </p>
+                {!dashboard.bankInstructions.isBankConfigured ? (
+                  <p className="text-[11px] font-medium text-amber-600 dark:text-amber-300 leading-relaxed">
+                    Cuenta bancaria SIPAP pendiente de configuración en producción. Contactá a{' '}
+                    <span className="font-mono">{dashboard.bankInstructions.supportEmail}</span> para acreditaciones asistidas.
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-[var(--studio-muted)] leading-relaxed">
+                    1. Realizá la transferencia por SIPAP o app bancaria al alias{' '}
+                    <strong className="font-mono">{dashboard.bankInstructions.alias}</strong>. 2. Registrá la referencia en el formulario y enviá tu comprobante a{' '}
+                    <strong className="font-mono">{dashboard.bankInstructions.supportEmail}</strong>.
+                  </p>
+                )}
               </div>
             </div>
 
@@ -712,7 +720,7 @@ export function WorkspacesWalletDualPanel({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <button
                   type="submit"
-                  disabled={busy || !topupWalletId}
+                  disabled={busy || !topupWalletId || !dashboard.bankInstructions.isBankConfigured}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[#6E8B14] px-4 py-2 text-xs font-semibold text-white hover:bg-[#556D10] disabled:opacity-50"
                 >
                   <Plus className="h-3.5 w-3.5" />
@@ -728,7 +736,7 @@ export function WorkspacesWalletDualPanel({
                         Recarga por {formatearGuaranies(lastWhatsappPrompt.amountPyg)} lista para confirmación
                       </p>
                       <p className="text-[11px] text-[var(--studio-body)]">
-                        Abre WhatsApp Corporativo con los datos prellenados y adjunta tu captura SIPAP.
+                        Abrí tu correo hacia {dashboard.bankInstructions.supportEmail} y adjuntá tu captura SIPAP.
                       </p>
                     </div>
                     <a
@@ -740,8 +748,8 @@ export function WorkspacesWalletDualPanel({
                       }
                       className="inline-flex items-center gap-1.5 rounded-xl bg-[#243016] border border-[#364720] px-3.5 py-2 text-xs font-semibold text-[#EBF1DC] hover:bg-[#1B2410]"
                     >
-                      <MessageCircle className="h-3.5 w-3.5" />
-                      Confirmar por WhatsApp
+                      <Mail className="h-3.5 w-3.5" />
+                      Enviar comprobante por correo
                       <ExternalLink className="h-3 w-3" />
                     </a>
                   </div>
@@ -757,7 +765,7 @@ export function WorkspacesWalletDualPanel({
                   Bandeja de Validación de Recargas ({dashboard.pendingReviewTopups.length})
                 </h3>
                 <span className="text-[11px] text-[var(--studio-muted)]">
-                  Verificación de comprobantes bancarios / WhatsApp
+                  Verificación de comprobantes bancarios / correo oficial
                 </span>
               </div>
 
@@ -781,7 +789,7 @@ export function WorkspacesWalletDualPanel({
                       </div>
                       <p className="text-[11px] text-[var(--studio-muted)]">
                         Ref SIPAP: <strong className="font-mono">{t.bankReference}</strong>
-                        {t.whatsappNotifiedAt ? ' · Notificado vía WhatsApp' : ''}
+                        {t.whatsappNotifiedAt ? ' · Comprobante notificado por correo' : ''}
                       </p>
                     </div>
 
@@ -831,7 +839,7 @@ export function WorkspacesWalletDualPanel({
             {dashboard.myTopups.length === 0 ? (
               <WorkspaceEmptyState
                 title="Aún no hay solicitudes de recarga"
-                description="Cuando registres una transferencia bancaria aparecerá aquí con su estado y enlace a WhatsApp Corporativo."
+                description="Cuando registres una transferencia bancaria aparecerá aquí con su estado y envío de comprobante por correo."
               />
             ) : (
               <div className="overflow-x-auto">
@@ -842,7 +850,7 @@ export function WorkspacesWalletDualPanel({
                       <th className="py-2 pr-3 font-semibold">Monto</th>
                       <th className="py-2 pr-3 font-semibold">Referencia</th>
                       <th className="py-2 pr-3 font-semibold">Estado</th>
-                      <th className="py-2 font-semibold">Confirmación WhatsApp</th>
+                      <th className="py-2 font-semibold">Confirmación por correo</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--studio-border)]">
@@ -889,8 +897,8 @@ export function WorkspacesWalletDualPanel({
                               onClick={() => void handleNotifyWhatsApp(t.topupId)}
                               className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#495F08] dark:text-[#CBE766] hover:underline"
                             >
-                              <MessageCircle className="h-3 w-3" />
-                              {t.whatsappNotifiedAt ? 'Reenviar WhatsApp' : 'Enviar'}
+                              <Mail className="h-3 w-3" />
+                              {t.whatsappNotifiedAt ? 'Reenviar comprobante' : 'Enviar comprobante'}
                             </a>
                           ) : (
                             <span className="font-mono text-[11px] text-[var(--studio-muted)]">

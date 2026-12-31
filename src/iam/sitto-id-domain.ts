@@ -199,12 +199,13 @@ export function resolveMaxErpCompaniesForPlan(params: {
   }
 
   const plan = String(params.effectivePlanCode ?? 'FREE').toUpperCase();
-  if (plan === 'PRO') return 1;
-  if (plan === 'CORE' || plan === 'ENTERPRISE') return 2;
+  if (plan === 'CORE') return 1;
+  if (plan === 'PRO') return 2;
+  if (plan === 'ENTERPRISE') return 3;
 
   const requested = String(params.approvedRequestedPlan ?? '').toUpperCase();
-  if (requested === 'PRO') return 1;
-  if (requested === 'CORE' || requested === 'ENTERPRISE') return 2;
+  if (requested === 'PRO') return 2;
+  if (requested === 'ENTERPRISE') return 3;
   return 1;
 }
 

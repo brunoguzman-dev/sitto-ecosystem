@@ -678,10 +678,15 @@ export function WorkspacesDashboardsPanel({
 
       {/* Modal Nuevo Dashboard */}
       {createOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Nuevo Dashboard"
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+        >
           <form
             onSubmit={handleCreateDashboard}
-            className="w-full max-w-md rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-3.5 shadow-2xl"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-3.5 shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-[var(--studio-border)] pb-3">
               <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
@@ -699,6 +704,7 @@ export function WorkspacesDashboardsPanel({
             <input
               type="text"
               required
+              aria-label="Nombre del dashboard"
               value={newDashName}
               onChange={(e) => setNewDashName(e.target.value)}
               placeholder="Nombre (ej. Seguimiento Ingeniería Q1)"
@@ -706,6 +712,7 @@ export function WorkspacesDashboardsPanel({
             />
             <textarea
               rows={2}
+              aria-label="Descripción del dashboard"
               value={newDashDesc}
               onChange={(e) => setNewDashDesc(e.target.value)}
               placeholder="Descripción opcional..."
@@ -732,8 +739,13 @@ export function WorkspacesDashboardsPanel({
 
       {/* Modal Personalizar Widgets */}
       {customizeOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-lg rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-4 shadow-2xl">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Personalizar Widgets"
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[var(--studio-border)] pb-3">
               <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
                 Personalizar Widgets

@@ -25,24 +25,24 @@ export function SelectorContextoDinamico({
   compact = false,
   collapsed = false,
 }: SelectorContextoDinamicoProps) {
-  const {
-    empresas,
-    equipos,
-    empresaLideres,
-    empresaMiembros,
-    equipoLideres,
-    equipoMiembros,
-    empresaActivaId,
-    equipoActivoId,
-    politicaModalidad,
-    miembros,
-    liderId,
-    cuentasRegistradas,
-    sesionAuthActiva,
-    rolActivo,
-    seleccionarEquipoActivo,
-    setVista,
-  } = useSittoOpsStore();
+  const empresas = useSittoOpsStore((s) => s.empresas);
+  const equipos = useSittoOpsStore((s) => s.equipos);
+  const empresaLideres = useSittoOpsStore((s) => s.empresaLideres);
+  const empresaMiembros = useSittoOpsStore((s) => s.empresaMiembros);
+  const equipoLideres = useSittoOpsStore((s) => s.equipoLideres);
+  const equipoMiembros = useSittoOpsStore((s) => s.equipoMiembros);
+  const empresaActivaId = useSittoOpsStore((s) => s.empresaActivaId);
+  const equipoActivoId = useSittoOpsStore((s) => s.equipoActivoId);
+  const politicaModalidad = useSittoOpsStore((s) => s.politicaModalidad);
+  const miembros = useSittoOpsStore((s) => s.miembros);
+  const liderId = useSittoOpsStore((s) => s.liderId);
+  const cuentasRegistradas = useSittoOpsStore((s) => s.cuentasRegistradas);
+  const sesionAuthActiva = useSittoOpsStore((s) => s.sesionAuthActiva);
+  const rolActivo = useSittoOpsStore((s) => s.rolActivo);
+  const seleccionarEquipoActivo = useSittoOpsStore(
+    (s) => s.seleccionarEquipoActivo
+  );
+  const setVista = useSittoOpsStore((s) => s.setVista);
 
   const [abierto, setAbierto] = useState(false);
   const [filtro, setFiltro] = useState('');
@@ -320,10 +320,10 @@ export function SelectorContextoDinamico({
                               activo
                                 ? 'bg-[#243016] text-[#B4D927]'
                                 : ctx.rolEfectivo === 'LIDER_EQUIPO'
-                                ? 'bg-[#ECF4CE] text-[#243016]'
+                                ? 'bg-[#ECF4CE] dark:bg-[#B4D927]/15 text-[#243016] dark:text-[#CBE766]'
                                 : ctx.rolEfectivo === 'ADMIN_CORP'
-                                ? 'bg-[#E8EEF8] text-[#1D3E7A]'
-                                : 'bg-white text-stone-600 border border-[#E4E2DD]'
+                                ? 'bg-[#143D2E] dark:bg-[#243016] text-white dark:text-[#CBE766]'
+                                : 'bg-[var(--studio-surface)] text-[var(--studio-body)] border border-[var(--studio-border)]'
                             }`}
                           >
                             {etiquetaRolCorto(ctx.rolEfectivo)}

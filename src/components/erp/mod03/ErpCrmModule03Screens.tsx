@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { ArrowUpRight, BarChart3, Megaphone, Sparkles, Users } from 'lucide-react';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
 import { ErpModuleHeader } from '@/components/erp/core/ErpModuleHeader';
+import { isSittoCrmRouteAccessible } from '@/lib/sitto-public-flags';
 import { MOD03_BTN_PRIMARY, MOD03_BTN_SECONDARY, Mod03SubNav } from './mod03-client';
 
 const Mod03CampaignWizardScreen = dynamic(
@@ -34,22 +35,28 @@ function Mod03RedirectToStandaloneCrm({
   label: string;
 }) {
   const router = useRouter();
+  const crmAccessible = isSittoCrmRouteAccessible();
+
   useEffect(() => {
-    router.replace(targetHref);
-  }, [router, targetHref]);
+    if (crmAccessible) {
+      router.replace(targetHref);
+    }
+  }, [crmAccessible, router, targetHref]);
 
   return (
     <div className="studio-card rounded-[14px] p-6 border border-[var(--studio-border)] space-y-3 max-w-xl">
       <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-        Redirigiendo a CRM Comercial
+        {crmAccessible ? 'Redirigiendo a CRM Comercial' : 'Agenda comercial en CRM'}
       </h2>
       <p className="text-[13px] text-[var(--studio-body)]">
         Las actividades y agenda comercial se gestionan directamente en la aplicación dedicada de Sitto CRM.
       </p>
-      <Link href={targetHref} className={MOD03_BTN_PRIMARY}>
-        <span>{label}</span>
-        <ArrowUpRight className="w-4 h-4" />
-      </Link>
+      {crmAccessible && (
+        <Link href={targetHref} className={MOD03_BTN_PRIMARY}>
+          <span>{label}</span>
+          <ArrowUpRight className="w-4 h-4" />
+        </Link>
+      )}
     </div>
   );
 }
@@ -93,16 +100,18 @@ function Mod03MarketingHub() {
             Gestioná campañas y audiencias, o abrí CRM Comercial para embudos y agenda.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2 shrink-0">
-          <Link href="/crm" className={MOD03_BTN_PRIMARY}>
-            <span>Abrir CRM Comercial</span>
-            <ArrowUpRight className="w-4 h-4" />
-          </Link>
-          <Link href="/crm/activities" className={MOD03_BTN_SECONDARY}>
-            <span>Agenda y Actividades</span>
-            <ArrowUpRight className="w-4 h-4" />
-          </Link>
-        </div>
+        {isSittoCrmRouteAccessible() && (
+          <div className="flex flex-wrap gap-2 shrink-0">
+            <Link href="/crm" className={MOD03_BTN_PRIMARY}>
+              <span>Abrir CRM Comercial</span>
+              <ArrowUpRight className="w-4 h-4" />
+            </Link>
+            <Link href="/crm/activities" className={MOD03_BTN_SECONDARY}>
+              <span>Agenda y Actividades</span>
+              <ArrowUpRight className="w-4 h-4" />
+            </Link>
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5">

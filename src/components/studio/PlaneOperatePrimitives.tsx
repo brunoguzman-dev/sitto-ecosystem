@@ -531,7 +531,7 @@ export function PlanePopoverMenu<T extends string = string>({
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={searchPlaceholder}
                   autoFocus
-                  className="w-full bg-transparent text-[12px] text-[var(--studio-ink)] placeholder:text-[var(--studio-muted)] focus:outline-none py-1"
+                  className="w-full bg-transparent text-[12px] text-[var(--studio-ink)] placeholder:text-[var(--studio-muted)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6E8B14] rounded-[4px] py-1 px-1"
                 />
               </div>
             )}

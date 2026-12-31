@@ -113,7 +113,9 @@ export function SittoErpGateView({
   onEnteredErp?: () => void;
   defaultDestination?: '/erp' | '/crm';
 }) {
-  const { sesionAuthActiva, temaVisual, setTemaVisual } = useSittoOpsStore();
+  const sesionAuthActiva = useSittoOpsStore((s) => s.sesionAuthActiva);
+  const temaVisual = useSittoOpsStore((s) => s.temaVisual);
+  const setTemaVisual = useSittoOpsStore((s) => s.setTemaVisual);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
 
   const [tab, setTab] = useState<TabGateErp>('PORTAL');
@@ -898,7 +900,7 @@ export function SittoErpGateView({
               Plan requerido para crear empresas propias
             </h2>
             <p className="text-[13px] text-[var(--studio-body)] leading-relaxed">
-              Tu cuenta puede operar como miembro invitado ingresando el Código de Empresa y las credenciales asignadas por su administración. Límites por plan: <strong>Pro</strong> hasta 1 empresa; <strong>Core</strong> y <strong>Enterprise</strong> hasta 2 empresas.
+              Tu cuenta puede operar como miembro invitado ingresando el Código de Empresa y las credenciales asignadas por su administración. Límites por plan: <strong>Core</strong> hasta 1 empresa; <strong>Pro</strong> hasta 2 empresas; <strong>Enterprise</strong> desde 3 empresas.
             </p>
             <Link
               href="/overview"

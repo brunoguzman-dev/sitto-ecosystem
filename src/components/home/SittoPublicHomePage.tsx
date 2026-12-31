@@ -21,7 +21,8 @@ export function SittoPublicHomePage({
 }: {
   initialAuthenticated?: boolean;
 }) {
-  const { temaVisual, sesionAuthActiva } = useSittoOpsStore();
+  const temaVisual = useSittoOpsStore((s) => s.temaVisual);
+  const sesionAuthActiva = useSittoOpsStore((s) => s.sesionAuthActiva);
   const [clientSynced, setClientSynced] = useState(false);
   const esOscuro = temaVisual !== 'CLARO';
 

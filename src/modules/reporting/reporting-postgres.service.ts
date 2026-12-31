@@ -73,6 +73,75 @@ const DEFAULT_RIGHTS: ReportingAccessRights = {
   branchId: null,
 };
 
+const ALLOWED_KPI_AGGREGATIONS = new Set(['SUM', 'AVG', 'COUNT', 'MIN', 'MAX']);
+const SAFE_SQL_IDENT_RE = /^[a-z_][a-z0-9_]*$/i;
+const SAFE_ANALYTICS_VIEW_RE = /^analytics\.[a-z_][a-z0-9_]*$/i;
+
+function extractAllowedFieldNames(items: unknown): Set<string> {
+  const result = new Set<string>();
+  if (!Array.isArray(items)) return result;
+  for (const item of items) {
+    if (item && typeof item === 'object' && 'field' in item) {
+      const f = String((item as { field?: unknown }).field ?? '').trim();
+      if (SAFE_SQL_IDENT_RE.test(f)) {
+        result.add(f);
+      }
+    }
+  }
+  return result;
+}
+
+function validateKpiSpecAgainstModel(params: {
+  measuresRaw: unknown;
+  dimensionsRaw: unknown;
+  valueMeasureField: string;
+  valueAggregation: string;
+  dateDimensionField: string | null;
+}): {
+  measure: string;
+  agg: 'SUM' | 'AVG' | 'COUNT' | 'MIN' | 'MAX';
+  dateField: string | null;
+} {
+  const aggUpper = params.valueAggregation.trim().toUpperCase();
+  if (!ALLOWED_KPI_AGGREGATIONS.has(aggUpper)) {
+    throw new ReportingApiError(
+      400,
+      'RPT_INVALID_AGGREGATION',
+      `Agregación '${params.valueAggregation}' no permitida en KPIs.`
+    );
+  }
+
+  const measure = params.valueMeasureField.trim();
+  const allowedMeasures = extractAllowedFieldNames(params.measuresRaw);
+  if (!SAFE_SQL_IDENT_RE.test(measure) || !allowedMeasures.has(measure)) {
+    throw new ReportingApiError(
+      400,
+      'RPT_INVALID_KPI_MEASURE',
+      `La medida '${params.valueMeasureField}' no pertenece al modelo semántico.`
+    );
+  }
+
+  let dateField: string | null = null;
+  if (params.dateDimensionField && params.dateDimensionField.trim()) {
+    const candidate = params.dateDimensionField.trim();
+    const allowedDims = extractAllowedFieldNames(params.dimensionsRaw);
+    if (!SAFE_SQL_IDENT_RE.test(candidate) || !allowedDims.has(candidate)) {
+      throw new ReportingApiError(
+        400,
+        'RPT_INVALID_KPI_DIMENSION',
+        `La dimensión de fecha '${params.dateDimensionField}' no pertenece al modelo semántico.`
+      );
+    }
+    dateField = candidate;
+  }
+
+  return {
+    measure,
+    agg: aggUpper as 'SUM' | 'AVG' | 'COUNT' | 'MIN' | 'MAX',
+    dateField,
+  };
+}
+
 let schemaInitPromise: Promise<void> | null = null;
 
 export class Mod16ReportingPgService {
@@ -99,9 +168,13 @@ export class Mod16ReportingPgService {
 
         const client = await this.pool.connect();
         try {
-          await client.query('SELECT pg_advisory_lock(160016)');
+          await client.query('BEGIN');
+          await client.query('SELECT pg_advisory_xact_lock(160016)');
           const rechk = await client.query(schemaCheckSql);
-          if (rechk.rowCount && rechk.rowCount > 0) return;
+          if (rechk.rowCount && rechk.rowCount > 0) {
+            await client.query('COMMIT');
+            return;
+          }
 
           const sqlPath = path.resolve(
             process.cwd(),
@@ -109,8 +182,11 @@ export class Mod16ReportingPgService {
           );
           const ddl = fs.readFileSync(sqlPath, 'utf8');
           await client.query(ddl);
+          await client.query('COMMIT');
+        } catch (err) {
+          await client.query('ROLLBACK').catch(() => {});
+          throw err;
         } finally {
-          await client.query('SELECT pg_advisory_unlock(160016)').catch(() => {});
           client.release();
         }
       })().catch((err) => {
@@ -2153,6 +2229,14 @@ export class Mod16ReportingPgService {
       throw new ReportingApiError(404, 'RPT_MODEL_NOT_FOUND', 'Modelo semántico no encontrado.');
     }
 
+    const validatedSpec = validateKpiSpecAgainstModel({
+      measuresRaw: model.measures,
+      dimensionsRaw: model.dimensions,
+      valueMeasureField: input.valueMeasureField,
+      valueAggregation: input.valueAggregation ?? 'SUM',
+      dateDimensionField: input.dateDimensionField ?? null,
+    });
+
     const kpiId = await withMod02CompanyTx(this.pool, ctx, async (client) => {
       const res = await client.query(
         `INSERT INTO rpt_kpis (
@@ -2173,9 +2257,9 @@ export class Mod16ReportingPgService {
           input.name.trim(),
           input.description ?? null,
           model.modelId,
-          input.valueMeasureField,
-          input.valueAggregation ?? 'SUM',
-          input.dateDimensionField ?? null,
+          validatedSpec.measure,
+          validatedSpec.agg,
+          validatedSpec.dateField,
           input.timeRangePreset ?? 'ALL_TIME',
           input.comparisonPreset ?? 'NONE',
           input.goalValue ?? null,
@@ -2203,7 +2287,7 @@ export class Mod16ReportingPgService {
     await this.ensureCompanyReportingBootstrapped(ctx);
     const kpiRow = await withMod02CompanyTx(this.pool, ctx, async (client) => {
       const r = await client.query(
-        `SELECT k.*, m.db_view_name, m.measures_json
+        `SELECT k.*, m.db_view_name, m.measures_json, m.dimensions_json
          FROM rpt_kpis k
          LEFT JOIN rpt_semantic_models m ON m.model_id = k.semantic_model_id
          WHERE k.company_id = $1 AND k.kpi_id = $2`,
@@ -2215,10 +2299,27 @@ export class Mod16ReportingPgService {
       return r.rows[0];
     });
 
-    const viewName = String(kpiRow.db_view_name ?? 'analytics.sem_sales_analysis');
-    const measure = String(kpiRow.value_measure_field);
-    const agg = String(kpiRow.value_aggregation);
-    const dateField = kpiRow.date_dimension_field ? String(kpiRow.date_dimension_field) : null;
+    const viewName = String(kpiRow.db_view_name ?? 'analytics.sem_sales_analysis').trim();
+    if (!SAFE_ANALYTICS_VIEW_RE.test(viewName)) {
+      throw new ReportingApiError(
+        400,
+        'RPT_INVALID_SEMANTIC_VIEW',
+        'La vista semántica del KPI no es válida.'
+      );
+    }
+
+    const validatedKpi = validateKpiSpecAgainstModel({
+      measuresRaw: kpiRow.measures_json,
+      dimensionsRaw: kpiRow.dimensions_json,
+      valueMeasureField: String(kpiRow.value_measure_field ?? ''),
+      valueAggregation: String(kpiRow.value_aggregation ?? 'SUM'),
+      dateDimensionField: kpiRow.date_dimension_field
+        ? String(kpiRow.date_dimension_field)
+        : null,
+    });
+    const measure = validatedKpi.measure;
+    const agg = validatedKpi.agg;
+    const dateField = validatedKpi.dateField;
     const preset = String(kpiRow.time_range_preset);
     const refDate = options?.referenceDateIso ?? new Date().toISOString().slice(0, 10);
 
@@ -2240,10 +2341,10 @@ export class Mod16ReportingPgService {
     const runMetric = async (dFrom: string, dTo: string): Promise<ErpDecimal> => {
       const where =
         dateField && preset !== 'ALL_TIME'
-          ? ` WHERE ${dateField} BETWEEN $1::DATE AND $2::DATE`
+          ? ` WHERE "${dateField}" BETWEEN $1::DATE AND $2::DATE`
           : '';
       const params = dateField && preset !== 'ALL_TIME' ? [dFrom, dTo] : [];
-      const sql = `SELECT COALESCE(${agg}(${measure}), 0)::NUMERIC(19,4) AS val FROM ${viewName}${where}`;
+      const sql = `SELECT COALESCE(${agg}("${measure}"), 0)::NUMERIC(19,4) AS val FROM ${viewName}${where}`;
       const res = await this.withReadOnlySandbox(ctx, 8000, async (client) => {
         return client.query(sql, params);
       });

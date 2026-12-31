@@ -77,28 +77,38 @@ export function CommandPaletteSitto() {
   const pathname = usePathname();
   const isWorkspacesRoute = (pathname ?? '').startsWith('/workspaces');
 
-  const {
-    paletaComandosAbierta,
-    setPaletaComandosAbierta,
-    empresas,
-    equipos,
-    empresaLideres,
-    empresaMiembros,
-    equipoLideres,
-    equipoMiembros,
-    sesionAuthActiva,
-    tareas,
-    sesionActiva,
-    politicaModalidad,
-    ledgerInmutable,
-    temaVisual,
-    setTemaVisual,
-    setVista,
-    seleccionarEquipoActivo,
-    registrarPausaActivaDescanso,
-    iniciarBloqueEnfoqueProtegido,
-    ejecutarRolloverSesionPendientes,
-  } = useSittoOpsStore();
+  const paletaComandosAbierta = useSittoOpsStore(
+    (s) => s.paletaComandosAbierta
+  );
+  const setPaletaComandosAbierta = useSittoOpsStore(
+    (s) => s.setPaletaComandosAbierta
+  );
+  const empresas = useSittoOpsStore((s) => s.empresas);
+  const equipos = useSittoOpsStore((s) => s.equipos);
+  const empresaLideres = useSittoOpsStore((s) => s.empresaLideres);
+  const empresaMiembros = useSittoOpsStore((s) => s.empresaMiembros);
+  const equipoLideres = useSittoOpsStore((s) => s.equipoLideres);
+  const equipoMiembros = useSittoOpsStore((s) => s.equipoMiembros);
+  const sesionAuthActiva = useSittoOpsStore((s) => s.sesionAuthActiva);
+  const tareas = useSittoOpsStore((s) => s.tareas);
+  const sesionActiva = useSittoOpsStore((s) => s.sesionActiva);
+  const politicaModalidad = useSittoOpsStore((s) => s.politicaModalidad);
+  const ledgerInmutable = useSittoOpsStore((s) => s.ledgerInmutable);
+  const temaVisual = useSittoOpsStore((s) => s.temaVisual);
+  const setTemaVisual = useSittoOpsStore((s) => s.setTemaVisual);
+  const setVista = useSittoOpsStore((s) => s.setVista);
+  const seleccionarEquipoActivo = useSittoOpsStore(
+    (s) => s.seleccionarEquipoActivo
+  );
+  const registrarPausaActivaDescanso = useSittoOpsStore(
+    (s) => s.registrarPausaActivaDescanso
+  );
+  const iniciarBloqueEnfoqueProtegido = useSittoOpsStore(
+    (s) => s.iniciarBloqueEnfoqueProtegido
+  );
+  const ejecutarRolloverSesionPendientes = useSittoOpsStore(
+    (s) => s.ejecutarRolloverSesionPendientes
+  );
 
   const [busqueda, setBusqueda] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -528,7 +538,7 @@ export function CommandPaletteSitto() {
                 ? 'Buscar proyectos, códigos de tarea (SQ4-12), equipos o acciones...'
                 : 'Buscar proyecto, equipo, tarea, vista o acción rápida...'
             }
-            className="flex-1 bg-transparent text-[13.5px] font-medium text-[var(--studio-ink)] placeholder:text-[var(--studio-muted)] focus:outline-none"
+            className="flex-1 bg-transparent text-[13.5px] font-medium text-[var(--studio-ink)] placeholder:text-[var(--studio-muted)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6E8B14] rounded-[6px] px-1"
           />
           {wsLoading && (
             <Loader2 className="w-4 h-4 animate-spin text-[#6E8B14] shrink-0" />

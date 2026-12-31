@@ -429,7 +429,7 @@ export function ConnectCatalogClient({
               <button
                 type="button"
                 onClick={() => setViewMode('split')}
-                className={`hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                className={`hidden md:inline-flex items-center gap-1.5 min-h-[40px] px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
                   viewMode === 'split'
                     ? 'bg-[var(--studio-active-bg)] text-[var(--studio-active-ink)]'
                     : 'text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
@@ -441,7 +441,7 @@ export function ConnectCatalogClient({
               <button
                 type="button"
                 onClick={() => setViewMode('list')}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                className={`inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
                   viewMode === 'list'
                     ? 'bg-[var(--studio-active-bg)] text-[var(--studio-active-ink)]'
                     : 'text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
@@ -453,7 +453,7 @@ export function ConnectCatalogClient({
               <button
                 type="button"
                 onClick={() => setViewMode('map')}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                className={`inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
                   viewMode === 'map'
                     ? 'bg-[var(--studio-active-bg)] text-[var(--studio-active-ink)]'
                     : 'text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
@@ -467,7 +467,7 @@ export function ConnectCatalogClient({
             <button
               type="button"
               onClick={() => setMobileFiltersOpen((v) => !v)}
-              className={`md:hidden inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 min-h-[36px] text-xs font-medium transition-colors ${
+              className={`md:hidden inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 min-h-[40px] text-xs font-medium transition-colors ${
                 mobileFiltersOpen || hasActiveFilters
                   ? 'border-[#6E8B14] bg-[#6E8B14]/10 text-[var(--studio-ink)]'
                   : 'border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-ink)]'

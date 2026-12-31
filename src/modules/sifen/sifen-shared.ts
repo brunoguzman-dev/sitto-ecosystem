@@ -63,6 +63,45 @@ export const SIFEN_ITIDE_MAP: Record<
 
 export const SIFEN_INNOMINADO_MAX_PYG = 7_000_000;
 
+export type SifenFiscalMode = 'OFFLINE_VALIDATED' | 'SANDBOX' | 'PRODUCTION';
+
+export function resolveConfiguredFiscalMode(
+  rawMode: string | undefined = process.env.FISCAL_MODE
+): SifenFiscalMode {
+  const upper = String(rawMode ?? 'OFFLINE_VALIDATED').trim().toUpperCase();
+  if (upper === 'PRODUCTION') return 'PRODUCTION';
+  if (upper === 'SANDBOX') return 'SANDBOX';
+  return 'OFFLINE_VALIDATED';
+}
+
+/**
+ * Valida si un ambiente SIFEN destino (`OFFLINE_VALIDATED`, `TEST`, `PRODUCTION`)
+ * está permitido según `FISCAL_MODE`:
+ * - `OFFLINE_VALIDATED` (default o desconocido): solo `OFFLINE_VALIDATED` (bloquea `TEST` y `PRODUCTION`).
+ * - `SANDBOX`: permite `OFFLINE_VALIDATED` y `TEST` (bloquea `PRODUCTION`).
+ * - `PRODUCTION`: permite todos los ambientes.
+ */
+export function assertSifenEnvironmentAllowed(
+  requestedEnv: SifenEnvironment,
+  rawFiscalMode: string | undefined = process.env.FISCAL_MODE
+): void {
+  const mode = resolveConfiguredFiscalMode(rawFiscalMode);
+  if (mode === 'OFFLINE_VALIDATED' && requestedEnv !== 'OFFLINE_VALIDATED') {
+    throw new SifenApiError(
+      403,
+      'SIFEN_OFFLINE_ONLY',
+      `El sistema opera en FISCAL_MODE=OFFLINE_VALIDATED; no se permite pasar al ambiente ${requestedEnv}.`
+    );
+  }
+  if (mode === 'SANDBOX' && requestedEnv === 'PRODUCTION') {
+    throw new SifenApiError(
+      403,
+      'SIFEN_PRODUCTION_LOCKED',
+      'No está habilitado pasar a ambiente PRODUCTION mientras FISCAL_MODE=SANDBOX.'
+    );
+  }
+}
+
 export const SIFEN_EVENT_CODES: Record<
   SifenEventType,
   { code: number; label: string; groupTag: string; issuerRole: 'EMISOR' | 'RECEPTOR' }

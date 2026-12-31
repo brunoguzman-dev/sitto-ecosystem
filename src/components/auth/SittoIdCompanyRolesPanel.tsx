@@ -31,10 +31,14 @@ const ROLE_LABELS: Record<CompanyRole, string> = {
 };
 
 const ROLE_BADGE_CLASSES: Record<CompanyRole, string> = {
-  ADMIN_CORP: 'bg-[#0E1210] text-white border-[#0E1210]',
-  LIDER_EQUIPO: 'bg-[#ECF4CE] text-[#243016] border-[#96B828]',
-  COLABORADOR: 'bg-[#F4F2ED] text-stone-700 border-[#DEDBD4]',
-  GUEST: 'bg-stone-100 text-stone-600 border-stone-300',
+  ADMIN_CORP:
+    'bg-[#0E1210] dark:bg-[#B4D927] text-white dark:text-zinc-950 border-[#0E1210] dark:border-[#B4D927]',
+  LIDER_EQUIPO:
+    'bg-[#ECF4CE] dark:bg-[#B4D927]/15 text-[#243016] dark:text-[#CBE766] border-[#96B828] dark:border-[#6E8B14]/50',
+  COLABORADOR:
+    'bg-[var(--studio-elevated)] text-[var(--studio-body)] border-[var(--studio-border)]',
+  GUEST:
+    'bg-[var(--studio-surface)] text-[var(--studio-muted)] border-[var(--studio-border)]',
 };
 
 interface SessionSnapshot {
@@ -457,14 +461,14 @@ export function SittoIdCompanyRolesPanel({
                   }}
                   className={`px-3 py-2 rounded-[10px] border text-left transition-colors cursor-pointer ${
                     active
-                      ? 'bg-white border-[#6E8B14] shadow-sm'
-                      : 'bg-white/60 border-[#E4E2DD] hover:border-stone-400'
+                      ? 'bg-[var(--studio-surface)] border-[#6E8B14] dark:border-[#B4D927] shadow-sm'
+                      : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] hover:border-[var(--studio-border-strong)]'
                   }`}
                 >
-                  <span className="block text-[12.5px] font-bold text-stone-900">
+                  <span className="block text-[12.5px] font-bold text-[var(--studio-ink)]">
                     {c.legalName}
                   </span>
-                  <span className="block text-[10.5px] text-stone-500 font-mono">
+                  <span className="block text-[10.5px] text-[var(--studio-muted)] font-mono">
                     {c.companyCode} · {ROLE_LABELS[c.roleInCompany]}
                   </span>
                 </button>
@@ -478,8 +482,8 @@ export function SittoIdCompanyRolesPanel({
         <div
           className={`px-3.5 py-2.5 rounded-[11px] border text-[12px] font-medium flex items-center gap-2 ${
             feedback.tipo === 'ok'
-              ? 'bg-[#EEF5D3] border-[#C5D87F] text-[#243016]'
-              : 'bg-red-50 border-red-200 text-red-700'
+              ? 'bg-[#EEF5D3] dark:bg-[#B4D927]/15 border-[#C5D87F] dark:border-[#6E8B14]/45 text-[#243016] dark:text-[#CBE766]'
+              : 'bg-red-50 dark:bg-rose-950/50 border-red-200 dark:border-rose-500/40 text-red-700 dark:text-rose-200'
           }`}
         >
           {feedback.tipo === 'ok' ? (

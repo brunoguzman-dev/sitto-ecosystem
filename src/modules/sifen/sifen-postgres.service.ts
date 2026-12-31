@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
+import { ErpDecimal } from '@/erp/kernel/core-engines/decimal';
 import {
   PY_DEPARTMENTS_SIFEN,
   PY_REMISION_REASONS_2026,
@@ -32,6 +33,8 @@ import {
   validateSifenDeXmlV150,
 } from './sifen-xmlgen-v150';
 import {
+  assertSifenEnvironmentAllowed,
+  resolveConfiguredFiscalMode,
   SIFEN_ITIDE_MAP,
   SifenApiError,
   type SifenBatchDto,
@@ -53,11 +56,14 @@ import {
 let sifenSchemaInitPromise: Promise<void> | null = null;
 
 function isOutboundTransmissionAllowed(): boolean {
+  const mode = resolveConfiguredFiscalMode();
   return (
-    process.env.FISCAL_MODE === 'SANDBOX' &&
+    (mode === 'SANDBOX' || mode === 'PRODUCTION') &&
     process.env.SIFEN_ALLOW_EXTERNAL_TRANSMISSION === 'true'
   );
 }
+
+export { assertSifenEnvironmentAllowed };
 
 function getDeptName(code: number | null | undefined): string {
   const num = Number(code ?? 1);
@@ -335,12 +341,9 @@ export class SifenPgService {
         input.environment ??
         (cur?.environment as SifenEnvironment | undefined) ??
         'OFFLINE_VALIDATED';
-      if (nextEnv === 'PRODUCTION' && !isOutboundTransmissionAllowed()) {
-        throw new SifenApiError(
-          403,
-          'SIFEN_PRODUCTION_LOCKED',
-          'No está habilitado pasar a ambiente PRODUCTION sin autorización explícita de infraestructura DNIT.'
-        );
+      assertSifenEnvironmentAllowed(nextEnv);
+      if (nextEnv !== 'OFFLINE_VALIDATED' && !isOutboundTransmissionAllowed()) {
+        assertSifenEnvironmentAllowed(nextEnv, 'OFFLINE_VALIDATED');
       }
 
       const idCsc = (input.idCsc?.trim() || String(cur?.id_csc ?? '0001')).padStart(4, '0').slice(-4);
@@ -750,6 +753,7 @@ export class SifenPgService {
       }
 
       const env: SifenEnvironment = (cfg.environment as SifenEnvironment) ?? 'OFFLINE_VALIDATED';
+      assertSifenEnvironmentAllowed(env);
       const idCsc = String(cfg.id_csc ?? '0001');
       const csc = cfg.csc_encrypted
         ? decryptVaultSecret(String(cfg.csc_encrypted))
@@ -809,8 +813,9 @@ export class SifenPgService {
           [ctx.companyId, input.sourceDocEntry]
         );
         const items: SifenCanonicalItemInput[] = lineRes.rows.map((l) => {
-          const lineSub = Number(l.line_total_doc ?? 0);
-          const lineTax = Number(l.tax_amount_doc ?? 0);
+          const lineSub = ErpDecimal.from(String(l.line_total_doc ?? '0'), 2).round(2);
+          const lineTax = ErpDecimal.from(String(l.tax_amount_doc ?? '0'), 2).round(2);
+          const lineTot = lineSub.add(lineTax).round(2);
           return {
             lineNum: Number(l.line_num),
             itemCode: String(l.item_code || `SRV-${l.line_num}`),
@@ -823,7 +828,7 @@ export class SifenPgService {
             taxRatePct: normalizeTaxRate(l.tax_rate_pct),
             lineSubtotal: lineSub.toFixed(2),
             lineTax: lineTax.toFixed(2),
-            lineTotal: (lineSub + lineTax).toFixed(2),
+            lineTotal: lineTot.toFixed(2),
           };
         });
 
@@ -952,8 +957,9 @@ export class SifenPgService {
           [ctx.companyId, input.sourceDocEntry]
         );
         const items: SifenCanonicalItemInput[] = lineRes.rows.map((l) => {
-          const lineSub = Number(l.line_total_doc ?? 0);
-          const lineTax = Number(l.tax_amount_doc ?? 0);
+          const lineSub = ErpDecimal.from(String(l.line_total_doc ?? '0'), 2).round(2);
+          const lineTax = ErpDecimal.from(String(l.tax_amount_doc ?? '0'), 2).round(2);
+          const lineTot = lineSub.add(lineTax).round(2);
           return {
             lineNum: Number(l.line_num),
             itemCode: String(l.item_code || `NCE-${l.line_num}`),
@@ -966,7 +972,7 @@ export class SifenPgService {
             taxRatePct: normalizeTaxRate(l.tax_rate_pct),
             lineSubtotal: lineSub.toFixed(2),
             lineTax: lineTax.toFixed(2),
-            lineTotal: (lineSub + lineTax).toFixed(2),
+            lineTotal: lineTot.toFixed(2),
           };
         });
 
@@ -1088,8 +1094,9 @@ export class SifenPgService {
           [ctx.companyId, input.sourceDocEntry]
         );
         const items: SifenCanonicalItemInput[] = lineRes.rows.map((l) => {
-          const lineSub = Number(l.line_subtotal_lc ?? 0);
-          const lineTax = Number(l.line_vat_lc ?? 0);
+          const lineSub = ErpDecimal.from(String(l.line_subtotal_lc ?? '0'), 2).round(2);
+          const lineTax = ErpDecimal.from(String(l.line_vat_lc ?? '0'), 2).round(2);
+          const lineTot = lineSub.add(lineTax).round(2);
           return {
             lineNum: Number(l.line_num),
             itemCode: String(l.item_code || `AFE-${l.line_num}`),
@@ -1102,7 +1109,7 @@ export class SifenPgService {
             taxRatePct: normalizeTaxRate(l.tax_rate_pct),
             lineSubtotal: lineSub.toFixed(2),
             lineTax: lineTax.toFixed(2),
-            lineTotal: (lineSub + lineTax).toFixed(2),
+            lineTotal: lineTot.toFixed(2),
           };
         });
 

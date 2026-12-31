@@ -15,11 +15,23 @@ export interface PosOperatorTokenPayload {
 }
 
 function getPosOperatorTokenSecret(): string {
-  return (
+  const secret = (
     process.env.ERP_SESSION_SECRET ||
     process.env.JWT_SECRET ||
-    'sitto-pos-operator-dev-secret-v1'
-  );
+    ''
+  ).trim();
+  if (!secret) {
+    if (
+      process.env.NODE_ENV === 'production' &&
+      process.env.NEXT_PHASE !== 'phase-production-build'
+    ) {
+      throw new Error(
+        '[SITTO:POS:FATAL] Falta ERP_SESSION_SECRET (>= 32 bytes) en producción.'
+      );
+    }
+    return 'sitto-pos-operator-dev-secret-v1';
+  }
+  return secret;
 }
 
 export function signPosOperatorToken(

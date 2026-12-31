@@ -433,8 +433,16 @@ export function WorkspacesInitiativesPanel({
                 return (
                   <tr
                     key={ini.initiativeId}
+                    tabIndex={0}
+                    role="button"
                     onClick={() => setSelectedId(ini.initiativeId)}
-                    className="hover:bg-[var(--studio-elevated)]/60 cursor-pointer"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedId(ini.initiativeId);
+                      }
+                    }}
+                    className="hover:bg-[var(--studio-elevated)]/60 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#6E8B14]"
                   >
                     <td className="py-2.5 px-3 font-mono text-[11.5px] text-[var(--studio-muted)]">
                       {ini.code}
@@ -798,10 +806,15 @@ export function WorkspacesInitiativesPanel({
 
       {/* Modal Crear Iniciativa */}
       {createOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Nueva Iniciativa Estratégica"
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+        >
           <form
             onSubmit={handleCreate}
-            className="w-full max-w-lg rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-3.5 shadow-2xl"
+            className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-3.5 shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-[var(--studio-border)] pb-3">
               <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">

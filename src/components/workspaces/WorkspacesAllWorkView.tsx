@@ -468,8 +468,16 @@ export function WorkspacesAllWorkView({
                 return (
                   <tr
                     key={t.taskId}
+                    tabIndex={0}
+                    role="button"
                     onClick={() => onOpenTask(t.taskId, t.projectId)}
-                    className="hover:bg-[var(--studio-elevated)]/60 cursor-pointer"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onOpenTask(t.taskId, t.projectId);
+                      }
+                    }}
+                    className="hover:bg-[var(--studio-elevated)]/60 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#6E8B14]"
                   >
                     <td className="py-2 px-3 font-mono text-[11.5px] font-semibold text-[var(--studio-muted)] tabular-nums whitespace-nowrap">
                       {t.code}
@@ -732,7 +740,12 @@ export function WorkspacesAllWorkView({
       )}
 
       {createOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Nuevo Elemento de Trabajo"
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
           <form
             onSubmit={handleCreateSubmit}
             className="w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto rounded-t-[18px] sm:rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom,0px))] space-y-3.5 shadow-2xl"

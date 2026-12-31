@@ -19,6 +19,7 @@ import {
   type Mod02Context,
 } from '@/modules/finance/mod02-db';
 import { Mod02FinancePgService } from '@/modules/finance/mod02-postgres.service';
+import { nextAtomicDocNumInTx } from '@/modules/shared/erp-doc-sequence';
 import {
   buildIso20022Pain001Xml,
   buildParaguaySipapCsv,
@@ -348,11 +349,18 @@ export class Mod08BankingPgService {
     filterCol?: string,
     filterVal?: number
   ): Promise<number> {
-    const q = filterCol
-      ? `SELECT COALESCE(MAX(doc_num), 0)::BIGINT + 1 AS next_num FROM ${table} WHERE company_id = $1 AND ${filterCol} = $2`
-      : `SELECT COALESCE(MAX(doc_num), 0)::BIGINT + 1 AS next_num FROM ${table} WHERE company_id = $1`;
-    const res = await client.query(q, filterCol ? [companyId, filterVal] : [companyId]);
-    return Number(res.rows[0].next_num);
+    const scopeKey =
+      filterCol && filterVal !== undefined
+        ? `${table}:${filterCol}:${filterVal}`
+        : table;
+    return nextAtomicDocNumInTx(client, {
+      companyId,
+      scopeKey,
+      fallbackTable: table,
+      ...(filterCol && filterVal !== undefined
+        ? { fallbackFilter: { col: filterCol, value: filterVal } }
+        : {}),
+    });
   }
 
   private async postBalancedJeInTx(

@@ -4,6 +4,7 @@ import {
   mod02ErrorResponse,
   resolveMod02ContextFromRequest,
 } from '@/modules/finance/mod02-http';
+import { withErpIdempotency } from '@/modules/shared/erp-idempotency';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,18 +25,34 @@ export async function POST(req: NextRequest) {
     const service = getMod02FinanceService();
 
     if (body.action === 'EXECUTE_AUTO_STORNOS') {
-      const res = await service.executeDueAutoStornos(
+      return await withErpIdempotency({
+        req,
         ctx,
-        String(body.asOfDate ?? new Date().toISOString().slice(0, 10))
-      );
-      return NextResponse.json(res, { status: 200 });
+        endpoint: 'POST:/api/v1/finance/journal-entries:auto-storno',
+        payload: body,
+        execute: async () => {
+          const res = await service.executeDueAutoStornos(
+            ctx,
+            String(body.asOfDate ?? new Date().toISOString().slice(0, 10))
+          );
+          return { status: 200, body: res };
+        },
+      });
     }
 
-    const posted = await service.postJournalEntry(
+    return await withErpIdempotency({
+      req,
       ctx,
-      body as unknown as Parameters<typeof service.postJournalEntry>[1]
-    );
-    return NextResponse.json(posted, { status: 201 });
+      endpoint: 'POST:/api/v1/finance/journal-entries',
+      payload: body,
+      execute: async () => {
+        const posted = await service.postJournalEntry(
+          ctx,
+          body as unknown as Parameters<typeof service.postJournalEntry>[1]
+        );
+        return { status: 201, body: posted };
+      },
+    });
   } catch (err) {
     return mod02ErrorResponse(err);
   }

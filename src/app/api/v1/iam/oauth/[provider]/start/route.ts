@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { iamErrorResponse } from '@/iam/http';
 import { getSittoIamRuntime } from '@/iam/runtime';
 import { IamServiceError, type IamFederatedProvider } from '@/iam/types';
+import { rejectLegacyRouteOutsideTest } from '@/lib/legacy-route-guard';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,6 +22,8 @@ export async function GET(
   req: NextRequest,
   context: { params: { provider: string } }
 ) {
+  const retired = rejectLegacyRouteOutsideTest();
+  if (retired) return retired;
   try {
     const provider = parseProvider(context.params.provider);
     const sp = req.nextUrl.searchParams;
@@ -41,6 +44,7 @@ export async function GET(
     res.cookies.set('sitto_oauth_state', flow.state, {
       httpOnly: true,
       sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
       path: '/api/v1/iam/oauth',
     });
     return res;

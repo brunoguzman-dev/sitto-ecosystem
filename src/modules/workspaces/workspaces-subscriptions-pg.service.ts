@@ -5,6 +5,7 @@
 import type { PoolClient } from 'pg';
 import { generateUuidV7 } from '@/iam/crypto';
 import { getIamPgPool } from '@/iam/iam-postgres.service';
+import { SITTO_PRICING_PLAN_BY_CODE } from '@/lib/sitto-pricing-catalog';
 import {
   runWorkspacesQuery,
   withWorkspacesTx,
@@ -90,10 +91,26 @@ export const SUBSCRIPTION_PLAN_DEFAULTS: Record<
   SubscriptionPlanCode,
   { seatLimit: number; maxProjects: number; pricePerSeatPyg: number }
 > = {
-  FREE: { seatLimit: 5, maxProjects: 3, pricePerSeatPyg: 0 },
-  CORE: { seatLimit: 25, maxProjects: 20, pricePerSeatPyg: 49_000 },
-  PRO: { seatLimit: 100, maxProjects: 100, pricePerSeatPyg: 89_000 },
-  ENTERPRISE: { seatLimit: 500, maxProjects: 1000, pricePerSeatPyg: 139_000 },
+  FREE: {
+    seatLimit: SITTO_PRICING_PLAN_BY_CODE.FREE.seatLimit,
+    maxProjects: SITTO_PRICING_PLAN_BY_CODE.FREE.maxProjects,
+    pricePerSeatPyg: SITTO_PRICING_PLAN_BY_CODE.FREE.pricePerSeatPyg,
+  },
+  CORE: {
+    seatLimit: SITTO_PRICING_PLAN_BY_CODE.CORE.seatLimit,
+    maxProjects: SITTO_PRICING_PLAN_BY_CODE.CORE.maxProjects,
+    pricePerSeatPyg: SITTO_PRICING_PLAN_BY_CODE.CORE.pricePerSeatPyg,
+  },
+  PRO: {
+    seatLimit: SITTO_PRICING_PLAN_BY_CODE.PRO.seatLimit,
+    maxProjects: SITTO_PRICING_PLAN_BY_CODE.PRO.maxProjects,
+    pricePerSeatPyg: SITTO_PRICING_PLAN_BY_CODE.PRO.pricePerSeatPyg,
+  },
+  ENTERPRISE: {
+    seatLimit: SITTO_PRICING_PLAN_BY_CODE.ENTERPRISE.seatLimit,
+    maxProjects: SITTO_PRICING_PLAN_BY_CODE.ENTERPRISE.maxProjects,
+    pricePerSeatPyg: SITTO_PRICING_PLAN_BY_CODE.ENTERPRISE.pricePerSeatPyg,
+  },
 };
 
 const VALID_PLAN_CODES = new Set<SubscriptionPlanCode>([

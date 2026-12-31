@@ -40,9 +40,18 @@ El Portal Gate valida tres elementos en conjunto en el servidor antes de abrir c
 - **Si sos quien creó la empresa:** al ingresar por primera vez en el Gate, el sistema verifica tu titularidad y te pide registrar tu **Credencial ERP dedicada** (mínimo 8 caracteres, distinta de tu contraseña de Centro ID). Desde el siguiente acceso entrás con Código de Empresa + esa credencial.
 - **Si sos colaborador invitado:** el administrador de la empresa te entrega el Código de Empresa y tu credencial inicial (o te pide definir la tuya propia en el primer ingreso).
 
-### Validación continua de pertenencia
+### Validación continua de pertenencia y límites por plan
 
-Cada vez que ingresás o realizás operaciones, el backend verifica que tu membresía en esa empresa siga **activa**. Si un colaborador es desvinculado o cambia su rol en la empresa, el acceso queda bloqueado o actualizado de inmediato sin esperar a que expire un token antiguo.
+Cada vez que ingresás o realizás operaciones, el backend verifica que tu membresía en esa empresa siga **activa** y coincide con tu `session_epoch`. Si un colaborador es desvinculado o cambia su rol en la empresa, el acceso queda bloqueado o actualizado de inmediato sin esperar a que expire un token antiguo.
+
+La creación de empresas propias desde Centro ID sigue estos cupos según tu plan activo:
+
+| Plan | Empresas incluidas | Precio mensual referencial |
+| :--- | :--- | :--- |
+| **Free** | 0 propias (podés operar como invitado) | `Gs. 0` |
+| **Core** | Hasta **1 empresa** | `Gs. 55.000 / mes` |
+| **Pro** | Hasta **2 empresas** | `Gs. 85.000 / mes` |
+| **Enterprise** | **3 o más empresas** (escalable) | `Gs. 125.000 / mes` |
 
 ---
 

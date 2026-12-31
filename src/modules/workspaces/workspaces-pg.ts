@@ -3,9 +3,9 @@
 // Totalmente desacoplado de sitto_erp_* y sitto_iam_db (solo UUIDs de referencia).
 // ============================================================================
 
-import { Pool } from 'pg';
+import type { Pool } from 'pg';
 import { generateUuidV7 } from '@/iam/crypto';
-import { buildPgPoolConfig } from '@/lib/pg-ssl';
+import { getSharedPgPool } from '@/lib/pg-pool-registry';
 import { validateProductionSecretsOrThrow } from '@/lib/sitto-env';
 import {
   SITTO_MANAGED_SPACES,
@@ -16,7 +16,6 @@ import {
   type WorkspaceRateType,
 } from '@/data/sitto-workspaces-network';
 
-let sharedWorkspacesPool: Pool | null = null;
 let schemaBootstrapPromise: Promise<void> | null = null;
 
 function getWorkspacesConnectionString(): string {
@@ -28,16 +27,10 @@ function getWorkspacesConnectionString(): string {
 }
 
 export function getWorkspacesPgPool(): Pool {
-  if (!sharedWorkspacesPool) {
-    validateProductionSecretsOrThrow();
-    sharedWorkspacesPool = new Pool({
-      ...buildPgPoolConfig(getWorkspacesConnectionString()),
-      max: Number(process.env.PG_POOL_MAX ?? 5),
-      idleTimeoutMillis: 15_000,
-      statement_timeout: Number(process.env.PG_STATEMENT_TIMEOUT_MS ?? 5000),
-    });
-  }
-  return sharedWorkspacesPool;
+  validateProductionSecretsOrThrow();
+  return getSharedPgPool(getWorkspacesConnectionString(), {
+    label: 'workspaces',
+  });
 }
 
 function sqlToPublicCategory(sqlCat: string): WorkspacePublicCategory {

@@ -436,28 +436,30 @@ export function Mod04OpportunitiesReportsScreen() {
               <h3 className="text-[14px] font-bold text-[var(--studio-ink)]">
                 Previsión mensual
               </h3>
-              <table className="w-full text-left border-collapse text-[12.5px]">
-                <thead>
-                  <tr className="border-b border-[var(--studio-border)] text-[11px] text-[var(--studio-muted)]">
-                    <th className="py-1.5 px-2">Mes Previsto</th>
-                    <th className="py-1.5 px-2">Cantidad</th>
-                    <th className="py-1.5 px-2">Potencial (Gs.)</th>
-                    <th className="py-1.5 px-2">Ponderado (Gs.)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {report.monthlyForecast.map((m) => (
-                    <tr key={m.month} className="border-b border-[var(--studio-border)]/45">
-                      <td className="py-1.5 px-2 font-mono font-bold">{m.month}</td>
-                      <td className="py-1.5 px-2 font-mono">{m.count}</td>
-                      <td className="py-1.5 px-2 font-mono tabular-nums">{m.potentialLc}</td>
-                      <td className="py-1.5 px-2 font-mono tabular-nums font-bold">
-                        {m.weightedLc}
-                      </td>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-[12.5px]">
+                  <thead>
+                    <tr className="border-b border-[var(--studio-border)] text-[11px] text-[var(--studio-muted)]">
+                      <th className="py-1.5 px-2">Mes Previsto</th>
+                      <th className="py-1.5 px-2">Cantidad</th>
+                      <th className="py-1.5 px-2">Potencial (Gs.)</th>
+                      <th className="py-1.5 px-2">Ponderado (Gs.)</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {report.monthlyForecast.map((m) => (
+                      <tr key={m.month} className="border-b border-[var(--studio-border)]/45">
+                        <td className="py-1.5 px-2 font-mono font-bold">{m.month}</td>
+                        <td className="py-1.5 px-2 font-mono">{m.count}</td>
+                        <td className="py-1.5 px-2 font-mono tabular-nums">{m.potentialLc}</td>
+                        <td className="py-1.5 px-2 font-mono tabular-nums font-bold">
+                          {m.weightedLc}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </section>
           )}
 

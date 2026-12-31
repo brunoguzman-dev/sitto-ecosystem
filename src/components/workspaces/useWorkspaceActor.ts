@@ -16,19 +16,17 @@ import { getSittoErpRuntime } from '@/erp/runtime-services';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
 
 export function useWorkspaceActor() {
-  const {
-    empresaActivaId,
-    equipoActivoId,
-    empresas,
-    empresaLideres,
-    miembros,
-    politicaModalidad,
-    sesionAuthActiva,
-    rolActivo,
-    adminId,
-    liderId,
-    operadorId,
-  } = useSittoOpsStore();
+  const empresaActivaId = useSittoOpsStore((s) => s.empresaActivaId);
+  const equipoActivoId = useSittoOpsStore((s) => s.equipoActivoId);
+  const empresas = useSittoOpsStore((s) => s.empresas);
+  const empresaLideres = useSittoOpsStore((s) => s.empresaLideres);
+  const miembros = useSittoOpsStore((s) => s.miembros);
+  const politicaModalidad = useSittoOpsStore((s) => s.politicaModalidad);
+  const sesionAuthActiva = useSittoOpsStore((s) => s.sesionAuthActiva);
+  const rolActivo = useSittoOpsStore((s) => s.rolActivo);
+  const adminId = useSittoOpsStore((s) => s.adminId);
+  const liderId = useSittoOpsStore((s) => s.liderId);
+  const operadorId = useSittoOpsStore((s) => s.operadorId);
 
   const [bootstrappedTenantId, setBootstrappedTenantId] = useState<string>('');
 

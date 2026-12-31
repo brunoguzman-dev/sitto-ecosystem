@@ -577,7 +577,7 @@ export function Mod14TimesheetsView() {
                             <button
                               type="button"
                               onClick={() => void handleTransition(id, 'submit')}
-                              className={MOD14_BTN_SECONDARY + ' !px-2 !py-1 !text-[11px]'}
+                              className={MOD14_BTN_SECONDARY + ' !px-2.5 !text-[11px]'}
                             >
                               <Send className="w-3 h-3" />
                               <span>Enviar</span>
@@ -587,7 +587,7 @@ export function Mod14TimesheetsView() {
                             <button
                               type="button"
                               onClick={() => void handleTransition(id, 'approve')}
-                              className="px-2 py-1 rounded-[6px] bg-[#556D10] text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                              className="min-h-[40px] px-2.5 py-1.5 rounded-[6px] bg-[#556D10] text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                             >
                               <Check className="w-3 h-3" />
                               <span>Aprobar</span>
@@ -971,14 +971,14 @@ export function Mod14PayrollBridgeView() {
                             <button
                               type="button"
                               onClick={() => setActiveSlips(slips)}
-                              className={MOD14_BTN_SECONDARY + ' !px-2.5 !py-1 !text-[11px]'}
+                              className={MOD14_BTN_SECONDARY + ' !px-2.5 !text-[11px]'}
                             >
                               <span>Recibos ({slips.length})</span>
                             </button>
                             <button
                               type="button"
                               onClick={() => void handleExportRegulatory(bid, 'REI_IPS')}
-                              className={MOD14_BTN_SECONDARY + ' !px-2.5 !py-1 !text-[11px]'}
+                              className={MOD14_BTN_SECONDARY + ' !px-2.5 !text-[11px]'}
                             >
                               <Download className="w-3 h-3" />
                               <span>REI IPS (.txt)</span>
@@ -986,7 +986,7 @@ export function Mod14PayrollBridgeView() {
                             <button
                               type="button"
                               onClick={() => void handleExportRegulatory(bid, 'MTESS_CSV')}
-                              className={MOD14_BTN_SECONDARY + ' !px-2.5 !py-1 !text-[11px]'}
+                              className={MOD14_BTN_SECONDARY + ' !px-2.5 !text-[11px]'}
                             >
                               <Download className="w-3 h-3" />
                               <span>MTESS (.csv)</span>
@@ -996,7 +996,7 @@ export function Mod14PayrollBridgeView() {
                         <button
                           type="button"
                           onClick={() => void handleExportPain001(bid)}
-                          className={MOD14_BTN_SECONDARY + ' !px-2.5 !py-1 !text-[11px]'}
+                          className={MOD14_BTN_SECONDARY + ' !px-2.5 !text-[11px]'}
                         >
                           <Download className="w-3 h-3" />
                           <span>XML pain.001</span>

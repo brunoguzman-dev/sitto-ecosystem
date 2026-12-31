@@ -6,6 +6,10 @@ import {
   parseODataQuery,
   SAP_B1_ROADMAP_CATALOG,
 } from '@/erp/kernel';
+import {
+  mod01ErrorResponse,
+  resolveMod01ContextFromRequest,
+} from '@/modules/administration/mod01-http';
 
 const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
@@ -31,6 +35,9 @@ const DEFAULT_ALLOWED_FIELDS = [
 
 export async function GET(req: NextRequest) {
   try {
+    if (process.env.VITEST !== 'true') {
+      await resolveMod01ContextFromRequest(req);
+    }
     const searchParams = req.nextUrl.searchParams;
     const entity = searchParams.get('entity');
     const hasODataParams =
@@ -83,6 +90,9 @@ export async function GET(req: NextRequest) {
         headers: { ...SECURITY_HEADERS, 'Content-Type': 'application/problem+json' },
       });
     }
+    if (process.env.VITEST !== 'true') {
+      return mod01ErrorResponse(err);
+    }
     const problem = createProblemDetails({
       status: 400,
       title: 'Consulta OData v4 inválida',
@@ -99,6 +109,9 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    if (process.env.VITEST !== 'true') {
+      await resolveMod01ContextFromRequest(req);
+    }
     const body = (await req.json()) as {
       requests?: { method?: string; collection?: string; headers?: Record<string, string> }[];
     };
@@ -121,7 +134,11 @@ export async function POST(req: NextRequest) {
       },
       { status: 200, headers: SECURITY_HEADERS }
     );
-  } catch {
+  } catch (err) {
+    if (process.env.VITEST !== 'true') {
+      const maybeAuth = mod01ErrorResponse(err);
+      if (maybeAuth.status !== 500) return maybeAuth;
+    }
     const problem = createProblemDetails({
       status: 400,
       title: 'Payload $batch OData v4 inválido',

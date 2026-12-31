@@ -11,7 +11,11 @@ import {
   validateSofiaDispatchNumber,
   validateTimbradoNumber,
 } from '@/lib/paraguay-catalog-2026';
-import { getMod01Pool } from '@/modules/administration/mod01-postgres.service';
+import {
+  allocatePyTimbradoInTx,
+  PyTimbradoDomainError,
+} from '@/modules/administration/py-timbrado-allocator';
+import { nextAtomicDocNumInTx } from '@/modules/shared/erp-doc-sequence';
 import {
   getCompanyFinanceSettingsInTx,
   getMod02Pool,
@@ -431,11 +435,11 @@ export class Mod06PurchasingPgService {
     table: string,
     companyId: number
   ): Promise<number> {
-    const r = await client.query(
-      `SELECT COALESCE(MAX(doc_num), 0)::BIGINT + 1 AS next_num FROM ${table} WHERE company_id = $1`,
-      [companyId]
-    );
-    return Number(r.rows[0]?.next_num ?? 1);
+    return nextAtomicDocNumInTx(client, {
+      companyId,
+      scopeKey: table,
+      fallbackTable: table,
+    });
   }
 
   private async resolveVendorInTx(
@@ -631,85 +635,23 @@ export class Mod06PurchasingPgService {
   ): Promise<{ timbradoId: number | null; timbradoNumber: string; voucherNumber: string }> {
     const est = (input.establishmentCode ?? '001').trim().padStart(3, '0');
     const pun = (input.emissionPointCode ?? '001').trim().padStart(3, '0');
-    const compRes = await client.query(
-      `SELECT company_code FROM adm_companies WHERE company_id = $1 LIMIT 1`,
-      [ctx.companyId]
-    );
-    const companyCode = compRes.rows[0] ? String(compRes.rows[0].company_code) : null;
 
-    if (companyCode && (!input.ownTimbradoNumber || input.timbradoId)) {
-      const mod01Pool = getMod01Pool();
-      const mod01Client = await mod01Pool.connect();
+    if (!input.ownTimbradoNumber || input.timbradoId) {
       try {
-        const cRes = await mod01Client.query(
-          `SELECT company_id FROM adm_companies WHERE company_code = $1 LIMIT 1`,
-          [companyCode]
-        );
-        if (cRes.rows.length > 0) {
-          const mod01Cid = Number(cRes.rows[0].company_id);
-          await mod01Client.query('BEGIN');
-          await mod01Client.query(
-            `SELECT set_config('app.current_company_id', $1, true)`,
-            [String(mod01Cid)]
-          );
-          const sel = input.timbradoId
-            ? await mod01Client.query(
-                `SELECT * FROM adm_py_timbrados WHERE company_id = $1 AND timbrado_id = $2 FOR UPDATE`,
-                [mod01Cid, input.timbradoId]
-              )
-            : await mod01Client.query(
-                `SELECT * FROM adm_py_timbrados
-                 WHERE company_id = $1 AND doc_type_code = $2
-                   AND establishment_code = $3 AND emission_point_code = $4 AND is_active = TRUE
-                 ORDER BY valid_to DESC, timbrado_id DESC LIMIT 1 FOR UPDATE`,
-                [mod01Cid, input.docTypeCode, est, pun]
-              );
-
-          if (sel.rows.length > 0) {
-            const row = sel.rows[0];
-            const validFrom = isoDate(row.valid_from);
-            const validTo = isoDate(row.valid_to);
-            const nextNum = Number(row.next_number);
-            const numberTo = Number(row.number_to);
-            const tNum = String(row.timbrado_number).trim();
-
-            if (!Boolean(row.is_active)) {
-              throw new Mod06ApiError(422, 'TIMBRADO_INACTIVE', `El timbrado ${tNum} está inactivo.`);
-            }
-            if (input.asOfDate > validTo || input.asOfDate < validFrom) {
-              throw new Mod06ApiError(
-                422,
-                'TIMBRADO_EXPIRED',
-                `Timbrado ${tNum} fuera de vigencia (${validFrom} al ${validTo}) para fecha ${input.asOfDate}.`
-              );
-            }
-            if (nextNum > numberTo) {
-              throw new Mod06ApiError(
-                422,
-                'TIMBRADO_EXHAUSTED',
-                `Timbrado ${tNum} agotó su rango autorizado hasta ${numberTo}.`
-              );
-            }
-            await mod01Client.query(
-              `UPDATE adm_py_timbrados SET next_number = next_number + 1, updated_at = NOW()
-               WHERE company_id = $1 AND timbrado_id = $2`,
-              [mod01Cid, Number(row.timbrado_id)]
-            );
-            await mod01Client.query('COMMIT');
-            const formatted = `${String(row.establishment_code).trim()}-${String(row.emission_point_code).trim()}-${String(nextNum).padStart(7, '0')}`;
-            return {
-              timbradoId: Number(row.timbrado_id),
-              timbradoNumber: tNum,
-              voucherNumber: input.voucherNumber?.trim() || formatted,
-            };
-          }
-          await mod01Client.query('ROLLBACK');
-        }
+        const alloc = await allocatePyTimbradoInTx(client, ctx, {
+          docTypeCode: input.docTypeCode,
+          asOfDate: input.asOfDate,
+          timbradoId: input.timbradoId ?? null,
+          establishmentCode: est,
+          emissionPointCode: pun,
+          manualVoucherNumber: input.voucherNumber?.trim() || null,
+        });
+        if (alloc) return alloc;
       } catch (err) {
-        await mod01Client.query('ROLLBACK').catch(() => {});
-        if (err instanceof Mod06ApiError) throw err;
-      } finally {
-        mod01Client.release();
+        if (err instanceof PyTimbradoDomainError) {
+          throw new Mod06ApiError(422, err.code, err.message);
+        }
+        throw err;
       }
     }
 
@@ -6368,12 +6310,15 @@ export class Mod06PurchasingPgService {
       return { timbradoRes, vendorBpId };
     });
 
-    let totalGross = 0;
+    let totalGrossDec = ErpDecimal.zero(0);
     for (const l of input.lines) {
-      totalGross += Math.round(Number(l.quantity) * Number(l.unitPricePyg));
+      const lineTotal = ErpDecimal.from(String(Number(l.quantity) || 0), 4)
+        .mul(String(Number(l.unitPricePyg) || 0), 4)
+        .round(0);
+      totalGrossDec = totalGrossDec.add(lineTotal);
     }
     const calc = computeParaguayAutofactura2026({
-      grossAmountPyg: totalGross,
+      grossAmountPyg: Number(totalGrossDec.toFixed(0)),
       regime: input.regime,
     });
 

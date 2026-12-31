@@ -165,15 +165,15 @@ export function Mod10OverviewHub() {
             Feriados y jornadas especiales
           </h3>
           <form onSubmit={(e) => void addHoliday(e)} className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-end">
-            <input type="date" value={holDate} onChange={(e) => setHolDate(e.target.value)} className={MOD10_INPUT} required />
-            <input value={holDesc} onChange={(e) => setHolDesc(e.target.value)} placeholder="Descripción" className={`${MOD10_INPUT} sm:col-span-2`} required />
+            <input type="date" aria-label="Fecha del feriado" value={holDate} onChange={(e) => setHolDate(e.target.value)} className={MOD10_INPUT} required />
+            <input aria-label="Descripción del feriado" value={holDesc} onChange={(e) => setHolDesc(e.target.value)} placeholder="Descripción" className={`${MOD10_INPUT} sm:col-span-2`} required />
             <div className="flex gap-1.5">
-              <select value={holMult} onChange={(e) => setHolMult(e.target.value)} className={MOD10_INPUT}>
+              <select aria-label="Multiplicador de capacidad" value={holMult} onChange={(e) => setHolMult(e.target.value)} className={MOD10_INPUT}>
                 <option value="0">0.0 (Cerrado)</option>
                 <option value="0.5">0.5 (Media Jorn.)</option>
               </select>
-              <button type="submit" className={MOD10_BTN_PRIMARY}>
-                <CalendarPlus className="w-4 h-4" />
+              <button type="submit" aria-label="Agregar feriado" className={MOD10_BTN_PRIMARY}>
+                <CalendarPlus className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
           </form>

@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { erpGateErrorResponse, extractGateRequestMeta } from '@/erp/auth-gate/http';
 import { getErpAuthGateRuntime } from '@/erp/auth-gate/runtime';
+import { rejectLegacyRouteOutsideTest } from '@/lib/legacy-route-guard';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
+  const retired = rejectLegacyRouteOutsideTest();
+  if (retired) return retired;
   try {
     const meta = extractGateRequestMeta(req);
     const gate = getErpAuthGateRuntime();
@@ -29,6 +32,7 @@ export async function POST(req: NextRequest) {
     res.cookies.set('erp_refresh_token', sessionRes.erpRefreshToken, {
       httpOnly: true,
       sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
       path: '/api/v1/auth/session',
     });
     return res;

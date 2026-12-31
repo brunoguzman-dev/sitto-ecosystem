@@ -1,6 +1,6 @@
-const CACHE_NAME = 'sitto-ops-cache-v6';
+const CACHE_NAME = 'sitto-ops-cache-v7';
 const OFFLINE_URLS = [
-  '/',
+  '/home',
   '/manifest.json',
   '/icons/icon-192x192.png',
   '/icons/icon-512x512.png',
@@ -48,9 +48,14 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/_next/') ||
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/acceso') ||
+    url.pathname.startsWith('/admin') ||
+    url.pathname.startsWith('/connect/actividad') ||
+    url.pathname.startsWith('/connect/admin') ||
+    url.pathname.startsWith('/crm') ||
     url.pathname.startsWith('/erp') ||
     url.pathname.startsWith('/gate') ||
     url.pathname.startsWith('/id') ||
+    url.pathname.startsWith('/overview') ||
     url.pathname.startsWith('/workspaces') ||
     url.pathname.includes('webpack') ||
     url.pathname.includes('hot-update') ||
@@ -74,7 +79,7 @@ self.addEventListener('fetch', (event) => {
         .catch(async () => {
           const cached = await caches.match(req);
           if (cached) return cached;
-          return caches.match('/');
+          return caches.match('/home');
         })
     );
     return;
@@ -158,7 +163,15 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close();
 
   const rawUrl = event.notification.data?.url || '/workspaces';
-  const targetUrl = new URL(rawUrl, self.location.origin).href;
+  let targetUrl = new URL('/workspaces', self.location.origin).href;
+  try {
+    const parsed = new URL(rawUrl, self.location.origin);
+    if (parsed.origin === self.location.origin) {
+      targetUrl = parsed.href;
+    }
+  } catch {
+    // mantener fallback seguro al mismo origen
+  }
 
   event.waitUntil(
     self.clients

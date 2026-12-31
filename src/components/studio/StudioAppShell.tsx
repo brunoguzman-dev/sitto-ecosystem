@@ -34,7 +34,6 @@ import {
 import { CommandPaletteSitto } from '@/components/common/CommandPaletteSitto';
 import { ConfirmLogoutModal } from '@/components/common/ConfirmLogoutModal';
 import { SittoUserAvatar } from '@/components/common/SittoUserAvatar';
-import { ToastNotificacion } from '@/components/common/ToastNotificacion';
 import { useCommandShortcutLabel } from '@/lib/platform-shortcut';
 import { isSittoCrmRouteAccessible, isSittoErpRouteAccessible } from '@/lib/sitto-public-flags';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
@@ -181,15 +180,15 @@ export function StudioAppShell({
   const shortcutLabel = useCommandShortcutLabel();
   void _hideSiblingLink;
   void _onOpenProfile;
-  const {
-    sesionAuthActiva,
-    temaVisual,
-    escalaTexto,
-    densidadInterfaz,
-    politicaModalidad,
-    setTemaVisual,
-    setPaletaComandosAbierta,
-  } = useSittoOpsStore();
+  const sesionAuthActiva = useSittoOpsStore((s) => s.sesionAuthActiva);
+  const temaVisual = useSittoOpsStore((s) => s.temaVisual);
+  const escalaTexto = useSittoOpsStore((s) => s.escalaTexto);
+  const densidadInterfaz = useSittoOpsStore((s) => s.densidadInterfaz);
+  const politicaModalidad = useSittoOpsStore((s) => s.politicaModalidad);
+  const setTemaVisual = useSittoOpsStore((s) => s.setTemaVisual);
+  const setPaletaComandosAbierta = useSittoOpsStore(
+    (s) => s.setPaletaComandosAbierta
+  );
 
   const [railCollapsed, setRailCollapsed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -1370,7 +1369,6 @@ export function StudioAppShell({
         userHandle={sesionAuthActiva?.username}
         onCancel={() => setLogoutConfirmOpen(false)}
       />
-      <ToastNotificacion />
     </div>
   );
 }

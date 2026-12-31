@@ -19,7 +19,40 @@ const MAP_ZONES = [
   { name: 'San Lorenzo', x: 83, y: 84 },
 ];
 
-type LeafletModule = typeof import('leaflet');
+type MapLibreNamespace = typeof import('maplibre-gl');
+
+function getRasterStyle(dark: boolean): import('maplibre-gl').StyleSpecification {
+  const tiles = dark
+    ? [
+        'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png',
+        'https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png',
+        'https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png',
+      ]
+    : [
+        'https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png',
+        'https://b.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png',
+        'https://c.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png',
+      ];
+  return {
+    version: 8,
+    sources: {
+      carto: {
+        type: 'raster',
+        tiles,
+        tileSize: 256,
+      },
+    },
+    layers: [
+      {
+        id: 'carto-base',
+        type: 'raster',
+        source: 'carto',
+        minzoom: 0,
+        maxzoom: 19,
+      },
+    ],
+  };
+}
 
 export function SittoWorkspacesMap({
   spaces,
@@ -30,10 +63,9 @@ export function SittoWorkspacesMap({
   const [geoReady, setGeoReady] = useState(false);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<import('leaflet').Map | null>(null);
-  const leafletRef = useRef<LeafletModule | null>(null);
-  const tileLayerRef = useRef<import('leaflet').TileLayer | null>(null);
-  const markersLayerRef = useRef<import('leaflet').LayerGroup | null>(null);
+  const mapRef = useRef<import('maplibre-gl').Map | null>(null);
+  const maplibreRef = useRef<MapLibreNamespace | null>(null);
+  const markersRef = useRef<import('maplibre-gl').Marker[]>([]);
   const onSelectRef = useRef(onSelectSpace);
   onSelectRef.current = onSelectSpace;
 
@@ -43,38 +75,36 @@ export function SittoWorkspacesMap({
     if (!container) return;
 
     let cancelled = false;
+    const isDark = () =>
+      typeof document !== 'undefined' &&
+      document.documentElement.classList.contains('sitto-dark');
 
-    const getTileUrl = () => {
-      const dark =
-        typeof document !== 'undefined' &&
-        document.documentElement.classList.contains('sitto-dark');
-      return dark
-        ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-        : 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png';
-    };
-
-    import('leaflet')
+    import('maplibre-gl')
       .then((mod) => {
         if (cancelled || !containerRef.current) return;
-        const L = (mod.default ?? mod) as LeafletModule;
-        leafletRef.current = L;
+        const modUnknown = mod as unknown as { default?: MapLibreNamespace };
+        const maplibregl = modUnknown.default ?? (mod as unknown as MapLibreNamespace);
+        if (typeof maplibregl.setWorkerUrl === 'function') {
+          maplibregl.setWorkerUrl('/vendor/maplibre-gl-worker.mjs');
+        }
+        maplibreRef.current = maplibregl;
 
         if (!mapRef.current) {
-          const map = L.map(containerRef.current, {
-            center: [-25.291, -57.585],
-            zoom: 13,
-            zoomControl: true,
+          const map = new maplibregl.Map({
+            container: containerRef.current,
+            style: getRasterStyle(isDark()),
+            center: [-57.585, -25.291],
+            zoom: 12.6,
             attributionControl: false,
           });
-          const tiles = L.tileLayer(getTileUrl(), {
-            subdomains: 'abcd',
-            maxZoom: 19,
-          }).addTo(map);
-          const group = L.layerGroup().addTo(map);
-
+          map.addControl(
+            new maplibregl.NavigationControl({ showCompass: false }),
+            'top-left'
+          );
+          map.on('error', () => {
+            if (!cancelled) setMapMode('ZONAL');
+          });
           mapRef.current = map;
-          tileLayerRef.current = tiles;
-          markersLayerRef.current = group;
           setGeoReady(true);
         }
       })
@@ -82,13 +112,12 @@ export function SittoWorkspacesMap({
         if (!cancelled) setMapMode('ZONAL');
       });
 
-    // Sincronizar tema claro/oscuro en tiles
     const observer =
       typeof MutationObserver !== 'undefined'
         ? new MutationObserver(() => {
-            const tiles = tileLayerRef.current;
-            if (tiles) {
-              tiles.setUrl(getTileUrl());
+            const map = mapRef.current;
+            if (map) {
+              map.setStyle(getRasterStyle(isDark()));
             }
           })
         : null;
@@ -107,34 +136,35 @@ export function SittoWorkspacesMap({
 
   useEffect(() => {
     return () => {
+      markersRef.current.forEach((m) => m.remove());
+      markersRef.current = [];
       if (mapRef.current) {
         mapRef.current.remove();
         mapRef.current = null;
-        tileLayerRef.current = null;
-        markersLayerRef.current = null;
       }
+      setGeoReady(false);
     };
   }, []);
 
   useEffect(() => {
     if (mapMode === 'ZONAL' && mapRef.current) {
+      markersRef.current.forEach((m) => m.remove());
+      markersRef.current = [];
       mapRef.current.remove();
       mapRef.current = null;
-      tileLayerRef.current = null;
-      markersLayerRef.current = null;
       setGeoReady(false);
     }
   }, [mapMode]);
 
-  // Actualizar marcadores cuando cambian espacios o selección
   useEffect(() => {
-    const L = leafletRef.current;
+    const maplibregl = maplibreRef.current;
     const map = mapRef.current;
-    const group = markersLayerRef.current;
-    if (mapMode !== 'GEO' || !L || !map || !group) return;
+    if (mapMode !== 'GEO' || !maplibregl || !map || !geoReady) return;
 
-    group.clearLayers();
-    let selectedSpaceCoords: [number, number] | null = null;
+    markersRef.current.forEach((m) => m.remove());
+    markersRef.current = [];
+
+    let selectedCoords: [number, number] | null = null;
 
     for (const space of spaces) {
       const lat = space.geoCoords?.lat;
@@ -143,36 +173,47 @@ export function SittoWorkspacesMap({
 
       const selected = space.id === selectedSpaceId;
       if (selected) {
-        selectedSpaceCoords = [lat, lng];
+        selectedCoords = [lng, lat];
       }
 
       const isCafe = space.publicCategory === 'CAFETERIAS';
-      const bg = selected ? '#B4D927' : isCafe ? '#243016' : '#1B1E24';
-      const fg = selected ? '#090A0C' : '#F4F5F7';
-      const border = selected ? '#0E1210' : isCafe ? '#364720' : '#6E8B14';
-
-      const icon = L.divIcon({
-        className: 'sitto-leaflet-pin',
-        iconSize: [44, 28],
-        iconAnchor: [22, 14],
-        html: `<div style="display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:3px 8px;border-radius:9999px;background:${bg};color:${fg};border:1.5px solid ${border};font-weight:700;font-size:11px;box-shadow:0 3px 10px rgba(0,0,0,0.35);white-space:nowrap;"><span>●</span><span>${space.availableSeats}</span></div>`,
-      });
-
-      const marker = L.marker([lat, lng], { icon, title: space.name }).addTo(
-        group
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.title = `${space.name} · ${space.availableSeats} disp.`;
+      el.setAttribute(
+        'aria-label',
+        `${space.name} (${space.availableSeats} lugares disponibles)`
       );
-      marker.bindTooltip(`${space.name} · ${space.availableSeats} disp.`, {
-        direction: 'top',
-        offset: [0, -10],
-      });
-      marker.on('click', () => {
-        onSelectRef.current(space.id);
-      });
+      el.style.display = 'inline-flex';
+      el.style.alignItems = 'center';
+      el.style.justifyContent = 'center';
+      el.style.gap = '4px';
+      el.style.padding = '4px 9px';
+      el.style.borderRadius = '9999px';
+      el.style.fontWeight = '700';
+      el.style.fontSize = '11px';
+      el.style.cursor = 'pointer';
+      el.style.whiteSpace = 'nowrap';
+      el.style.boxShadow = '0 3px 10px rgba(0,0,0,0.35)';
+      el.style.background = selected ? '#B4D927' : isCafe ? '#243016' : '#1B1E24';
+      el.style.color = selected ? '#090A0C' : '#F4F5F7';
+      el.style.border = `1.5px solid ${
+        selected ? '#0E1210' : isCafe ? '#364720' : '#6E8B14'
+      }`;
+      el.textContent = `${space.availableSeats} disp.`;
+      el.addEventListener('click', () => onSelectRef.current(space.id));
+
+      const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
+        .setLngLat([lng, lat])
+        .addTo(map);
+      markersRef.current.push(marker);
     }
 
-    if (selectedSpaceCoords) {
-      map.flyTo(selectedSpaceCoords, Math.max(map.getZoom(), 14), {
-        duration: 0.45,
+    if (selectedCoords) {
+      map.flyTo({
+        center: selectedCoords,
+        zoom: Math.max(map.getZoom(), 14),
+        duration: 450,
       });
     }
   }, [mapMode, geoReady, spaces, selectedSpaceId]);
@@ -182,7 +223,6 @@ export function SittoWorkspacesMap({
       aria-label="Mapa interactivo de espacios Sitto en Asunción y Central"
       className="relative w-full h-[290px] sm:h-[330px] rounded-[16px] studio-card overflow-hidden select-none"
     >
-      {/* Toggle Mapa Geográfico vs Esquema Zonal */}
       <div className="absolute top-2.5 right-2.5 z-[400] inline-flex rounded-[9px] studio-card border border-[var(--studio-border)] p-0.5 shadow-sm">
         <button
           type="button"
@@ -220,20 +260,13 @@ export function SittoWorkspacesMap({
         />
       ) : (
         <>
-          {/* Capa vectorial de cuadrícula vial limpia Asunción / Central */}
           <svg
             viewBox="0 0 100 100"
             preserveAspectRatio="none"
             aria-hidden="true"
             className="absolute inset-0 w-full h-full pointer-events-none"
           >
-            <rect
-              x="0"
-              y="0"
-              width="100"
-              height="100"
-              fill="var(--studio-rail)"
-            />
+            <rect x="0" y="0" width="100" height="100" fill="var(--studio-rail)" />
             <path
               d="M 5 55 Q 40 48, 95 72"
               fill="none"
@@ -306,7 +339,6 @@ export function SittoWorkspacesMap({
         </>
       )}
 
-      {/* Pie informativo de la red Sitto */}
       <div className="absolute bottom-2.5 left-2.5 right-2.5 z-[400] flex items-center justify-between gap-2 pointer-events-none">
         <span className="px-2.5 py-1 rounded-[8px] studio-card text-[10.5px] font-semibold text-[var(--studio-body)]">
           Red administrada por Sitto · Asunción y Central

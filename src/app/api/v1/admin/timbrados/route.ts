@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import type { PyDocTypeCode } from '@/lib/paraguay-catalog-2026';
+import { assertErpPermissions } from '@/modules/administration/erp-rbac-guard';
 import {
   getMod01Service,
   mod01ErrorResponse,
@@ -12,6 +13,11 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: NextRequest) {
   try {
     const ctx = await resolveMod01ContextFromRequest(req);
+    assertErpPermissions(ctx, [
+      'ADM.TIMBRADOS.MANAGE',
+      'SALES.DOCS.READ',
+      'FIN.TAX_CLOSE.READ',
+    ]);
     const sp = req.nextUrl.searchParams;
     const docTypeCode = (sp.get('docTypeCode') ?? '') as PyDocTypeCode | '';
     const activeOnly = sp.get('activeOnly') === 'true';
@@ -33,6 +39,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const ctx = await resolveMod01ContextFromRequest(req);
+    assertErpPermissions(ctx, ['ADM.TIMBRADOS.MANAGE']);
     const body = (await req.json()) as Parameters<
       ReturnType<typeof getMod01Service>['createPyTimbrado']
     >[1];
@@ -46,6 +53,7 @@ export async function POST(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   try {
     const ctx = await resolveMod01ContextFromRequest(req);
+    assertErpPermissions(ctx, ['ADM.TIMBRADOS.MANAGE']);
     const body = (await req.json()) as {
       timbradoId?: number;
       isActive?: boolean;

@@ -946,40 +946,42 @@ function Mod09BatchesSerialsView({ data, reload }: { data: Mod09OverviewPayload;
           </div>
         </div>
 
-        <table className="w-full text-[12.5px]">
-          <thead>
-            <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-              <th className="py-2 pr-3">Lote</th>
-              <th className="py-2 pr-3">Artículo</th>
-              <th className="py-2 pr-3">Vencimiento (FEFO)</th>
-              <th className="py-2 pr-3">Estado</th>
-              <th className="py-2 pr-3 text-right">Stock</th>
-              <th className="py-2 text-right">Cuarentena</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.batches.map((b) => (
-              <tr key={b.batchId} className="border-b border-[var(--studio-border)]/50">
-                <td className="py-2 pr-3 font-semibold">{b.batchNumber}</td>
-                <td className="py-2 pr-3 font-mono">{b.itemCode}</td>
-                <td className="py-2 pr-3 tabular-nums">{b.expirationDate ?? 'Sin vencimiento'}</td>
-                <td className="py-2 pr-3">{b.status}</td>
-                <td className="py-2 pr-3 text-right tabular-nums">{fmtMod09Num(b.onHandQty, 2)}</td>
-                <td className="py-2 text-right flex justify-end gap-1">
-                  {b.status === 'RELEASED' ? (
-                    <button type="button" onClick={() => void changeStatus(b.batchId, 'NOT_ACCESSIBLE')} className={MOD09_BTN_SECONDARY}>
-                      <ShieldAlert className="w-3.5 h-3.5" /> Cuarentena
-                    </button>
-                  ) : (
-                    <button type="button" onClick={() => void changeStatus(b.batchId, 'RELEASED')} className={MOD09_BTN_SECONDARY}>
-                      <Unlock className="w-3.5 h-3.5" /> Liberar
-                    </button>
-                  )}
-                </td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-[12.5px]">
+            <thead>
+              <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                <th className="py-2 pr-3">Lote</th>
+                <th className="py-2 pr-3">Artículo</th>
+                <th className="py-2 pr-3">Vencimiento (FEFO)</th>
+                <th className="py-2 pr-3">Estado</th>
+                <th className="py-2 pr-3 text-right">Stock</th>
+                <th className="py-2 text-right">Cuarentena</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {data.batches.map((b) => (
+                <tr key={b.batchId} className="border-b border-[var(--studio-border)]/50">
+                  <td className="py-2 pr-3 font-semibold">{b.batchNumber}</td>
+                  <td className="py-2 pr-3 font-mono">{b.itemCode}</td>
+                  <td className="py-2 pr-3 tabular-nums">{b.expirationDate ?? 'Sin vencimiento'}</td>
+                  <td className="py-2 pr-3">{b.status}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums">{fmtMod09Num(b.onHandQty, 2)}</td>
+                  <td className="py-2 text-right flex justify-end gap-1">
+                    {b.status === 'RELEASED' ? (
+                      <button type="button" onClick={() => void changeStatus(b.batchId, 'NOT_ACCESSIBLE')} className={MOD09_BTN_SECONDARY}>
+                        <ShieldAlert className="w-3.5 h-3.5" /> Cuarentena
+                      </button>
+                    ) : (
+                      <button type="button" onClick={() => void changeStatus(b.batchId, 'RELEASED')} className={MOD09_BTN_SECONDARY}>
+                        <Unlock className="w-3.5 h-3.5" /> Liberar
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
 
         {data.serials.length > 0 && (
           <div className="pt-3 border-t border-[var(--studio-border)] space-y-2">
@@ -1511,24 +1513,26 @@ function Mod09MovementsView({
 
       <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)]">
         <h3 className="text-[14px] font-bold text-[var(--studio-ink)] mb-2">Comprobantes Recientes</h3>
-        <table className="w-full text-[12.5px]">
-          <thead>
-            <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-              <th className="py-2 pr-3">Documento</th>
-              <th className="py-2 pr-3">Fecha</th>
-              <th className="py-2 text-right">Valor Contable</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(mode === 'transfer' || mode === 'transfer-req' ? data.transfers : data.adjustments).map((d) => (
-              <tr key={d.docEntry} className="border-b border-[var(--studio-border)]/50">
-                <td className="py-2 pr-3 font-semibold">{d.docNumFormatted}</td>
-                <td className="py-2 pr-3 tabular-nums">{d.postingDate}</td>
-                <td className="py-2 text-right tabular-nums">Gs. {fmtMod09Num(d.totalValueLc, 0)}</td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-[12.5px]">
+            <thead>
+              <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                <th className="py-2 pr-3">Documento</th>
+                <th className="py-2 pr-3">Fecha</th>
+                <th className="py-2 text-right">Valor Contable</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {(mode === 'transfer' || mode === 'transfer-req' ? data.transfers : data.adjustments).map((d) => (
+                <tr key={d.docEntry} className="border-b border-[var(--studio-border)]/50">
+                  <td className="py-2 pr-3 font-semibold">{d.docNumFormatted}</td>
+                  <td className="py-2 pr-3 tabular-nums">{d.postingDate}</td>
+                  <td className="py-2 text-right tabular-nums">Gs. {fmtMod09Num(d.totalValueLc, 0)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );
@@ -1759,26 +1763,28 @@ function Mod09PricingPickReportsView({
 
         <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)]">
           <h3 className="text-[14px] font-bold text-[var(--studio-ink)] mb-2">Listas de Precios Activas</h3>
-          <table className="w-full text-[12.5px]">
-            <thead>
-              <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-                <th className="py-2 pr-3">Lista</th>
-                <th className="py-2 pr-3">Base</th>
-                <th className="py-2 pr-3">Factor</th>
-                <th className="py-2">Redondeo</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.priceLists.map((pl) => (
-                <tr key={pl.priceListId} className="border-b border-[var(--studio-border)]/50">
-                  <td className="py-2 pr-3 font-semibold">{pl.name}</td>
-                  <td className="py-2 pr-3">{pl.basePriceListId ? `#${pl.basePriceListId}` : 'Lista Base'}</td>
-                  <td className="py-2 pr-3 tabular-nums">{pl.factor}</td>
-                  <td className="py-2">{pl.roundingMethod}</td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-[12.5px]">
+              <thead>
+                <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                  <th className="py-2 pr-3">Lista</th>
+                  <th className="py-2 pr-3">Base</th>
+                  <th className="py-2 pr-3">Factor</th>
+                  <th className="py-2">Redondeo</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {data.priceLists.map((pl) => (
+                  <tr key={pl.priceListId} className="border-b border-[var(--studio-border)]/50">
+                    <td className="py-2 pr-3 font-semibold">{pl.name}</td>
+                    <td className="py-2 pr-3">{pl.basePriceListId ? `#${pl.basePriceListId}` : 'Lista Base'}</td>
+                    <td className="py-2 pr-3 tabular-nums">{pl.factor}</td>
+                    <td className="py-2">{pl.roundingMethod}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     );
@@ -1912,36 +1918,38 @@ function Mod09PricingPickReportsView({
           Diferencia Reconciliación: <strong className="tabular-nums">{fmtMod09Num(String(auditReport?.reconciliationDiffLc ?? 0), 2)}</strong>
         </div>
       </div>
-      <table className="w-full text-[12.5px]">
-        <thead>
-          <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-            <th className="py-2 pr-3">Artículo</th>
-            {reportType === 'libro-inventario-ley1034' && <th className="py-2 pr-3">NCM / SIFEN</th>}
-            <th className="py-2 pr-3">Almacén</th>
-            <th className="py-2 pr-3 text-right">Stock Histórico</th>
-            {reportType === 'libro-inventario-ley1034' && <th className="py-2 pr-3 text-right">Costo Unit. LC</th>}
-            <th className="py-2 text-right">Valor Histórico LC</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r, i) => (
-            <tr key={i} className="border-b border-[var(--studio-border)]/50">
-              <td className="py-2 pr-3 font-semibold">{String(r.item_code)} — {String(r.item_name)}</td>
-              {reportType === 'libro-inventario-ley1034' && (
-                <td className="py-2 pr-3 font-mono text-[11.5px]">
-                  {r.ncm_code ? String(r.ncm_code) : '-'} · {String(r.uom_code ?? 'UN')} ({String(r.sifen_uom_code ?? '77')})
-                </td>
-              )}
-              <td className="py-2 pr-3">{String(r.warehouse_code)}</td>
-              <td className="py-2 pr-3 text-right tabular-nums">{fmtMod09Num(String(r.qty_as_of), 2)}</td>
-              {reportType === 'libro-inventario-ley1034' && (
-                <td className="py-2 pr-3 text-right tabular-nums">{fmtMod09Num(String(r.unit_cost_lc ?? 0), 2)}</td>
-              )}
-              <td className="py-2 text-right tabular-nums">{fmtMod09Num(String(r.value_as_of_lc), 0)}</td>
+      <div className="overflow-x-auto">
+        <table className="w-full text-[12.5px]">
+          <thead>
+            <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+              <th className="py-2 pr-3">Artículo</th>
+              {reportType === 'libro-inventario-ley1034' && <th className="py-2 pr-3">NCM / SIFEN</th>}
+              <th className="py-2 pr-3">Almacén</th>
+              <th className="py-2 pr-3 text-right">Stock Histórico</th>
+              {reportType === 'libro-inventario-ley1034' && <th className="py-2 pr-3 text-right">Costo Unit. LC</th>}
+              <th className="py-2 text-right">Valor Histórico LC</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={i} className="border-b border-[var(--studio-border)]/50">
+                <td className="py-2 pr-3 font-semibold">{String(r.item_code)} — {String(r.item_name)}</td>
+                {reportType === 'libro-inventario-ley1034' && (
+                  <td className="py-2 pr-3 font-mono text-[11.5px]">
+                    {r.ncm_code ? String(r.ncm_code) : '-'} · {String(r.uom_code ?? 'UN')} ({String(r.sifen_uom_code ?? '77')})
+                  </td>
+                )}
+                <td className="py-2 pr-3">{String(r.warehouse_code)}</td>
+                <td className="py-2 pr-3 text-right tabular-nums">{fmtMod09Num(String(r.qty_as_of), 2)}</td>
+                {reportType === 'libro-inventario-ley1034' && (
+                  <td className="py-2 pr-3 text-right tabular-nums">{fmtMod09Num(String(r.unit_cost_lc ?? 0), 2)}</td>
+                )}
+                <td className="py-2 text-right tabular-nums">{fmtMod09Num(String(r.value_as_of_lc), 0)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

@@ -206,50 +206,54 @@ export function Mod02FixedAssetsScreen() {
                 <Building className="w-4 h-4 text-[#556D10]" />
                 <span>Activos Fijos ({overview.assets.length})</span>
               </h2>
-              <table className="w-full text-left text-[12.5px]">
-                <thead>
-                  <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-                    <th className="py-2 pr-2">Código</th>
-                    <th className="py-2 pr-2">Descripción</th>
-                    <th className="py-2 pr-2">Estado</th>
-                    <th className="py-2 text-right">NBV Actual</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {overview.assets.map((a) => (
-                    <tr key={a.asset_id} className="border-b border-[var(--studio-border)]/50">
-                      <td className="py-2 pr-2 font-mono font-bold">{a.asset_code}</td>
-                      <td className="py-2 pr-2">{a.description}</td>
-                      <td className="py-2 pr-2 font-mono">{a.status}</td>
-                      <td className="py-2 font-mono text-right">{a.fiscal_values?.[0]?.net_book_value_lc ?? '0'}</td>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-[12.5px]">
+                  <thead>
+                    <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                      <th className="py-2 pr-2">Código</th>
+                      <th className="py-2 pr-2">Descripción</th>
+                      <th className="py-2 pr-2">Estado</th>
+                      <th className="py-2 text-right">NBV Actual</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {overview.assets.map((a) => (
+                      <tr key={a.asset_id} className="border-b border-[var(--studio-border)]/50">
+                        <td className="py-2 pr-2 font-mono font-bold">{a.asset_code}</td>
+                        <td className="py-2 pr-2">{a.description}</td>
+                        <td className="py-2 pr-2 font-mono">{a.status}</td>
+                        <td className="py-2 font-mono text-right">{a.fiscal_values?.[0]?.net_book_value_lc ?? '0'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
 
             <div className="studio-card rounded-[14px] p-5">
               <h2 className="text-[15px] font-bold text-[var(--studio-ink)] mb-2">Simulación de depreciación (12 meses)</h2>
-              <table className="w-full text-left text-[12px] font-mono">
-                <thead>
-                  <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-                    <th className="py-1.5">Mes</th>
-                    <th className="py-1.5 text-right">Deprec.</th>
-                    <th className="py-1.5 text-right">Acumulada</th>
-                    <th className="py-1.5 text-right">NBV</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {previewSched.map((r) => (
-                    <tr key={r.monthIndex} className="border-b border-[var(--studio-border)]/40">
-                      <td className="py-1">{r.monthIndex}</td>
-                      <td className="py-1 text-right">{r.depreciationAmountLc}</td>
-                      <td className="py-1 text-right">{r.accumulatedDepLc}</td>
-                      <td className="py-1 text-right font-bold">{r.netBookValueLc}</td>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-[12px] font-mono">
+                  <thead>
+                    <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                      <th className="py-1.5">Mes</th>
+                      <th className="py-1.5 text-right">Deprec.</th>
+                      <th className="py-1.5 text-right">Acumulada</th>
+                      <th className="py-1.5 text-right">NBV</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {previewSched.map((r) => (
+                      <tr key={r.monthIndex} className="border-b border-[var(--studio-border)]/40">
+                        <td className="py-1">{r.monthIndex}</td>
+                        <td className="py-1 text-right">{r.depreciationAmountLc}</td>
+                        <td className="py-1 text-right">{r.accumulatedDepLc}</td>
+                        <td className="py-1 text-right font-bold">{r.netBookValueLc}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         </div>
@@ -484,47 +488,49 @@ export function Mod02FixedAssetsScreen() {
           </div>
 
           <div className="studio-card rounded-[14px] p-5">
-            <table className="w-full text-left text-[13px]">
-              <thead>
-                <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-                  <th className="py-2 pr-3">Corrida #</th>
-                  <th className="py-2 pr-3">Hasta Fecha</th>
-                  <th className="py-2 pr-3">Estado</th>
-                  <th className="py-2 pr-3 text-right">Total Depreciado</th>
-                  <th className="py-2 text-right">Acción</th>
-                </tr>
-              </thead>
-              <tbody>
-                {overview.runs.map((r) => (
-                  <tr key={r.run_id} className="border-b border-[var(--studio-border)]/60">
-                    <td className="py-2 pr-3 font-mono font-bold">RUN-{r.run_id}</td>
-                    <td className="py-2 pr-3 font-mono">{String(r.period_to_date).slice(0, 10)}</td>
-                    <td className="py-2 pr-3 font-mono">{r.status}</td>
-                    <td className="py-2 pr-3 font-mono text-right">{r.total_depreciated_lc}</td>
-                    <td className="py-2 text-right">
-                      {r.status === 'EXECUTED' && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            execAction(async () => {
-                              await mod02FetchJson(`/api/v1/finance/fixed-assets/depreciation-run/${r.run_id}/cancel`, {
-                                method: 'POST',
-                                body: JSON.stringify({}),
-                              });
-                              return `Corrida #${r.run_id} cancelada.`;
-                            })
-                          }
-                          className={MOD02_BTN_SECONDARY}
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" />
-                          <span>Cancelar última corrida</span>
-                        </button>
-                      )}
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-[13px]">
+                <thead>
+                  <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                    <th className="py-2 pr-3">Corrida #</th>
+                    <th className="py-2 pr-3">Hasta Fecha</th>
+                    <th className="py-2 pr-3">Estado</th>
+                    <th className="py-2 pr-3 text-right">Total Depreciado</th>
+                    <th className="py-2 text-right">Acción</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {overview.runs.map((r) => (
+                    <tr key={r.run_id} className="border-b border-[var(--studio-border)]/60">
+                      <td className="py-2 pr-3 font-mono font-bold">RUN-{r.run_id}</td>
+                      <td className="py-2 pr-3 font-mono">{String(r.period_to_date).slice(0, 10)}</td>
+                      <td className="py-2 pr-3 font-mono">{r.status}</td>
+                      <td className="py-2 pr-3 font-mono text-right">{r.total_depreciated_lc}</td>
+                      <td className="py-2 text-right">
+                        {r.status === 'EXECUTED' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              execAction(async () => {
+                                await mod02FetchJson(`/api/v1/finance/fixed-assets/depreciation-run/${r.run_id}/cancel`, {
+                                  method: 'POST',
+                                  body: JSON.stringify({}),
+                                });
+                                return `Corrida #${r.run_id} cancelada.`;
+                              })
+                            }
+                            className={MOD02_BTN_SECONDARY}
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>Cancelar última corrida</span>
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}

@@ -9,6 +9,15 @@
 import React, { useCallback, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Loader2 } from 'lucide-react';
 
+export const ERP_BTN_PRIMARY =
+  'min-h-[40px] px-4 py-2 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] dark:bg-[#B4D927] dark:hover:bg-[#a3c71f] text-white dark:text-zinc-950 text-[13px] font-bold transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-1.5 cursor-pointer';
+
+export const ERP_BTN_SECONDARY =
+  'min-h-[40px] px-3.5 py-2 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] text-[var(--studio-ink)] text-[13px] font-semibold transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-1.5 cursor-pointer';
+
+export const ERP_INPUT =
+  'w-full min-h-[40px] rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] px-3 py-2 text-[13px] text-[var(--studio-ink)] focus:outline-none focus:border-[#6E8B14]';
+
 export interface ErpFeedbackMensaje {
   tipo: 'ok' | 'error';
   texto: string;
@@ -136,7 +145,7 @@ export function ErpSubTabs<T extends string>({
           type="button"
           onClick={() => onSelect(tab.id)}
           aria-pressed={active === tab.id}
-          className={`min-h-[38px] px-3.5 py-2 rounded-[9px] text-[12px] font-bold shrink-0 whitespace-nowrap cursor-pointer transition-colors ${
+          className={`min-h-[40px] px-3.5 py-2 rounded-[9px] text-[12px] font-bold shrink-0 whitespace-nowrap cursor-pointer transition-colors ${
             active === tab.id
               ? 'studio-pill-active border'
               : 'text-[var(--studio-body)] hover:bg-[var(--studio-elevated)] hover:text-[var(--studio-ink)] border border-transparent'

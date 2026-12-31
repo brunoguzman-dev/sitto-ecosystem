@@ -53,7 +53,7 @@ export const ZONAS: Record<
   CAFETERIA: {
     nombre: 'Cafeterías Sitto',
     corto: 'Café',
-    sub: 'Cafeterías de la red Sitto con WiFi validado y créditos Wallet',
+    sub: 'Cafeterías de la red Sitto con WiFi validado y consumo en barra',
     icono: 'cafe',
     nomenclatura: 'Cafetería Sitto',
     espaciosSugeridos: [
@@ -292,15 +292,15 @@ export const MODULOS_SITTO_PLUS = [
   },
   {
     id: 'ESPACIOS_ALIADOS',
-    titulo: 'Sitto Workspaces · Acceso en Central sin Papeleo',
+    titulo: 'Sitto Workspaces & Connect · Red Verificada en Paraguay',
     resumen:
-      'Cafeterías con check-in/out sin Wallet; Coworkings y Oficinas privadas con escala de asientos en una partida para HR.',
+      'Gestión de proyectos y tableros Kanban integrada con el catálogo auditado de oficinas privadas, coworkings y cafeterías.',
   },
   {
-    id: 'BILLETERA_SITTO',
-    titulo: 'Sitto Wallet · Créditos de Equipo (100% Opcional)',
+    id: 'CRM_COMERCIAL',
+    titulo: 'Sitto CRM · Embudo Comercial Integrado',
     resumen:
-      'Billetera de créditos para presupuestos y reservas de espacios (comisiones 5%–18%); su no-uso no afecta el ERP ni la contabilidad.',
+      'Prospectos sin RUC, etapas de negociación y agenda comercial conectados al maestro de clientes y facturación de Sitto ERP.',
   },
 ] as const;
 
@@ -309,25 +309,25 @@ export const CATALOGO_TIPOS_ESPACIO_ALIADO = [
     id: 'COWORKING',
     titulo: 'Coworkings',
     detalle:
-      'Acceso instantáneo sin papeleo a escritorios flexibles con reservas desde Sitto Wallet y asientos escalables.',
+      'Escritorios flexibles y reservas operativas con asientos escalables para equipos híbridos.',
   },
   {
     id: 'OFICINA_PRIVADA',
     titulo: 'Oficinas Privadas',
     detalle:
-      'Oficinas cerradas y salas por día con Sitto Wallet agrupadas en una sola partida consolidada para HR.',
+      'Oficinas cerradas y salas por día verificadas para reuniones y sesiones de equipo.',
   },
   {
     id: 'CAFETERIA',
     titulo: 'Cafeterías',
     detalle:
-      'Beneficios walk-in mediante Check-in y Check-out sin Wallet; reservas de mesa con Sitto Wallet.',
+      'Beneficios y espacios WorkFriendly con registro de ingreso y validación operativa.',
   },
   {
     id: 'OTROS',
     titulo: 'Otros',
     detalle:
-      'Auditorios modulares, cabinas insonorizadas, estudios y terrazas verificadas administradas por Sitto.',
+      'Auditorios modulares, cabinas insonorizadas, estudios y terrazas verificadas en Connect.',
   },
 ] as const;
 
@@ -336,15 +336,15 @@ export const MODELO_INGRESOS_SITTO = {
     etiqueta: 'Etapa DEMO / Piloto',
     softwarePrecio: 'Gs. 0 en software DEMO',
     softwareDetalle:
-      'Primeros módulos de Sitto ERP y acceso inicial a Sitto Workspaces listos para organizar equipos y espacios.',
+      'Primeros módulos de Sitto ERP y acceso inicial a Sitto Workspaces listos para organizar equipos y proyectos.',
     comisionAliados: '5% comisión por servicio y beneficio en la red Sitto',
   },
   COMERCIAL: {
     etiqueta: 'Etapa Comercial (No Demo)',
-    softwarePrecio: 'Desde Gs. 45.000 / usuario / mes',
+    softwarePrecio: 'Desde Gs. 55.000 / usuario / mes · Base MiPyME Gs. 220.000/mes',
     softwareDetalle:
-      'Sitto ERP Cloud completo para MiPyMEs + servicio independiente Sitto Workspaces con asientos y Sitto Wallet.',
-    comisionAliados: '5% a 18% por venue en consumos y reservas mensuales',
+      'Sitto ERP Cloud completo para MiPyMEs + servicio independiente Sitto Workspaces y Sitto CRM.',
+    comisionAliados: '5% a 18% por venue en reservas y atenciones confirmadas',
   },
 } as const;
 

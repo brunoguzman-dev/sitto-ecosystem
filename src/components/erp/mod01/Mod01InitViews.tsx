@@ -1043,7 +1043,7 @@ export function Mod01CompanyDetailsScreen() {
               </label>
             </div>
 
-            <div className="rounded-[10px] border border-[var(--studio-border)] bg-white text-zinc-900 p-3.5 space-y-2">
+            <div className="rounded-[10px] border border-[var(--studio-border)] sitto-print-sheet p-3.5 space-y-2">
               <div className="flex items-center justify-between gap-2 text-[10.5px] font-semibold text-zinc-500">
                 <span>Vista previa de membrete ({defaultPaperFormat})</span>
                 <span className="font-mono">{taxId || 'RUC pendiente'}</span>
@@ -1886,24 +1886,26 @@ export function Mod01DataOwnershipScreen() {
       </div>
 
       <div className="studio-card rounded-[14px] p-5">
-        <table className="w-full text-left text-[13px]">
-          <thead>
-            <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-              <th className="py-2 pr-3">Documento</th>
-              <th className="py-2 pr-3">Relación</th>
-              <th className="py-2">Permiso Efectivo</th>
-            </tr>
-          </thead>
-          <tbody>
-            {matrix.map((m, idx) => (
-              <tr key={`${m.obj_type}-${m.relationship}-${idx}`} className="border-b border-[var(--studio-border)]/60">
-                <td className="py-2 pr-3 font-medium text-[var(--studio-ink)]">{getErpDocumentTypeLabel(m.obj_type)}</td>
-                <td className="py-2 pr-3 font-bold text-[var(--studio-ink)]">{m.relationship}</td>
-                <td className="py-2 font-mono">{m.access_level}</td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-[13px]">
+            <thead>
+              <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                <th className="py-2 pr-3">Documento</th>
+                <th className="py-2 pr-3">Relación</th>
+                <th className="py-2">Permiso Efectivo</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {matrix.map((m, idx) => (
+                <tr key={`${m.obj_type}-${m.relationship}-${idx}`} className="border-b border-[var(--studio-border)]/60">
+                  <td className="py-2 pr-3 font-medium text-[var(--studio-ink)]">{getErpDocumentTypeLabel(m.obj_type)}</td>
+                  <td className="py-2 pr-3 font-bold text-[var(--studio-ink)]">{m.relationship}</td>
+                  <td className="py-2 font-mono">{m.access_level}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );

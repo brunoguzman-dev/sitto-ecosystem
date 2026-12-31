@@ -21,10 +21,7 @@ import {
 import { SittoLogo } from '@/components/brand/SittoLogo';
 import { ConfirmLogoutModal } from '@/components/common/ConfirmLogoutModal';
 import { SittoUserAvatar } from '@/components/common/SittoUserAvatar';
-import {
-  ToastNotificacion,
-  emitSittoToast,
-} from '@/components/common/ToastNotificacion';
+import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import type { IamPendingOrgInviteDto } from '@/iam/iam-postgres.service';
 import { redeemAnySittoInvite } from '@/lib/sitto-invite-redeem';
 import { isSittoErpEnabled } from '@/lib/sitto-public-flags';
@@ -41,11 +38,9 @@ export function SittoAuthenticatedHomeView({
 }: {
   onViewPublicLanding: () => void;
 }) {
-  const {
-    sesionAuthActiva,
-    temaVisual,
-    setTemaVisual,
-  } = useSittoOpsStore();
+  const sesionAuthActiva = useSittoOpsStore((s) => s.sesionAuthActiva);
+  const temaVisual = useSittoOpsStore((s) => s.temaVisual);
+  const setTemaVisual = useSittoOpsStore((s) => s.setTemaVisual);
 
   const erpEnabled = isSittoErpEnabled();
   const esOscuro = temaVisual === 'OSCURO';
@@ -568,7 +563,6 @@ export function SittoAuthenticatedHomeView({
           </section>
         </div>
       </main>
-      <ToastNotificacion />
     </div>
   );
 }

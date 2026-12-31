@@ -2,6 +2,10 @@ import React from 'react';
 import Link from 'next/link';
 import { ArrowUpRight } from 'lucide-react';
 import { getEcosystemModuleById } from '@/config/sitto-ecosystem';
+import {
+  isSittoCrmRouteAccessible,
+  isSittoErpRouteAccessible,
+} from '@/lib/sitto-public-flags';
 import type { OverviewErpSummary } from '@/components/overview/overview-types';
 
 export function OverviewEcosystemBento({
@@ -14,6 +18,9 @@ export function OverviewEcosystemBento({
   const crmMod = getEcosystemModuleById('crm');
   const erpMod = getEcosystemModuleById('erp');
   const idMod = getEcosystemModuleById('id');
+
+  const crmAccessible = isSittoCrmRouteAccessible();
+  const erpAccessible = isSittoErpRouteAccessible();
 
   const cards = [
     {
@@ -30,16 +37,22 @@ export function OverviewEcosystemBento({
     },
     {
       mod: crmMod,
-      ctaLabel: 'Abrir CRM',
-      ctaHref: crmMod.href ?? '/crm',
+      ctaLabel: crmAccessible ? 'Abrir CRM' : 'Ver guía CRM',
+      ctaHref: crmAccessible ? crmMod.href ?? '/crm' : '/docs/guides/sitto-crm',
       primary: false,
     },
     {
       mod: erpMod,
-      ctaLabel: erpSummary?.activeCompanyName ? 'Abrir Sitto ERP' : 'Acceso ERP',
-      ctaHref: erpSummary?.activeCompanyName
-        ? erpSummary.landingRoute || '/erp'
-        : '/erp/gate',
+      ctaLabel: !erpAccessible
+        ? 'Ver guía ERP'
+        : erpSummary?.activeCompanyName
+          ? 'Abrir Sitto ERP'
+          : 'Acceso ERP',
+      ctaHref: !erpAccessible
+        ? '/docs/guides/sitto-erp'
+        : erpSummary?.activeCompanyName
+          ? erpSummary.landingRoute || '/erp'
+          : '/erp/gate',
       primary: false,
     },
   ] as const;

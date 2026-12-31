@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isDirectPgTestBypassAllowed } from '@/lib/demo-mode';
+import { assertErpPermissions } from '@/modules/administration/erp-rbac-guard';
 import { getMod02Pool, type Mod02Context } from '@/modules/finance/mod02-db';
 import {
   mod02ErrorResponse,
@@ -24,13 +25,7 @@ export async function resolveMod03RequestContext(req: NextRequest): Promise<{
   viewerUserId: number;
 }> {
   const { ctx } = await resolveMod02ContextFromRequest(req);
-  if (ctx.effectivePermissions && !ctx.effectivePermissions.includes('CRM.ACCESS')) {
-    throw new Mod03ApiError(
-      403,
-      'CRM_ACCESS_DENIED',
-      'Tu rol actual no tiene acceso habilitado al módulo CRM.'
-    );
-  }
+  assertErpPermissions(ctx, ['CRM.ACCESS']);
   let viewerUserId = ctx.userId;
   if (isDirectPgTestBypassAllowed()) {
     const viewerHdr = req.headers.get('x-viewer-user-id') ?? req.headers.get('x-user-id');
@@ -52,7 +47,7 @@ export function mod03ErrorResponse(err: unknown): NextResponse {
         detail: err.message,
         ...(err.details ? { details: err.details } : {}),
       },
-      { status: err.statusCode }
+      { status: err.statusCode, headers: { 'Cache-Control': 'no-store' } }
     );
   }
   return mod02ErrorResponse(err);

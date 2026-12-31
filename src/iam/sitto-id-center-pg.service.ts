@@ -1779,6 +1779,15 @@ export async function changeMyPassword(params: {
           [params.sittoAccountId]
         );
     revokedOtherSessions = revRes.rowCount ?? 0;
+
+    await import('@/modules/administration/erp-governance-pg.service')
+      .then((m) =>
+        m.revokeAllActiveErpSessionsForAccount(
+          params.sittoAccountId,
+          'IAM_PASSWORD_CHANGED'
+        )
+      )
+      .catch(() => undefined);
   }
 
   await writeSecurityAuditLog({
@@ -1930,6 +1939,15 @@ export async function confirmPasswordRecovery(params: {
     `UPDATE iam_sessions SET revoked_at = NOW() WHERE sitto_account_id = $1 AND revoked_at IS NULL`,
     [row.sitto_account_id]
   );
+
+  await import('@/modules/administration/erp-governance-pg.service')
+    .then((m) =>
+      m.revokeAllActiveErpSessionsForAccount(
+        String(row.sitto_account_id),
+        'IAM_PASSWORD_RESET'
+      )
+    )
+    .catch(() => undefined);
 
   if (wasLocked) {
     await iamPool.query(

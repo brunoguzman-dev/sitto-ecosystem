@@ -72,7 +72,7 @@ export function WorkspacesAgileOverview({
   onOpenTask,
   refreshNonce = 0,
 }: WorkspacesAgileOverviewProps) {
-  const { sesionAuthActiva } = useSittoOpsStore();
+  const sesionAuthActiva = useSittoOpsStore((s) => s.sesionAuthActiva);
   const { mensaje, setMensaje } = useWorkspaceFeedback();
 
   const [loading, setLoading] = useState(true);
@@ -514,12 +514,12 @@ export function WorkspacesAgileOverview({
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <span className="font-mono text-[11px] font-bold text-[#495F08] dark:text-[#CBE766]">
-                            {proj.code}
-                          </span>
-                          <h3 className="text-[14.5px] font-bold text-[var(--studio-ink)] truncate mt-0.5">
+                          <h3 className="text-[14.5px] font-bold text-[var(--studio-ink)] truncate">
                             {proj.name}
                           </h3>
+                          <span className="inline-block mt-0.5 font-mono text-[11px] font-bold text-[#495F08] dark:text-[#CBE766]">
+                            {proj.code}
+                          </span>
                         </div>
                         <ArrowRight className="w-4 h-4 text-[var(--studio-muted)] shrink-0 mt-1" />
                       </div>

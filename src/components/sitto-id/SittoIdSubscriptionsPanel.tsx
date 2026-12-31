@@ -15,6 +15,7 @@ import {
   SITTO_ADMIN_SUBSCRIPTION_EMAIL,
   buildSubscriptionRequestEmail,
 } from '@/lib/sitto-subscription-mail';
+import { SITTO_PRICING_PLANS } from '@/lib/sitto-pricing-catalog';
 
 const SUB_STATUS_LABEL: Record<string, string> = {
   ACTIVE: 'Activa',
@@ -221,6 +222,95 @@ export function SittoIdSubscriptionsPanel({
             })}
           </div>
         )}
+      </section>
+
+      {/* Catálogo estratégico de planes y tarifas Paraguay 2026 */}
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
+            Planes y tarifas de referencia (Paraguay 2026)
+          </h2>
+          <span className="text-[12px] text-[var(--studio-muted)]">
+            Ahorro del 15% anual en Core y Pro · 20% anual en Enterprise
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5">
+          {SITTO_PRICING_PLANS.map((plan) => (
+            <div
+              key={plan.planCode}
+              className={`rounded-[16px] border p-4 flex flex-col justify-between gap-3 ${
+                plan.highlighted
+                  ? 'border-[#6E8B14] bg-[var(--studio-surface)]'
+                  : 'border-[var(--studio-border)] bg-[var(--studio-surface)]'
+              }`}
+            >
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-[14.5px] font-bold text-[var(--studio-ink)]">
+                    {plan.name}
+                  </h3>
+                  <span className="px-2 py-0.5 rounded-[6px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] font-mono text-[10.5px] font-semibold text-[var(--studio-ink)]">
+                    {plan.planCode}
+                  </span>
+                </div>
+
+                <div>
+                  <p className="text-[20px] font-bold tracking-[-0.02em] text-[var(--studio-ink)] tabular-nums">
+                    {plan.pricePerSeatPyg === 0
+                      ? 'Gs. 0'
+                      : `Gs. ${plan.pricePerSeatPyg.toLocaleString('es-PY')}`}
+                    <span className="text-[11.5px] font-normal text-[var(--studio-muted)]">
+                      {plan.pricePerSeatPyg === 0 ? ' / mes' : ' / usuario / mes'}
+                    </span>
+                  </p>
+                  <p className="text-[11.5px] text-[var(--studio-muted)] tabular-nums">
+                    {plan.minMonthlyBasePyg === 0
+                      ? 'Sin cargo inicial · hasta 5 asientos'
+                      : `Base ${plan.includedBaseSeats} usuarios: Gs. ${plan.minMonthlyBasePyg.toLocaleString('es-PY')}/mes`}
+                  </p>
+                </div>
+
+                <p className="text-[12px] font-semibold text-[#495F08] dark:text-[#CBE766]">
+                  {plan.erpScopeLabel}
+                </p>
+
+                <ul className="space-y-1 text-[11.5px] text-[var(--studio-body)] pt-1">
+                  {plan.highlights.map((h) => (
+                    <li key={h} className="flex items-start gap-1.5">
+                      <CheckCircle2
+                        className="w-3.5 h-3.5 text-[#6E8B14] shrink-0 mt-0.5"
+                        aria-hidden="true"
+                      />
+                      <span>{h}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              {plan.planCode !== 'FREE' && (
+                <a
+                  href={
+                    buildSubscriptionRequestEmail({
+                      currentPlan: entitlements.effectivePlanCode,
+                      requestedPlan: plan.planCode,
+                      accountId: overview.account.sittoAccountId,
+                      accountHandle: overview.account.handle,
+                      accountName: overview.account.fullName,
+                      accountEmail: overview.account.email,
+                    }).gmailUrl
+                  }
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[38px] px-3 py-1.5 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-ink)] inline-flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <Mail className="w-3.5 h-3.5 text-[#6E8B14]" aria-hidden="true" />
+                  <span>Solicitar {plan.planCode}</span>
+                </a>
+              )}
+            </div>
+          ))}
+        </div>
       </section>
 
       {/* Solicitud directa de suscripción a sittoadministracion@gmail.com */}

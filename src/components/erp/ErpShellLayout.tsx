@@ -45,7 +45,10 @@ import { SittoErpComingSoonView } from '@/components/erp/SittoErpComingSoonView'
 import { SittoErpGateView } from '@/components/erp/SittoErpGateView';
 import type { SittoProductEntitlementsDto } from '@/iam/sitto-id-domain';
 import type { ErpAccessRequestDto } from '@/iam/erp-access-requests-pg.service';
-import { isSittoErpRouteAccessible } from '@/lib/sitto-public-flags';
+import {
+  isSittoCrmRouteAccessible,
+  isSittoErpRouteAccessible,
+} from '@/lib/sitto-public-flags';
 import {
   StudioAppShell,
   type StudioMobileNavItem,
@@ -115,7 +118,7 @@ export function ErpShellLayout({
   breadcrumbCurrent,
   children,
 }: ErpShellLayoutProps) {
-  const { sesionAuthActiva } = useSittoOpsStore();
+  const sesionAuthActiva = useSittoOpsStore((s) => s.sesionAuthActiva);
 
   const [modalAuthAbierto, setModalAuthAbierto] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -516,16 +519,18 @@ export function ErpShellLayout({
         </div>
       }
       sidebarFooterCard={
-        <Link
-          href="/crm"
-          className="flex items-center justify-between gap-2 w-full min-h-[38px] px-3 py-2 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-ink)] transition-colors"
-        >
-          <span className="inline-flex items-center gap-2 min-w-0">
-            <Target className="w-3.5 h-3.5 shrink-0 text-[#495F08] dark:text-[#CBE766]" aria-hidden="true" />
-            <span className="truncate">Ir a CRM Comercial</span>
-          </span>
-          <ArrowRight className="w-3.5 h-3.5 shrink-0 text-[var(--studio-muted)]" aria-hidden="true" />
-        </Link>
+        isSittoCrmRouteAccessible() ? (
+          <Link
+            href="/crm"
+            className="flex items-center justify-between gap-2 w-full min-h-[38px] px-3 py-2 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-ink)] transition-colors"
+          >
+            <span className="inline-flex items-center gap-2 min-w-0">
+              <Target className="w-3.5 h-3.5 shrink-0 text-[#495F08] dark:text-[#CBE766]" aria-hidden="true" />
+              <span className="truncate">Ir a CRM Comercial</span>
+            </span>
+            <ArrowRight className="w-3.5 h-3.5 shrink-0 text-[var(--studio-muted)]" aria-hidden="true" />
+          </Link>
+        ) : undefined
       }
     >
       <div className="space-y-4">

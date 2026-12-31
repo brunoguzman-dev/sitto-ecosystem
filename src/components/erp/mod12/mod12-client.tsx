@@ -1,6 +1,11 @@
 'use client';
 
 import { sittoErpFetch } from '@/lib/sitto-http-client';
+import {
+  ERP_BTN_PRIMARY,
+  ERP_BTN_SECONDARY,
+  ERP_INPUT,
+} from '@/components/erp/ErpUiPrimitives';
 
 import React, { type FormEvent } from 'react';
 import Link from 'next/link';
@@ -14,12 +19,9 @@ import {
   Wand2,
 } from 'lucide-react';
 
-export const MOD12_BTN_PRIMARY =
-  'inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-2 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12.5px] font-bold transition-colors cursor-pointer disabled:opacity-50';
-export const MOD12_BTN_SECONDARY =
-  'inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1.5 rounded-[9px] studio-elevated hover:border-[#6E8B14] text-[var(--studio-ink)] text-[12px] font-semibold transition-colors cursor-pointer disabled:opacity-50';
-export const MOD12_INPUT =
-  'w-full px-3 py-2 rounded-[9px] bg-[var(--studio-surface)] border border-[var(--studio-border)] text-[13px] text-[var(--studio-ink)] focus:outline-none focus:border-[#6E8B14]';
+export const MOD12_BTN_PRIMARY = ERP_BTN_PRIMARY;
+export const MOD12_BTN_SECONDARY = ERP_BTN_SECONDARY;
+export const MOD12_INPUT = ERP_INPUT;
 
 export interface Mod12OverviewData {
   kpis: {

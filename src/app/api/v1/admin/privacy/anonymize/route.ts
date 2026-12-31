@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { assertErpPermissions } from '@/modules/administration/erp-rbac-guard';
 import {
   getMod01Service,
   mod01ErrorResponse,
@@ -10,6 +11,9 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: NextRequest) {
   try {
     const ctx = await resolveMod01ContextFromRequest(req);
+    assertErpPermissions(ctx, ['ADM.SECURITY.MANAGE'], {
+      requireOwnerAdmin: true,
+    });
     const service = getMod01Service();
     const [registry, businessPartners] = await Promise.all([
       service.listPiiRegistry(ctx),
@@ -24,6 +28,9 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const ctx = await resolveMod01ContextFromRequest(req);
+    assertErpPermissions(ctx, ['ADM.SECURITY.MANAGE'], {
+      requireOwnerAdmin: true,
+    });
     const body = (await req.json()) as Record<string, unknown>;
     const service = getMod01Service();
 

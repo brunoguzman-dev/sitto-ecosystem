@@ -1,6 +1,10 @@
 import React from 'react';
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
+import {
+  isSittoCrmRouteAccessible,
+  isSittoErpRouteAccessible,
+} from '@/lib/sitto-public-flags';
 import type {
   OverviewConnectSummary,
   OverviewCrmSummary,
@@ -26,6 +30,9 @@ export function DualWorkspaceConnectSummary({
   crmSummary: OverviewCrmSummary;
   erpSummary: OverviewErpSummary;
 }) {
+  const crmAccessible = isSittoCrmRouteAccessible();
+  const erpAccessible = isSittoErpRouteAccessible();
+
   return (
     <section
       aria-label="Resumen operativo"
@@ -162,6 +169,7 @@ export function DualWorkspaceConnectSummary({
       </div>
 
       {/* CRM */}
+      {crmAccessible && (
       <div className="rounded-2xl sm:rounded-3xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 sm:p-6 flex flex-col justify-between gap-4 sm:gap-5">
         <div className="space-y-4">
           <div className="flex items-center justify-between gap-3">
@@ -237,8 +245,10 @@ export function DualWorkspaceConnectSummary({
           )}
         </div>
       </div>
+      )}
 
       {/* Sitto ERP */}
+      {erpAccessible && (
       <div className="rounded-2xl sm:rounded-3xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 sm:p-6 flex flex-col justify-between gap-4 sm:gap-5">
         <div className="space-y-4">
           <div className="flex items-center justify-between gap-3">
@@ -307,6 +317,7 @@ export function DualWorkspaceConnectSummary({
           )}
         </div>
       </div>
+      )}
     </section>
   );
 }

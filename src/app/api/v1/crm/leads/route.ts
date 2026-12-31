@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
+  createQuickLeadBodySchema,
+  parseWithSchema,
+  validationErrorResponse,
+} from '@/lib/sitto-validation';
+import {
   getMod03CrmService,
   mod03ErrorResponse,
   resolveMod03RequestContext,
@@ -24,7 +29,20 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const { ctx } = await resolveMod03RequestContext(req);
-    const body = (await req.json().catch(() => ({}))) as CrmQuickLeadInput;
+    const rawBody = await req.json().catch(() => null);
+    const parsed = parseWithSchema(createQuickLeadBodySchema, rawBody);
+    if (!parsed.ok) {
+      return validationErrorResponse(parsed.error);
+    }
+    const contactOrCompanyName = (
+      parsed.data.contactOrCompanyName ??
+      parsed.data.fullName ??
+      ''
+    ).trim();
+    const body: CrmQuickLeadInput = {
+      ...parsed.data,
+      contactOrCompanyName,
+    };
     const result = await getMod03CrmService().createQuickLead(ctx, body);
     return NextResponse.json(result, {
       status: 201,

@@ -47,8 +47,9 @@ const KEY_PERMISSIONS: PyErpPermission[] = [
 ];
 
 export function ErpTaxClosePortalPage() {
-  const [period, setPeriod] = useState('2026-12');
+  const [period, setPeriod] = useState(() => new Date().toISOString().slice(0, 7));
   const [activeRole, setActiveRole] = useState<PyErpRole>('EXTERNAL_ACCOUNTANT');
+  const [sessionRoleLabel, setSessionRoleLabel] = useState<string>('Contador Externo');
   const [bookFilter, setBookFilter] = useState<'ALL' | 'VENTAS' | 'COMPRAS'>('ALL');
   const [page, setPage] = useState(1);
   const [entries, setEntries] = useState<Rg90LedgerRowInput[]>([]);
@@ -78,7 +79,7 @@ export function ErpTaxClosePortalPage() {
     const toDate = `${yearStr}-${monthStr}-${String(lastDay).padStart(2, '0')}`;
 
     try {
-      const [data, recon] = await Promise.all([
+      const [data, recon, timbRes, jeRes, purRes, gateRes] = await Promise.all([
         sittoErpFetch<{ rows?: Rg90LedgerRowInput[] }>(
           `/api/v1/finance/tax-py/rg90?year=${year}&month=${month}&bookType=ALL&format=JSON`,
           { method: 'GET' }
@@ -91,12 +92,85 @@ export function ErpTaxClosePortalPage() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ fromDate, toDate }),
         }).catch(() => null),
+        sittoErpFetch<{
+          items?: Array<{
+            timbradoNumber?: string;
+            validFrom?: string;
+            validTo?: string;
+            isActive?: boolean;
+          }>;
+        }>('/api/v1/admin/timbrados', { method: 'GET' }).catch(() => null),
+        sittoErpFetch<{
+          entries?: Array<{
+            trans_id?: number | string;
+            number?: number | string;
+            posting_date?: string;
+            lines?: Array<{
+              accountId?: number | string;
+              shortName?: string;
+              debitLc?: string | number;
+              creditLc?: string | number;
+            }>;
+          }>;
+        }>('/api/v1/finance/journal-entries', { method: 'GET' }).catch(() => null),
+        sittoErpFetch<{
+          invoices?: Array<{
+            posting_date?: string;
+            doc_status?: string;
+            journal_entry_id?: number | string | null;
+          }>;
+        }>('/api/v1/purchasing/invoices', { method: 'GET' }).catch(() => null),
+        sittoErpFetch<{
+          activeSession?: { roleCode?: string } | null;
+        }>('/api/v1/erp/gate/my-companies', { method: 'GET' }).catch(() => null),
       ]);
+
+      const rawRole = String(gateRes?.activeSession?.roleCode ?? '').trim().toUpperCase();
+      if (rawRole) {
+        if (rawRole === 'EXTERNAL_ACCOUNTANT') {
+          setActiveRole('EXTERNAL_ACCOUNTANT');
+          setSessionRoleLabel('Contador Externo');
+        } else {
+          setActiveRole('OWNER_ADMIN');
+          setSessionRoleLabel(rawRole);
+        }
+      }
+
+      const mappedTimbrados = (timbRes?.items ?? [])
+        .filter((t) => t.timbradoNumber)
+        .map((t) => ({
+          timbradoNumber: String(t.timbradoNumber ?? ''),
+          validFrom: String(t.validFrom ?? ''),
+          validTo: String(t.validTo ?? ''),
+          active: Boolean(t.isActive),
+        }));
+
+      const mappedJournals = (jeRes?.entries ?? [])
+        .filter((je) => {
+          const pDate = String(je.posting_date ?? '').slice(0, 7);
+          return !pDate || pDate === targetPeriod;
+        })
+        .map((je) => ({
+          entryCode: `JE-${je.number ?? je.trans_id ?? ''}`,
+          lines: (je.lines ?? []).map((ln) => ({
+            accountCode: String(ln.shortName || ln.accountId || 'GL'),
+            debit: ln.debitLc ?? 0,
+            credit: ln.creditLc ?? 0,
+          })),
+        }));
+
+      const unpostedCount = (purRes?.invoices ?? []).filter((inv) => {
+        const pDate = String(inv.posting_date ?? '').slice(0, 7);
+        if (pDate && pDate !== targetPeriod) return false;
+        const st = String(inv.doc_status ?? '').toUpperCase();
+        return st === 'DRAFT' || inv.journal_entry_id == null;
+      }).length;
+
       setEntries(Array.isArray(data?.rows) ? data.rows : []);
       setFiscalRecon(recon);
-      setTimbrados([]);
-      setJournalEntries([]);
-      setUnpostedPurchasesCount(0);
+      setTimbrados(mappedTimbrados);
+      setJournalEntries(mappedJournals);
+      setUnpostedPurchasesCount(unpostedCount);
     } catch (err) {
       setEntries([]);
       setFiscalRecon(null);
@@ -208,18 +282,12 @@ export function ErpTaxClosePortalPage() {
             className="min-h-[40px] px-3 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[13px] text-[var(--studio-ink)] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6E8B14]"
           />
 
-          <label className="sr-only" htmlFor="tax-close-role">
-            Vista de rol
-          </label>
-          <select
-            id="tax-close-role"
-            value={activeRole}
-            onChange={(e) => setActiveRole(e.target.value as PyErpRole)}
-            className="min-h-[40px] px-3 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[13px] text-[var(--studio-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6E8B14]"
+          <span
+            className="min-h-[40px] inline-flex items-center px-3 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[12.5px] font-medium text-[var(--studio-ink)]"
+            aria-label="Rol activo en sesión"
           >
-            <option value="EXTERNAL_ACCOUNTANT">Rol: Contador Externo</option>
-            <option value="OWNER_ADMIN">Rol: Dueño / Admin</option>
-          </select>
+            Rol: {sessionRoleLabel}
+          </span>
 
           <button
             type="button"
@@ -263,10 +331,10 @@ export function ErpTaxClosePortalPage() {
             <ArrowUpRight className="w-3.5 h-3.5 text-[var(--studio-muted)]" />
           </Link>
           <Link
-            href="/erp/administration/sifen-monitor"
+            href="/erp/admin/localization"
             className="min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[12.5px] font-medium text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] transition-colors"
           >
-            Monitor SIFEN (OFFLINE_VALIDATED)
+            Localización y Monitor SIFEN
             <ArrowUpRight className="w-3.5 h-3.5 text-[var(--studio-muted)]" />
           </Link>
           <Link

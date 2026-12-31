@@ -486,8 +486,13 @@ export function Mod13ReportsView() {
               </option>
             ))}
           </select>
-          <button type="button" onClick={load} className={MOD13_BTN_SECONDARY}>
-            <RefreshCw className="w-3.5 h-3.5" />
+          <button
+            type="button"
+            onClick={load}
+            aria-label="Actualizar informe de servicio"
+            className={MOD13_BTN_SECONDARY}
+          >
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
       </div>

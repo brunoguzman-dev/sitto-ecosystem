@@ -516,8 +516,16 @@ export function CrmPipelineView() {
                     return (
                       <tr
                         key={opp.oppId}
+                        tabIndex={0}
+                        role="button"
                         onClick={() => setSelectedOppId(opp.oppId)}
-                        className="border-b border-[var(--studio-border)]/70 last:border-b-0 hover:bg-[var(--studio-elevated)]/60 cursor-pointer transition-colors"
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedOppId(opp.oppId);
+                          }
+                        }}
+                        className="border-b border-[var(--studio-border)]/70 last:border-b-0 hover:bg-[var(--studio-elevated)]/60 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#6E8B14]"
                       >
                         <td className="py-3 px-4 font-semibold text-[var(--studio-ink)]">
                           {opp.name}

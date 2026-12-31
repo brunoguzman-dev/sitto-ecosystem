@@ -147,8 +147,13 @@ function Mod06DownPaymentsSharedView({ dpType }: { dpType: 'REQUEST' | 'INVOICE'
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-4">
-            <input value={remarks} onChange={(e) => setRemarks(e.target.value)} className={`${MOD06_INPUT} w-72`} />
+          <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
+            <input
+              aria-label="Observaciones de anticipo"
+              value={remarks}
+              onChange={(e) => setRemarks(e.target.value)}
+              className={`${MOD06_INPUT} w-full sm:w-72`}
+            />
             {dpType === 'INVOICE' && (
               <label className="inline-flex items-center gap-2 text-[12px] font-semibold cursor-pointer">
                 <input type="checkbox" checked={markAsPaid} onChange={(e) => setMarkAsPaid(e.target.checked)} />
@@ -164,39 +169,41 @@ function Mod06DownPaymentsSharedView({ dpType }: { dpType: 'REQUEST' | 'INVOICE'
       </form>
 
       <section className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)]">
-        <table className="w-full text-[12px]">
-          <thead>
-            <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
-              <th className="py-2 pr-3">Anticipo #</th>
-              <th className="py-2 pr-3">Proveedor</th>
-              <th className="py-2 pr-3 text-right">Bruto PYG</th>
-              <th className="py-2 pr-3 text-right">Pagado PYG</th>
-              <th className="py-2 pr-3 text-right">Disponible PYG</th>
-              <th className="py-2 text-right">Acciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={String(r.doc_entry)} className="border-b border-[var(--studio-border)]/50">
-                <td className="py-2 pr-3 font-mono font-bold">DP-{String(r.doc_num)}</td>
-                <td className="py-2 pr-3">{String(r.bp_name)}</td>
-                <td className="py-2 pr-3 text-right tabular-nums">Gs. {fmtPyg(String(r.gross_amount_lc))}</td>
-                <td className="py-2 pr-3 text-right tabular-nums">Gs. {fmtPyg(String(r.paid_amount_lc))}</td>
-                <td className="py-2 pr-3 text-right tabular-nums font-bold text-[#556D10] dark:text-[#D9F99D]">
-                  Gs. {fmtPyg(String(r.available_to_draw_lc))}
-                </td>
-                <td className="py-2 text-right">
-                  {dpType === 'INVOICE' && Number(r.paid_amount_lc ?? 0) < Number(r.gross_amount_lc ?? 0) && (
-                    <button type="button" onClick={() => void payDp(Number(r.doc_entry))} className={MOD06_BTN_SECONDARY}>
-                      <CheckCircle2 className="w-3.5 h-3.5 text-[#495F08] dark:text-[#CBE766]" />
-                      <span>Pagar Anticipo</span>
-                    </button>
-                  )}
-                </td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-[12px]">
+            <thead>
+              <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
+                <th className="py-2 pr-3">Anticipo #</th>
+                <th className="py-2 pr-3">Proveedor</th>
+                <th className="py-2 pr-3 text-right">Bruto PYG</th>
+                <th className="py-2 pr-3 text-right">Pagado PYG</th>
+                <th className="py-2 pr-3 text-right">Disponible PYG</th>
+                <th className="py-2 text-right">Acciones</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={String(r.doc_entry)} className="border-b border-[var(--studio-border)]/50">
+                  <td className="py-2 pr-3 font-mono font-bold">DP-{String(r.doc_num)}</td>
+                  <td className="py-2 pr-3">{String(r.bp_name)}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums">Gs. {fmtPyg(String(r.gross_amount_lc))}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums">Gs. {fmtPyg(String(r.paid_amount_lc))}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums font-bold text-[#556D10] dark:text-[#D9F99D]">
+                    Gs. {fmtPyg(String(r.available_to_draw_lc))}
+                  </td>
+                  <td className="py-2 text-right">
+                    {dpType === 'INVOICE' && Number(r.paid_amount_lc ?? 0) < Number(r.gross_amount_lc ?? 0) && (
+                      <button type="button" onClick={() => void payDp(Number(r.doc_entry))} className={MOD06_BTN_SECONDARY}>
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[#495F08] dark:text-[#CBE766]" />
+                        <span>Pagar Anticipo</span>
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
     </div>
   );
@@ -577,7 +584,12 @@ function Mod06ApInvoicesSharedView({ isReserveMode }: { isReserveMode: boolean }
           </label>
 
           <div className="flex justify-end gap-2">
-            <select value={taxCode} onChange={(e) => setTaxCode(e.target.value)} className={`${MOD06_INPUT} w-32`}>
+            <select
+              aria-label="Código tributario"
+              value={taxCode}
+              onChange={(e) => setTaxCode(e.target.value)}
+              className={`${MOD06_INPUT} w-32`}
+            >
               <option value="IVA10">IVA 10%</option>
               <option value="IVA5">IVA 5%</option>
               <option value="EXENTO">EXENTO</option>
@@ -605,57 +617,59 @@ function Mod06ApInvoicesSharedView({ isReserveMode }: { isReserveMode: boolean }
       </form>
 
       <section className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)]">
-        <table className="w-full text-[12px]">
-          <thead>
-            <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
-              <th className="py-2 pr-3">Factura #</th>
-              <th className="py-2 pr-3">Comprobante / Proveedor</th>
-              <th className="py-2 pr-3">Estado</th>
-              <th className="py-2 pr-3 text-right">WHT + Anticipo</th>
-              <th className="py-2 pr-3 text-right">CxP Neto PYG</th>
-              <th className="py-2 text-right">Acciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            {invoices.map((inv) => (
-              <tr key={String(inv.doc_entry)} className="border-b border-[var(--studio-border)]/50">
-                <td className="py-2 pr-3 font-mono font-bold">
-                  {inv.is_reserve_invoice ? '18R' : 'AP'}-{String(inv.doc_num)}
-                </td>
-                <td className="py-2 pr-3">
-                  <span className="font-semibold">{String(inv.bp_name)}</span>
-                  <span className="block text-[11px] font-mono text-[var(--studio-muted)]">Ref: {String(inv.bp_ref_num ?? '-')}</span>
-                </td>
-                <td className="py-2 pr-3">{String(inv.doc_status)}</td>
-                <td className="py-2 pr-3 text-right tabular-nums text-[11.5px]">
-                  WHT Gs. {fmtPyg(String(inv.wht_total_lc))} / Ant. Gs. {fmtPyg(String(inv.dp_drawn_gross_lc))}
-                </td>
-                <td className="py-2 pr-3 text-right tabular-nums font-bold">Gs. {fmtPyg(String(inv.net_payable_lc))}</td>
-                <td className="py-2 text-right">
-                  <div className="inline-flex items-center gap-1.5">
-                    <Mod06RelationshipMapButton objType={18} docEntry={Number(inv.doc_entry)} />
-                    {String(inv.doc_status) === 'OPEN' &&
-                      String(inv.cancel_status) === 'NONE' &&
-                      Math.max(0, Number(inv.net_payable_lc ?? 0) - Number(inv.paid_to_date_lc ?? 0)) > 0 && (
-                        <Link
-                          href={`/erp/banking/outgoing-payments?invoiceDocEntry=${String(inv.doc_entry)}&amount=${Math.round(Math.max(0, Number(inv.net_payable_lc ?? 0) - Number(inv.paid_to_date_lc ?? 0)))}`}
-                          className={MOD06_BTN_PRIMARY}
-                        >
-                          <span>Pagar</span>
-                        </Link>
-                      )}
-                    {String(inv.cancel_status) === 'NONE' && (
-                      <button type="button" onClick={() => void cancelInv(Number(inv.doc_entry))} className={MOD06_BTN_DANGER}>
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Anular</span>
-                      </button>
-                    )}
-                  </div>
-                </td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-[12px]">
+            <thead>
+              <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
+                <th className="py-2 pr-3">Factura #</th>
+                <th className="py-2 pr-3">Comprobante / Proveedor</th>
+                <th className="py-2 pr-3">Estado</th>
+                <th className="py-2 pr-3 text-right">WHT + Anticipo</th>
+                <th className="py-2 pr-3 text-right">CxP Neto PYG</th>
+                <th className="py-2 text-right">Acciones</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {invoices.map((inv) => (
+                <tr key={String(inv.doc_entry)} className="border-b border-[var(--studio-border)]/50">
+                  <td className="py-2 pr-3 font-mono font-bold">
+                    {inv.is_reserve_invoice ? '18R' : 'AP'}-{String(inv.doc_num)}
+                  </td>
+                  <td className="py-2 pr-3">
+                    <span className="font-semibold">{String(inv.bp_name)}</span>
+                    <span className="block text-[11px] font-mono text-[var(--studio-muted)]">Ref: {String(inv.bp_ref_num ?? '-')}</span>
+                  </td>
+                  <td className="py-2 pr-3">{String(inv.doc_status)}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums text-[11.5px]">
+                    WHT Gs. {fmtPyg(String(inv.wht_total_lc))} / Ant. Gs. {fmtPyg(String(inv.dp_drawn_gross_lc))}
+                  </td>
+                  <td className="py-2 pr-3 text-right tabular-nums font-bold">Gs. {fmtPyg(String(inv.net_payable_lc))}</td>
+                  <td className="py-2 text-right">
+                    <div className="inline-flex items-center gap-1.5">
+                      <Mod06RelationshipMapButton objType={18} docEntry={Number(inv.doc_entry)} />
+                      {String(inv.doc_status) === 'OPEN' &&
+                        String(inv.cancel_status) === 'NONE' &&
+                        Math.max(0, Number(inv.net_payable_lc ?? 0) - Number(inv.paid_to_date_lc ?? 0)) > 0 && (
+                          <Link
+                            href={`/erp/banking/outgoing-payments?invoiceDocEntry=${String(inv.doc_entry)}&amount=${Math.round(Math.max(0, Number(inv.net_payable_lc ?? 0) - Number(inv.paid_to_date_lc ?? 0)))}`}
+                            className={MOD06_BTN_PRIMARY}
+                          >
+                            <span>Pagar</span>
+                          </Link>
+                        )}
+                      {String(inv.cancel_status) === 'NONE' && (
+                        <button type="button" onClick={() => void cancelInv(Number(inv.doc_entry))} className={MOD06_BTN_DANGER}>
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Anular</span>
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
     </div>
   );
@@ -774,28 +788,30 @@ export function Mod06ApCreditMemosView() {
       </form>
 
       <section className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)]">
-        <table className="w-full text-[12px]">
-          <thead>
-            <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
-              <th className="py-2 pr-3">NC #</th>
-              <th className="py-2 pr-3">Proveedor</th>
-              <th className="py-2 pr-3">Modo Cantidad</th>
-              <th className="py-2 pr-3">Asiento JE</th>
-              <th className="py-2 text-right">Total Crédito PYG</th>
-            </tr>
-          </thead>
-          <tbody>
-            {creditMemos.map((cm) => (
-              <tr key={String(cm.doc_entry)} className="border-b border-[var(--studio-border)]/50">
-                <td className="py-2 pr-3 font-mono font-bold">CM-{String(cm.doc_num)}</td>
-                <td className="py-2 pr-3">{String(cm.bp_name)}</td>
-                <td className="py-2 pr-3">{Boolean(cm.without_qty_posting) ? 'Solo Valor (Rebate)' : 'Con Salida Stock'}</td>
-                <td className="py-2 pr-3 font-mono">{cm.journal_entry_id ? `#${cm.journal_entry_id}` : '-'}</td>
-                <td className="py-2 text-right tabular-nums">Gs. {fmtPyg(String(cm.total_lc))}</td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-[12px]">
+            <thead>
+              <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
+                <th className="py-2 pr-3">NC #</th>
+                <th className="py-2 pr-3">Proveedor</th>
+                <th className="py-2 pr-3">Modo Cantidad</th>
+                <th className="py-2 pr-3">Asiento JE</th>
+                <th className="py-2 text-right">Total Crédito PYG</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {creditMemos.map((cm) => (
+                <tr key={String(cm.doc_entry)} className="border-b border-[var(--studio-border)]/50">
+                  <td className="py-2 pr-3 font-mono font-bold">CM-{String(cm.doc_num)}</td>
+                  <td className="py-2 pr-3">{String(cm.bp_name)}</td>
+                  <td className="py-2 pr-3">{Boolean(cm.without_qty_posting) ? 'Solo Valor (Rebate)' : 'Con Salida Stock'}</td>
+                  <td className="py-2 pr-3 font-mono">{cm.journal_entry_id ? `#${cm.journal_entry_id}` : '-'}</td>
+                  <td className="py-2 text-right tabular-nums">Gs. {fmtPyg(String(cm.total_lc))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
     </div>
   );
@@ -907,33 +923,35 @@ export function Mod06RecurringPurchasingView() {
       </form>
 
       <section className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)]">
-        <table className="w-full text-[12px]">
-          <thead>
-            <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
-              <th className="py-2 pr-3">Código</th>
-              <th className="py-2 pr-3">Concepto</th>
-              <th className="py-2 pr-3">Proveedor</th>
-              <th className="py-2 pr-3">Próx. Ejecución</th>
-              <th className="py-2 text-right">Ejecuciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            {templates.map((t) => (
-              <tr key={String(t.template_id)} className="border-b border-[var(--studio-border)]/50">
-                <td className="py-2 pr-3 font-mono font-bold">{String(t.code)}</td>
-                <td className="py-2 pr-3">{String(t.name)}</td>
-                <td className="py-2 pr-3">{String(t.bp_name)}</td>
-                <td className="py-2 pr-3 tabular-nums">{String(t.next_execution_date)}</td>
-                <td className="py-2 text-right">
-                  <button type="button" onClick={() => void executeNow(Number(t.template_id))} className={MOD06_BTN_SECONDARY}>
-                    <Play className="w-3.5 h-3.5 text-[#495F08] dark:text-[#CBE766]" />
-                    <span>Ejecutar ({String(t.execution_count)})</span>
-                  </button>
-                </td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-[12px]">
+            <thead>
+              <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
+                <th className="py-2 pr-3">Código</th>
+                <th className="py-2 pr-3">Concepto</th>
+                <th className="py-2 pr-3">Proveedor</th>
+                <th className="py-2 pr-3">Próx. Ejecución</th>
+                <th className="py-2 text-right">Ejecuciones</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {templates.map((t) => (
+                <tr key={String(t.template_id)} className="border-b border-[var(--studio-border)]/50">
+                  <td className="py-2 pr-3 font-mono font-bold">{String(t.code)}</td>
+                  <td className="py-2 pr-3">{String(t.name)}</td>
+                  <td className="py-2 pr-3">{String(t.bp_name)}</td>
+                  <td className="py-2 pr-3 tabular-nums">{String(t.next_execution_date)}</td>
+                  <td className="py-2 text-right">
+                    <button type="button" onClick={() => void executeNow(Number(t.template_id))} className={MOD06_BTN_SECONDARY}>
+                      <Play className="w-3.5 h-3.5 text-[#495F08] dark:text-[#CBE766]" />
+                      <span>Ejecutar ({String(t.execution_count)})</span>
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
     </div>
   );
@@ -1027,80 +1045,86 @@ export function Mod06PurchasingReportsView() {
         )}
 
         {tab === 'open-items' && (
-          <table className="w-full text-[12px]">
-            <thead>
-              <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
-                <th className="py-2 pr-3">Tipo Documento</th>
-                <th className="py-2 pr-3">Doc #</th>
-                <th className="py-2 pr-3">Contraparte</th>
-                <th className="py-2 pr-3">Fecha</th>
-                <th className="py-2 text-right">Importe Abierto PYG</th>
-              </tr>
-            </thead>
-            <tbody>
-              {((reportData?.rows as Array<Record<string, unknown>>) ?? []).map((r, idx) => (
-                <tr key={`${r.obj_type}-${r.doc_entry}-${idx}`} className="border-b border-[var(--studio-border)]/50">
-                  <td className="py-2 pr-3 font-semibold">{String(r.doc_label)}</td>
-                  <td className="py-2 pr-3 font-mono">#{String(r.doc_num)}</td>
-                  <td className="py-2 pr-3">{String(r.counterparty)}</td>
-                  <td className="py-2 pr-3 tabular-nums">{String(r.posting_date)}</td>
-                  <td className="py-2 text-right tabular-nums font-bold">Gs. {fmtPyg(String(r.amount_lc))}</td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-[12px]">
+              <thead>
+                <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
+                  <th className="py-2 pr-3">Tipo Documento</th>
+                  <th className="py-2 pr-3">Doc #</th>
+                  <th className="py-2 pr-3">Contraparte</th>
+                  <th className="py-2 pr-3">Fecha</th>
+                  <th className="py-2 text-right">Importe Abierto PYG</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {((reportData?.rows as Array<Record<string, unknown>>) ?? []).map((r, idx) => (
+                  <tr key={`${r.obj_type}-${r.doc_entry}-${idx}`} className="border-b border-[var(--studio-border)]/50">
+                    <td className="py-2 pr-3 font-semibold">{String(r.doc_label)}</td>
+                    <td className="py-2 pr-3 font-mono">#{String(r.doc_num)}</td>
+                    <td className="py-2 pr-3">{String(r.counterparty)}</td>
+                    <td className="py-2 pr-3 tabular-nums">{String(r.posting_date)}</td>
+                    <td className="py-2 text-right tabular-nums font-bold">Gs. {fmtPyg(String(r.amount_lc))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
 
         {tab === 'rfq-comparison' && (
-          <table className="w-full text-[12px]">
-            <thead>
-              <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
-                <th className="py-2 pr-3">Grupo</th>
-                <th className="py-2 pr-3">Proveedor</th>
-                <th className="py-2 pr-3">Artículo</th>
-                <th className="py-2 pr-3 text-right">Unit. PYG</th>
-                <th className="py-2 pr-3 text-right">Plazo</th>
-                <th className="py-2 text-right">Adjudicación</th>
-              </tr>
-            </thead>
-            <tbody>
-              {((reportData?.rows as Array<Record<string, unknown>>) ?? []).map((r, i) => (
-                <tr key={i} className="border-b border-[var(--studio-border)]/50">
-                  <td className="py-2 pr-3 font-mono">{String(r.rfq_group_num)}</td>
-                  <td className="py-2 pr-3">{String(r.bp_name)}</td>
-                  <td className="py-2 pr-3">{String(r.description)}</td>
-                  <td className="py-2 pr-3 text-right tabular-nums">Gs. {fmtPyg(String(r.unit_price_lc))}</td>
-                  <td className="py-2 pr-3 text-right">{String(r.lead_time_days)} d</td>
-                  <td className="py-2 text-right font-bold">{String(r.award_status)}</td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-[12px]">
+              <thead>
+                <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
+                  <th className="py-2 pr-3">Grupo</th>
+                  <th className="py-2 pr-3">Proveedor</th>
+                  <th className="py-2 pr-3">Artículo</th>
+                  <th className="py-2 pr-3 text-right">Unit. PYG</th>
+                  <th className="py-2 pr-3 text-right">Plazo</th>
+                  <th className="py-2 text-right">Adjudicación</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {((reportData?.rows as Array<Record<string, unknown>>) ?? []).map((r, i) => (
+                  <tr key={i} className="border-b border-[var(--studio-border)]/50">
+                    <td className="py-2 pr-3 font-mono">{String(r.rfq_group_num)}</td>
+                    <td className="py-2 pr-3">{String(r.bp_name)}</td>
+                    <td className="py-2 pr-3">{String(r.description)}</td>
+                    <td className="py-2 pr-3 text-right tabular-nums">Gs. {fmtPyg(String(r.unit_price_lc))}</td>
+                    <td className="py-2 pr-3 text-right">{String(r.lead_time_days)} d</td>
+                    <td className="py-2 text-right font-bold">{String(r.award_status)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
 
         {tab === 'landed-costs' && (
-          <table className="w-full text-[12px]">
-            <thead>
-              <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
-                <th className="py-2 pr-3">LC #</th>
-                <th className="py-2 pr-3">Proveedor</th>
-                <th className="py-2 pr-3 text-right">FOB PYG</th>
-                <th className="py-2 pr-3 text-right">Aduana PYG</th>
-                <th className="py-2 text-right">Capitalizado Inv. PYG</th>
-              </tr>
-            </thead>
-            <tbody>
-              {((reportData?.landedCosts as Array<Record<string, unknown>>) ?? []).map((r) => (
-                <tr key={String(r.doc_entry)} className="border-b border-[var(--studio-border)]/50">
-                  <td className="py-2 pr-3 font-mono font-bold">LC-{String(r.doc_num)}</td>
-                  <td className="py-2 pr-3">{String(r.vendor_bp_name)}</td>
-                  <td className="py-2 pr-3 text-right tabular-nums">Gs. {fmtPyg(String(r.total_fob_lc))}</td>
-                  <td className="py-2 pr-3 text-right tabular-nums">Gs. {fmtPyg(String(r.actual_customs_lc))}</td>
-                  <td className="py-2 text-right tabular-nums font-bold">Gs. {fmtPyg(String(r.total_added_inv_lc))}</td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-[12px]">
+              <thead>
+                <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
+                  <th className="py-2 pr-3">LC #</th>
+                  <th className="py-2 pr-3">Proveedor</th>
+                  <th className="py-2 pr-3 text-right">FOB PYG</th>
+                  <th className="py-2 pr-3 text-right">Aduana PYG</th>
+                  <th className="py-2 text-right">Capitalizado Inv. PYG</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {((reportData?.landedCosts as Array<Record<string, unknown>>) ?? []).map((r) => (
+                  <tr key={String(r.doc_entry)} className="border-b border-[var(--studio-border)]/50">
+                    <td className="py-2 pr-3 font-mono font-bold">LC-{String(r.doc_num)}</td>
+                    <td className="py-2 pr-3">{String(r.vendor_bp_name)}</td>
+                    <td className="py-2 pr-3 text-right tabular-nums">Gs. {fmtPyg(String(r.total_fob_lc))}</td>
+                    <td className="py-2 pr-3 text-right tabular-nums">Gs. {fmtPyg(String(r.actual_customs_lc))}</td>
+                    <td className="py-2 text-right tabular-nums font-bold">Gs. {fmtPyg(String(r.total_added_inv_lc))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
 
         {tab === 'purchase-tax-book' && (
@@ -1137,30 +1161,32 @@ export function Mod06PurchasingReportsView() {
                 Exportar CSV (RG 90)
               </button>
             </div>
-            <table className="w-full text-[12px]">
-              <thead>
-                <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
-                  <th className="py-2 pr-3">Fecha</th>
-                  <th className="py-2 pr-3">Comprobante / Timbrado</th>
-                  <th className="py-2 pr-3">Proveedor</th>
-                  <th className="py-2 pr-3 text-right">Neto PYG</th>
-                  <th className="py-2 pr-3 text-right">IVA Deducible</th>
-                  <th className="py-2 text-right">Retención WHT</th>
-                </tr>
-              </thead>
-              <tbody>
-                {((reportData?.taxBookRows as Array<Record<string, unknown>>) ?? []).map((r) => (
-                  <tr key={String(r.doc_entry)} className="border-b border-[var(--studio-border)]/50">
-                    <td className="py-2 pr-3 tabular-nums">{String(r.tax_date)}</td>
-                    <td className="py-2 pr-3 font-mono">{String(r.bp_ref_num ?? '-')} ({String(r.vendor_timbrado ?? '-')})</td>
-                    <td className="py-2 pr-3">{String(r.bp_name)}</td>
-                    <td className="py-2 pr-3 text-right tabular-nums">Gs. {fmtPyg(String(r.subtotal_lc))}</td>
-                    <td className="py-2 pr-3 text-right tabular-nums">Gs. {fmtPyg(String(r.vat_lc))}</td>
-                    <td className="py-2 text-right tabular-nums font-bold">Gs. {fmtPyg(String(r.wht_total_lc))}</td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-[12px]">
+                <thead>
+                  <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
+                    <th className="py-2 pr-3">Fecha</th>
+                    <th className="py-2 pr-3">Comprobante / Timbrado</th>
+                    <th className="py-2 pr-3">Proveedor</th>
+                    <th className="py-2 pr-3 text-right">Neto PYG</th>
+                    <th className="py-2 pr-3 text-right">IVA Deducible</th>
+                    <th className="py-2 text-right">Retención WHT</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {((reportData?.taxBookRows as Array<Record<string, unknown>>) ?? []).map((r) => (
+                    <tr key={String(r.doc_entry)} className="border-b border-[var(--studio-border)]/50">
+                      <td className="py-2 pr-3 tabular-nums">{String(r.tax_date)}</td>
+                      <td className="py-2 pr-3 font-mono">{String(r.bp_ref_num ?? '-')} ({String(r.vendor_timbrado ?? '-')})</td>
+                      <td className="py-2 pr-3">{String(r.bp_name)}</td>
+                      <td className="py-2 pr-3 text-right tabular-nums">Gs. {fmtPyg(String(r.subtotal_lc))}</td>
+                      <td className="py-2 pr-3 text-right tabular-nums">Gs. {fmtPyg(String(r.vat_lc))}</td>
+                      <td className="py-2 text-right tabular-nums font-bold">Gs. {fmtPyg(String(r.wht_total_lc))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </section>

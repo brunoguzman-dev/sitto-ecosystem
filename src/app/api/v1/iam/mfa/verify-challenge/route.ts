@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { iamErrorResponse } from '@/iam/http';
 import { getSittoIamRuntime } from '@/iam/runtime';
+import { rejectLegacyRouteOutsideTest } from '@/lib/legacy-route-guard';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
+  const retired = rejectLegacyRouteOutsideTest();
+  if (retired) return retired;
   try {
     const body = (await req.json()) as {
       mfaChallengeToken?: string;
@@ -22,6 +25,7 @@ export async function POST(req: NextRequest) {
     response.cookies.set('sitto_iam_session', result.iamSessionToken, {
       httpOnly: true,
       sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
       path: '/api/v1/iam',
     });
     return response;

@@ -16,6 +16,10 @@ import type {
   OverviewConnectSummary,
   OverviewUserProfile,
 } from '@/components/overview/overview-types';
+import {
+  isSittoCrmRouteAccessible,
+  isSittoErpRouteAccessible,
+} from '@/lib/sitto-public-flags';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
 
 export function OverviewTopBar({
@@ -25,7 +29,8 @@ export function OverviewTopBar({
   user: OverviewUserProfile;
   connectSummary: OverviewConnectSummary;
 }) {
-  const { temaVisual, setTemaVisual } = useSittoOpsStore();
+  const temaVisual = useSittoOpsStore((s) => s.temaVisual);
+  const setTemaVisual = useSittoOpsStore((s) => s.setTemaVisual);
   const esOscuro = temaVisual !== 'CLARO';
   const [menuOpen, setMenuOpen] = useState(false);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
@@ -80,19 +85,23 @@ export function OverviewTopBar({
                 Connect
               </Link>
 
-              <Link
-                href="/crm"
-                className="px-3 py-1.5 rounded-lg text-[13px] font-medium text-[var(--studio-body)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] transition-colors whitespace-nowrap"
-              >
-                CRM
-              </Link>
+              {isSittoCrmRouteAccessible() && (
+                <Link
+                  href="/crm"
+                  className="px-3 py-1.5 rounded-lg text-[13px] font-medium text-[var(--studio-body)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] transition-colors whitespace-nowrap"
+                >
+                  CRM
+                </Link>
+              )}
 
-              <Link
-                href="/erp"
-                className="px-3 py-1.5 rounded-lg text-[13px] font-medium text-[var(--studio-body)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] transition-colors whitespace-nowrap"
-              >
-                Sitto ERP
-              </Link>
+              {isSittoErpRouteAccessible() && (
+                <Link
+                  href="/erp"
+                  className="px-3 py-1.5 rounded-lg text-[13px] font-medium text-[var(--studio-body)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] transition-colors whitespace-nowrap"
+                >
+                  Sitto ERP
+                </Link>
+              )}
 
               <Link
                 href="/connect/actividad"
@@ -113,7 +122,7 @@ export function OverviewTopBar({
               type="button"
               onClick={() => setTemaVisual(esOscuro ? 'CLARO' : 'OSCURO')}
               aria-label={esOscuro ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
-              className="sitto-motion-btn flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-ink)] hover:border-[var(--studio-border-strong)] cursor-pointer"
+              className="sitto-motion-btn flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-ink)] hover:border-[var(--studio-border-strong)] cursor-pointer"
             >
               {esOscuro ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>

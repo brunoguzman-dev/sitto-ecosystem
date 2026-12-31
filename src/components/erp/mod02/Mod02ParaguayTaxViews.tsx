@@ -564,26 +564,28 @@ export function Mod02ParaguayTaxScreen() {
               <CalendarClock className="w-4 h-4 text-[#6E8B14]" />
               <span>Vencimientos DNIT {year}</span>
             </h3>
-            <table className="w-full text-left text-[12.5px]">
-              <thead>
-                <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-                  <th className="py-2 pr-3">Período</th>
-                  <th className="py-2 pr-3">Vence Form. 120 IVA y RG 90</th>
-                  <th className="py-2">Anticipo IRE General (May/Jul/Sep/Nov)</th>
-                </tr>
-              </thead>
-              <tbody>
-                {overview.calendar.map((c) => (
-                  <tr key={c.month} className="border-b border-[var(--studio-border)]/50">
-                    <td className="py-2 pr-3 font-semibold text-[var(--studio-ink)]">{c.monthLabel} {year}</td>
-                    <td className="py-2 pr-3 font-mono tabular-nums">{c.form120AndRg90DueDate}</td>
-                    <td className="py-2 font-mono tabular-nums text-[var(--studio-muted)]">
-                      {c.ireAdvanceDueDate ?? '—'}
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-[12.5px]">
+                <thead>
+                  <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                    <th className="py-2 pr-3">Período</th>
+                    <th className="py-2 pr-3">Vence Form. 120 IVA y RG 90</th>
+                    <th className="py-2">Anticipo IRE General (May/Jul/Sep/Nov)</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {overview.calendar.map((c) => (
+                    <tr key={c.month} className="border-b border-[var(--studio-border)]/50">
+                      <td className="py-2 pr-3 font-semibold text-[var(--studio-ink)]">{c.monthLabel} {year}</td>
+                      <td className="py-2 pr-3 font-mono tabular-nums">{c.form120AndRg90DueDate}</td>
+                      <td className="py-2 font-mono tabular-nums text-[var(--studio-muted)]">
+                        {c.ireAdvanceDueDate ?? '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
@@ -771,24 +773,26 @@ export function Mod02ParaguayTaxScreen() {
                     Exonerado de anticipos: {ireResult.nextYearAdvances.reason}
                   </p>
                 ) : (
-                  <table className="w-full text-left text-[12.5px]">
-                    <thead>
-                      <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-                        <th className="py-2">Cuota</th>
-                        <th className="py-2">Vencimiento</th>
-                        <th className="py-2 text-right">Importe (25%)</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {ireResult.nextYearAdvances.installments.map((inst) => (
-                        <tr key={inst.installmentNumber} className="border-b border-[var(--studio-border)]/50">
-                          <td className="py-2 font-semibold">#{inst.installmentNumber} · {inst.monthLabel}</td>
-                          <td className="py-2 font-mono tabular-nums">{inst.dueDate}</td>
-                          <td className="py-2 text-right font-mono tabular-nums font-bold">Gs. {fmtGs(inst.amountPyg)}</td>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-[12.5px]">
+                      <thead>
+                        <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                          <th className="py-2">Cuota</th>
+                          <th className="py-2">Vencimiento</th>
+                          <th className="py-2 text-right">Importe (25%)</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody>
+                        {ireResult.nextYearAdvances.installments.map((inst) => (
+                          <tr key={inst.installmentNumber} className="border-b border-[var(--studio-border)]/50">
+                            <td className="py-2 font-semibold">#{inst.installmentNumber} · {inst.monthLabel}</td>
+                            <td className="py-2 font-mono tabular-nums">{inst.dueDate}</td>
+                            <td className="py-2 text-right font-mono tabular-nums font-bold">Gs. {fmtGs(inst.amountPyg)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
               </div>
 
@@ -825,30 +829,32 @@ export function Mod02ParaguayTaxScreen() {
                   </div>
                 </div>
                 {(ireResult.lossCarryforwards ?? []).length > 0 && (
-                  <table className="w-full text-left text-[12.5px]">
-                    <thead>
-                      <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-                        <th className="py-2">Año Origen</th>
-                        <th className="py-2">Vence</th>
-                        <th className="py-2 text-right">Pérdida Original</th>
-                        <th className="py-2 text-right">Aplicado</th>
-                        <th className="py-2 text-right">Saldo Remanente</th>
-                        <th className="py-2 text-right">Estado</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(ireResult.lossCarryforwards ?? []).map((lc) => (
-                        <tr key={lc.carryforwardId} className="border-b border-[var(--studio-border)]/50">
-                          <td className="py-2 font-mono tabular-nums font-bold">{lc.originFiscalYear}</td>
-                          <td className="py-2 font-mono tabular-nums">{lc.expiresFiscalYear}</td>
-                          <td className="py-2 text-right font-mono tabular-nums">Gs. {fmtGs(lc.originalLossLc)}</td>
-                          <td className="py-2 text-right font-mono tabular-nums">Gs. {fmtGs(lc.usedAmountLc)}</td>
-                          <td className="py-2 text-right font-mono tabular-nums font-bold">Gs. {fmtGs(lc.remainingLossLc)}</td>
-                          <td className="py-2 text-right font-mono">{lc.status}</td>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-[12.5px]">
+                      <thead>
+                        <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                          <th className="py-2">Año Origen</th>
+                          <th className="py-2">Vence</th>
+                          <th className="py-2 text-right">Pérdida Original</th>
+                          <th className="py-2 text-right">Aplicado</th>
+                          <th className="py-2 text-right">Saldo Remanente</th>
+                          <th className="py-2 text-right">Estado</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody>
+                        {(ireResult.lossCarryforwards ?? []).map((lc) => (
+                          <tr key={lc.carryforwardId} className="border-b border-[var(--studio-border)]/50">
+                            <td className="py-2 font-mono tabular-nums font-bold">{lc.originFiscalYear}</td>
+                            <td className="py-2 font-mono tabular-nums">{lc.expiresFiscalYear}</td>
+                            <td className="py-2 text-right font-mono tabular-nums">Gs. {fmtGs(lc.originalLossLc)}</td>
+                            <td className="py-2 text-right font-mono tabular-nums">Gs. {fmtGs(lc.usedAmountLc)}</td>
+                            <td className="py-2 text-right font-mono tabular-nums font-bold">Gs. {fmtGs(lc.remainingLossLc)}</td>
+                            <td className="py-2 text-right font-mono">{lc.status}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
               </div>
             </div>
@@ -957,32 +963,34 @@ export function Mod02ParaguayTaxScreen() {
                 </a>
               </div>
             </div>
-            <table className="w-full text-left text-[12.5px]">
-              <thead>
-                <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-                  <th className="py-2 pr-2">Libro</th>
-                  <th className="py-2 pr-2">RUC/CI</th>
-                  <th className="py-2 pr-2">Razón Social</th>
-                  <th className="py-2 pr-2">Timbrado / Comprobante</th>
-                  <th className="py-2 pr-2 text-right">Gravado 10%</th>
-                  <th className="py-2 pr-2 text-right">IVA 10%</th>
-                  <th className="py-2 text-right">Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                {overview.rg90Export.rows.map((r) => (
-                  <tr key={r.rg90Id} className="border-b border-[var(--studio-border)]/50">
-                    <td className="py-2 pr-2 font-mono font-bold">{r.bookType}</td>
-                    <td className="py-2 pr-2 font-mono">{r.counterpartyTaxId}</td>
-                    <td className="py-2 pr-2">{r.counterpartyName}</td>
-                    <td className="py-2 pr-2 font-mono text-[11.5px]">{r.timbradoNumber} · {r.voucherNumber}</td>
-                    <td className="py-2 pr-2 text-right font-mono tabular-nums">{fmtGs(r.gravado10Lc)}</td>
-                    <td className="py-2 pr-2 text-right font-mono tabular-nums">{fmtGs(r.iva10Lc)}</td>
-                    <td className="py-2 text-right font-mono tabular-nums font-bold">{fmtGs(r.totalLc)}</td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-[12.5px]">
+                <thead>
+                  <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                    <th className="py-2 pr-2">Libro</th>
+                    <th className="py-2 pr-2">RUC/CI</th>
+                    <th className="py-2 pr-2">Razón Social</th>
+                    <th className="py-2 pr-2">Timbrado / Comprobante</th>
+                    <th className="py-2 pr-2 text-right">Gravado 10%</th>
+                    <th className="py-2 pr-2 text-right">IVA 10%</th>
+                    <th className="py-2 text-right">Total</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {overview.rg90Export.rows.map((r) => (
+                    <tr key={r.rg90Id} className="border-b border-[var(--studio-border)]/50">
+                      <td className="py-2 pr-2 font-mono font-bold">{r.bookType}</td>
+                      <td className="py-2 pr-2 font-mono">{r.counterpartyTaxId}</td>
+                      <td className="py-2 pr-2">{r.counterpartyName}</td>
+                      <td className="py-2 pr-2 font-mono text-[11.5px]">{r.timbradoNumber} · {r.voucherNumber}</td>
+                      <td className="py-2 pr-2 text-right font-mono tabular-nums">{fmtGs(r.gravado10Lc)}</td>
+                      <td className="py-2 pr-2 text-right font-mono tabular-nums">{fmtGs(r.iva10Lc)}</td>
+                      <td className="py-2 text-right font-mono tabular-nums font-bold">{fmtGs(r.totalLc)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
@@ -1136,50 +1144,52 @@ export function Mod02ParaguayTaxScreen() {
                 </a>
               </div>
             </div>
-            <table className="w-full text-left text-[12.5px]">
-              <thead>
-                <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-                  <th className="py-2 pr-2">Comprobante</th>
-                  <th className="py-2 pr-2">Tipo</th>
-                  <th className="py-2 pr-2">Beneficiario / Agente</th>
-                  <th className="py-2 pr-2 text-right">Base (Gs.)</th>
-                  <th className="py-2 pr-2 text-right">Tasa</th>
-                  <th className="py-2 pr-2 text-right">Retenido (Gs.)</th>
-                  <th className="py-2 text-right">Estado</th>
-                </tr>
-              </thead>
-              <tbody>
-                {overview.whtCertificates.map((w) => (
-                  <tr key={w.whtCertId} className="border-b border-[var(--studio-border)]/50">
-                    <td className="py-2 pr-2 font-mono font-bold">{w.certificateNumber}</td>
-                    <td className="py-2 pr-2 font-mono">{w.direction} · {w.taxType}</td>
-                    <td className="py-2 pr-2">{w.bpName} ({w.bpTaxId})</td>
-                    <td className="py-2 pr-2 text-right font-mono tabular-nums">{fmtGs(w.baseAmountLc)}</td>
-                    <td className="py-2 pr-2 text-right font-mono tabular-nums">{w.ratePct}%</td>
-                    <td className="py-2 pr-2 text-right font-mono tabular-nums font-bold">{fmtGs(w.retainedAmountLc)}</td>
-                    <td className="py-2 text-right">
-                      {w.status === 'POSTED' ? (
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await mod02FetchJson('/api/v1/finance/tax-py/wht', {
-                              method: 'PATCH',
-                              body: JSON.stringify({ whtCertId: w.whtCertId, action: 'CANCEL' }),
-                            });
-                            await load();
-                          }}
-                          className={MOD02_BTN_SECONDARY}
-                        >
-                          <XCircle className="w-3.5 h-3.5" /> Anular
-                        </button>
-                      ) : (
-                        <span className="font-mono text-[var(--studio-muted)]">ANULADO</span>
-                      )}
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-[12.5px]">
+                <thead>
+                  <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                    <th className="py-2 pr-2">Comprobante</th>
+                    <th className="py-2 pr-2">Tipo</th>
+                    <th className="py-2 pr-2">Beneficiario / Agente</th>
+                    <th className="py-2 pr-2 text-right">Base (Gs.)</th>
+                    <th className="py-2 pr-2 text-right">Tasa</th>
+                    <th className="py-2 pr-2 text-right">Retenido (Gs.)</th>
+                    <th className="py-2 text-right">Estado</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {overview.whtCertificates.map((w) => (
+                    <tr key={w.whtCertId} className="border-b border-[var(--studio-border)]/50">
+                      <td className="py-2 pr-2 font-mono font-bold">{w.certificateNumber}</td>
+                      <td className="py-2 pr-2 font-mono">{w.direction} · {w.taxType}</td>
+                      <td className="py-2 pr-2">{w.bpName} ({w.bpTaxId})</td>
+                      <td className="py-2 pr-2 text-right font-mono tabular-nums">{fmtGs(w.baseAmountLc)}</td>
+                      <td className="py-2 pr-2 text-right font-mono tabular-nums">{w.ratePct}%</td>
+                      <td className="py-2 pr-2 text-right font-mono tabular-nums font-bold">{fmtGs(w.retainedAmountLc)}</td>
+                      <td className="py-2 text-right">
+                        {w.status === 'POSTED' ? (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await mod02FetchJson('/api/v1/finance/tax-py/wht', {
+                                method: 'PATCH',
+                                body: JSON.stringify({ whtCertId: w.whtCertId, action: 'CANCEL' }),
+                              });
+                              await load();
+                            }}
+                            className={MOD02_BTN_SECONDARY}
+                          >
+                            <XCircle className="w-3.5 h-3.5" /> Anular
+                          </button>
+                        ) : (
+                          <span className="font-mono text-[var(--studio-muted)]">ANULADO</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { assertErpPermissions } from '@/modules/administration/erp-rbac-guard';
 import {
   getMod01Service,
   mod01ErrorResponse,
@@ -10,6 +11,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: NextRequest) {
   try {
     const ctx = await resolveMod01ContextFromRequest(req);
+    assertErpPermissions(ctx, ['ADM.USERS.MANAGE', 'ADM.SECURITY.MANAGE']);
     const data = await getMod01Service().listAuthorizationsOverview(ctx);
     return NextResponse.json(data, { status: 200 });
   } catch (err) {
@@ -20,6 +22,7 @@ export async function GET(req: NextRequest) {
 export async function PUT(req: NextRequest) {
   try {
     const ctx = await resolveMod01ContextFromRequest(req);
+    assertErpPermissions(ctx, ['ADM.USERS.MANAGE', 'ADM.SECURITY.MANAGE']);
     const body = (await req.json()) as Record<string, unknown>;
     const service = getMod01Service();
 

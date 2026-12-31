@@ -49,7 +49,7 @@ const MODALITY_OPTIONS: { id: WorkModality; label: string; cls: string }[] = [
   {
     id: 'REMOTO',
     label: 'Remoto',
-    cls: 'border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300',
+    cls: 'border-[var(--studio-border-strong)] bg-[var(--studio-elevated)] text-[var(--studio-body)]',
   },
   {
     id: 'HIBRIDO',

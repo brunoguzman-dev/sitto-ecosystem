@@ -6,6 +6,7 @@
  * Uso:
  *   DATABASE_URL="postgresql://..." npm run db:bootstrap:supabase
  */
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -22,6 +23,7 @@ const SQL_FILES = [
   'prisma/sitto_workspaces_schema.sql',
   'prisma/sitto_connect_schema.sql',
   'prisma/sitto_erp_auth_gate.sql',
+  'prisma/erp_core_gate00.sql',
   'prisma/erp_mod01_administration.sql',
   'prisma/erp_single_db_compat.sql',
   'prisma/erp_mod02_finance.sql',
@@ -40,7 +42,12 @@ const SQL_FILES = [
   'prisma/erp_mod16_reporting_bi_ai.sql',
   'prisma/erp_mod17_sifen.sql',
   'prisma/erp_mod18_sprint6_py_hr_bi.sql',
+  'prisma/erp_mod19_py_fiscal_phase1.sql',
+  'prisma/erp_mod20_py_accounting_phase2.sql',
+  'prisma/erp_mod21_pos_commercial_v2.sql',
   'prisma/erp_mod01_rbac_governance.sql',
+  'prisma/erp_security_hardening_2026.sql',
+  'prisma/erp_sprint_b_fiscal_infra_2026.sql',
 ];
 
 async function main() {
@@ -60,6 +67,7 @@ async function main() {
   console.log(`Destino: ${sanitizeDbUrlForLog(connectionString)}`);
 
   await withPgClient(connectionString, async (client) => {
+    const appliedMigrations = [];
     for (const relPath of SQL_FILES) {
       const absPath = path.resolve(process.cwd(), relPath);
       if (!fs.existsSync(absPath)) {
@@ -67,7 +75,22 @@ async function main() {
       }
       const ddl = fs.readFileSync(absPath, 'utf8');
       await client.query(ddl);
+      appliedMigrations.push({
+        name: relPath,
+        checksum: crypto.createHash('sha256').update(ddl).digest('hex'),
+      });
       console.log(`  ✓ ${relPath}`);
+    }
+
+    for (const m of appliedMigrations) {
+      await client.query(
+        `INSERT INTO sitto_schema_migrations (migration_name, checksum_sha256, applied_at)
+         VALUES ($1, $2, NOW())
+         ON CONFLICT (migration_name) DO UPDATE
+           SET checksum_sha256 = EXCLUDED.checksum_sha256,
+               applied_at = NOW()`,
+        [m.name, m.checksum]
+      );
     }
 
     // Re-otorgar permisos mínimos a erp_app_user sobre tablas y secuencias ERP creadas por módulos posteriores
@@ -94,11 +117,14 @@ async function main() {
                 OR tablename LIKE 'prd\\_%' ESCAPE '\\'
                 OR tablename LIKE 'mrp\\_%' ESCAPE '\\'
                 OR tablename LIKE 'svc\\_%' ESCAPE '\\'
+                OR tablename LIKE 'srv\\_%' ESCAPE '\\'
                 OR tablename LIKE 'hr\\_%' ESCAPE '\\'
                 OR tablename LIKE 'prj\\_%' ESCAPE '\\'
                 OR tablename LIKE 'bi\\_%' ESCAPE '\\'
+                OR tablename LIKE 'rpt\\_%' ESCAPE '\\'
                 OR tablename LIKE 'sifen\\_%' ESCAPE '\\'
                 OR tablename LIKE 'bnk\\_%' ESCAPE '\\'
+                OR tablename LIKE 'fa\\_%' ESCAPE '\\'
               )
           LOOP
             EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.%I TO erp_app_user', t);

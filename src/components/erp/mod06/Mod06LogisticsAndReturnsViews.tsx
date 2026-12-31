@@ -500,28 +500,30 @@ export function Mod06ReturnRequestsView() {
       </form>
 
       <section className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)]">
-        <table className="w-full text-[12px]">
-          <thead>
-            <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
-              <th className="py-2 pr-3">RMA #</th>
-              <th className="py-2 pr-3">Proveedor</th>
-              <th className="py-2 pr-3">Motivo</th>
-              <th className="py-2 pr-3">Estado</th>
-              <th className="py-2 text-right">Valor Estimado PYG</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={String(r.doc_entry)} className="border-b border-[var(--studio-border)]/50">
-                <td className="py-2 pr-3 font-mono font-bold">RMA-{String(r.doc_num)}</td>
-                <td className="py-2 pr-3">{String(r.bp_name)}</td>
-                <td className="py-2 pr-3">{String(r.reason_code)}</td>
-                <td className="py-2 pr-3">{String(r.doc_status)}</td>
-                <td className="py-2 text-right tabular-nums">Gs. {fmtPyg(String(r.total_lc))}</td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-[12px]">
+            <thead>
+              <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
+                <th className="py-2 pr-3">RMA #</th>
+                <th className="py-2 pr-3">Proveedor</th>
+                <th className="py-2 pr-3">Motivo</th>
+                <th className="py-2 pr-3">Estado</th>
+                <th className="py-2 text-right">Valor Estimado PYG</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={String(r.doc_entry)} className="border-b border-[var(--studio-border)]/50">
+                  <td className="py-2 pr-3 font-mono font-bold">RMA-{String(r.doc_num)}</td>
+                  <td className="py-2 pr-3">{String(r.bp_name)}</td>
+                  <td className="py-2 pr-3">{String(r.reason_code)}</td>
+                  <td className="py-2 pr-3">{String(r.doc_status)}</td>
+                  <td className="py-2 text-right tabular-nums">Gs. {fmtPyg(String(r.total_lc))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
     </div>
   );
@@ -659,28 +661,30 @@ export function Mod06GoodsReturnsView() {
       </form>
 
       <section className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)]">
-        <table className="w-full text-[12px]">
-          <thead>
-            <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
-              <th className="py-2 pr-3">Dev. #</th>
-              <th className="py-2 pr-3">Proveedor</th>
-              <th className="py-2 pr-3">Reabre PO</th>
-              <th className="py-2 pr-3">Asiento JE</th>
-              <th className="py-2 text-right">Valor Devuelto PYG</th>
-            </tr>
-          </thead>
-          <tbody>
-            {returns.map((r) => (
-              <tr key={String(r.doc_entry)} className="border-b border-[var(--studio-border)]/50">
-                <td className="py-2 pr-3 font-mono font-bold">RET-{String(r.doc_num)}</td>
-                <td className="py-2 pr-3">{String(r.bp_name)}</td>
-                <td className="py-2 pr-3">{Boolean(r.reopen_base_po) ? 'Sí' : 'No'}</td>
-                <td className="py-2 pr-3 font-mono">{r.journal_entry_id ? `#${r.journal_entry_id}` : '-'}</td>
-                <td className="py-2 text-right tabular-nums">Gs. {fmtPyg(String(r.total_returned_lc))}</td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-[12px]">
+            <thead>
+              <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
+                <th className="py-2 pr-3">Dev. #</th>
+                <th className="py-2 pr-3">Proveedor</th>
+                <th className="py-2 pr-3">Reabre PO</th>
+                <th className="py-2 pr-3">Asiento JE</th>
+                <th className="py-2 text-right">Valor Devuelto PYG</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {returns.map((r) => (
+                <tr key={String(r.doc_entry)} className="border-b border-[var(--studio-border)]/50">
+                  <td className="py-2 pr-3 font-mono font-bold">RET-{String(r.doc_num)}</td>
+                  <td className="py-2 pr-3">{String(r.bp_name)}</td>
+                  <td className="py-2 pr-3">{Boolean(r.reopen_base_po) ? 'Sí' : 'No'}</td>
+                  <td className="py-2 pr-3 font-mono">{r.journal_entry_id ? `#${r.journal_entry_id}` : '-'}</td>
+                  <td className="py-2 text-right tabular-nums">Gs. {fmtPyg(String(r.total_returned_lc))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
     </div>
   );
@@ -898,32 +902,34 @@ export function Mod06LandedCostsView() {
 
       <section className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)]">
         <h3 className="text-[15px] font-bold text-[var(--studio-ink)] mb-2">Documentos de Precios de Entrega</h3>
-        <table className="w-full text-[12px]">
-          <thead>
-            <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
-              <th className="py-2 pr-3">LC #</th>
-              <th className="py-2 pr-3">Proveedor</th>
-              <th className="py-2 pr-3 text-right">Aduana PYG</th>
-              <th className="py-2 pr-3 text-right">A Inventario PYG</th>
-              <th className="py-2 pr-3 text-right">A Varianza PYG</th>
-              <th className="py-2 text-right">Trazabilidad</th>
-            </tr>
-          </thead>
-          <tbody>
-            {landedCosts.map((lc) => (
-              <tr key={String(lc.doc_entry)} className="border-b border-[var(--studio-border)]/50">
-                <td className="py-2 pr-3 font-mono font-bold">LC-{String(lc.doc_num)}</td>
-                <td className="py-2 pr-3">{String(lc.vendor_bp_name)}</td>
-                <td className="py-2 pr-3 text-right tabular-nums">Gs. {fmtPyg(String(lc.actual_customs_lc))}</td>
-                <td className="py-2 pr-3 text-right tabular-nums">Gs. {fmtPyg(String(lc.total_added_inv_lc))}</td>
-                <td className="py-2 pr-3 text-right tabular-nums">Gs. {fmtPyg(String(lc.total_added_var_lc))}</td>
-                <td className="py-2 text-right">
-                  <Mod06RelationshipMapButton objType={69} docEntry={Number(lc.doc_entry)} />
-                </td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-[12px]">
+            <thead>
+              <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
+                <th className="py-2 pr-3">LC #</th>
+                <th className="py-2 pr-3">Proveedor</th>
+                <th className="py-2 pr-3 text-right">Aduana PYG</th>
+                <th className="py-2 pr-3 text-right">A Inventario PYG</th>
+                <th className="py-2 pr-3 text-right">A Varianza PYG</th>
+                <th className="py-2 text-right">Trazabilidad</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {landedCosts.map((lc) => (
+                <tr key={String(lc.doc_entry)} className="border-b border-[var(--studio-border)]/50">
+                  <td className="py-2 pr-3 font-mono font-bold">LC-{String(lc.doc_num)}</td>
+                  <td className="py-2 pr-3">{String(lc.vendor_bp_name)}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums">Gs. {fmtPyg(String(lc.actual_customs_lc))}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums">Gs. {fmtPyg(String(lc.total_added_inv_lc))}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums">Gs. {fmtPyg(String(lc.total_added_var_lc))}</td>
+                  <td className="py-2 text-right">
+                    <Mod06RelationshipMapButton objType={69} docEntry={Number(lc.doc_entry)} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
         </>
       )}

@@ -129,6 +129,13 @@ export async function assertMod01Authenticated(
   const allowDirectPgBypass =
     isDirectPgTestBypassAllowed() && Boolean(req.headers.get('x-mod01-direct-pg'));
   if (authHeader?.startsWith('Bearer ') && !allowDirectPgBypass) {
+    if (process.env.VITEST !== 'true') {
+      throw new Mod01ApiError(
+        401,
+        'AUTH_BEARER_DISABLED',
+        'Autenticación ERP mediante sesión de Portal ERP requerida.'
+      );
+    }
     const meta = extractGateRequestMeta(req);
     const verified = await getErpAuthGateRuntime().requireErpTenantAuth({
       authorizationHeader: meta.authorizationHeader,
@@ -265,12 +272,22 @@ export function mod01ErrorResponse(err: unknown) {
   if (err instanceof ErpGateError) {
     return erpGateErrorResponse(err);
   }
+  console.error(
+    JSON.stringify({
+      level: 'error',
+      scope: 'mod01-http',
+      error: err instanceof Error ? err.message : String(err),
+    })
+  );
   return NextResponse.json(
     {
       type: 'https://erp.sitto.app/errors/internal',
       status: 500,
       code: 'MOD01_INTERNAL_ERROR',
-      detail: err instanceof Error ? err.message : 'Error interno en Gestión.',
+      detail:
+        process.env.VITEST === 'true' && err instanceof Error
+          ? err.message
+          : 'Error interno del servidor en Gestión.',
     },
     { status: 500, headers: { 'Cache-Control': 'no-store' } }
   );

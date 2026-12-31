@@ -12,6 +12,8 @@ export default function robots(): MetadataRoute.Robots {
           '/',
           '/home',
           '/connect',
+          '/docs',
+          '/docs/guides',
           '/acceso',
           '/favicon.ico',
           '/icon.svg',

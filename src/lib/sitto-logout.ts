@@ -63,7 +63,34 @@ export async function purgeSittoClientData(options?: {
 
 export async function executeSittoFullLogout(): Promise<void> {
   if (typeof window !== 'undefined') {
+    try {
+      if ('serviceWorker' in window.navigator && 'PushManager' in window) {
+        const reg = await Promise.race([
+          window.navigator.serviceWorker.ready,
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 1200)),
+        ]);
+        const sub = reg ? await reg.pushManager.getSubscription().catch(() => null) : null;
+        if (sub) {
+          await fetch('/api/v1/workspaces/push-subscriptions', {
+            method: 'DELETE',
+            credentials: 'same-origin',
+            cache: 'no-store',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ endpoint: sub.endpoint }),
+          }).catch(() => undefined);
+          await sub.unsubscribe().catch(() => undefined);
+        }
+      }
+    } catch {
+      // Desuscripción Push best-effort antes del logout
+    }
+
     await Promise.allSettled([
+      fetch('/api/v1/erp/gate/logout-company', {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+      }),
       fetch('/api/v1/iam/db-logout', {
         method: 'POST',
         credentials: 'same-origin',

@@ -300,7 +300,7 @@ const FORBIDDEN_FUNCTIONS =
   /\b(pg_sleep|pg_read_file|pg_read_binary_file|pg_ls_dir|pg_stat_file|dblink|dblink_exec|lo_import|lo_export|lo_create|lo_unlink|set_config|current_setting|pg_terminate_backend|pg_cancel_backend|pg_reload_conf|query_to_xml)\b/i;
 
 const FORBIDDEN_SYSTEM_OR_PII =
-  /\b(pg_catalog|information_schema|pg_shadow|pg_authid|pg_roles|pg_user|pg_stat_activity|pg_settings|password_hash|mfa_secret|mfa_totp|mfa_recovery_hashes|iam_accounts|adm_erp_sessions)\b/i;
+  /\b(pg_catalog|information_schema|pg_shadow|pg_authid|pg_roles|pg_user|pg_stat_activity|pg_settings|password_hash|mfa_secret|mfa_totp|mfa_recovery_hashes|iam_accounts|adm_erp_sessions|adm_users|adm_erp_invites|adm_company_auth_policies|erp_credential_hash|token_hash|pin_hash|pos_operators|sifen_company_config|csc_encrypted|cert_pem_encrypted|key_pem_encrypted|hr_payroll_batch_lines)\b/i;
 
 const HR_SALARY_IDENTIFIERS =
   /\b(hr_employees|hr_payroll_batches|salary_amount|base_salary|net_pay|gross_pay|ips_worker_amount)\b/i;

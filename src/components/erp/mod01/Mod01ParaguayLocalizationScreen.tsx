@@ -606,10 +606,15 @@ export function Mod01ParaguayLocalizationScreen() {
 
       {/* MODAL REGISTRAR NUEVO TIMBRADO */}
       {modalNuevoTimbrado && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Registrar Timbrado DNIT"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
+        >
           <form
             onSubmit={(e) => void handleCrearTimbrado(e)}
-            className="studio-card rounded-[16px] max-w-lg w-full p-5 space-y-4 shadow-2xl border border-[var(--studio-border)]"
+            className="studio-card rounded-[16px] max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 space-y-4 shadow-2xl border border-[var(--studio-border)]"
           >
             <div className="flex items-center justify-between border-b border-[var(--studio-border)] pb-3">
               <h3 className="font-bold text-[16px] text-[var(--studio-ink)] flex items-center gap-2">

@@ -465,7 +465,7 @@ describe('ERP RBAC, Privacidad, Creación Atómica y Revocación Inmediata (QA-0
     ).rejects.toMatchObject({ statusCode: 401, code: 'ERP_SESSION_REVOKED' });
   });
 
-  it('QA-07: aplica límites de creación de empresas por plan (PRO=1, CORE=2, ENTERPRISE=2, override flexible)', () => {
+  it('QA-07: aplica límites de creación de empresas por plan (CORE=1, PRO=2, ENTERPRISE=3, override flexible)', () => {
     expect(
       resolveMaxErpCompaniesForPlan({
         canCreateErpCompany: false,
@@ -475,13 +475,13 @@ describe('ERP RBAC, Privacidad, Creación Atómica y Revocación Inmediata (QA-0
     expect(
       resolveMaxErpCompaniesForPlan({
         canCreateErpCompany: true,
-        effectivePlanCode: 'PRO',
+        effectivePlanCode: 'CORE',
       })
     ).toBe(1);
     expect(
       resolveMaxErpCompaniesForPlan({
         canCreateErpCompany: true,
-        effectivePlanCode: 'CORE',
+        effectivePlanCode: 'PRO',
       })
     ).toBe(2);
     expect(
@@ -489,7 +489,7 @@ describe('ERP RBAC, Privacidad, Creación Atómica y Revocación Inmediata (QA-0
         canCreateErpCompany: true,
         effectivePlanCode: 'ENTERPRISE',
       })
-    ).toBe(2);
+    ).toBe(3);
     expect(
       resolveMaxErpCompaniesForPlan({
         canCreateErpCompany: true,
@@ -501,7 +501,7 @@ describe('ERP RBAC, Privacidad, Creación Atómica y Revocación Inmediata (QA-0
       resolveProductEntitlements({
         accountStatus: 'ACTIVE',
         personal: {
-          planCode: 'PRO',
+          planCode: 'CORE',
           status: 'ACTIVE',
           erpAccessEnabled: true,
           workspacesAccessEnabled: true,
@@ -515,7 +515,7 @@ describe('ERP RBAC, Privacidad, Creación Atómica y Revocación Inmediata (QA-0
       resolveProductEntitlements({
         accountStatus: 'ACTIVE',
         personal: {
-          planCode: 'CORE',
+          planCode: 'PRO',
           status: 'ACTIVE',
           erpAccessEnabled: true,
           workspacesAccessEnabled: true,

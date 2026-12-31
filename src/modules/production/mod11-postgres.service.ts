@@ -16,6 +16,7 @@ import {
 } from '@/modules/inventory/mod09-operational-sync';
 import { Mod06PurchasingPgService } from '@/modules/purchasing/mod06-postgres.service';
 import { Mod10ResourcesPgService } from '@/modules/resources/mod10-postgres.service';
+import { nextAtomicDocNumInTx } from '@/modules/shared/erp-doc-sequence';
 import {
   computeBackflushQtyForReceipt,
   computePlannedComponentQty,
@@ -592,11 +593,11 @@ export class Mod11ProductionPgService {
   }
 
   private async nextDocNumInTx(client: PoolClient, table: string, companyId: number): Promise<number> {
-    const r = await client.query(
-      `SELECT COALESCE(MAX(doc_num), 0)::BIGINT + 1 AS next_num FROM ${table} WHERE company_id = $1`,
-      [companyId]
-    );
-    return Number(r.rows[0]?.next_num ?? 1);
+    return nextAtomicDocNumInTx(client, {
+      companyId,
+      scopeKey: table,
+      fallbackTable: table,
+    });
   }
 
   private async verifyNoBomCyclesInTx(

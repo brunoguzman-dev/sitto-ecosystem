@@ -299,6 +299,7 @@ export function Mod03OverviewHub() {
           <div className="md:col-span-1 space-y-1">
             <label className="text-[11px] font-semibold text-[var(--studio-muted)]">Mon.</label>
             <select
+              aria-label="Moneda de oportunidad"
               value={currencyCode}
               onChange={(e) => setCurrencyCode(e.target.value)}
               className={MOD03_INPUT}
@@ -308,8 +309,12 @@ export function Mod03OverviewHub() {
             </select>
           </div>
           <div className="md:col-span-1">
-            <button type="submit" className={`${MOD03_BTN_PRIMARY} w-full justify-center`}>
-              <Plus className="w-3.5 h-3.5" />
+            <button
+              type="submit"
+              aria-label="Crear oportunidad"
+              className={`${MOD03_BTN_PRIMARY} w-full justify-center`}
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
         </form>

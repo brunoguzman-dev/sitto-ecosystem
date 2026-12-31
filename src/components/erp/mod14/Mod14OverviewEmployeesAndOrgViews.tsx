@@ -714,8 +714,16 @@ export function Mod14EmployeesView() {
                     return (
                       <tr
                         key={emp.employeeId}
+                        tabIndex={0}
+                        role="button"
                         onClick={() => setSelectedEmp(emp)}
-                        className={`cursor-pointer transition-colors ${
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedEmp(emp);
+                          }
+                        }}
+                        className={`cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#6E8B14] ${
                           selected ? 'bg-[#556D10]/10' : 'hover:bg-[var(--studio-elevated)]/60'
                         }`}
                       >

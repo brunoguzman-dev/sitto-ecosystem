@@ -141,7 +141,7 @@ export function WorkspaceSubTabs<T extends string>({
           type="button"
           onClick={() => onSelect(tab.id)}
           aria-pressed={active === tab.id}
-          className={`min-h-[38px] px-3.5 py-2 rounded-[9px] text-[12px] font-bold shrink-0 whitespace-nowrap cursor-pointer transition-colors ${
+          className={`min-h-[40px] px-3.5 py-2 rounded-[9px] text-[12px] font-bold shrink-0 whitespace-nowrap cursor-pointer transition-colors ${
             active === tab.id
               ? 'studio-pill-active border'
               : 'text-[var(--studio-body)] hover:bg-[var(--studio-elevated)] hover:text-[var(--studio-ink)] border border-transparent'

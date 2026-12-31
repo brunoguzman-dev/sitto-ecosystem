@@ -40,7 +40,7 @@ export const WORKSPACE_CATEGORY_META: Record<
   COWORKINGS: {
     label: 'Coworking',
     plural: 'Coworkings',
-    description: 'Puestos compartidos flexibles con acceso al instante usando Sitto Wallet.',
+    description: 'Puestos compartidos flexibles con acceso al instante y reserva verificada.',
   },
   OFICINAS_PRIVADAS: {
     label: 'Oficina Privada',
@@ -50,7 +50,7 @@ export const WORKSPACE_CATEGORY_META: Record<
   CAFETERIAS: {
     label: 'Cafetería',
     plural: 'Cafeterías',
-    description: 'Cafeterías adaptadas para trabajar con check-in en la app (sin Wallet en walk-in).',
+    description: 'Cafeterías adaptadas para trabajar con check-in y contacto directo en la app.',
   },
   OTROS: {
     label: 'Otros',
@@ -306,7 +306,7 @@ export const SITTO_MANAGED_SPACES: SittoManagedSpaceProfile[] = [
     wifiMbps: 400,
     amenities: ['Auditorio modular', 'Estudio grabación', 'Proyector HD', 'Estacionamiento amplio'],
     ratePerPersonPyg: 55000,
-    benefitSummary: 'Auditorio y estudio multimedia bajo demanda con Sitto Wallet',
+    benefitSummary: 'Auditorio y estudio multimedia bajo demanda con reserva confirmada',
     walkInWithoutWallet: false,
     mapCoords: { x: 84, y: 74 },
     geoCoords: { lat: -25.3396, lng: -57.5218 },

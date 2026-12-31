@@ -1,5 +1,5 @@
-import { Pool, type PoolClient } from 'pg';
-import { buildPgPoolConfig } from '@/lib/pg-ssl';
+import type { Pool, PoolClient } from 'pg';
+import { getSharedPgPool } from '@/lib/pg-pool-registry';
 import { ErpDecimal } from '@/erp/kernel/core-engines/decimal';
 import {
   type BudgetDeviationAction,
@@ -16,18 +16,10 @@ const DEFAULT_MOD02_DATABASE_URL =
   process.env.DATABASE_URL ??
   'postgresql://postgres:postgres@127.0.0.1:54322/sitto_erp_mod02_db';
 
-let singletonMod02Pool: Pool | null = null;
-
 export function getMod02Pool(): Pool {
-  if (!singletonMod02Pool) {
-    singletonMod02Pool = new Pool({
-      ...buildPgPoolConfig(DEFAULT_MOD02_DATABASE_URL),
-      max: Number(process.env.PG_POOL_MAX ?? 14),
-      connectionTimeoutMillis: 10_000,
-    });
-    singletonMod02Pool.on('error', () => undefined);
-  }
-  return singletonMod02Pool;
+  return getSharedPgPool(DEFAULT_MOD02_DATABASE_URL, {
+    label: 'mod02',
+  });
 }
 
 export interface Mod02Context {

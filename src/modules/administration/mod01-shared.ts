@@ -180,6 +180,9 @@ const FORBIDDEN_SQL_KEYWORDS = [
   'DBLINK',
 ];
 
+const FORBIDDEN_ALERT_FUNCTIONS_AND_TABLES =
+  /\b(set_config|current_setting|pg_catalog|information_schema|pg_shadow|pg_authid|pg_roles|pg_user|pg_read_file|pg_read_binary_file|pg_ls_dir|pg_stat_file|pg_stat_activity|pg_settings|lo_import|lo_export|query_to_xml|adm_users|adm_erp_sessions|adm_erp_invites|adm_company_auth_policies|sifen_company_config|pos_operators|hr_employees|hr_payroll_batches|hr_payroll_batch_lines|iam_accounts|erp_credential_hash|pin_hash|token_hash|password_hash|mfa_secret|csc_encrypted|cert_pem_encrypted|key_pem_encrypted)\b/i;
+
 function stripSqlCommentsAndLiterals(sql: string): string {
   return sql
     .replace(/\/\*[\s\S]*?\*\//g, ' ')
@@ -240,6 +243,14 @@ export function validateReadOnlyAlertSql(rawSql: string): string {
       400,
       'ADM_ALERT_SQL_UNSAFE',
       'Consulta bloqueada: SELECT INTO no está permitido en modo solo lectura.'
+    );
+  }
+
+  if (FORBIDDEN_ALERT_FUNCTIONS_AND_TABLES.test(cleaned)) {
+    throw new Mod01ApiError(
+      403,
+      'ADM_ALERT_SQL_FORBIDDEN_IDENTIFIER',
+      'Consulta bloqueada: referencia tablas del sistema, credenciales o funciones administrativas restringidas.'
     );
   }
 

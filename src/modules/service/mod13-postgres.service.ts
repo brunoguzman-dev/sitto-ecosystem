@@ -15,6 +15,7 @@ import {
 } from '@/modules/inventory/mod09-operational-sync';
 import { Mod12MrpPgService } from '@/modules/mrp/mod12-postgres.service';
 import { Mod05SalesPgService } from '@/modules/sales/mod05-postgres.service';
+import { nextAtomicDocNumInTx } from '@/modules/shared/erp-doc-sequence';
 import type { SalesDocHeaderSummaryDto, SalesLineInput } from '@/modules/sales/mod05-shared';
 import {
   addBusinessDuration,
@@ -3015,14 +3016,20 @@ export class Mod13ServicePgService {
         });
       }
 
+      const docNum = await nextAtomicDocNumInTx(client, {
+        companyId: ctx.companyId,
+        scopeKey: 'svc_call_expenses',
+        fallbackTable: 'svc_call_expenses',
+      });
+      await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [
+        `svc_call_expenses_entry:${ctx.companyId}`,
+      ]);
       const nextDocRes = await client.query(
-        `SELECT COALESCE(MAX(doc_entry), 0)::BIGINT + 1 AS next_entry,
-                COALESCE(MAX(doc_num), 0)::BIGINT + 1 AS next_num
+        `SELECT COALESCE(MAX(doc_entry), 0)::BIGINT + 1 AS next_entry
          FROM svc_call_expenses WHERE company_id = $1`,
         [ctx.companyId]
       );
       const docEntry = Number(nextDocRes.rows[0].next_entry);
-      const docNum = Number(nextDocRes.rows[0].next_num);
 
       // Movimientos de Inventario (Transferencia 67 o Consumo Delivery 15 / Goods Issue 60 / Return 16)
       const upsertWh = async (wc: string) => {

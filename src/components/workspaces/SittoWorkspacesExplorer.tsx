@@ -95,7 +95,7 @@ export function SittoWorkspacesExplorer({
   onNavigateSection,
   onBalanceChanged,
 }: SittoWorkspacesExplorerProps) {
-  const { sesionAuthActiva } = useSittoOpsStore();
+  const sesionAuthActiva = useSittoOpsStore((s) => s.sesionAuthActiva);
   const { mensaje, setMensaje } = useWorkspaceFeedback();
 
   const [categoria, setCategoria] = useState<FiltroCategoria>('TODOS');

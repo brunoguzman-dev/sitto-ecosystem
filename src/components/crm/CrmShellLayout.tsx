@@ -198,13 +198,15 @@ export function CrmShellLayout({
             </span>
           )}
 
-          <Link
-            href="/erp/gate"
-            className="inline-flex items-center min-h-[38px] sm:min-h-[34px] px-2.5 py-1 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[11.5px] font-semibold text-[var(--studio-body)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
-          >
-            <span className="hidden sm:inline">Portal ERP</span>
-            <span className="sm:hidden">Portal</span>
-          </Link>
+          {isSittoErpRouteAccessible() && (
+            <Link
+              href="/erp/gate"
+              className="inline-flex items-center min-h-[38px] sm:min-h-[34px] px-2.5 py-1 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[11.5px] font-semibold text-[var(--studio-body)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
+            >
+              <span className="hidden sm:inline">Portal ERP</span>
+              <span className="sm:hidden">Portal</span>
+            </Link>
+          )}
 
           {guideOpen && (
             <div

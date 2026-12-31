@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { assertErpPermissions } from '@/modules/administration/erp-rbac-guard';
 import {
   getMod01Service,
   mod01ErrorResponse,
@@ -10,6 +11,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: NextRequest) {
   try {
     const ctx = await resolveMod01ContextFromRequest(req);
+    assertErpPermissions(ctx, ['ADM.COMPANY.MANAGE', 'ERP.DASHBOARD.VIEW']);
     const service = getMod01Service();
     const [overview, users] = await Promise.all([
       service.listApprovalOverview(ctx),
@@ -28,6 +30,7 @@ export async function POST(req: NextRequest) {
     const service = getMod01Service();
 
     if (body.action === 'REGISTER_SUBSTITUTE') {
+      assertErpPermissions(ctx, ['ADM.COMPANY.MANAGE']);
       const sub = await service.registerApprovalSubstitute(
         ctx,
         body.payload as Parameters<typeof service.registerApprovalSubstitute>[1]
@@ -36,6 +39,12 @@ export async function POST(req: NextRequest) {
     }
 
     if (body.action === 'CREATE_REQUEST') {
+      assertErpPermissions(ctx, [
+        'ADM.COMPANY.MANAGE',
+        'SALES.DOCS.WRITE',
+        'PURCH.DOCS.WRITE',
+        'FIN.LEDGER.POST',
+      ]);
       const created = await service.createApprovalRequest(
         ctx,
         body.payload as Parameters<typeof service.createApprovalRequest>[1]
@@ -44,13 +53,21 @@ export async function POST(req: NextRequest) {
     }
 
     if (body.action === 'DECIDE') {
-      const decided = await service.decideApprovalRequest(
-        ctx,
-        body.payload as Parameters<typeof service.decideApprovalRequest>[1]
-      );
+      assertErpPermissions(ctx, [
+        'ADM.COMPANY.MANAGE',
+        'SALES.DOCS.WRITE',
+        'PURCH.DOCS.WRITE',
+        'FIN.LEDGER.POST',
+      ]);
+      const rawPayload = (body.payload ?? {}) as Record<string, unknown>;
+      const decided = await service.decideApprovalRequest(ctx, {
+        ...(rawPayload as Parameters<typeof service.decideApprovalRequest>[1]),
+        decidedByUserId: ctx.userId,
+      });
       return NextResponse.json(decided, { status: 200 });
     }
 
+    assertErpPermissions(ctx, ['ADM.COMPANY.MANAGE']);
     const setup = await service.createApprovalWorkflowSetup(
       ctx,
       (body.payload ?? body) as Parameters<typeof service.createApprovalWorkflowSetup>[1]

@@ -194,7 +194,8 @@ interface ErpModuleScreenShellProps {
 export function ErpModuleScreenShell({ pathname }: ErpModuleScreenShellProps) {
   const [formMode, setFormMode] = useState<FormMode>('CREATE');
   const [journalPreviewOpen, setJournalPreviewOpen] = useState(false);
-  const { empresas, empresaActivaId } = useSittoOpsStore();
+  const empresas = useSittoOpsStore((s) => s.empresas);
+  const empresaActivaId = useSittoOpsStore((s) => s.empresaActivaId);
 
   const cleanPathname = pathname.replace(/\/+$/, '') || '/erp';
   const activeCompany = empresas.find((e) => e.id === empresaActivaId);
