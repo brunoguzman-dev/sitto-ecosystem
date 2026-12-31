@@ -31,6 +31,7 @@ import {
   type DisplayConfig,
   type TaskGroupBucket,
 } from './types';
+import { MobileBottomSheetSelect } from './MobileBottomSheetSelect';
 
 export interface WorkspacesBoardViewProps {
   tasks: TaskSummaryDto[];
@@ -292,7 +293,7 @@ export function WorkspacesBoardView({
         <button
           type="button"
           onClick={() => onOpenTask(task.taskId)}
-          className="w-full text-left text-[13px] font-semibold text-[var(--studio-ink)] leading-snug hover:text-[#495F08] dark:hover:text-[#CBE766] cursor-pointer"
+          className="w-full text-left text-[14px] font-semibold text-[var(--studio-ink)] leading-snug hover:text-[#495F08] dark:hover:text-[#CBE766] cursor-pointer"
         >
           {task.title}
         </button>
@@ -327,7 +328,7 @@ export function WorkspacesBoardView({
         <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[var(--studio-border)] text-[11px] text-[var(--studio-muted)] tabular-nums">
           <div className="flex items-center gap-2.5 min-w-0">
             {displayConfig.props.dueDate && task.dueAt && (
-              <span className="inline-flex items-center gap-1 font-mono text-[10.5px]">
+              <span className="inline-flex items-center gap-1 tabular-nums text-[11px]">
                 <Calendar className="w-3 h-3" />
                 {task.dueAt.slice(5, 10)}
               </span>
@@ -392,21 +393,26 @@ export function WorkspacesBoardView({
 
         {canMutate && groups.length > 1 && (
           <div className="md:hidden pt-1.5 border-t border-[var(--studio-border)]/70 flex items-center justify-between gap-2">
-            <span className="text-[11px] font-medium text-[var(--studio-muted)] shrink-0">
+            <span className="text-[11.5px] font-medium text-[var(--studio-muted)] shrink-0">
               Mover a:
             </span>
-            <select
-              aria-label={`Mover ${task.code} de grupo`}
-              value={group.key}
-              onChange={(e) => void handleMobileMoveGroup(task, group, e.target.value)}
-              className="min-h-[44px] flex-1 min-w-0 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[16px] font-semibold text-[var(--studio-ink)]"
-            >
-              {groups.map((g) => (
-                <option key={g.key} value={g.key}>
-                  {g.label}
-                </option>
-              ))}
-            </select>
+            <div className="flex-1 min-w-0">
+              <MobileBottomSheetSelect
+                ariaLabel={`Mover ${task.code} de grupo`}
+                title={`Mover ${task.code} a`}
+                value={group.key}
+                onChange={(nextKey) =>
+                  void handleMobileMoveGroup(task, group, nextKey)
+                }
+                triggerClassName="w-full min-h-[38px] rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[12.5px] font-medium text-[var(--studio-ink)] inline-flex items-center justify-between gap-1.5 text-left cursor-pointer"
+                options={groups.map((g) => ({
+                  value: g.key,
+                  label: g.label,
+                  dotColor: g.color,
+                  subtitle: `${g.tasks.length} ${g.tasks.length === 1 ? 'tarea' : 'tareas'}`,
+                }))}
+              />
+            </div>
           </div>
         )}
       </article>
@@ -441,10 +447,10 @@ export function WorkspacesBoardView({
                         key={g.key}
                         type="button"
                         onClick={() => setActiveMobileGroupKey(g.key)}
-                        className={`shrink-0 snap-start min-h-[40px] px-3 rounded-full border text-[12px] font-semibold whitespace-nowrap inline-flex items-center gap-1.5 tabular-nums transition-colors cursor-pointer ${
+                        className={`shrink-0 snap-start min-h-[38px] px-3 rounded-full border text-[12.5px] whitespace-nowrap inline-flex items-center gap-1.5 tabular-nums transition-colors cursor-pointer ${
                           isSelected
-                            ? 'bg-[#6E8B14] border-[#6E8B14] text-white'
-                            : 'border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-ink)]'
+                            ? 'bg-[#6E8B14] border-[#6E8B14] text-white font-semibold'
+                            : 'border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-ink)] font-medium'
                         }`}
                       >
                         <span
@@ -487,12 +493,12 @@ export function WorkspacesBoardView({
                           className="w-2.5 h-2.5 rounded-full shrink-0"
                           style={{ backgroundColor: group.color }}
                         />
-                        <h3 className="text-[13px] font-bold text-[var(--studio-ink)] truncate">
+                        <h3 className="text-[13.5px] font-semibold text-[var(--studio-ink)] truncate">
                           {group.label}
                         </h3>
                       </div>
                       <span
-                        className={`px-2 py-0.5 rounded-[6px] border text-[11px] font-mono font-bold tabular-nums shrink-0 ${
+                        className={`px-2 py-0.5 rounded-[6px] border text-[11px] font-medium tabular-nums shrink-0 ${
                           wipExceeded
                             ? 'border-rose-500/40 bg-rose-500/10 text-[#B42318] dark:text-rose-300'
                             : 'border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-muted)]'
@@ -550,7 +556,7 @@ export function WorkspacesBoardView({
                                   setInlineTitle('');
                                 }
                               }}
-                              className="w-full min-h-[42px] rounded-[8px] border border-[#6E8B14] bg-[var(--studio-surface)] px-3 text-[16px] text-[var(--studio-ink)] focus:outline-none"
+                              className="w-full min-h-[40px] rounded-[8px] border border-[#6E8B14] bg-[var(--studio-surface)] px-3 text-[14px] text-[var(--studio-ink)] focus:outline-none"
                             />
                             <div className="grid grid-cols-2 gap-2">
                               <button
@@ -640,12 +646,12 @@ export function WorkspacesBoardView({
                         className="w-2.5 h-2.5 rounded-full shrink-0"
                         style={{ backgroundColor: group.color }}
                       />
-                      <h3 className="text-[12.5px] font-bold text-[var(--studio-ink)] truncate">
+                      <h3 className="text-[13px] font-semibold text-[var(--studio-ink)] truncate">
                         {group.label}
                       </h3>
                     </div>
                     <span
-                      className={`px-2 py-0.5 rounded-[6px] border text-[10.5px] font-mono font-bold tabular-nums shrink-0 ${
+                      className={`px-2 py-0.5 rounded-[6px] border text-[11px] font-medium tabular-nums shrink-0 ${
                         wipExceeded
                           ? 'border-rose-500/40 bg-rose-500/10 text-[#B42318] dark:text-rose-300'
                           : 'border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-muted)]'

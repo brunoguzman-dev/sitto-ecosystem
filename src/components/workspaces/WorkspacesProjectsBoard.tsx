@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { FolderKanban, Plus, UserPlus } from 'lucide-react';
+import { FolderKanban, MoreHorizontal, Plus, UserPlus } from 'lucide-react';
 import type { ProjectSummaryDto } from '@/modules/workspaces/workspaces-projects-pg.service';
 import {
   WorkspaceEmptyState,
@@ -11,6 +11,7 @@ import {
 } from './WorkspacesUiPrimitives';
 import { SittoHelpBubble } from './WorkspacesOnboardingGuide';
 import type { ProjectViewTab } from './views/types';
+import { MobileBottomSheetSelect } from './views/MobileBottomSheetSelect';
 import { useProjectBoardController } from './views/useProjectBoardController';
 import { WorkspacesDisplayToolbar } from './views/WorkspacesDisplayToolbar';
 import {
@@ -90,6 +91,30 @@ export function WorkspacesProjectsBoard({
   refreshNonce = 0,
 }: WorkspacesProjectsBoardProps) {
   const [showInviteModal, setShowInviteModal] = useState(false);
+  const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
+  const mobileActionsRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!mobileActionsOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (
+        mobileActionsRef.current &&
+        !mobileActionsRef.current.contains(e.target as Node)
+      ) {
+        setMobileActionsOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileActionsOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mobileActionsOpen]);
+
   const c = useProjectBoardController({
     selectedProjectId,
     onSelectProjectId,
@@ -128,16 +153,79 @@ export function WorkspacesProjectsBoard({
         />
       )}
 
-      {/* Cabecera de proyecto sin eyebrow */}
-      <section className="studio-card rounded-[16px] p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 min-w-0 flex-1">
-          <div className="flex items-center gap-2.5 min-w-0 flex-1 sm:flex-initial">
-            <FolderKanban className="w-5 h-5 text-[#6E8B14] shrink-0" />
+      {/* Cabecera de proyecto compacta en móvil y desktop */}
+      <section className="studio-card rounded-[14px] p-3 sm:p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3 min-w-0 flex-1">
+          {/* Selector táctil Bottom Sheet en móvil (< sm) + menú ⋯ */}
+          <div className="flex sm:hidden items-center gap-2 min-w-0">
+            <div className="flex-1 min-w-0">
+              <MobileBottomSheetSelect
+                ariaLabel="Seleccionar proyecto activo"
+                title="Cambiar de proyecto"
+                value={selectedProjectId ?? ''}
+                onChange={(val) => onSelectProjectId(val || null)}
+                leadingIcon={
+                  <FolderKanban className="w-4 h-4 text-[#6E8B14]" />
+                }
+                triggerClassName="w-full min-h-[42px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 text-[14px] font-semibold text-[var(--studio-ink)] inline-flex items-center justify-between gap-2 text-left cursor-pointer"
+                options={c.projects.map((p) => ({
+                  value: p.projectId,
+                  label: p.name,
+                  badge: p.code,
+                  subtitle: `${p.doneCount}/${p.taskCount} completadas · ${p.progressPct}%`,
+                }))}
+              />
+            </div>
+
+            <div ref={mobileActionsRef} className="relative shrink-0">
+              <button
+                type="button"
+                aria-label="Opciones del proyecto"
+                aria-expanded={mobileActionsOpen}
+                onClick={() => setMobileActionsOpen((v) => !v)}
+                className="min-h-[42px] min-w-[42px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14] inline-flex items-center justify-center text-[var(--studio-ink)] cursor-pointer"
+              >
+                <MoreHorizontal className="w-4 h-4" />
+              </button>
+              {mobileActionsOpen && (
+                <div className="absolute right-0 mt-1.5 w-52 rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-1.5 shadow-xl z-40 space-y-1">
+                  {c.activeProject && c.permissions.canManageMembersAndTeams && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileActionsOpen(false);
+                        setShowInviteModal(true);
+                      }}
+                      className="w-full min-h-[42px] rounded-[8px] px-3 text-left text-[13px] font-medium text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] inline-flex items-center gap-2 cursor-pointer"
+                    >
+                      <UserPlus className="w-4 h-4 text-[#6E8B14]" />
+                      Invitar al proyecto
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileActionsOpen(false);
+                      c.setShowCreateProject(true);
+                    }}
+                    className="w-full min-h-[42px] rounded-[8px] px-3 text-left text-[13px] font-medium text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] inline-flex items-center gap-2 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4 text-[#6E8B14]" />
+                    Nuevo proyecto
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Selector desktop (sm+) */}
+          <div className="hidden sm:flex items-center gap-2.5 min-w-0">
+            <FolderKanban className="w-4 h-4 text-[#6E8B14] shrink-0" />
             <select
               aria-label="Seleccionar proyecto activo"
               value={selectedProjectId ?? ''}
               onChange={(e) => onSelectProjectId(e.target.value || null)}
-              className="w-full sm:w-auto min-w-0 flex-1 max-w-full min-h-[44px] sm:min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 text-[16px] sm:text-[13px] font-bold text-[var(--studio-ink)]"
+              className="min-w-0 max-w-full min-h-[38px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] pl-3 pr-8 text-[13px] font-semibold text-[var(--studio-ink)]"
             >
               {c.projects.map((p) => (
                 <option key={p.projectId} value={p.projectId}>
@@ -146,47 +234,36 @@ export function WorkspacesProjectsBoard({
               ))}
             </select>
           </div>
+
           {c.activeProject && (
-            <span className="text-[12px] font-mono tabular-nums text-[var(--studio-muted)] pl-7 sm:pl-0">
-              {c.activeProject.doneCount}/{c.activeProject.taskCount} completadas (
-              {c.activeProject.progressPct}%)
+            <span className="text-[12px] font-normal tabular-nums text-[var(--studio-muted)] pl-1 sm:pl-0">
+              {c.activeProject.doneCount}/{c.activeProject.taskCount} completadas ·{' '}
+              {c.activeProject.progressPct}%
             </span>
           )}
         </div>
 
-        <div
-          className={
-            c.activeProject && c.permissions.canManageMembersAndTeams
-              ? 'grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto'
-              : 'flex items-center gap-2 w-full sm:w-auto'
-          }
-        >
-          <span className="hidden sm:inline-flex">
-            <SittoHelpBubble
-              title="Invitar y gestionar proyectos"
-              text="Usa Invitar para copiar un enlace válido por 7 días o enviar acceso directo por @usuario. Con Nuevo proyecto creas otro tablero independiente."
-            />
-          </span>
+        <div className="hidden sm:flex flex-wrap items-center gap-2">
+          <SittoHelpBubble
+            title="Invitar y gestionar proyectos"
+            text="Usa Invitar para copiar un enlace válido por 7 días o enviar acceso directo por @usuario. Con Nuevo proyecto creas otro tablero independiente."
+          />
           {c.activeProject && c.permissions.canManageMembersAndTeams && (
             <button
               type="button"
               onClick={() => setShowInviteModal(true)}
-              className="min-h-[42px] sm:min-h-[40px] px-3.5 rounded-[10px] border border-[#6E8B14]/45 bg-[#B4D927]/12 hover:bg-[#B4D927]/20 text-[12px] font-bold text-[#495F08] dark:text-[#CBE766] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              className="min-h-[38px] px-3.5 rounded-[10px] border border-[#6E8B14]/45 bg-[#B4D927]/12 hover:bg-[#B4D927]/20 text-[12.5px] font-semibold text-[#495F08] dark:text-[#CBE766] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
             >
-              <UserPlus className="w-4 h-4" />
+              <UserPlus className="w-3.5 h-3.5" />
               Invitar
             </button>
           )}
           <button
             type="button"
             onClick={() => c.setShowCreateProject(true)}
-            className={`min-h-[42px] sm:min-h-[40px] px-3.5 rounded-[10px] studio-elevated border border-[var(--studio-border)] hover:border-[#6E8B14] text-[12px] font-bold text-[var(--studio-ink)] inline-flex items-center justify-center gap-1.5 cursor-pointer ${
-              c.activeProject && c.permissions.canManageMembersAndTeams
-                ? ''
-                : 'w-full sm:w-auto'
-            }`}
+            className="min-h-[38px] px-3.5 rounded-[10px] studio-elevated border border-[var(--studio-border)] hover:border-[#6E8B14] text-[12.5px] font-medium text-[var(--studio-ink)] inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
-            <Plus className="w-4 h-4 text-[#6E8B14]" />
+            <Plus className="w-3.5 h-3.5 text-[#6E8B14]" />
             Nuevo proyecto
           </button>
         </div>

@@ -23,6 +23,7 @@
     --studio-folder-back: #D1D5DB;
     --studio-folder-front: #4B5563;
     --studio-folder-paper: #FFFFFF;
+    --studio-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%236B7280' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
     --studio-bg: var(--studio-surface);
     --studio-card: var(--studio-surface);
   }
@@ -50,6 +51,7 @@
     --studio-folder-back: #262A31;
     --studio-folder-front: #3A404B;
     --studio-folder-paper: #E5E7EB;
+    --studio-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238B93A1' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
     --studio-bg: var(--studio-surface);
     --studio-card: var(--studio-surface);
     background-color: #090A0C;
@@ -607,6 +609,16 @@ html.sitto-dark textarea {
   background-color: #0F1114 !important;
   color: #F4F5F7 !important;
   border-color: #22262E !important;
+}
+
+select:not([multiple]) {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: var(--studio-select-chevron);
+  background-repeat: no-repeat;
+  background-position: right 0.625rem center;
+  background-size: 0.95rem 0.95rem;
+  padding-right: 2rem;
 }
 
 html.sitto-high-contrast,

@@ -140,7 +140,7 @@ export function CreateProjectModal({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Ej. Plataforma Clientes Q1"
-              className="w-full min-h-[42px] sm:min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 text-[16px] sm:text-[13px] text-[var(--studio-ink)]"
+              className="w-full min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 text-[14px] sm:text-[13px] text-[var(--studio-ink)]"
             />
           </div>
           <div className="sm:col-span-4">
@@ -153,7 +153,7 @@ export function CreateProjectModal({
               value={code}
               onChange={(e) => setCode(e.target.value.toUpperCase())}
               placeholder="SQ1"
-              className="w-full min-h-[42px] sm:min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 text-[16px] sm:text-[13px] font-mono text-[var(--studio-ink)]"
+              className="w-full min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 text-[14px] sm:text-[13px] font-mono text-[var(--studio-ink)]"
             />
           </div>
           {companies.length > 0 && (
@@ -164,7 +164,7 @@ export function CreateProjectModal({
               <select
                 value={orgId || companies[0]?.orgId || ''}
                 onChange={(e) => setOrgId(e.target.value)}
-                className="w-full min-h-[42px] sm:min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[16px] sm:text-[12px] text-[var(--studio-ink)]"
+                className="w-full min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[13px] sm:text-[12px] font-medium text-[var(--studio-ink)]"
               >
                 {companies.map((c) => (
                   <option key={c.orgId} value={c.orgId}>
@@ -387,7 +387,7 @@ export function CreateTaskModal({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Ej. Implementar endpoints de métricas Kanban"
-              className="w-full min-h-[42px] sm:min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 text-[16px] sm:text-[13px] text-[var(--studio-ink)]"
+              className="w-full min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 text-[14px] sm:text-[13px] text-[var(--studio-ink)]"
             />
           </div>
 
@@ -399,7 +399,7 @@ export function CreateTaskModal({
               <select
                 value={selectedCol?.columnId ?? ''}
                 onChange={(e) => setColumnId(e.target.value)}
-                className="w-full min-h-[42px] sm:min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[16px] sm:text-[12px] text-[var(--studio-ink)]"
+                className="w-full min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[13px] sm:text-[12px] font-medium text-[var(--studio-ink)]"
               >
                 {columns.map((c) => (
                   <option key={c.columnId} value={c.columnId}>
@@ -416,7 +416,7 @@ export function CreateTaskModal({
               <select
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as TaskPriority)}
-                className="w-full min-h-[42px] sm:min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[16px] sm:text-[12px] text-[var(--studio-ink)]"
+                className="w-full min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[13px] sm:text-[12px] font-medium text-[var(--studio-ink)]"
               >
                 <option value="URGENT">Urgente</option>
                 <option value="HIGH">Alta</option>
@@ -432,7 +432,7 @@ export function CreateTaskModal({
               <select
                 value={assigneeId}
                 onChange={(e) => setAssigneeId(e.target.value)}
-                className="w-full min-h-[42px] sm:min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[16px] sm:text-[12px] text-[var(--studio-ink)]"
+                className="w-full min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[13px] sm:text-[12px] font-medium text-[var(--studio-ink)]"
               >
                 <option value="">Sin asignar</option>
                 {members.map((m) => (
@@ -701,7 +701,7 @@ export function ProjectQuickInviteModal({
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
                 placeholder="Ej. @fernando o fernando@empresa.com"
-                className="w-full min-h-[42px] sm:min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] px-3 text-[16px] sm:text-[12.5px] text-[var(--studio-ink)]"
+                className="w-full min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] px-3 text-[14px] sm:text-[12.5px] text-[var(--studio-ink)]"
               />
             </div>
           )}
@@ -714,7 +714,7 @@ export function ProjectQuickInviteModal({
               aria-label="Rol de la invitación al proyecto"
               value={role}
               onChange={(e) => setRole(e.target.value as ProjectRole)}
-              className="w-full min-h-[42px] sm:min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] px-3 text-[16px] sm:text-[12.5px] text-[var(--studio-ink)]"
+              className="w-full min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] px-3 text-[13px] sm:text-[12.5px] font-medium text-[var(--studio-ink)]"
             >
               <option value="MEMBER">Miembro (crear y mover sus tareas)</option>
               <option value="COLLABORATOR">Colaborador operativo</option>

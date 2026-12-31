@@ -312,7 +312,7 @@ export function WorkspacesAllWorkView({
                 value={searchText}
                 onChange={(e) => setSearchText(e.target.value)}
                 placeholder="Buscar código, título o proyecto..."
-                className="w-full pl-8 pr-3 py-1.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[16px] sm:text-[12.5px] text-[var(--studio-ink)] min-h-[42px] sm:min-h-[36px]"
+                className="w-full pl-8 pr-3 py-1.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[14px] sm:text-[12.5px] text-[var(--studio-ink)] min-h-[40px] sm:min-h-[36px]"
               />
             </div>
             <button
@@ -320,7 +320,7 @@ export function WorkspacesAllWorkView({
               onClick={() => setFiltersOpenMobile((v) => !v)}
               aria-expanded={filtersOpenMobile}
               aria-label="Mostrar filtros"
-              className={`sm:hidden shrink-0 min-h-[42px] px-3 rounded-[8px] border text-[12px] font-semibold inline-flex items-center gap-1.5 tabular-nums cursor-pointer ${
+              className={`sm:hidden shrink-0 min-h-[40px] px-3 rounded-[8px] border text-[13px] font-medium inline-flex items-center gap-1.5 tabular-nums cursor-pointer ${
                 filtersOpenMobile || projectFilter || stateGroupFilter || priorityFilter
                   ? 'border-[#6E8B14] bg-[#B4D927]/15 text-[var(--studio-ink)]'
                   : 'border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[var(--studio-ink)]'
@@ -346,7 +346,7 @@ export function WorkspacesAllWorkView({
             aria-label="Filtrar por proyecto"
             value={projectFilter}
             onChange={(e) => setProjectFilter(e.target.value)}
-            className="w-full sm:w-auto px-2.5 py-1.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[16px] sm:text-[12px] text-[var(--studio-ink)] min-h-[42px] sm:min-h-[36px]"
+            className="w-full sm:w-auto px-2.5 py-1.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[13px] sm:text-[12px] font-medium text-[var(--studio-ink)] min-h-[40px] sm:min-h-[36px]"
           >
             <option value="">Todos los proyectos ({projects.length})</option>
             {projects.map((p) => (
@@ -360,7 +360,7 @@ export function WorkspacesAllWorkView({
             aria-label="Filtrar por grupo de estado"
             value={stateGroupFilter}
             onChange={(e) => setStateGroupFilter(e.target.value)}
-            className="w-full sm:w-auto px-2.5 py-1.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[16px] sm:text-[12px] text-[var(--studio-ink)] min-h-[42px] sm:min-h-[36px]"
+            className="w-full sm:w-auto px-2.5 py-1.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[13px] sm:text-[12px] font-medium text-[var(--studio-ink)] min-h-[40px] sm:min-h-[36px]"
           >
             <option value="">Todos los estados</option>
             {(
@@ -382,7 +382,7 @@ export function WorkspacesAllWorkView({
             aria-label="Filtrar por prioridad"
             value={priorityFilter}
             onChange={(e) => setPriorityFilter(e.target.value)}
-            className="w-full sm:w-auto px-2.5 py-1.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[16px] sm:text-[12px] text-[var(--studio-ink)] min-h-[42px] sm:min-h-[36px]"
+            className="w-full sm:w-auto px-2.5 py-1.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[13px] sm:text-[12px] font-medium text-[var(--studio-ink)] min-h-[40px] sm:min-h-[36px]"
           >
             <option value="">Todas las prioridades</option>
             {(['URGENT', 'HIGH', 'MEDIUM', 'LOW'] as TaskPriority[]).map((pr) => (
@@ -777,7 +777,7 @@ export function WorkspacesAllWorkView({
                   required
                   value={newProjectId}
                   onChange={(e) => setNewProjectId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[16px] sm:text-[12.5px] text-[var(--studio-ink)] min-h-[42px] sm:min-h-[40px]"
+                  className="w-full px-3 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[13px] sm:text-[12.5px] font-medium text-[var(--studio-ink)] min-h-[40px]"
                 >
                   {projects.map((p) => (
                     <option key={p.projectId} value={p.projectId}>
@@ -793,7 +793,7 @@ export function WorkspacesAllWorkView({
                 <select
                   value={newTypeId}
                   onChange={(e) => setNewTypeId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[16px] sm:text-[12.5px] text-[var(--studio-ink)] min-h-[42px] sm:min-h-[40px]"
+                  className="w-full px-3 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[13px] sm:text-[12.5px] font-medium text-[var(--studio-ink)] min-h-[40px]"
                 >
                   {newTypes.map((t) => (
                     <option key={t.typeId} value={t.typeId}>
@@ -815,7 +815,7 @@ export function WorkspacesAllWorkView({
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
                 placeholder="Ej. Configurar flujo de aprobación de entregas"
-                className="w-full px-3 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[16px] sm:text-[13px] text-[var(--studio-ink)] min-h-[42px] sm:min-h-[40px]"
+                className="w-full px-3 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[14px] sm:text-[13px] text-[var(--studio-ink)] min-h-[40px]"
               />
             </div>
 
@@ -827,7 +827,7 @@ export function WorkspacesAllWorkView({
                 <select
                   value={newPriority}
                   onChange={(e) => setNewPriority(e.target.value as TaskPriority)}
-                  className="w-full px-2.5 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[16px] sm:text-[12px] text-[var(--studio-ink)] min-h-[42px] sm:min-h-[40px]"
+                  className="w-full px-2.5 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[13px] sm:text-[12px] font-medium text-[var(--studio-ink)] min-h-[40px]"
                 >
                   <option value="URGENT">Urgente</option>
                   <option value="HIGH">Alta</option>
@@ -846,7 +846,7 @@ export function WorkspacesAllWorkView({
                   value={newEstimate}
                   onChange={(e) => setNewEstimate(e.target.value)}
                   placeholder="0-100"
-                  className="w-full px-2.5 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[16px] sm:text-[12px] tabular-nums text-[var(--studio-ink)] min-h-[42px] sm:min-h-[40px]"
+                  className="w-full px-2.5 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[14px] sm:text-[12px] tabular-nums text-[var(--studio-ink)] min-h-[40px]"
                 />
               </div>
               <div className="space-y-1">
@@ -857,7 +857,7 @@ export function WorkspacesAllWorkView({
                   type="date"
                   value={newDueAt}
                   onChange={(e) => setNewDueAt(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[16px] sm:text-[12px] tabular-nums text-[var(--studio-ink)] min-h-[42px] sm:min-h-[40px]"
+                  className="w-full px-2.5 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[13px] sm:text-[12px] tabular-nums text-[var(--studio-ink)] min-h-[40px]"
                 />
               </div>
             </div>

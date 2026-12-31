@@ -231,7 +231,7 @@ export function WorkspacesListView({
                   <button
                     type="button"
                     onClick={() => onOpenTask(task.taskId)}
-                    className={`flex-1 min-w-0 text-left text-[13px] font-medium truncate cursor-pointer hover:text-[#4E640C] dark:hover:text-[#B4D927] ${
+                    className={`flex-1 min-w-0 text-left text-[14px] sm:text-[13.5px] font-semibold truncate cursor-pointer hover:text-[#4E640C] dark:hover:text-[#B4D927] ${
                       isDone
                         ? 'line-through text-[var(--studio-muted)]'
                         : 'text-[var(--studio-ink)]'

@@ -179,10 +179,10 @@ const TITULOS_WORKSPACES: Record<SeccionWorkspaces, string> = {
   ALL_WORK: 'Todo el Trabajo',
   INITIATIVES: 'Iniciativas',
   DASHBOARDS: 'Dashboards',
-  PROYECTOS: 'Proyectos y Tareas',
+  PROYECTOS: 'Proyectos',
   TYPES_WORKFLOWS: 'Tipos y Flujos',
   EQUIPO: 'Equipos',
-  CUENTA: 'Configuración del Workspace',
+  CUENTA: 'Configuración',
   PERFIL: 'Centro Sitto ID',
 };
 
@@ -997,7 +997,7 @@ export default function SittoWorkspacesPage() {
               type="button"
               onClick={() => setFeedbackOpen(true)}
               aria-label="Reportar bug o enviar sugerencia"
-              className="min-h-[38px] sm:min-h-[34px] px-2.5 py-1 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[11.5px] font-semibold text-[var(--studio-body)] hover:text-[var(--studio-ink)] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="min-h-[38px] sm:min-h-[34px] px-2.5 py-1 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[12px] font-medium text-[var(--studio-body)] hover:text-[var(--studio-ink)] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
             >
               <span className="hidden sm:inline">Feedback</span>
               <span className="sm:hidden">Bug</span>
@@ -1006,7 +1006,7 @@ export default function SittoWorkspacesPage() {
               type="button"
               onClick={() => setForceOpenGuideNonce((n) => n + 1)}
               aria-label="Abrir guía interactiva de Sitto Workspaces"
-              className="min-h-[40px] min-w-[40px] px-3 py-1.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-body)] hover:text-[var(--studio-ink)] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              className="min-h-[38px] min-w-[38px] sm:min-h-[34px] px-2.5 sm:px-3 py-1 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[12px] font-medium text-[var(--studio-body)] hover:text-[var(--studio-ink)] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
             >
               <HelpCircle className="w-3.5 h-3.5 text-[#6E8B14]" />
               <span className="hidden sm:inline">Tutorial</span>

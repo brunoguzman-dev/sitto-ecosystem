@@ -76,4 +76,50 @@ describe('WorkspacesTaskForumDrawer — Mobile First & Precision Studio v4.0', (
       ).not.toContain('border-l-4');
     }
   });
+
+  it('estandariza <select> en CSS global, usa MobileBottomSheetSelect y limpia escala/etiquetas en móvil', () => {
+    const root = process.cwd();
+    const globalsCss = fs.readFileSync(
+      path.join(root, 'src/app/globals.css'),
+      'utf8'
+    );
+    expect(globalsCss).toContain('--studio-select-chevron');
+    expect(globalsCss).toContain('appearance: none');
+
+    const sheetSrc = fs.readFileSync(
+      path.join(
+        root,
+        'src/components/workspaces/views/MobileBottomSheetSelect.tsx'
+      ),
+      'utf8'
+    );
+    expect(sheetSrc).not.toMatch(/\bfetch\s*\(/);
+    expect(sheetSrc).not.toContain('border-l-4');
+
+    const projectsBoardSrc = fs.readFileSync(
+      path.join(root, 'src/components/workspaces/WorkspacesProjectsBoard.tsx'),
+      'utf8'
+    );
+    expect(projectsBoardSrc).toContain('MobileBottomSheetSelect');
+    expect(projectsBoardSrc).toContain('Opciones del proyecto');
+
+    const boardViewSrc = fs.readFileSync(
+      path.join(root, 'src/components/workspaces/views/WorkspacesBoardView.tsx'),
+      'utf8'
+    );
+    expect(boardViewSrc).toContain('MobileBottomSheetSelect');
+    expect(boardViewSrc).toContain('text-[14px] font-semibold');
+
+    const toolbarSrc = fs.readFileSync(
+      path.join(
+        root,
+        'src/components/workspaces/views/WorkspacesDisplayToolbar.tsx'
+      ),
+      'utf8'
+    );
+    expect(toolbarSrc).toContain("label: 'Tablero'");
+    expect(toolbarSrc).toContain('Vista');
+    expect(toolbarSrc).not.toContain("label: 'Board'");
+    expect(toolbarSrc).toContain('hidden sm:inline-flex');
+  });
 });

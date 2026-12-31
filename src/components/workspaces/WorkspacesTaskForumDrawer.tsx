@@ -98,7 +98,7 @@ function isSafeAttachmentUrl(url: string): boolean {
 }
 
 const compactFieldCls =
-  'w-full min-h-[44px] sm:min-h-[36px] rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 text-[16px] sm:text-xs text-[var(--studio-ink)] focus:border-[#6E8B14] focus:outline-none disabled:opacity-70';
+  'w-full min-h-[42px] sm:min-h-[36px] rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 text-[13.5px] sm:text-xs font-medium text-[var(--studio-ink)] focus:border-[#6E8B14] focus:outline-none disabled:opacity-70';
 
 export function WorkspacesTaskForumDrawer({
   taskId,
@@ -1134,7 +1134,7 @@ export function WorkspacesTaskForumDrawer({
                     value={task.columnId ?? ''}
                     disabled={isViewer || busy}
                     onChange={(e) => void patchTask({ columnId: e.target.value })}
-                    className="w-full min-h-[44px] rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 text-[16px] font-medium text-[var(--studio-ink)]"
+                    className="w-full min-h-[42px] rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 text-[13.5px] font-medium text-[var(--studio-ink)]"
                   >
                     {boardColumns.map((col) => (
                       <option key={col.columnId} value={col.columnId}>
@@ -1150,7 +1150,7 @@ export function WorkspacesTaskForumDrawer({
                     onChange={(e) =>
                       void patchTask({ status: e.target.value as TaskStatus })
                     }
-                    className="w-full min-h-[44px] rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 text-[16px] font-medium text-[var(--studio-ink)]"
+                    className="w-full min-h-[42px] rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 text-[13.5px] font-medium text-[var(--studio-ink)]"
                   >
                     {TASK_STATUS_OPTIONS.map((opt) => (
                       <option key={opt.id} value={opt.id}>
@@ -1172,7 +1172,7 @@ export function WorkspacesTaskForumDrawer({
                   onChange={(e) =>
                     void patchTask({ priority: e.target.value as TaskPriority })
                   }
-                  className="w-full min-h-[44px] rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 text-[16px] font-medium text-[var(--studio-ink)]"
+                  className="w-full min-h-[42px] rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 text-[13.5px] font-medium text-[var(--studio-ink)]"
                 >
                   {TASK_PRIORITY_OPTIONS.map((opt) => (
                     <option key={opt.id} value={opt.id}>
@@ -1305,7 +1305,7 @@ export function WorkspacesTaskForumDrawer({
                       disabled={isViewer || busy}
                       onChange={(e) => setDescDraft(e.target.value)}
                       placeholder="Describe objetivos, dependencias o enlaces clave..."
-                      className="w-full rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 py-2.5 text-[16px] sm:text-xs leading-relaxed text-[var(--studio-ink)] focus:border-[#6E8B14] focus:outline-none"
+                      className="w-full rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 py-2.5 text-[14px] sm:text-xs leading-relaxed text-[var(--studio-ink)] focus:border-[#6E8B14] focus:outline-none"
                     />
                     {!isViewer && descDraft !== task.description && (
                       <div className="mt-2 flex items-center justify-end gap-2">

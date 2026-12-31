@@ -315,14 +315,14 @@ export function WorkspacesAgileOverview({
                     key={sub.id}
                     type="button"
                     onClick={() => setTaskFilter(sub.id)}
-                    className={`shrink-0 whitespace-nowrap min-h-[36px] sm:min-h-[34px] px-2.5 rounded-[8px] border text-[11.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    className={`shrink-0 whitespace-nowrap min-h-[38px] sm:min-h-[34px] px-3 rounded-[8px] border text-[12.5px] sm:text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                       taskFilter === sub.id
-                        ? 'border-[#6E8B14] bg-[#B4D927]/15 text-[#495F08] dark:text-[#CBE766]'
+                        ? 'border-[#6E8B14] bg-[#B4D927]/15 text-[#495F08] dark:text-[#CBE766] font-semibold'
                         : 'border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-muted)] hover:text-[var(--studio-ink)]'
                     }`}
                   >
                     <span>{sub.label}</span>
-                    <span className="tabular-nums font-mono text-[10.5px]">
+                    <span className="tabular-nums text-[11px]">
                       {sub.count}
                     </span>
                   </button>

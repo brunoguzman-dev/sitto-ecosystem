@@ -91,10 +91,10 @@ export interface TaskPropertiesInspectorProps {
 }
 
 const fieldSelectCls =
-  'w-full min-h-[44px] lg:min-h-[36px] rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 text-[16px] lg:text-xs font-medium text-[var(--studio-ink)] focus:border-[#6E8B14] focus:outline-none disabled:opacity-70';
+  'w-full min-h-[42px] lg:min-h-[36px] rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 text-[13.5px] lg:text-xs font-medium text-[var(--studio-ink)] focus:border-[#6E8B14] focus:outline-none disabled:opacity-70';
 
 const fieldInputCls =
-  'w-full min-h-[44px] lg:min-h-[36px] rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 text-[16px] lg:text-xs text-[var(--studio-ink)] focus:border-[#6E8B14] focus:outline-none disabled:opacity-70';
+  'w-full min-h-[42px] lg:min-h-[36px] rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 text-[14px] lg:text-xs text-[var(--studio-ink)] focus:border-[#6E8B14] focus:outline-none disabled:opacity-70';
 
 export function TaskPropertiesInspector({
   task,
@@ -331,7 +331,7 @@ export function TaskPropertiesInspector({
                   onChange={(e) => setMemberSearch(e.target.value)}
                   placeholder="Buscar miembro..."
                   aria-label="Buscar miembro para asignar"
-                  className="w-full min-h-[40px] lg:min-h-[32px] rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] pl-8 pr-2.5 text-[16px] lg:text-xs text-[var(--studio-ink)] focus:border-[#6E8B14] focus:outline-none"
+                  className="w-full min-h-[40px] lg:min-h-[32px] rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] pl-8 pr-2.5 text-[14px] lg:text-xs text-[var(--studio-ink)] focus:border-[#6E8B14] focus:outline-none"
                 />
               </div>
             )}
@@ -549,7 +549,7 @@ export function TaskPropertiesInspector({
               onChange={(e) => setNewLabelText(e.target.value)}
               placeholder="Nueva etiqueta..."
               aria-label="Nueva etiqueta"
-              className="flex-1 min-w-0 min-h-[40px] lg:min-h-[32px] rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 text-[16px] lg:text-[11.5px] text-[var(--studio-ink)] focus:border-[#6E8B14] focus:outline-none"
+              className="flex-1 min-w-0 min-h-[40px] lg:min-h-[32px] rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 text-[14px] lg:text-[11.5px] text-[var(--studio-ink)] focus:border-[#6E8B14] focus:outline-none"
             />
             <button
               type="submit"

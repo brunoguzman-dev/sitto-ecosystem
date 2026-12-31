@@ -293,7 +293,7 @@ export function TaskForumSection({
                   }
                 }}
                 placeholder="Escribe una actualización, decisión o pregunta en el hilo..."
-                className="w-full rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] px-3 py-2 text-[16px] sm:text-xs text-[var(--studio-ink)] focus:border-[#6E8B14] focus:outline-none"
+                className="w-full rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] px-3 py-2 text-[14px] sm:text-xs text-[var(--studio-ink)] focus:border-[#6E8B14] focus:outline-none"
               />
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1.5 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] px-3 py-1.5 text-xs font-semibold text-[var(--studio-ink)] cursor-pointer">

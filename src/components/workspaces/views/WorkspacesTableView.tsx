@@ -403,15 +403,15 @@ export function WorkspacesTableView({
                         {task.code}
                       </td>
                     )}
-                    <td className="py-2 px-3">
+                    <td className="py-2.5 px-3">
                       <button
                         type="button"
                         onClick={() => onOpenTask(task.taskId)}
-                        className="font-medium text-[var(--studio-ink)] hover:text-[#4E640C] dark:hover:text-[#B4D927] text-left cursor-pointer inline-flex items-center gap-2"
+                        className="text-[13.5px] font-semibold text-[var(--studio-ink)] hover:text-[#4E640C] dark:hover:text-[#B4D927] text-left cursor-pointer inline-flex items-center gap-2"
                       >
                         <span>{task.title}</span>
                         {task.workItemType && (
-                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border border-[var(--studio-border)] text-[10px] font-semibold text-[var(--studio-muted)]">
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border border-[var(--studio-border)] text-[10.5px] font-medium text-[var(--studio-muted)]">
                             <span
                               className="w-1.5 h-1.5 rounded-full"
                               style={{ backgroundColor: task.workItemType.color }}
@@ -420,7 +420,7 @@ export function WorkspacesTableView({
                           </span>
                         )}
                         {typeof task.estimatePoints === 'number' && (
-                          <span className="font-mono text-[10px] tabular-nums text-[var(--studio-muted)]">
+                          <span className="text-[11px] tabular-nums text-[var(--studio-muted)]">
                             {task.estimatePoints}p
                           </span>
                         )}
