@@ -548,19 +548,25 @@ export async function listCatalogSpacesPg(filter?: {
 export interface WorkspacesOverviewDto {
   projectsCount: number;
   openTasksCount: number;
-  spacesCount: number;
-  upcomingReservationsCount: number;
-  walletAvailablePyg: number;
 }
 
 export async function getWorkspacesOverviewPg(params: {
   sittoAccountId: string;
   orgIds: string[];
+  activeWorkspaceId?: string | null;
 }): Promise<WorkspacesOverviewDto> {
   await ensureWorkspacesPgSchema();
   const pool = getWorkspacesPgPool();
 
-  const [projRes, taskRes, spaceRes, rsvRes, walRes] = await Promise.all([
+  const scopeOrgIds =
+    params.activeWorkspaceId && params.activeWorkspaceId !== 'PERSONAL'
+      ? params.orgIds.filter((id) => id === params.activeWorkspaceId)
+      : params.activeWorkspaceId === 'PERSONAL'
+        ? []
+        : params.orgIds;
+  const personalOnly = params.activeWorkspaceId === 'PERSONAL';
+
+  const [projRes, taskRes] = await Promise.all([
     pool.query<{ cnt: number }>(
       `SELECT COUNT(DISTINCT p.project_id)::int AS cnt
        FROM ws_projects p
@@ -568,11 +574,20 @@ export async function getWorkspacesOverviewPg(params: {
          ON m.project_id = p.project_id AND m.sitto_account_id = $1
        WHERE p.status = 'ACTIVE'
          AND (
-           p.owner_account_id = $1
-           OR m.sitto_account_id = $1
-           OR ($2::uuid[] IS NOT NULL AND CARDINALITY($2::uuid[]) > 0 AND p.org_id = ANY($2::uuid[]))
+           ($3::boolean = TRUE AND p.org_id IS NULL AND (p.owner_account_id = $1 OR m.sitto_account_id = $1))
+           OR (
+             $3::boolean = FALSE AND (
+               (p.org_id IS NULL AND (p.owner_account_id = $1 OR m.sitto_account_id = $1))
+               OR (
+                 $2::uuid[] IS NOT NULL
+                 AND CARDINALITY($2::uuid[]) > 0
+                 AND p.org_id = ANY($2::uuid[])
+                 AND (p.visibility = 'ORGANIZATION' OR p.owner_account_id = $1 OR m.sitto_account_id = $1)
+               )
+             )
+           )
          )`,
-      [params.sittoAccountId, params.orgIds]
+      [params.sittoAccountId, scopeOrgIds, personalOnly]
     ),
     pool.query<{ cnt: number }>(
       `SELECT COUNT(DISTINCT t.task_id)::int AS cnt
@@ -583,41 +598,21 @@ export async function getWorkspacesOverviewPg(params: {
        WHERE t.status <> 'DONE'
          AND p.status = 'ACTIVE'
          AND (
-           p.owner_account_id = $1
-           OR m.sitto_account_id = $1
+           ($3::boolean = TRUE AND p.org_id IS NULL AND (p.owner_account_id = $1 OR m.sitto_account_id = $1))
+           OR (
+             $3::boolean = FALSE AND (
+               p.owner_account_id = $1
+               OR m.sitto_account_id = $1
+             )
+             AND (p.org_id IS NULL OR ($2::uuid[] IS NOT NULL AND p.org_id = ANY($2::uuid[])))
+           )
          )`,
-      [params.sittoAccountId]
-    ),
-    pool.query<{ cnt: number }>(
-      `SELECT COUNT(*)::int AS cnt FROM ws_spaces WHERE active = TRUE`
-    ),
-    pool.query<{ cnt: number }>(
-      `SELECT COUNT(DISTINCT r.reservation_id)::int AS cnt
-       FROM ws_reservations r
-       LEFT JOIN ws_reservation_attendees a
-         ON a.reservation_id = r.reservation_id AND a.sitto_account_id = $1
-       WHERE r.scheduled_date >= CURRENT_DATE
-         AND r.status IN ('CONFIRMED', 'CHECKED_IN')
-         AND (r.booked_by_account_id = $1 OR a.sitto_account_id = $1)`,
-      [params.sittoAccountId]
-    ),
-    pool.query<{ total: string }>(
-      `SELECT COALESCE(SUM(balance_available_pyg), 0)::text AS total
-       FROM wal_accounts
-       WHERE status = 'ACTIVE'
-         AND (
-           (owner_type = 'USER' AND owner_id = $1)
-           OR (owner_type = 'ORGANIZATION' AND $2::uuid[] IS NOT NULL AND CARDINALITY($2::uuid[]) > 0 AND owner_id = ANY($2::uuid[]))
-         )`,
-      [params.sittoAccountId, params.orgIds]
+      [params.sittoAccountId, scopeOrgIds, personalOnly]
     ),
   ]);
 
   return {
     projectsCount: Number(projRes.rows[0]?.cnt ?? 0),
     openTasksCount: Number(taskRes.rows[0]?.cnt ?? 0),
-    spacesCount: Number(spaceRes.rows[0]?.cnt ?? 0),
-    upcomingReservationsCount: Number(rsvRes.rows[0]?.cnt ?? 0),
-    walletAvailablePyg: Number(walRes.rows[0]?.total ?? 0),
   };
 }

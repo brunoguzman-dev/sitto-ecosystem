@@ -94,7 +94,7 @@ export function ConnectContactCard({
         <div className="space-y-2">
           <div className="flex items-center gap-2.5">
             {listing.ally.logoUrl ? (
-              <div className="w-10 h-10 rounded-full p-1 bg-zinc-900/95 border border-[var(--studio-border)] overflow-hidden shrink-0 flex items-center justify-center">
+              <div className="w-10 h-10 rounded-full p-1 bg-[var(--studio-elevated)] border border-[var(--studio-border)] overflow-hidden shrink-0 flex items-center justify-center">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={listing.ally.logoUrl}
@@ -169,7 +169,7 @@ export function ConnectContactCard({
               <span>Iniciá sesión con tu <strong>Sitto ID</strong> para desbloquear WhatsApp y correo directo con trazabilidad de atención.</span>
             </div>
             <Link
-              href={`/acceso?returnUrl=${encodeURIComponent(`/connect/${listing.slug}`)}`}
+              href={`/acceso?next=${encodeURIComponent(`/connect/${listing.slug}`)}`}
               className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#6E8B14] hover:bg-[#5B7410] px-3.5 py-2.5 min-h-[42px] text-xs font-semibold text-white transition-colors"
             >
               <span>Iniciar sesión</span>
@@ -314,7 +314,7 @@ export function ConnectMobileContactBar({
 
         {!sesionAuthActiva ? (
           <Link
-            href={`/acceso?returnUrl=${encodeURIComponent(`/connect/${listing.slug}`)}`}
+            href={`/acceso?next=${encodeURIComponent(`/connect/${listing.slug}`)}`}
             className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#6E8B14] hover:bg-[#5B7410] px-3.5 py-2.5 min-h-[42px] text-xs font-semibold text-white transition-colors"
           >
             <Lock className="w-3.5 h-3.5 text-white" />

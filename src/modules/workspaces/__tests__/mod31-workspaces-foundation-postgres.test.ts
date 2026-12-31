@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NextRequest } from 'next/server';
 import { Pool } from 'pg';
-import { GET as wsCatalogGet } from '@/app/api/v1/workspaces/catalog/route';
 import { GET as wsOverviewGet } from '@/app/api/v1/workspaces/overview/route';
 import { POST as dbRegisterPost } from '@/app/api/v1/iam/db-register/route';
 import {
@@ -12,7 +11,6 @@ import { GET as iamPublicProfileGet } from '@/app/api/v1/iam/profile/[handle]/ro
 import {
   ensureWorkspacesPgSchema,
   getWorkspacesPgPool,
-  seedCatalogSpacesIfEmpty,
 } from '@/modules/workspaces/workspaces-pg';
 import { resetIamPgRateLimiterForTest } from '@/iam/iam-postgres.service';
 
@@ -27,10 +25,9 @@ function extractSessionCookie(res: Response): string {
 }
 
 describe('Módulo 3.1 — Base PostgreSQL Workspaces (sitto_workspaces_db), Catálogo GPS/Fotos y Perfil Sitto ID', () => {
-  it('crea de forma idempotente las 15 tablas ws_*/wal_* aisladas y expone catálogo con GPS real, fotos y tarifas', async () => {
+  it('crea de forma idempotente las tablas ws_* aisladas de ERP/IAM', async () => {
     await ensureWorkspacesPgSchema();
     const wsPool = getWorkspacesPgPool();
-    await seedCatalogSpacesIfEmpty(wsPool);
 
     const tblRes = await wsPool.query<{ tablename: string }>(
       `SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename ASC`
@@ -44,15 +41,6 @@ describe('Módulo 3.1 — Base PostgreSQL Workspaces (sitto_workspaces_db), Cat�
       'ws_task_assignees',
       'ws_task_attachments',
       'ws_task_comments',
-      'ws_spaces',
-      'ws_space_photos',
-      'ws_space_rates',
-      'ws_reservations',
-      'ws_reservation_attendees',
-      'ws_walkin_visits',
-      'wal_accounts',
-      'wal_ledger_entries',
-      'wal_topup_requests',
     ];
     for (const tbl of expectedTables) {
       expect(wsTables).toContain(tbl);
@@ -73,33 +61,6 @@ describe('Módulo 3.1 — Base PostgreSQL Workspaces (sitto_workspaces_db), Cat�
       expect(iamTables.some((t) => t.startsWith('ws_') || t.startsWith('wal_'))).toBe(false);
     } finally {
       await iamPool.end();
-    }
-
-    // Consultar catálogo por API y verificar coordenadas GPS reales de Asunción/Central, fotos y tarifas
-    const catRes = await wsCatalogGet(
-      new NextRequest('http://localhost:3000/api/v1/workspaces/catalog')
-    );
-    expect(catRes.status).toBe(200);
-    const catJson = (await catRes.json()) as {
-      ok: boolean;
-      source: string;
-      spaces: Array<{
-        code: string;
-        geoCoords: { lat: number; lng: number };
-        coverPhotoUrl: string;
-        photos: Array<{ url: string }>;
-        rates: Array<{ label: string; pricePyg: number }>;
-      }>;
-    };
-    expect(catJson.ok).toBe(true);
-    expect(catJson.source).toBe('postgresql');
-    expect(catJson.spaces.length).toBeGreaterThanOrEqual(8);
-    for (const sp of catJson.spaces) {
-      expect(sp.geoCoords.lat).toBeLessThan(-24);
-      expect(sp.geoCoords.lng).toBeLessThan(-56);
-      expect(sp.coverPhotoUrl).toMatch(/^\/workspaces\/.+\.svg$/);
-      expect(sp.photos.length).toBeGreaterThanOrEqual(1);
-      expect(sp.rates.length).toBeGreaterThanOrEqual(1);
     }
   }, 25_000);
 
@@ -218,10 +179,10 @@ describe('Módulo 3.1 — Base PostgreSQL Workspaces (sitto_workspaces_db), Cat�
       expect(ovRes.status).toBe(200);
       const ovJson = (await ovRes.json()) as {
         ok: boolean;
-        overview: { spacesCount: number };
+        overview: { projectsCount: number; openTasksCount: number };
       };
       expect(ovJson.ok).toBe(true);
-      expect(ovJson.overview.spacesCount).toBeGreaterThanOrEqual(8);
+      expect(typeof ovJson.overview.projectsCount).toBe('number');
     } finally {
       const iamCleanup = new Pool({ connectionString: IAM_URL, max: 2 });
       try {

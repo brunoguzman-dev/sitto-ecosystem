@@ -327,6 +327,8 @@ export function WorkspacesProjectsBoard({
       <CreateProjectModal
         open={c.showCreateProject}
         companies={c.companies}
+        activeProjectsCount={c.projects.length}
+        maxProjectsPerWorkspace={5}
         busy={c.busy}
         onClose={() => c.setShowCreateProject(false)}
         onSubmit={c.handleCreateProject}

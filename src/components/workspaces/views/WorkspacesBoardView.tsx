@@ -170,12 +170,6 @@ export function WorkspacesBoardView({
         nextTaskId: null,
       });
     }
-    setActiveMobileGroupKey(targetGroup.key);
-    emitSittoToast({
-      titulo: `Movida a ${targetGroup.label}`,
-      codigoReferencia: task.code,
-      nivel: 'success',
-    });
   };
 
   const priorityPopoverOptions = (
@@ -385,8 +379,10 @@ export function WorkspacesBoardView({
                 task.assignees.length > 0 ? (
                   <PlaneAvatarStack assignees={task.assignees} maxVisible={3} />
                 ) : (
-                  <span className="inline-flex items-center justify-center w-6 h-6 rounded-full border border-dashed border-[var(--studio-border)] text-[var(--studio-muted)] hover:border-[#6E8B14] hover:text-[var(--studio-ink)]">
-                    <UserPlus className="w-3 h-3" />
+                  <span className="inline-flex items-center justify-center min-w-[40px] min-h-[40px] -m-1.5 rounded-full">
+                    <span className="inline-flex items-center justify-center w-7 h-7 rounded-full border border-dashed border-[var(--studio-border)] text-[var(--studio-muted)] hover:border-[#6E8B14] hover:text-[var(--studio-ink)]">
+                      <UserPlus className="w-3.5 h-3.5" />
+                    </span>
                   </span>
                 )
               }
@@ -403,7 +399,7 @@ export function WorkspacesBoardView({
               aria-label={`Mover ${task.code} de grupo`}
               value={group.key}
               onChange={(e) => void handleMobileMoveGroup(task, group, e.target.value)}
-              className="min-h-[38px] flex-1 min-w-0 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[14px] font-semibold text-[var(--studio-ink)]"
+              className="min-h-[44px] flex-1 min-w-0 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 text-[16px] font-semibold text-[var(--studio-ink)]"
             >
               {groups.map((g) => (
                 <option key={g.key} value={g.key}>

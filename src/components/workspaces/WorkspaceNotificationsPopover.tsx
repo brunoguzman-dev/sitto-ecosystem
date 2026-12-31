@@ -6,7 +6,6 @@ import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import {
   getBrowserNotificationPermission,
   requestAndSubscribeWorkspacePush,
-  showLocalServiceWorkerNotification,
   syncDevicePushSubscriptionIfGranted,
   type BrowserPushPermission,
 } from '@/lib/sitto-web-push-client';
@@ -104,19 +103,6 @@ export function WorkspaceNotificationsPopover({
         titulo: top.title,
         mensaje: top.body || getWorkspaceNotificationEventLabel(top.eventType),
       });
-
-      if (
-        typeof document !== 'undefined' &&
-        document.hidden &&
-        getBrowserNotificationPermission() === 'granted'
-      ) {
-        void showLocalServiceWorkerNotification({
-          title: top.title,
-          body: top.body || getWorkspaceNotificationEventLabel(top.eventType),
-          url: top.targetUrl,
-          tag: `sitto-ws-${top.notificationId}`,
-        });
-      }
     } catch {
       // Silencioso en polling colaborativo
     }
@@ -125,17 +111,46 @@ export function WorkspaceNotificationsPopover({
   useEffect(() => {
     void fetchNotifications(true);
     if (typeof window === 'undefined') return;
+    let timerId: number | null = null;
+    let cancelled = false;
+    let lastInteractionAt = Date.now();
+
+    const scheduleNext = () => {
+      if (cancelled) return;
+      if (timerId !== null) window.clearTimeout(timerId);
+      const delayMs = Date.now() - lastInteractionAt > 45_000 ? 30_000 : 8_000;
+      timerId = window.setTimeout(() => {
+        if (!cancelled && document.visibilityState === 'visible' && navigator.onLine) {
+          void fetchNotifications(false).finally(scheduleNext);
+        } else {
+          scheduleNext();
+        }
+      }, delayMs);
+    };
+
     const poll = () => {
-      if (document.visibilityState === 'visible') {
+      lastInteractionAt = Date.now();
+      if (document.visibilityState === 'visible' && navigator.onLine) {
         void fetchNotifications(false);
       }
+      scheduleNext();
     };
-    const intervalId = window.setInterval(poll, 8000);
+
+    const bumpActivity = () => {
+      lastInteractionAt = Date.now();
+    };
+
+    scheduleNext();
     window.addEventListener('focus', poll);
+    window.addEventListener('online', poll);
+    window.addEventListener('pointerdown', bumpActivity, { passive: true });
     document.addEventListener('visibilitychange', poll);
     return () => {
-      window.clearInterval(intervalId);
+      cancelled = true;
+      if (timerId !== null) window.clearTimeout(timerId);
       window.removeEventListener('focus', poll);
+      window.removeEventListener('online', poll);
+      window.removeEventListener('pointerdown', bumpActivity);
       document.removeEventListener('visibilitychange', poll);
     };
   }, [fetchNotifications]);
@@ -162,13 +177,13 @@ export function WorkspaceNotificationsPopover({
       if (res.permission === 'granted') {
         const fallbackMsg =
           res.reason === 'NO_VAPID'
-            ? 'Falta NEXT_PUBLIC_VAPID_PUBLIC_KEY en Vercel (con Redeploy en Production).'
+            ? 'Las notificaciones Push del dispositivo no están habilitadas en este servidor.'
             : res.reason === 'NO_SW_OR_PUSH_MANAGER'
               ? 'En iPhone/iPad instalá la app en Pantalla de inicio desde Safari para activar Push.'
               : res.reason === 'PUSH_MANAGER_ERROR'
-                ? `Tu navegador bloqueó el servicio Push (${res.detail || 'revisá configuración de Brave/incógnito'}).`
+                ? 'Tu navegador bloqueó el servicio Push en esta sesión.'
                 : res.reason === 'API_SAVE_ERROR'
-                  ? `No se pudo guardar el dispositivo en el servidor (${res.detail || 'error DB'}).`
+                  ? 'No se pudo vincular el dispositivo en este momento. Intentá de nuevo.'
                   : 'Recibirás avisos mientras la app esté abierta.';
         emitSittoToast({
           nivel: res.subscribedToPushManager ? 'success' : 'info',
@@ -207,7 +222,7 @@ export function WorkspaceNotificationsPopover({
         emitSittoToast({
           nivel: 'success',
           titulo: 'Push enviado al dispositivo',
-          mensaje: 'Si no aparece en pantalla, revisá Ajustes del Sistema → Notificaciones en tu Mac.',
+          mensaje: 'Si no aparece en pantalla, verificá los permisos de notificaciones de tu dispositivo.',
         });
       } else {
         emitSittoToast({
@@ -271,7 +286,7 @@ export function WorkspaceNotificationsPopover({
         onClick={() => setOpen((o) => !o)}
         aria-label={`Notificaciones del workspace${unreadCount > 0 ? ` (${unreadCount} sin leer)` : ''}`}
         aria-expanded={open}
-        className="relative min-h-[34px] min-w-[34px] px-2 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[var(--studio-body)] hover:text-[var(--studio-ink)] inline-flex items-center justify-center cursor-pointer transition-colors"
+        className="relative min-h-[40px] min-w-[40px] px-2.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[var(--studio-body)] hover:text-[var(--studio-ink)] inline-flex items-center justify-center cursor-pointer transition-colors"
       >
         <Bell className="w-4 h-4" />
         {unreadCount > 0 && (
@@ -328,7 +343,7 @@ export function WorkspaceNotificationsPopover({
                   type="button"
                   disabled={subscribing}
                   onClick={() => void handleEnableBrowserNotifications()}
-                  className="shrink-0 min-h-[28px] px-2.5 rounded-lg bg-[#6E8B14] hover:bg-[#556D10] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                  className="shrink-0 min-h-[40px] px-3 rounded-lg bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12px] font-semibold cursor-pointer disabled:opacity-50"
                 >
                   {subscribing
                     ? 'Activando...'
@@ -342,7 +357,7 @@ export function WorkspaceNotificationsPopover({
                   type="button"
                   disabled={testingPush}
                   onClick={() => void handleTestPush()}
-                  className="shrink-0 min-h-[28px] px-2.5 rounded-lg border border-[var(--studio-border)] hover:border-[#6E8B14] text-[var(--studio-ink)] text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                  className="shrink-0 min-h-[40px] px-3 rounded-lg border border-[var(--studio-border)] hover:border-[#6E8B14] text-[var(--studio-ink)] text-[12px] font-semibold cursor-pointer disabled:opacity-50"
                 >
                   {testingPush ? 'Enviando...' : 'Probar'}
                 </button>

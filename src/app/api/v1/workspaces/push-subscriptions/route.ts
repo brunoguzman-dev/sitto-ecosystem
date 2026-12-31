@@ -2,9 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { validateWebPushEndpoint } from '@/lib/web-push-url-guard';
 import {
   parseJsonBody,
+  parseValidatedBody,
   resolveVerifiedWorkspaceActor,
   withWorkspacesRoute,
 } from '@/modules/workspaces/workspaces-http';
+import { wsPushSubscribeSchema } from '@/modules/workspaces/workspaces-schemas';
 import {
   countMyPushSubscriptions,
   removePushSubscription,
@@ -35,16 +37,13 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   return withWorkspacesRoute(req, { routeName: 'workspaces.push.subscribe' }, async () => {
     const actor = await resolveVerifiedWorkspaceActor(req);
-    const body = await parseJsonBody<{
-      endpoint?: string;
-      keys?: { p256dh?: string; auth?: string };
-    }>(req);
+    const body = await parseValidatedBody(req, wsPushSubscribeSchema);
 
-    const endpoint = String(body?.endpoint ?? '').trim();
-    const p256dh = String(body?.keys?.p256dh ?? '').trim();
-    const auth = String(body?.keys?.auth ?? '').trim();
+    const endpoint = body.endpoint;
+    const p256dh = body.keys.p256dh;
+    const auth = body.keys.auth;
     const checked = validateWebPushEndpoint(endpoint);
-    if (!checked.ok || !p256dh || !auth) {
+    if (!checked.ok) {
       return NextResponse.json(
         { ok: false, error: 'Suscripción Push inválida o proveedor no autorizado.' },
         { status: 422 }

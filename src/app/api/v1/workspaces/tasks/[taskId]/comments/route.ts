@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
-  parseJsonBody,
   parsePaginationParams,
+  parseValidatedBody,
   resolveVerifiedWorkspaceActor,
   withWorkspacesRoute,
 } from '@/modules/workspaces/workspaces-http';
+import { wsCreateCommentSchema } from '@/modules/workspaces/workspaces-schemas';
 import {
   addTaskComment,
   listTaskCommentsPaged,
@@ -50,13 +51,13 @@ export async function POST(
 ) {
   return withWorkspacesRoute(req, { routeName: 'workspaces.tasks.comments.add' }, async ({ requestId }) => {
     const actor = await resolveVerifiedWorkspaceActor(req);
-    const body = await parseJsonBody<Record<string, unknown>>(req);
+    const body = await parseValidatedBody(req, wsCreateCommentSchema);
 
     const comment = await addTaskComment({
       taskId: context.params.taskId,
       sittoAccountId: actor.sittoAccountId,
-      body: String(body?.body ?? ''),
-      parentCommentId: (body?.parentCommentId as string | null | undefined) ?? null,
+      body: body.body,
+      parentCommentId: body.parentCommentId ?? null,
     });
 
     return NextResponse.json({ ok: true, comment, meta: { requestId } }, { status: 201 });

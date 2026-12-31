@@ -6,21 +6,21 @@ import {
 } from '@/iam/iam-postgres.service';
 import { submitConnectReview } from '@/modules/connect/connect-activity-pg.service';
 import { connectPgErrorResponse } from '@/modules/connect/connect-pg';
+import {
+  connectReviewBodySchema,
+  parseConnectValidatedBody,
+} from '@/modules/connect/connect-schemas';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
   try {
     const session = await resolveDbSessionFromRequest(req);
-    const body = (await req.json().catch(() => ({}))) as {
-      confirmationId?: string;
-      rating?: number;
-      comment?: string;
-    };
+    const body = await parseConnectValidatedBody(req, connectReviewBodySchema);
     const review = await submitConnectReview({
-      confirmationId: body.confirmationId ?? '',
+      confirmationId: body.confirmationId,
       clientAccountId: session.account.sittoAccountId,
-      rating: Number(body.rating ?? 0),
+      rating: body.rating,
       comment: body.comment,
     });
     return NextResponse.json(

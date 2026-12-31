@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   Eye,
   ExternalLink,
+  Flag,
   Image as ImageIcon,
   KeyRound,
   Lock,
@@ -63,9 +64,22 @@ import {
   sincronizarSesionServidorSiAplica,
 } from '@/store/useSittoOpsStore';
 
-type AdminTab = 'ALLIES' | 'LISTINGS' | 'MEDIA' | 'SCORING' | 'AUDIT';
+type AdminTab = 'ALLIES' | 'LISTINGS' | 'MEDIA' | 'SCORING' | 'REPORTS' | 'AUDIT';
 type AllyFormCategory = 'IDENTITY' | 'CONTACT' | 'COMMERCIAL';
 type ListingFormCategory = 'IDENTITY' | 'PRICING_SPECS' | 'LOCATION_COMM';
+
+interface AdminReportItem {
+  reportId: string;
+  listingId: string;
+  listingSlug: string;
+  listingTitle: string;
+  allyName: string;
+  reporterHandle: string | null;
+  reasonCode: string;
+  details: string;
+  status: 'OPEN' | 'RESOLVED' | 'DISMISSED';
+  createdAt: string;
+}
 
 const DEFAULT_PAGINATION: ConnectAdminPaginationDto = {
   limit: 15,
@@ -75,8 +89,6 @@ const DEFAULT_PAGINATION: ConnectAdminPaginationDto = {
   totalPages: 1,
   hasMore: false,
 };
-
-const ADMIN_KEY_STORAGE = 'sitto_connect_admin_key';
 
 const PRESET_COORDS: Array<{ label: string; city: string; zone: string; lat: number; lng: number }> = [
   { label: 'Villa Morra', city: 'Asunción', zone: 'Villa Morra', lat: -25.2916, lng: -57.5801 },
@@ -129,6 +141,10 @@ export function ConnectAdminClient() {
   const [listingsLimit, setListingsLimit] = useState(15);
   const [listingsOffset, setListingsOffset] = useState(0);
   const [listingsLoading, setListingsLoading] = useState(false);
+  const [reports, setReports] = useState<AdminReportItem[]>([]);
+  const [reportsStatusFilter, setReportsStatusFilter] = useState<'OPEN' | 'RESOLVED' | 'DISMISSED' | 'ALL'>('OPEN');
+  const [reportsLoading, setReportsLoading] = useState(false);
+  const [moderatingReportId, setModeratingReportId] = useState<string | null>(null);
   const [listingKindFilter, setListingKindFilter] = useState<'' | ConnectListingKind>('');
   const [listingNatureFilter, setListingNatureFilter] = useState('');
 
@@ -366,6 +382,53 @@ export function ConnectAdminClient() {
     ]
   );
 
+  const fetchReportsList = useCallback(
+    async (statusOverride?: 'OPEN' | 'RESOLVED' | 'DISMISSED' | 'ALL', keyOverride?: string) => {
+      setReportsLoading(true);
+      try {
+        const targetStatus = statusOverride ?? reportsStatusFilter;
+        const res = await adminFetch<{ items: AdminReportItem[] }>(
+          `/api/v1/connect/admin/reports?status=${encodeURIComponent(targetStatus)}&limit=50`,
+          undefined,
+          keyOverride
+        );
+        setReports(res.items ?? []);
+      } catch {
+        // manejado por authBlocked/toast si corresponde
+      } finally {
+        setReportsLoading(false);
+      }
+    },
+    [adminFetch, reportsStatusFilter]
+  );
+
+  const handleModerateReport = async (
+    reportId: string,
+    status: 'RESOLVED' | 'DISMISSED'
+  ) => {
+    setModeratingReportId(reportId);
+    try {
+      await adminFetch(`/api/v1/connect/admin/reports/${reportId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+      });
+      emitSittoToast({
+        nivel: 'success',
+        titulo: status === 'RESOLVED' ? 'Reporte resuelto' : 'Reporte descartado',
+      });
+      await fetchReportsList();
+    } catch (err) {
+      emitSittoToast({
+        nivel: 'error',
+        titulo: 'Error al moderar reporte',
+        mensaje: err instanceof Error ? err.message : 'Error',
+      });
+    } finally {
+      setModeratingReportId(null);
+    }
+  };
+
   const loadAllAdminData = useCallback(
     async (keyOverride?: string) => {
       setLoading(true);
@@ -383,6 +446,7 @@ export function ConnectAdminClient() {
             undefined,
             keyOverride
           ),
+          fetchReportsList('OPEN', keyOverride),
         ]);
         setAuditEntries(auditRes.entries);
         setScoringConfig(scoringRes.config);
@@ -392,22 +456,13 @@ export function ConnectAdminClient() {
         setLoading(false);
       }
     },
-    [adminFetch, fetchAlliesPage, fetchListingsPage]
+    [adminFetch, fetchAlliesPage, fetchListingsPage, fetchReportsList]
   );
 
   useEffect(() => {
-    let initialKey = '';
-    if (typeof window !== 'undefined') {
-      try {
-        initialKey = window.sessionStorage.getItem(ADMIN_KEY_STORAGE) ?? '';
-      } catch {
-        // ignore storage error
-      }
-    }
-    setStoredAdminKey(initialKey);
     void asegurarRehidratacionSitto()
       .then(() => sincronizarSesionServidorSiAplica(false))
-      .then(() => loadAllAdminData(initialKey));
+      .then(() => loadAllAdminData(''));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -447,13 +502,6 @@ export function ConnectAdminClient() {
     const clean = adminKeyInput.trim();
     if (!clean) return;
     setStoredAdminKey(clean);
-    if (typeof window !== 'undefined') {
-      try {
-        window.sessionStorage.setItem(ADMIN_KEY_STORAGE, clean);
-      } catch {
-        // ignore
-      }
-    }
     await loadAllAdminData(clean);
   };
 
@@ -1030,6 +1078,14 @@ export function ConnectAdminClient() {
           icon: <Sliders className="w-4 h-4" />,
         },
         {
+          id: 'adm-reports',
+          label: 'Reportes',
+          active: activeTab === 'REPORTS',
+          onClick: () => setActiveTab('REPORTS'),
+          badge: reports.filter((r) => r.status === 'OPEN').length,
+          icon: <Flag className="w-4 h-4" />,
+        },
+        {
           id: 'adm-audit',
           label: 'Auditoría',
           active: activeTab === 'AUDIT',
@@ -1185,6 +1241,7 @@ export function ConnectAdminClient() {
                   { id: 'LISTINGS', label: `Ofertas (${listingsPagination.totalCount || listings.length})` },
                   { id: 'MEDIA', label: 'Galería y Medios' },
                   { id: 'SCORING', label: 'Scoring SC-07/08' },
+                  { id: 'REPORTS', label: `Reportes (${reports.length})` },
                   { id: 'AUDIT', label: `Auditoría (${auditEntries.length})` },
                 ] as const
               ).map((tab) => (
@@ -3174,7 +3231,112 @@ export function ConnectAdminClient() {
               </div>
             )}
 
-            {/* TAB 5: AUDITORÍA Y ANALÍTICA ESTRATÉGICA */}
+            {/* TAB 5: COLA DE MODERACIÓN DE REPORTES */}
+            {activeTab === 'REPORTS' && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(['OPEN', 'RESOLVED', 'DISMISSED', 'ALL'] as const).map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => {
+                          setReportsStatusFilter(st);
+                          void fetchReportsList(st);
+                        }}
+                        className={`min-h-[40px] px-3 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
+                          reportsStatusFilter === st
+                            ? 'border-[#6E8B14] bg-[#6E8B14] text-white'
+                            : 'border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-body)]'
+                        }`}
+                      >
+                        {st === 'OPEN'
+                          ? 'Abiertos'
+                          : st === 'RESOLVED'
+                            ? 'Resueltos'
+                            : st === 'DISMISSED'
+                              ? 'Descartados'
+                              : 'Todos'}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={reportsLoading}
+                    onClick={() => void fetchReportsList()}
+                    className="min-h-[40px] px-3 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] text-xs font-semibold text-[var(--studio-ink)] cursor-pointer"
+                  >
+                    {reportsLoading ? 'Actualizando...' : 'Actualizar reportes'}
+                  </button>
+                </div>
+
+                {reports.length === 0 ? (
+                  <div className="rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-6 text-center text-xs text-[var(--studio-muted)]">
+                    No hay reportes en este estado.
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {reports.map((rep) => (
+                      <div
+                        key={rep.reportId}
+                        className="rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span className="font-mono px-2 py-0.5 rounded bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold">
+                              {rep.reasonCode}
+                            </span>
+                            <span className="text-[var(--studio-muted)] tabular-nums">
+                              {rep.status} ·{' '}
+                              {new Date(rep.createdAt).toLocaleDateString('es-PY')}
+                            </span>
+                            {rep.reporterHandle && (
+                              <span className="font-mono text-[var(--studio-body)]">
+                                @{rep.reporterHandle}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-sm font-semibold text-[var(--studio-ink)] truncate">
+                            {rep.listingTitle} · {rep.allyName}
+                          </p>
+                          {rep.details && (
+                            <p className="text-xs text-[var(--studio-body)]">
+                              {rep.details}
+                            </p>
+                          )}
+                        </div>
+                        {rep.status === 'OPEN' && (
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              disabled={moderatingReportId === rep.reportId}
+                              onClick={() =>
+                                void handleModerateReport(rep.reportId, 'RESOLVED')
+                              }
+                              className="min-h-[40px] px-3 rounded-lg bg-[#6E8B14] hover:bg-[#5E7810] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                              Resolver
+                            </button>
+                            <button
+                              type="button"
+                              disabled={moderatingReportId === rep.reportId}
+                              onClick={() =>
+                                void handleModerateReport(rep.reportId, 'DISMISSED')
+                              }
+                              className="min-h-[40px] px-3 rounded-lg border border-[var(--studio-border)] text-xs font-semibold text-[var(--studio-body)] hover:text-[var(--studio-ink)] cursor-pointer disabled:opacity-50"
+                            >
+                              Descartar
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB 6: AUDITORÍA Y ANALÍTICA ESTRATÉGICA */}
             {activeTab === 'AUDIT' && (
               <ConnectAdminAuditAnalytics
                 adminHeaders={adminHeaders}

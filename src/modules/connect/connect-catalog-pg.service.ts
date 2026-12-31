@@ -754,11 +754,12 @@ export async function registerContactAndRevealChannels(params: {
     listing_id: string;
     title: string;
     ally_id: string;
+    owner_account_id: string;
     display_name: string;
     whatsapp_e164: string;
     contact_email: string;
   }>(
-    `SELECT l.listing_id, l.title, a.ally_id, a.display_name, a.whatsapp_e164, a.contact_email
+    `SELECT l.listing_id, l.title, a.ally_id, a.owner_account_id, a.display_name, a.whatsapp_e164, a.contact_email
        FROM sc_listings l
        JOIN sc_allies a ON a.ally_id = l.ally_id
       WHERE l.slug = $1
@@ -777,6 +778,35 @@ export async function registerContactAndRevealChannels(params: {
   }
 
   const row = res.rows[0];
+  if (row.owner_account_id === params.clientAccountId) {
+    throw new ConnectPgError(
+      403,
+      'SELF_CONTACT_FORBIDDEN',
+      'No podés generar un contacto o confirmación sobre tu propia oferta.'
+    );
+  }
+
+  const rateRes = await pool.query<{
+    hourly_total: number;
+    listing_24h_total: number;
+  }>(
+    `SELECT
+       COUNT(*) FILTER (WHERE created_at > NOW() - INTERVAL '1 hour')::int AS hourly_total,
+       COUNT(*) FILTER (WHERE listing_id = $2 AND created_at > NOW() - INTERVAL '24 hours')::int AS listing_24h_total
+       FROM sc_contact_events
+      WHERE client_account_id = $1`,
+    [params.clientAccountId, row.listing_id]
+  );
+  if (
+    Number(rateRes.rows[0]?.hourly_total ?? 0) >= 15 ||
+    Number(rateRes.rows[0]?.listing_24h_total ?? 0) >= 3
+  ) {
+    throw new ConnectPgError(
+      429,
+      'CONTACT_RATE_LIMITED',
+      'Registraste demasiados contactos recientes. Esperá unos minutos antes de generar otro.'
+    );
+  }
   const contactEventId = generateUuidV7();
   const attributionCode = `SC-${randomBytes(3).toString('hex').toUpperCase()}`;
 

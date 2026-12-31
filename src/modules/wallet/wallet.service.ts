@@ -18,11 +18,10 @@ import {
   type TenantRecord,
 } from '@/erp/kernel';
 import type { CostCenterRecord } from '@/modules/mdm';
-import {
-  computePartnerCommissionPyg,
-  type CafeBenefitVisitRecord,
-  type PartnerSpaceRecord,
-  type RedemptionVoucherRecord,
+import type {
+  CafeBenefitVisitRecord,
+  PartnerSpaceRecord,
+  RedemptionVoucherRecord,
 } from '@/modules/workspaces';
 import type {
   PartnerCommissionSettlementRow,
@@ -305,7 +304,7 @@ export class InternalWalletService {
     }
 
     const commissionPyg = params.commissionRateBps
-      ? computePartnerCommissionPyg(params.consumedAmountPyg, params.commissionRateBps)
+      ? Math.round((params.consumedAmountPyg * params.commissionRateBps) / 10_000)
       : 0;
     const nowUtc = new Date().toISOString();
 

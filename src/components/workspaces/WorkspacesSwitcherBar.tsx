@@ -33,6 +33,7 @@ export const WORKSPACE_BRAND_COLORS = [
 
 export interface WorkspacesSwitcherBarProps {
   activeScope?: string | null;
+  initialContext?: IamAccountWorkspaceContextDto | null;
   onWorkspaceChanged: (nextScope: string | null) => void;
   onOpenAccountSettings?: (
     tab?:
@@ -101,14 +102,25 @@ function WorkspaceIdentityBadge({
 
 export function WorkspacesSwitcherBar({
   activeScope,
+  initialContext,
   onWorkspaceChanged,
   onProjectJoined,
   onCloseMobileDrawer,
   externalOpenJoinNonce = 0,
   refreshNonce = 0,
 }: WorkspacesSwitcherBarProps) {
-  const [context, setContext] = useState<IamAccountWorkspaceContextDto | null>(null);
+  const [context, setContext] = useState<IamAccountWorkspaceContextDto | null>(
+    () => initialContext ?? null
+  );
   const [scope, setScope] = useState<string>(() => activeScope ?? getActiveWorkspaceScope() ?? '');
+  const hydratedInitialCtxRef = useRef(Boolean(initialContext));
+
+  useEffect(() => {
+    if (initialContext) {
+      setContext(initialContext);
+      hydratedInitialCtxRef.current = true;
+    }
+  }, [initialContext]);
 
   useEffect(() => {
     if (activeScope !== undefined && activeScope !== null && activeScope !== scope) {
@@ -189,6 +201,10 @@ export function WorkspacesSwitcherBar({
   }, []);
 
   useEffect(() => {
+    if (refreshNonce === 0 && hydratedInitialCtxRef.current) {
+      hydratedInitialCtxRef.current = false;
+      return;
+    }
     void loadContext();
   }, [loadContext, refreshNonce]);
 
@@ -334,6 +350,8 @@ export function WorkspacesSwitcherBar({
   const workspaces = context?.workspaces ?? [];
   const activeWs =
     workspaces.find((w) => w.orgId === scope) ?? workspaces[0] ?? null;
+  const maxWorkspacesBeta = 2;
+  const workspaceLimitReached = workspaces.length >= maxWorkspacesBeta;
 
   return (
     <div ref={containerRef} className="relative">
@@ -397,17 +415,23 @@ export function WorkspacesSwitcherBar({
             </p>
           )}
 
-          <div className="pt-1 border-t border-[var(--studio-border)]">
+          <div className="pt-1 border-t border-[var(--studio-border)] space-y-1">
+            <div className="px-2.5 pt-1 flex items-center justify-between text-[10.5px] font-semibold text-[var(--studio-muted)] tabular-nums">
+              <span>Cupo Beta</span>
+              <span>
+                {workspaces.length} / {maxWorkspacesBeta} workspaces
+              </span>
+            </div>
             <button
               type="button"
               onClick={() => {
                 setOpen(false);
-                setActionTab('CREATE');
+                setActionTab(workspaceLimitReached ? 'JOIN' : 'CREATE');
                 setCreateError(null);
                 setJoinError(null);
                 setActionModalOpen(true);
               }}
-              className="w-full px-2.5 py-2 rounded-[9px] text-left text-[12px] font-semibold text-[#495F08] dark:text-[#CBE766] hover:bg-[var(--studio-elevated)] flex items-center gap-2 cursor-pointer"
+              className="w-full min-h-[40px] px-2.5 py-2 rounded-[9px] text-left text-[12px] font-semibold text-[#495F08] dark:text-[#CBE766] hover:bg-[var(--studio-elevated)] flex items-center gap-2 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5 shrink-0" />
               <span>Crear o unirme a un Workspace</span>
@@ -488,6 +512,25 @@ export function WorkspacesSwitcherBar({
 
               {actionTab === 'CREATE' ? (
                 <form onSubmit={handleCreateWorkspace} className="space-y-3.5">
+                  <div className="rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 py-2 flex items-center justify-between text-[11.5px] font-semibold tabular-nums">
+                    <span className="text-[var(--studio-body)]">Workspaces activos</span>
+                    <span
+                      className={
+                        workspaceLimitReached
+                          ? 'text-amber-600 dark:text-amber-300'
+                          : 'text-[#495F08] dark:text-[#CBE766]'
+                      }
+                    >
+                      {workspaces.length} / {maxWorkspacesBeta}
+                    </span>
+                  </div>
+
+                  {workspaceLimitReached && (
+                    <div className="rounded-[10px] border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-700 dark:text-amber-300">
+                      Alcanzaste el límite de {maxWorkspacesBeta} workspaces en etapa Beta. Podés unirte a otros con código en la pestaña «Unirme».
+                    </div>
+                  )}
+
                   {createError && (
                     <div className="rounded-[10px] border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-[12px] text-[#B42318] dark:text-rose-300">
                       {createError}
@@ -572,7 +615,7 @@ export function WorkspacesSwitcherBar({
                     </button>
                     <button
                       type="submit"
-                      disabled={creating}
+                      disabled={creating || workspaceLimitReached}
                       className="px-4 py-2 rounded-[9px] bg-[#6E8B14] hover:bg-[#5B7410] disabled:opacity-50 text-white text-[12.5px] font-semibold cursor-pointer min-h-[40px]"
                     >
                       {creating ? 'Creando...' : 'Crear Workspace'}

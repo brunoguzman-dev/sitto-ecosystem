@@ -3,6 +3,7 @@
 // ============================================================================
 
 import { NextRequest, NextResponse } from 'next/server';
+import type { z } from 'zod';
 import { resolveDbSessionFromRequest } from '@/iam/iam-postgres.service';
 import {
   WorkspacesPgError,
@@ -186,6 +187,24 @@ export async function parseJsonBody<T = Record<string, unknown>>(
   } catch {
     throw new WorkspacesPgError(400, 'INVALID_JSON', 'Cuerpo JSON inválido.');
   }
+}
+
+export async function parseValidatedBody<TSchema extends z.ZodTypeAny>(
+  req: NextRequest,
+  schema: TSchema
+): Promise<z.infer<TSchema>> {
+  const raw = await parseJsonBody<unknown>(req);
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) {
+    const firstIssue = parsed.error.issues[0];
+    const pathLabel = firstIssue?.path?.length ? `${firstIssue.path.join('.')}: ` : '';
+    throw new WorkspacesPgError(
+      422,
+      'VALIDATION_ERROR',
+      `${pathLabel}${firstIssue?.message || 'Datos inválidos en la solicitud.'}`
+    );
+  }
+  return parsed.data;
 }
 
 function resolveRequestId(req: NextRequest): string {

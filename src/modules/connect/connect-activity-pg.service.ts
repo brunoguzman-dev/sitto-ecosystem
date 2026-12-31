@@ -1,4 +1,3 @@
-import { createHash, randomBytes } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { generateUuidV7 } from '@/iam/crypto';
 import { getIamPgPool } from '@/iam/iam-postgres.service';
@@ -21,7 +20,6 @@ import {
   getConnectPgPool,
 } from '@/modules/connect/connect-pg';
 import {
-  expireOverdueConfirmations,
   getConnectScoringConfig,
   recalculateConnectScoring,
   refreshListingRatingAggregates,
@@ -39,10 +37,6 @@ function toIso(v: Date | string | null | undefined): string {
   return v instanceof Date ? v.toISOString() : String(v);
 }
 
-function hashMagicToken(rawToken: string): string {
-  return createHash('sha256').update(rawToken).digest('hex');
-}
-
 export async function getConnectActivityOverview(
   accountId: string
 ): Promise<ConnectActivityOverviewDto> {
@@ -52,7 +46,16 @@ export async function getConnectActivityOverview(
 
   await ensureConnectPgSchema();
   const pool = getConnectPgPool();
-  await expireOverdueConfirmations(pool);
+  await pool.query(
+    `UPDATE sc_confirmations
+        SET status = 'EXPIRED',
+            magic_token_hash = NULL,
+            updated_at = NOW()
+      WHERE status = 'PENDING_ALLY'
+        AND expires_at < NOW()
+        AND (client_account_id = $1 OR ally_account_id = $1)`,
+    [accountId]
+  );
 
   const [clientRes, ownedAlliesRes, allyConfRes] = await Promise.all([
     pool.query<{
@@ -340,6 +343,13 @@ export async function confirmClientUsage(params: {
       'Solo el usuario que realizó el contacto puede confirmar su uso.'
     );
   }
+  if (ev.owner_account_id === params.clientAccountId) {
+    throw new ConnectPgError(
+      403,
+      'SELF_CONTACT_FORBIDDEN',
+      'El titular de la oferta no puede auto-confirmar su propio uso.'
+    );
+  }
 
   const existingRes = await pool.query<{
     confirmation_id: string;
@@ -369,15 +379,13 @@ export async function confirmClientUsage(params: {
     now.getTime() + config.confirmWindowDays * 86_400_000
   );
   const confirmationId = generateUuidV7();
-  const magicToken = randomBytes(32).toString('hex');
-  const magicHash = hashMagicToken(magicToken);
 
   await pool.query(
     `INSERT INTO sc_confirmations (
        confirmation_id, contact_event_id, listing_id, ally_id,
        client_account_id, ally_account_id, status,
        client_confirmed_at, expires_at, magic_token_hash, magic_expires_at
-     ) VALUES ($1, $2, $3, $4, $5, $6, 'PENDING_ALLY', $7, $8, $9, $8)`,
+     ) VALUES ($1, $2, $3, $4, $5, $6, 'PENDING_ALLY', $7, $8, NULL, NULL)`,
     [
       confirmationId,
       ev.contact_event_id,
@@ -387,7 +395,6 @@ export async function confirmClientUsage(params: {
       ev.owner_account_id,
       now,
       expiresAt,
-      magicHash,
     ]
   );
 
@@ -396,7 +403,6 @@ export async function confirmClientUsage(params: {
     status: 'PENDING_ALLY',
     expiresAt: expiresAt.toISOString(),
     alreadyConfirmed: false,
-    magicToken,
   };
 }
 
@@ -500,8 +506,8 @@ export async function confirmAllyAttendance(params: {
 
   try {
     await client.query('BEGIN');
-    const res = await client.query<RawConfirmationRow>(
-      `SELECT confirmation_id, listing_id, ally_account_id, status,
+    const res = await client.query<RawConfirmationRow & { client_account_id: string }>(
+      `SELECT confirmation_id, listing_id, ally_account_id, client_account_id, status,
               ally_confirmed_at, expires_at
          FROM sc_confirmations
         WHERE confirmation_id = $1
@@ -523,57 +529,15 @@ export async function confirmAllyAttendance(params: {
         'Solo el aliado titular vinculado en Centro Sitto ID puede confirmar esta atención.'
       );
     }
-
-    result = await finalizeAllyConfirmation(client, row);
-    await client.query('COMMIT');
-  } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
-    throw err;
-  } finally {
-    client.release();
-  }
-
-  if (!result.alreadyVerified) {
-    await recalculateConnectScoring();
-  }
-  return result;
-}
-
-export async function confirmAttendanceByMagicToken(rawToken: string) {
-  const cleanToken = String(rawToken ?? '').trim();
-  if (cleanToken.length < 32) {
-    throw new ConnectPgError(
-      404,
-      'INVALID_OR_USED_MAGIC_TOKEN',
-      'Enlace de confirmación inválido o ya utilizado.'
-    );
-  }
-
-  await ensureConnectPgSchema();
-  const pool = getConnectPgPool();
-  const client = await pool.connect();
-  const tokenHash = hashMagicToken(cleanToken);
-  let result: Awaited<ReturnType<typeof finalizeAllyConfirmation>>;
-
-  try {
-    await client.query('BEGIN');
-    const res = await client.query<RawConfirmationRow>(
-      `SELECT confirmation_id, listing_id, ally_account_id, status,
-              ally_confirmed_at, expires_at
-         FROM sc_confirmations
-        WHERE magic_token_hash = $1
-        FOR UPDATE`,
-      [tokenHash]
-    );
-    if (res.rows.length === 0) {
+    if (row.client_account_id === params.allyAccountId) {
       throw new ConnectPgError(
-        404,
-        'INVALID_OR_USED_MAGIC_TOKEN',
-        'El enlace único ya fue usado o es inválido.'
+        403,
+        'SELF_CONTACT_FORBIDDEN',
+        'No podés validar una atención donde sos cliente y aliado simultáneamente.'
       );
     }
 
-    result = await finalizeAllyConfirmation(client, res.rows[0]);
+    result = await finalizeAllyConfirmation(client, row);
     await client.query('COMMIT');
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
@@ -618,12 +582,16 @@ export async function submitConnectReview(params: {
     confirmation_id: string;
     listing_id: string;
     client_account_id: string;
+    ally_account_id: string;
     status: ConnectConfirmationStatus;
     expires_at: Date | string;
+    existing_review_created_at: Date | string | null;
   }>(
-    `SELECT confirmation_id, listing_id, client_account_id, status, expires_at
-       FROM sc_confirmations
-      WHERE confirmation_id = $1
+    `SELECT c.confirmation_id, c.listing_id, c.client_account_id, c.ally_account_id,
+            c.status, c.expires_at, r.created_at AS existing_review_created_at
+       FROM sc_confirmations c
+  LEFT JOIN sc_reviews r ON r.confirmation_id = c.confirmation_id
+      WHERE c.confirmation_id = $1
       LIMIT 1`,
     [params.confirmationId]
   );
@@ -643,6 +611,23 @@ export async function submitConnectReview(params: {
       'REVIEW_FORBIDDEN',
       'Solo el cliente que realizó la solicitud puede enviar una reseña.'
     );
+  }
+  if (conf.ally_account_id === params.clientAccountId) {
+    throw new ConnectPgError(
+      403,
+      'SELF_CONTACT_FORBIDDEN',
+      'No podés calificar tu propia oferta.'
+    );
+  }
+  if (conf.existing_review_created_at) {
+    const revAgeMs = Date.now() - new Date(conf.existing_review_created_at).getTime();
+    if (revAgeMs > 15 * 86_400_000) {
+      throw new ConnectPgError(
+        409,
+        'REVIEW_EDIT_WINDOW_CLOSED',
+        'La ventana de 15 días para editar esta reseña ya cerró.'
+      );
+    }
   }
 
   const expDate =

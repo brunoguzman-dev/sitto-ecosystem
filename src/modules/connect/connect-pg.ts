@@ -71,7 +71,7 @@ export async function ensureConnectPgSchema(): Promise<void> {
         );
         const ddl = fs.readFileSync(schemaPath, 'utf8');
         await pool.query(ddl);
-      } else {
+      } else if (process.env.NODE_ENV !== 'production') {
         await pool.query(
           `ALTER TABLE sc_listings ADD COLUMN IF NOT EXISTS specs_json JSONB NOT NULL DEFAULT '{}'::jsonb;
            ALTER TABLE sc_allies ADD COLUMN IF NOT EXISTS commission_model VARCHAR(24) NOT NULL DEFAULT 'PERCENTAGE_PER_CLIENT';

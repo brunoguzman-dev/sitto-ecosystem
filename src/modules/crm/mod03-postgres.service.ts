@@ -3828,6 +3828,69 @@ export class Mod03CrmPgService {
     return { leads, opportunities };
   }
 
+  private async getBpMasterColumnsInTx(client: PoolClient): Promise<Set<string>> {
+    const res = await client.query<{ column_name: string }>(
+      `SELECT column_name
+         FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'bp_master'`
+    );
+    return new Set(res.rows.map((r) => String(r.column_name).toLowerCase()));
+  }
+
+  private async resolveLeadControlAccountIdInTx(
+    client: PoolClient,
+    companyId: number
+  ): Promise<number | null> {
+    const bpAcctRes = await client.query<{ control_account_id: number | string | null }>(
+      `SELECT control_account_id
+         FROM bp_master
+        WHERE company_id = $1 AND control_account_id IS NOT NULL
+        ORDER BY (CASE WHEN bp_code = 'CF-0001' THEN 0 ELSE 1 END), bp_id ASC
+        LIMIT 1`,
+      [companyId]
+    );
+    const existingAcct = bpAcctRes.rows[0]?.control_account_id;
+    if (existingAcct !== null && existingAcct !== undefined) {
+      return Number(existingAcct);
+    }
+
+    const coaRes = await client.query<{ account_id: number | string }>(
+      `SELECT account_id
+         FROM fin_chart_of_accounts
+        WHERE company_id = $1
+        ORDER BY (CASE WHEN is_control_account THEN 0 ELSE 1 END), account_id ASC
+        LIMIT 1`,
+      [companyId]
+    );
+    return coaRes.rows[0]?.account_id !== undefined
+      ? Number(coaRes.rows[0].account_id)
+      : null;
+  }
+
+  private mapBpSummaryRow(b: Record<string, unknown>): CrmBusinessPartnerSummaryDto {
+    const cleanText = (val: unknown): string | null => {
+      if (val === null || val === undefined) return null;
+      const trimmed = String(val).trim();
+      return trimmed.length > 0 ? trimmed : null;
+    };
+    return {
+      bpId: Number(b.bp_id),
+      bpCode: String(b.bp_code),
+      bpName: String(b.bp_name),
+      bpType: String(b.bp_type),
+      taxId: cleanText(b.tax_id),
+      consentMarketing: b.consent_marketing !== false,
+      email: cleanText(b.email),
+      phone: cleanText(b.phone ?? b.phone1),
+      pyCityName: cleanText(b.py_city_name),
+      pyDepartmentCode:
+        b.py_department_code !== null && b.py_department_code !== undefined
+          ? Number(b.py_department_code)
+          : null,
+      remarks: cleanText(b.remarks),
+    };
+  }
+
   async createQuickLead(
     ctx: Mod02Context,
     input: CrmQuickLeadInput
@@ -3852,48 +3915,74 @@ export class Mod03CrmPgService {
         Math.random() * 90 + 10
       )}`;
       const bpCode = `LD-${suffix}`;
+      const bpCols = await this.getBpMasterColumnsInTx(client);
+
+      const cols: string[] = ['company_id', 'bp_code', 'bp_name', 'bp_type'];
+      const vals: unknown[] = [ctx.companyId, bpCode, data.contactOrCompanyName, 'LEAD'];
+
+      if (bpCols.has('control_account_id')) {
+        const controlAccountId = await this.resolveLeadControlAccountIdInTx(
+          client,
+          ctx.companyId
+        );
+        if (controlAccountId !== null) {
+          cols.push('control_account_id');
+          vals.push(controlAccountId);
+        }
+      }
+      if (bpCols.has('currency_code')) {
+        cols.push('currency_code');
+        vals.push(data.currencyCode);
+      }
+      if (bpCols.has('tax_id')) {
+        cols.push('tax_id');
+        vals.push('');
+      }
+      if (bpCols.has('phone')) {
+        cols.push('phone');
+        vals.push(data.phone ?? '');
+      }
+      if (bpCols.has('phone1')) {
+        cols.push('phone1');
+        vals.push(data.phone ?? '');
+      }
+      if (bpCols.has('email')) {
+        cols.push('email');
+        vals.push(data.email ?? '');
+      }
+      if (bpCols.has('address_street')) {
+        cols.push('address_street');
+        vals.push('');
+      }
+      if (bpCols.has('py_city_name')) {
+        cols.push('py_city_name');
+        vals.push(data.city);
+      }
+      if (bpCols.has('py_department_code')) {
+        cols.push('py_department_code');
+        vals.push(data.departmentCode);
+      }
+      if (bpCols.has('remarks')) {
+        cols.push('remarks');
+        vals.push(data.notes);
+      }
+      if (bpCols.has('created_by')) {
+        cols.push('created_by');
+        vals.push(ctx.userId);
+      }
+      if (bpCols.has('updated_by')) {
+        cols.push('updated_by');
+        vals.push(ctx.userId);
+      }
+
+      const placeholders = vals.map((_, idx) => `$${idx + 1}`).join(', ');
       const ins = await client.query(
-        `INSERT INTO bp_master (
-           company_id, bp_code, bp_name, bp_type, currency_code,
-           tax_id, phone, phone1, email, py_city_name, py_department_code,
-           remarks, created_by, updated_by
-         ) VALUES (
-           $1, $2, $3, 'LEAD', $4,
-           NULL, $5, $5, $6, $7, $8,
-           $9, $10, $10
-         )
-         RETURNING bp_id, bp_code, bp_name, bp_type, tax_id, consent_marketing,
-                   email, phone, py_city_name, py_department_code, remarks`,
-        [
-          ctx.companyId,
-          bpCode,
-          data.contactOrCompanyName,
-          data.currencyCode,
-          data.phone,
-          data.email,
-          data.city,
-          data.departmentCode,
-          data.notes,
-          ctx.userId,
-        ]
+        `INSERT INTO bp_master (${cols.join(', ')})
+         VALUES (${placeholders})
+         RETURNING *`,
+        vals
       );
-      const b = ins.rows[0];
-      return {
-        bpId: Number(b.bp_id),
-        bpCode: String(b.bp_code),
-        bpName: String(b.bp_name),
-        bpType: String(b.bp_type),
-        taxId: b.tax_id ? String(b.tax_id) : null,
-        consentMarketing: b.consent_marketing !== false,
-        email: b.email ? String(b.email) : null,
-        phone: b.phone ? String(b.phone) : null,
-        pyCityName: b.py_city_name ? String(b.py_city_name) : null,
-        pyDepartmentCode:
-          b.py_department_code !== null && b.py_department_code !== undefined
-            ? Number(b.py_department_code)
-            : null,
-        remarks: b.remarks ? String(b.remarks) : null,
-      } satisfies CrmBusinessPartnerSummaryDto;
+      return this.mapBpSummaryRow(ins.rows[0]);
     });
 
     let opportunity: CrmOpportunityDto | null = null;
@@ -3937,8 +4026,7 @@ export class Mod03CrmPgService {
 
     const updatedMeta = await withMod02CompanyTx(this.pool, ctx, async (client) => {
       const bpRes = await client.query(
-        `SELECT bp_id, bp_code, bp_name, bp_type, tax_id, consent_marketing,
-                email, phone, py_city_name, py_department_code, remarks
+        `SELECT *
            FROM bp_master
           WHERE company_id = $1 AND bp_id = $2
           FOR UPDATE`,
@@ -3949,28 +4037,32 @@ export class Mod03CrmPgService {
       }
 
       const current = bpRes.rows[0];
+      const bpCols = await this.getBpMasterColumnsInTx(client);
       const nextBpType = data.promoteToCustomer ? 'CUSTOMER' : String(current.bp_type);
-      const nextTaxId = data.normalizedTaxId ?? (current.tax_id ? String(current.tax_id) : null);
+      const nextTaxId = data.normalizedTaxId ?? (current.tax_id ? String(current.tax_id) : '');
+
+      const setClauses: string[] = ['bp_type = $3', 'tax_id = $4'];
+      const vals: unknown[] = [ctx.companyId, bpId, nextBpType, nextTaxId];
+
+      if (bpCols.has('tax_doc_type') && data.normalizedTaxId) {
+        vals.push(data.fiscalDocType);
+        setClauses.push(`tax_doc_type = $${vals.length}`);
+      }
+      if (bpCols.has('remarks') && data.notes !== null && data.notes !== undefined) {
+        vals.push(data.notes);
+        setClauses.push(`remarks = $${vals.length}`);
+      }
+      if (bpCols.has('updated_by')) {
+        vals.push(ctx.userId);
+        setClauses.push(`updated_by = $${vals.length}`);
+      }
 
       const upd = await client.query(
         `UPDATE bp_master
-            SET bp_type = $3,
-                tax_id = $4,
-                tax_doc_type = CASE WHEN $5::TEXT IS NOT NULL THEN $5 ELSE tax_doc_type END,
-                remarks = COALESCE($6, remarks),
-                updated_by = $7
+            SET ${setClauses.join(', ')}
           WHERE company_id = $1 AND bp_id = $2
-          RETURNING bp_id, bp_code, bp_name, bp_type, tax_id, consent_marketing,
-                    email, phone, py_city_name, py_department_code, remarks`,
-        [
-          ctx.companyId,
-          bpId,
-          nextBpType,
-          nextTaxId,
-          data.normalizedTaxId ? data.fiscalDocType : null,
-          data.notes,
-          ctx.userId,
-        ]
+          RETURNING *`,
+        vals
       );
 
       const existingOppRes = await client.query(
@@ -3985,25 +4077,9 @@ export class Mod03CrmPgService {
         [ctx.companyId, bpId, input.opportunityId ?? null]
       );
 
-      const b = upd.rows[0];
       return {
         existingOppId: existingOppRes.rows.length ? Number(existingOppRes.rows[0].opp_id) : null,
-        bp: {
-          bpId: Number(b.bp_id),
-          bpCode: String(b.bp_code),
-          bpName: String(b.bp_name),
-          bpType: String(b.bp_type),
-          taxId: b.tax_id ? String(b.tax_id) : null,
-          consentMarketing: b.consent_marketing !== false,
-          email: b.email ? String(b.email) : null,
-          phone: b.phone ? String(b.phone) : null,
-          pyCityName: b.py_city_name ? String(b.py_city_name) : null,
-          pyDepartmentCode:
-            b.py_department_code !== null && b.py_department_code !== undefined
-              ? Number(b.py_department_code)
-              : null,
-          remarks: b.remarks ? String(b.remarks) : null,
-        } satisfies CrmBusinessPartnerSummaryDto,
+        bp: this.mapBpSummaryRow(upd.rows[0]),
       };
     });
 

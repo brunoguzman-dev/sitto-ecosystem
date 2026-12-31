@@ -2,7 +2,7 @@
 
 // ============================================================================
 // SITTO WORKSPACES — CONTEXTO DE ACTOR DESACOPLADO DE COMPONENTES ERP
-// Resuelve el contexto activo del usuario en Sitto Workspaces y Sitto Wallet.
+// Resuelve el contexto activo del usuario en Sitto Workspaces.
 // ============================================================================
 
 import { useEffect, useMemo, useState } from 'react';

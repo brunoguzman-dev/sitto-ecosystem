@@ -34,13 +34,21 @@ export async function GET(req: NextRequest) {
       offset: offsetRaw !== null ? Math.trunc(offsetRaw) : undefined,
     };
 
-    const catalog = isLocalScreenshotDemoServer(sp.get('demo'))
+    const isDemo = isLocalScreenshotDemoServer(sp.get('demo'));
+    const catalog = isDemo
       ? listDemoConnectListings(filters)
       : await listPublicConnectListings(filters);
 
     return NextResponse.json(
       { ok: true, ...catalog },
-      { status: 200, headers: { 'Cache-Control': 'no-store' } }
+      {
+        status: 200,
+        headers: {
+          'Cache-Control': isDemo
+            ? 'no-store'
+            : 'public, s-maxage=60, stale-while-revalidate=300',
+        },
+      }
     );
   } catch (err) {
     return connectPgErrorResponse(err);

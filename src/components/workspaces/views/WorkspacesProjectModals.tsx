@@ -25,12 +25,16 @@ interface ActorCompanyOption {
 export function CreateProjectModal({
   open,
   companies,
+  activeProjectsCount = 0,
+  maxProjectsPerWorkspace = 5,
   busy,
   onClose,
   onSubmit,
 }: {
   open: boolean;
   companies: ActorCompanyOption[];
+  activeProjectsCount?: number;
+  maxProjectsPerWorkspace?: number;
   busy: boolean;
   onClose: () => void;
   onSubmit: (payload: {
@@ -55,9 +59,11 @@ export function CreateProjectModal({
 
   if (!open || typeof document === 'undefined') return null;
 
+  const projectLimitReached = activeProjectsCount >= maxProjectsPerWorkspace;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim() || projectLimitReached) return;
     await onSubmit({
       name: name.trim(),
       code: code.trim() || undefined,
@@ -90,10 +96,21 @@ export function CreateProjectModal({
           aria-hidden="true"
           className="sm:hidden w-10 h-1 rounded-full bg-[var(--studio-border-strong)] mx-auto -mt-1 mb-1"
         />
-        <div className="flex items-center justify-between border-b border-[var(--studio-border)] pb-3">
-          <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-            Nuevo Proyecto
-          </h2>
+        <div className="flex items-center justify-between border-b border-[var(--studio-border)] pb-3 gap-2">
+          <div className="flex items-center gap-2.5">
+            <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
+              Nuevo Proyecto
+            </h2>
+            <span
+              className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border tabular-nums ${
+                projectLimitReached
+                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-300'
+                  : 'border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[var(--studio-muted)]'
+              }`}
+            >
+              {activeProjectsCount} / {maxProjectsPerWorkspace} proyectos
+            </span>
+          </div>
           <button
             type="button"
             onClick={onClose}
@@ -103,6 +120,12 @@ export function CreateProjectModal({
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {projectLimitReached && (
+          <div className="rounded-[10px] border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-700 dark:text-amber-300">
+            Este workspace alcanzó el límite de {maxProjectsPerWorkspace} proyectos activos en etapa Beta.
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
           <div className="sm:col-span-8">

@@ -28,6 +28,10 @@ export async function GET(
       const sinceRaw = req.nextUrl.searchParams.get('since');
       const sinceMs =
         sinceRaw && !Number.isNaN(Date.parse(sinceRaw)) ? Date.parse(sinceRaw) : 0;
+      const rawLimit = Number(req.nextUrl.searchParams.get('limit') ?? 60);
+      const syncLimit = Number.isFinite(rawLimit)
+        ? Math.min(Math.max(60, Math.trunc(rawLimit)), 200)
+        : 60;
 
       const wsPool = getWorkspacesPgPool();
       const stampRes = await wsPool.query<{
@@ -36,7 +40,10 @@ export async function GET(
         `SELECT GREATEST(
            COALESCE((SELECT updated_at FROM ws_projects WHERE project_id = $1), 'epoch'::timestamptz),
            COALESCE((SELECT MAX(updated_at) FROM ws_tasks WHERE project_id = $1), 'epoch'::timestamptz),
-           COALESCE((SELECT MAX(updated_at) FROM ws_kanban_columns WHERE project_id = $1), 'epoch'::timestamptz)
+           COALESCE((SELECT MAX(updated_at) FROM ws_kanban_columns WHERE project_id = $1), 'epoch'::timestamptz),
+           COALESCE((SELECT MAX(updated_at) FROM ws_kanban_boards WHERE project_id = $1), 'epoch'::timestamptz),
+           COALESCE((SELECT MAX(updated_at) FROM ws_project_members WHERE project_id = $1), 'epoch'::timestamptz),
+           COALESCE((SELECT MAX(updated_at) FROM ws_project_labels WHERE project_id = $1), 'epoch'::timestamptz)
          ) AS last_change`,
         [projectId]
       );
@@ -57,7 +64,7 @@ export async function GET(
         listProjectTasksPaginated({
           projectId,
           sittoAccountId: actor.sittoAccountId,
-          limit: 60,
+          limit: syncLimit,
         }),
         listProjectBoards({
           projectId,

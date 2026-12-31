@@ -4,6 +4,13 @@
 // formateo de tarifas PYG/USD y construcción de enlaces optimizados wa.me / mailto:.
 // ============================================================================
 
+const CONNECT_UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isValidUuid(value: string | null | undefined): boolean {
+  return typeof value === 'string' && CONNECT_UUID_RE.test(value.trim());
+}
+
 export type ConnectListingKind = 'SERVICE' | 'SPACE';
 
 export type ConnectServiceNature =
@@ -207,44 +214,6 @@ export function buildOptimizedMailtoUrl(params: {
   return `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(
     subject
   )}&body=${encodeURIComponent(body)}`;
-}
-
-export function buildAllyOnboardingWhatsAppUrl(params: {
-  sittoWhatsapp?: string;
-  businessName: string;
-  kind: ConnectListingKind;
-  category: string;
-  city: string;
-  sittoHandle: string;
-  contactPhone?: string;
-  contactEmail?: string;
-  notes?: string;
-  /** Líneas estructuradas adicionales del wizard de postulación (opcional). */
-  detailLines?: string[];
-}): string {
-  const digits = normalizeParaguayWhatsAppDigits(params.sittoWhatsapp || '');
-  const cleanHandle = params.sittoHandle.trim().replace(/^@+/, '');
-  const kindLabel =
-    params.kind === 'SPACE' ? 'Espacio Privado' : 'Servicio Profesional';
-  const lines = [
-    'Hola equipo *Sitto*, quiero postularme como aliado verificado en *Sitto Connect*.',
-    `• Organización / Marca: ${params.businessName.trim()}`,
-    `• Modalidad: ${kindLabel} (${params.category.trim() || 'Por definir'})`,
-    `• Ciudad / Cobertura: ${params.city.trim() || 'Asunción / Central'}`,
-    `• Cuenta Centro Sitto ID (obligatoria): @${cleanHandle}`,
-    params.contactPhone?.trim()
-      ? `• Teléfono / WhatsApp comercial: ${params.contactPhone.trim()}`
-      : null,
-    params.contactEmail?.trim()
-      ? `• Correo comercial: ${params.contactEmail.trim()}`
-      : null,
-    params.notes?.trim()
-      ? `• Descripción y tarifas: ${params.notes.trim()}`
-      : null,
-    ...(params.detailLines ?? []).map((l) => `• ${l}`),
-  ].filter(Boolean);
-
-  return `https://wa.me/${digits}?text=${encodeURIComponent(lines.join('\n'))}`;
 }
 
 export function buildAllyOnboardingMailtoUrl(params: {

@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
-  parseJsonBody,
+  parseValidatedBody,
   resolveVerifiedWorkspaceActor,
   resolveWorkspaceScope,
   withWorkspacesRoute,
 } from '@/modules/workspaces/workspaces-http';
+import { wsCreateInitiativeSchema } from '@/modules/workspaces/workspaces-schemas';
 import {
   createInitiative,
   listInitiatives,
@@ -38,9 +39,9 @@ export async function POST(req: NextRequest) {
   return withWorkspacesRoute(req, { routeName: 'workspaces.initiatives.create' }, async ({ requestId }) => {
     const actor = await resolveVerifiedWorkspaceActor(req);
     const scope = resolveWorkspaceScope(req, actor);
-    const body = await parseJsonBody<Record<string, unknown>>(req);
+    const body = await parseValidatedBody(req, wsCreateInitiativeSchema);
     const orgId =
-      typeof body?.orgId === 'string' && body.orgId.trim() !== ''
+      typeof body.orgId === 'string' && body.orgId.trim() !== ''
         ? body.orgId.trim()
         : scope.mode === 'ORG'
         ? scope.orgId
@@ -50,16 +51,16 @@ export async function POST(req: NextRequest) {
       sittoAccountId: actor.sittoAccountId,
       orgIds: actor.activeOrgIds,
       orgId,
-      name: String(body?.name ?? ''),
-      code: typeof body?.code === 'string' ? body.code : undefined,
-      description: typeof body?.description === 'string' ? body.description : undefined,
-      color: typeof body?.color === 'string' ? body.color : undefined,
-      state: body?.state as InitiativeState | undefined,
-      health: body?.health as InitiativeHealth | undefined,
-      leadAccountId: (body?.leadAccountId as string | null | undefined) ?? undefined,
-      startDate: (body?.startDate as string | null | undefined) ?? undefined,
-      targetDate: (body?.targetDate as string | null | undefined) ?? undefined,
-      projectIds: Array.isArray(body?.projectIds) ? (body.projectIds as string[]) : undefined,
+      name: body.name,
+      code: body.code,
+      description: body.description,
+      color: body.color,
+      state: body.state as InitiativeState | undefined,
+      health: body.health as InitiativeHealth | undefined,
+      leadAccountId: (body.leadAccountId as string | null | undefined) ?? undefined,
+      startDate: (body.startDate as string | null | undefined) ?? undefined,
+      targetDate: (body.targetDate as string | null | undefined) ?? undefined,
+      projectIds: Array.isArray(body.projectIds) ? (body.projectIds as string[]) : undefined,
     });
 
     return NextResponse.json({ ok: true, initiative, meta: { requestId } }, { status: 201 });

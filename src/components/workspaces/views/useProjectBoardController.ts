@@ -255,20 +255,29 @@ export function useProjectBoardController(params: {
     }
   }, [loadProjects, loadProjectBundle, selectedProjectId]);
 
+  const tasksCountRef = useRef(0);
+  const lastActivityAtRef = useRef(Date.now());
+  tasksCountRef.current = tasks.length;
+
   const syncProjectSilently = useCallback(async (projectId: string) => {
     if (
       !projectId ||
       syncInFlightRef.current ||
+      flushInFlightRef.current ||
       pendingMovesRef.current.size > 0 ||
-      (typeof document !== 'undefined' && document.visibilityState === 'hidden')
+      (typeof document !== 'undefined' && document.visibilityState === 'hidden') ||
+      (typeof navigator !== 'undefined' && !navigator.onLine)
     ) {
       return;
     }
     syncInFlightRef.current = true;
     try {
-      const sinceQuery = lastSyncAtRef.current
-        ? `?since=${encodeURIComponent(lastSyncAtRef.current)}`
-        : '';
+      const requestedLimit = Math.min(200, Math.max(60, tasksCountRef.current));
+      const queryParams = new URLSearchParams();
+      queryParams.set('limit', String(requestedLimit));
+      if (lastSyncAtRef.current) {
+        queryParams.set('since', lastSyncAtRef.current);
+      }
       const res = await workspacesFetch<{
         changed?: boolean;
         serverTime?: string;
@@ -276,15 +285,16 @@ export function useProjectBoardController(params: {
         nextCursor?: string | null;
         boards?: KanbanBoardDto[];
         members?: ProjectMemberDto[];
-      }>(`/api/v1/workspaces/projects/${projectId}/sync${sinceQuery}`);
+      }>(`/api/v1/workspaces/projects/${projectId}/sync?${queryParams.toString()}`);
 
       if (res.data.serverTime) {
         lastSyncAtRef.current = res.data.serverTime;
       }
       if (!res.data.changed) return;
       // Si el usuario empezó a arrastrar mientras viajaba el request, no pisar su estado optimista.
-      if (pendingMovesRef.current.size > 0) return;
+      if (pendingMovesRef.current.size > 0 || flushInFlightRef.current) return;
 
+      lastActivityAtRef.current = Date.now();
       if (Array.isArray(res.data.tasks)) {
         setTasks(res.data.tasks);
       }
@@ -308,18 +318,49 @@ export function useProjectBoardController(params: {
     if (mode !== 'PG' || !selectedProjectId || activeView === 'AJUSTES') return;
     if (typeof window === 'undefined') return;
 
-    const trigger = () => {
-      if (document.visibilityState === 'visible') {
+    let timerId: number | null = null;
+    let cancelled = false;
+
+    const scheduleNext = () => {
+      if (cancelled) return;
+      if (timerId !== null) window.clearTimeout(timerId);
+      const idleMs = Date.now() - lastActivityAtRef.current;
+      const delayMs = idleMs > 45_000 ? 15_000 : 4_000;
+      timerId = window.setTimeout(() => {
+        if (!cancelled && document.visibilityState === 'visible' && navigator.onLine) {
+          void syncProjectSilently(selectedProjectId).finally(scheduleNext);
+        } else {
+          scheduleNext();
+        }
+      }, delayMs);
+    };
+
+    const markActiveAndSync = () => {
+      lastActivityAtRef.current = Date.now();
+      if (document.visibilityState === 'visible' && navigator.onLine) {
         void syncProjectSilently(selectedProjectId);
       }
+      scheduleNext();
     };
-    const intervalId = window.setInterval(trigger, 4000);
-    window.addEventListener('focus', trigger);
-    document.addEventListener('visibilitychange', trigger);
+
+    const onPointerOrKey = () => {
+      lastActivityAtRef.current = Date.now();
+    };
+
+    scheduleNext();
+    window.addEventListener('focus', markActiveAndSync);
+    window.addEventListener('online', markActiveAndSync);
+    window.addEventListener('pointerdown', onPointerOrKey, { passive: true });
+    window.addEventListener('keydown', onPointerOrKey, { passive: true });
+    document.addEventListener('visibilitychange', markActiveAndSync);
     return () => {
-      window.clearInterval(intervalId);
-      window.removeEventListener('focus', trigger);
-      document.removeEventListener('visibilitychange', trigger);
+      cancelled = true;
+      if (timerId !== null) window.clearTimeout(timerId);
+      window.removeEventListener('focus', markActiveAndSync);
+      window.removeEventListener('online', markActiveAndSync);
+      window.removeEventListener('pointerdown', onPointerOrKey);
+      window.removeEventListener('keydown', onPointerOrKey);
+      document.removeEventListener('visibilitychange', markActiveAndSync);
     };
   }, [mode, selectedProjectId, activeView, syncProjectSilently]);
 

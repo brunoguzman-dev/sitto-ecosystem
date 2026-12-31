@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   parseJsonBody,
+  parseValidatedBody,
   resolveVerifiedWorkspaceActor,
   withWorkspacesRoute,
 } from '@/modules/workspaces/workspaces-http';
+import { wsUpdateProjectSchema } from '@/modules/workspaces/workspaces-schemas';
 import { listProjectBoards } from '@/modules/workspaces/workspaces-kanban-pg.service';
 import {
   deleteProject,
@@ -47,24 +49,25 @@ export async function PATCH(
 ) {
   return withWorkspacesRoute(req, { routeName: 'workspaces.projects.update' }, async ({ requestId }) => {
     const actor = await resolveVerifiedWorkspaceActor(req);
-    const body = await parseJsonBody<Record<string, unknown>>(req);
+    const body = await parseValidatedBody(req, wsUpdateProjectSchema);
 
     const project = await updateProject({
       projectId: context.params.projectId,
       sittoAccountId: actor.sittoAccountId,
-      code: body?.code as string | undefined,
-      name: body?.name as string | undefined,
-      description: body?.description as string | undefined,
-      color: body?.color as string | undefined,
-      status: body?.status as never,
+      code: body.code,
+      name: body.name,
+      description: body.description,
+      color: body.color,
+      status: body.status,
       budgetPyg:
-        body?.budgetPyg !== undefined ? Number(body.budgetPyg) : undefined,
-      visibility: body?.visibility as never,
-      startDate: body?.startDate as string | null | undefined,
-      targetDate: body?.targetDate as string | null | undefined,
-      milestones: body?.milestones as never,
-      erpProjectRef: body?.erpProjectRef as string | null | undefined,
-      expectedVersion: body?.expectedVersion as number | undefined,
+        body.budgetPyg !== undefined ? Number(body.budgetPyg) : undefined,
+      visibility: body.visibility,
+      startDate: body.startDate,
+      targetDate: body.targetDate,
+      milestones: body.milestones as never,
+      erpProjectRef: body.erpProjectRef as string | null | undefined,
+      expectedVersion:
+        (body.expectedVersion as number | undefined) ?? body.version,
     });
 
     return NextResponse.json({ ok: true, project, meta: { requestId } }, { status: 200 });

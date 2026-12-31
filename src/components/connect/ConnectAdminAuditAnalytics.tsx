@@ -76,11 +76,12 @@ function formatCompactGs(amount: number): string {
 }
 
 function csvEscape(val: unknown): string {
-  const str = String(val ?? '');
-  if (/[",\n]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
+  const raw = String(val ?? '');
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  if (/[",\n\r]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
   }
-  return str;
+  return safe;
 }
 
 export function ConnectAdminAuditAnalytics({

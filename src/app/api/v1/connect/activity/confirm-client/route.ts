@@ -6,17 +6,22 @@ import {
 } from '@/iam/iam-postgres.service';
 import { confirmClientUsage } from '@/modules/connect/connect-activity-pg.service';
 import { connectPgErrorResponse } from '@/modules/connect/connect-pg';
+import {
+  connectConfirmClientBodySchema,
+  parseConnectValidatedBody,
+} from '@/modules/connect/connect-schemas';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
   try {
     const session = await resolveDbSessionFromRequest(req);
-    const body = (await req.json().catch(() => ({}))) as {
-      contactEventId?: string;
-    };
+    const body = await parseConnectValidatedBody(
+      req,
+      connectConfirmClientBodySchema
+    );
     const result = await confirmClientUsage({
-      contactEventId: body.contactEventId ?? '',
+      contactEventId: body.contactEventId,
       clientAccountId: session.account.sittoAccountId,
     });
 

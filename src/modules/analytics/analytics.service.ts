@@ -15,7 +15,6 @@ import {
   type UserAccountRecord,
 } from '@/erp/kernel';
 import { OperationsService } from '@/modules/operations';
-import { WorkspacesService } from '@/modules/workspaces';
 import { InventoryService } from '@/modules/inventory';
 import { AccountingService } from '@/modules/accounting';
 
@@ -56,7 +55,6 @@ export class ExecutiveBiService {
   private readonly outbox: OutboxService;
   private readonly modules: TenantModuleService;
   private readonly ops: OperationsService;
-  private readonly workspaces: WorkspacesService;
   private readonly inventory: InventoryService;
   private readonly accounting: AccountingService;
 
@@ -65,7 +63,6 @@ export class ExecutiveBiService {
     this.outbox = new OutboxService(driver);
     this.modules = new TenantModuleService(driver);
     this.ops = new OperationsService(driver);
-    this.workspaces = new WorkspacesService(driver);
     this.inventory = new InventoryService(driver);
     this.accounting = new AccountingService(driver);
   }
@@ -81,7 +78,6 @@ export class ExecutiveBiService {
       users,
       mods,
       opsSummary,
-      wsAnalytics,
       invSummary,
       pnl,
       cashflow,
@@ -93,7 +89,6 @@ export class ExecutiveBiService {
       this.driver.collection<UserAccountRecord>('users').listByTenant(tenantId),
       this.modules.listModules(tenantId),
       this.ops.getSummary(tenantId),
-      this.workspaces.getAnalytics(tenantId),
       this.inventory.getSummary(tenantId),
       this.accounting.getProfitAndLoss({
         tenantId,
@@ -121,9 +116,9 @@ export class ExecutiveBiService {
       northStar: {
         activeUsersCount,
         confirmedDemosCount,
-        redemptionRatePct: wsAnalytics.redemptionRatePct,
-        issuedVouchersCount: wsAnalytics.issuedVouchers,
-        redeemedVouchersCount: wsAnalytics.redeemedVouchers,
+        redemptionRatePct: 0,
+        issuedVouchersCount: 0,
+        redeemedVouchersCount: 0,
       },
       erpPulse: {
         enabledModulesCount: mods.filter((m) => m.enabled).length,

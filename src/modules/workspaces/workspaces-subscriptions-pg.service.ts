@@ -199,12 +199,31 @@ export async function ensureOrgSubscriptionTx(
   return lockedRes.rows[0];
 }
 
+export const SITTO_BETA_MAX_PROJECTS_PER_WORKSPACE = 5;
+
 export async function assertOrgProjectLimitTx(
   client: PoolClient,
   orgId: string
 ): Promise<RawOrgSubscriptionRow> {
-  // Límites de suscripción temporalmente deshabilitados (proyectos ilimitados).
-  return ensureOrgSubscriptionTx(client, orgId);
+  const sub = await ensureOrgSubscriptionTx(client, orgId);
+  const cntRes = await runWorkspacesQuery<{ cnt: number }>(
+    client,
+    'subscriptions.count_org_projects',
+    `SELECT COUNT(*)::int AS cnt
+       FROM ws_projects
+      WHERE org_id = $1
+        AND archived_at IS NULL`,
+    [sub.org_id]
+  );
+  const activeCount = Number(cntRes.rows[0]?.cnt ?? 0);
+  if (activeCount >= SITTO_BETA_MAX_PROJECTS_PER_WORKSPACE) {
+    throw new WorkspacesPgError(
+      403,
+      'WORKSPACE_PROJECT_LIMIT_REACHED',
+      `Alcanzaste el límite de ${SITTO_BETA_MAX_PROJECTS_PER_WORKSPACE} proyectos activos en este workspace durante la etapa Beta.`
+    );
+  }
+  return sub;
 }
 
 export async function assertOrgSeatLimitTx(

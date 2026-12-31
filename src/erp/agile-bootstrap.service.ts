@@ -13,7 +13,6 @@ import {
 } from './kernel';
 import { MdmService, type BranchRecord, type CostCenterRecord, type WarehouseRecord } from '@/modules/mdm';
 import { HrOperationsService } from '@/modules/hr';
-import { WorkspacesService, type RedemptionVoucherRecord } from '@/modules/workspaces';
 import { InternalWalletService } from '@/modules/wallet';
 import { PurchasingService, type GoodsReceiptRecord, type PurchaseOrderRecord } from '@/modules/purchasing';
 import {
@@ -59,7 +58,6 @@ export class AgileErpService {
   private readonly modules: TenantModuleService;
   private readonly mdm: MdmService;
   private readonly hr: HrOperationsService;
-  private readonly workspaces: WorkspacesService;
   private readonly wallet: InternalWalletService;
   private readonly purchasing: PurchasingService;
   private readonly sales: SalesService;
@@ -69,7 +67,6 @@ export class AgileErpService {
     this.modules = new TenantModuleService(driver);
     this.mdm = new MdmService(driver);
     this.hr = new HrOperationsService(driver);
-    this.workspaces = new WorkspacesService(driver);
     this.wallet = new InternalWalletService(driver);
     this.purchasing = new PurchasingService(driver);
     this.sales = new SalesService(driver);
@@ -638,90 +635,6 @@ export class AgileErpService {
       settlementCsv: expRes.payload.csv,
       journalEntry,
       summary: `Venta Ágil ${expRes.salesOrder.documentNumber} confirmada, despachada de Kardex y lista en CSV.`,
-    };
-  }
-
-  /**
-   * REDENCIÓN ÁGIL DE VOUCHER EN ESPACIO ALIADO:
-   * Valida el PIN criptográfico, actualiza la Tasa de Redención, descuenta
-   * automáticamente de la Billetera Mensual activa y contabiliza el gasto en ACDOCA.
-   */
-  async executeAgileWorkspaceRedemption(params: {
-    actor: ErpActorContext;
-    voucherCode: string;
-    redemptionPin: string;
-    consumedAmountPyg: MinorUnitAmount;
-    allocationId?: string;
-  }): Promise<{
-    voucher: RedemptionVoucherRecord;
-    walletImputed: boolean;
-    walletSettled: boolean;
-    journalEntry: JournalEntryRecord | null;
-    summary: string;
-  }> {
-    const { actor } = params;
-    const tenantId = actor.tenantId;
-
-    const redeemed = await this.workspaces.redeemVoucher({
-      actor,
-      voucherCode: params.voucherCode,
-      redemptionPin: params.redemptionPin,
-      consumedAmountPyg: params.consumedAmountPyg,
-    });
-
-    let walletImputed = false;
-    let journalEntry: JournalEntryRecord | null = null;
-
-    if (params.consumedAmountPyg > 0) {
-      const allocations = await this.wallet.listAllocations(tenantId);
-      const activeAlloc = params.allocationId
-        ? allocations.find(
-            (a) =>
-              a.id === params.allocationId &&
-              a.status === 'ACTIVE' &&
-              a.availablePyg >= params.consumedAmountPyg
-          )
-        : allocations.find(
-            (a) => a.status === 'ACTIVE' && a.availablePyg >= params.consumedAmountPyg
-          );
-      if (activeAlloc) {
-        const settled = await this.wallet.settleConsumption({
-          actor,
-          allocationId: activeAlloc.id,
-          consumedAmountPyg: params.consumedAmountPyg,
-          commissionRateBps: redeemed.voucher.commissionRateBps,
-          partnerSpaceId: redeemed.voucher.spaceId,
-          reservationId: redeemed.reservation.id,
-          voucherId: redeemed.voucher.id,
-          memo: `Redención voucher ${redeemed.voucher.voucherCode}`,
-        });
-        walletImputed = true;
-
-        if (await this.modules.isModuleEnabled(tenantId, 'ACCOUNTING_INTERNAL')) {
-          await this.accounting.initializeParaguayChartOfAccounts(actor);
-          const todayIso = new Date().toISOString().slice(0, 10);
-          try {
-            journalEntry = await this.accounting.postEntryForWalletMovement({
-              actor,
-              movementId: settled.movement.id,
-              postingDateIso: todayIso,
-              costCenterId: activeAlloc.costCenterId,
-            });
-          } catch {
-            // ignorar si el período contable está cerrado
-          }
-        }
-      }
-    }
-
-    return {
-      voucher: redeemed.voucher,
-      walletImputed,
-      walletSettled: walletImputed,
-      journalEntry,
-      summary: `Voucher ${redeemed.voucher.voucherCode} redimido${
-        walletImputed ? ' e imputado automáticamente en la Billetera Mensual' : ''
-      }.`,
     };
   }
 }

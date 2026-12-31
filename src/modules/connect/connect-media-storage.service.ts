@@ -142,11 +142,11 @@ export async function uploadConnectListingMediaBinary(params: {
     }
 
     if (!res.ok) {
-      const detail = await res.text().catch(() => '');
+      await res.text().catch(() => '');
       throw new ConnectPgError(
         502,
         'SUPABASE_STORAGE_UPLOAD_FAILED',
-        `No se pudo subir la imagen a Supabase Storage (${res.status}). ${detail.slice(0, 140)}`.trim()
+        `No se pudo subir la imagen al almacenamiento de medios (HTTP ${res.status}).`
       );
     }
 
@@ -167,7 +167,7 @@ export async function uploadConnectListingMediaBinary(params: {
     throw new ConnectPgError(
       422,
       'LOCAL_MEDIA_TOO_LARGE',
-      'Sin SUPABASE_URL configurado, la imagen superó los 700 KB incluso tras compresión.'
+      'Sin SUPABASE_URL configurado, la imagen superó los 1.2 MB incluso tras compresión.'
     );
   }
 

@@ -27,11 +27,6 @@ import {
   matchBankCsvLinesWithLedger,
   parseParaguayBankStatementCsv,
 } from '@/modules/banking/py-bank-csv-domain';
-import {
-  buildTopupSupportMailtoUrl,
-  getParaguayTopupInstructions,
-  SITTO_WALLET_SUPPORT_EMAIL,
-} from '@/modules/workspaces/workspaces-wallet-pg.service';
 import { resolveMaxErpCompaniesForPlan } from '@/iam/sitto-id-domain';
 import {
   SITTO_PRICING_FINANCE_MODEL,
@@ -226,27 +221,6 @@ describe('Sprint B — Integridad Fiscal, Idempotencia, Pooling & Precios Estrat
     ]);
     expect(match.matchedCount).toBe(1);
     expect(match.results[0]?.matchReason).toBe('EXACT_REF_AND_AMOUNT');
-  });
-
-  it('Wallet elimina WhatsApp, redirige a Gmail oficial y exige variables bancarias reales en producción', () => {
-    const mailto = buildTopupSupportMailtoUrl({
-      topupId: '12345678-aaaa-bbbb-cccc-123456789012',
-      walletLabel: 'Wallet Corporativa',
-      requesterHandle: 'sitto_admin',
-      amountPyg: 500_000,
-      bankReference: 'SIPAP-554',
-    });
-    expect(mailto.startsWith(`mailto:${SITTO_WALLET_SUPPORT_EMAIL}`)).toBe(true);
-    expect(mailto).not.toContain('wa.me');
-
-    vi.stubEnv('NODE_ENV', 'production');
-    vi.stubEnv('VITEST', '');
-    vi.stubEnv('SITTO_PY_BANK_ALIAS', '');
-    vi.stubEnv('SITTO_PY_BANK_ACCOUNT', '');
-    const prodUnconfigured = getParaguayTopupInstructions();
-    expect(prodUnconfigured.isBankConfigured).toBe(false);
-    expect(prodUnconfigured.accountNumber).toBe('');
-    expect(prodUnconfigured.supportEmail).toBe(SITTO_WALLET_SUPPORT_EMAIL);
   });
 
   it('Catálogo de precios estratégicos 2026 mantiene escalera monotónica y margen sobre costos directos', () => {

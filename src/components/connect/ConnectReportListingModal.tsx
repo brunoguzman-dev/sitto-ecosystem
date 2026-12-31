@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { X } from 'lucide-react';
 import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import {
@@ -25,6 +26,7 @@ export function ConnectReportListingModal({
   const [details, setDetails] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [needsAuth, setNeedsAuth] = useState(false);
   const [done, setDone] = useState(false);
 
   useEffect(() => {
@@ -32,6 +34,7 @@ export function ConnectReportListingModal({
     setReasonCode('INFO_INCORRECTA');
     setDetails('');
     setError(null);
+    setNeedsAuth(false);
     setDone(false);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -60,6 +63,10 @@ export function ConnectReportListingModal({
         ok?: boolean;
         error?: string;
       };
+      if (res.status === 401) {
+        setNeedsAuth(true);
+        throw new Error('Iniciá sesión con tu Sitto ID para enviar un reporte.');
+      }
       if (!res.ok || !json.ok) {
         throw new Error(json.error ?? 'No pudimos enviar el reporte.');
       }
@@ -101,7 +108,7 @@ export function ConnectReportListingModal({
             type="button"
             onClick={onClose}
             aria-label="Cerrar reporte"
-            className="w-8 h-8 rounded-lg border border-[var(--studio-border)] flex items-center justify-center text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer"
+            className="w-10 h-10 rounded-lg border border-[var(--studio-border)] flex items-center justify-center text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -165,9 +172,19 @@ export function ConnectReportListingModal({
             </div>
 
             {error && (
-              <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">
-                {error}
-              </p>
+              <div role="alert" className="space-y-2">
+                <p className="text-xs text-rose-600 dark:text-rose-400">
+                  {error}
+                </p>
+                {needsAuth && (
+                  <Link
+                    href={`/acceso?next=${encodeURIComponent(`/connect/${slug}`)}`}
+                    className="inline-flex min-h-[40px] items-center justify-center rounded-lg bg-[#6E8B14] hover:bg-[#5B7410] px-3.5 text-xs font-semibold text-white"
+                  >
+                    Iniciar sesión con Sitto ID
+                  </Link>
+                )}
+              </div>
             )}
 
             <div className="flex items-center justify-end gap-2">

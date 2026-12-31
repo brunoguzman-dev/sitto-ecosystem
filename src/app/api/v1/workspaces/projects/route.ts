@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   assertVerifiedOrgScope,
-  parseJsonBody,
   parsePaginationParams,
+  parseValidatedBody,
   resolveVerifiedWorkspaceActor,
   resolveWorkspaceScope,
   withWorkspacesRoute,
 } from '@/modules/workspaces/workspaces-http';
+import { wsCreateProjectSchema } from '@/modules/workspaces/workspaces-schemas';
 import {
   createProject,
   listMyProjects,
@@ -47,27 +48,27 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   return withWorkspacesRoute(req, { routeName: 'workspaces.projects.create' }, async ({ requestId }) => {
     const actor = await resolveVerifiedWorkspaceActor(req);
-    const body = await parseJsonBody<Record<string, unknown>>(req);
+    const body = await parseValidatedBody(req, wsCreateProjectSchema);
     const orgId = assertVerifiedOrgScope(
       actor,
-      typeof body?.orgId === 'string' ? body.orgId : null
+      typeof body.orgId === 'string' ? body.orgId : null
     );
 
     const project = await createProject({
       sittoAccountId: actor.sittoAccountId,
-      name: String(body?.name ?? ''),
-      code: typeof body?.code === 'string' ? body.code : undefined,
-      description: typeof body?.description === 'string' ? body.description : undefined,
+      name: body.name,
+      code: body.code,
+      description: body.description,
       orgId,
-      color: typeof body?.color === 'string' ? body.color : undefined,
+      color: body.color,
       budgetPyg:
-        body?.budgetPyg !== undefined ? Number(body.budgetPyg) : undefined,
-      initialModality: body?.initialModality as never,
-      visibility: body?.visibility as never,
-      startDate: body?.startDate as string | null | undefined,
-      targetDate: body?.targetDate as string | null | undefined,
-      milestones: body?.milestones as never,
-      erpProjectRef: body?.erpProjectRef as string | null | undefined,
+        body.budgetPyg !== undefined ? Number(body.budgetPyg) : undefined,
+      initialModality: body.initialModality,
+      visibility: body.visibility,
+      startDate: body.startDate,
+      targetDate: body.targetDate,
+      milestones: body.milestones as never,
+      erpProjectRef: body.erpProjectRef,
     });
 
     return NextResponse.json({ ok: true, project, meta: { requestId } }, { status: 201 });

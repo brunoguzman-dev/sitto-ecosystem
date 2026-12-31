@@ -125,7 +125,7 @@ export function ConnectActivityClient() {
       for (const item of json.overview.clientItems) {
         if (item.confirmation) {
           nextRatings[item.confirmation.confirmationId] =
-            item.review?.rating ?? 5;
+            item.review?.rating ?? 0;
           nextComments[item.confirmation.confirmationId] =
             item.review?.comment ?? '';
         }
@@ -194,9 +194,17 @@ export function ConnectActivityClient() {
   };
 
   const handleSubmitReview = async (confirmationId: string) => {
+    const rating = ratingDrafts[confirmationId] ?? 0;
+    if (rating < 1 || rating > 5) {
+      emitSittoToast({
+        nivel: 'warning',
+        titulo: 'Elegí una puntuación',
+        mensaje: 'Tocá entre 1 y 5 estrellas antes de guardar tu reseña.',
+      });
+      return;
+    }
     setPendingId(`review:${confirmationId}`);
     try {
-      const rating = ratingDrafts[confirmationId] ?? 5;
       const comment = commentDrafts[confirmationId] ?? '';
       const res = await fetch('/api/v1/connect/activity/reviews', {
         method: 'POST',
@@ -554,31 +562,33 @@ export function ConnectActivityClient() {
               </div>
             </section>
 
-            {/* Control segmentado limpio */}
-            <div className="grid grid-cols-2 sm:inline-grid sm:grid-cols-2 gap-1 p-1 rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)]">
-              <button
-                type="button"
-                onClick={() => setTab('CLIENT')}
-                className={`sitto-motion-btn px-3 sm:px-4 py-2 rounded-lg text-xs font-semibold tabular-nums cursor-pointer text-center ${
-                  tab === 'CLIENT'
-                    ? 'bg-[#6E8B14] text-white dark:bg-[#B4D927] dark:text-zinc-950'
-                    : 'text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
-                }`}
-              >
-                Mis solicitudes ({overview.clientItems.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setTab('ALLY')}
-                className={`sitto-motion-btn px-3 sm:px-4 py-2 rounded-lg text-xs font-semibold tabular-nums cursor-pointer text-center ${
-                  tab === 'ALLY'
-                    ? 'bg-[#6E8B14] text-white dark:bg-[#B4D927] dark:text-zinc-950'
-                    : 'text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
-                }`}
-              >
-                Bandeja de Aliado ({overview.counts.allyPendingInbox})
-              </button>
-            </div>
+            {/* Control segmentado limpio (oculta Bandeja de Aliado si la cuenta no posee perfiles de aliado) */}
+            {overview.ownedAllies.length > 0 && (
+              <div className="grid grid-cols-2 sm:inline-grid sm:grid-cols-2 gap-1 p-1 rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)]">
+                <button
+                  type="button"
+                  onClick={() => setTab('CLIENT')}
+                  className={`sitto-motion-btn min-h-[40px] px-3 sm:px-4 py-2 rounded-lg text-xs font-semibold tabular-nums cursor-pointer text-center ${
+                    tab === 'CLIENT'
+                      ? 'bg-[#6E8B14] text-white dark:bg-[#B4D927] dark:text-zinc-950'
+                      : 'text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
+                  }`}
+                >
+                  Mis solicitudes ({overview.clientItems.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('ALLY')}
+                  className={`sitto-motion-btn min-h-[40px] px-3 sm:px-4 py-2 rounded-lg text-xs font-semibold tabular-nums cursor-pointer text-center ${
+                    tab === 'ALLY'
+                      ? 'bg-[#6E8B14] text-white dark:bg-[#B4D927] dark:text-zinc-950'
+                      : 'text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
+                  }`}
+                >
+                  Bandeja de Aliado ({overview.counts.allyPendingInbox})
+                </button>
+              </div>
+            )}
 
             {/* Vista Cliente */}
             {tab === 'CLIENT' && (
@@ -922,6 +932,7 @@ export function ConnectActivityClient() {
                                       <button
                                         key={star}
                                         type="button"
+                                        aria-pressed={star <= currentRating}
                                         onClick={() =>
                                           setRatingDrafts((prev) => ({
                                             ...prev,
@@ -929,7 +940,7 @@ export function ConnectActivityClient() {
                                           }))
                                         }
                                         aria-label={`${star} estrella(s)`}
-                                        className="p-1.5 rounded-lg hover:bg-[var(--studio-elevated)] cursor-pointer transition-colors"
+                                        className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-lg hover:bg-[var(--studio-elevated)] cursor-pointer transition-colors"
                                       >
                                         <Star
                                           className={`w-4 h-4 ${
@@ -942,7 +953,7 @@ export function ConnectActivityClient() {
                                     ))}
                                   </div>
                                   <span className="text-[11px] font-semibold text-[var(--studio-body)] tabular-nums">
-                                    {currentRating}.0 / 5
+                                    {currentRating > 0 ? `${currentRating}.0 / 5` : 'Elegí puntuación'}
                                   </span>
                                 </div>
 

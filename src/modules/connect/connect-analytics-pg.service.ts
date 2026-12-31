@@ -88,7 +88,9 @@ export async function getAdminConnectAnalytics(
         `SELECT ally_id, display_name, city, status,
                 commission_model, commission_pct,
                 commission_fixed_amount, commission_currency
-           FROM sc_allies`
+           FROM sc_allies
+          ORDER BY created_at DESC
+          LIMIT 2000`
       ),
       pool.query<{
         listing_id: string;
@@ -108,7 +110,9 @@ export async function getAdminConnectAnalytics(
         `SELECT listing_id, ally_id, slug, title, listing_kind, nature,
                 currency, price_amount, price_unit, status,
                 commission_model, commission_pct, commission_fixed_amount
-           FROM sc_listings`
+           FROM sc_listings
+          ORDER BY created_at DESC
+          LIMIT 2000`
       ),
       cutoffIso
         ? pool.query<{
@@ -118,14 +122,16 @@ export async function getAdminConnectAnalytics(
           }>(
             `SELECT listing_id, ally_id, created_at
                FROM sc_contact_events
-              WHERE created_at >= $1::timestamptz`,
+              WHERE created_at >= $1::timestamptz
+              ORDER BY created_at DESC
+              LIMIT 25000`,
             [cutoffIso]
           )
         : pool.query<{
             listing_id: string;
             ally_id: string;
             created_at: Date | string;
-          }>(`SELECT listing_id, ally_id, created_at FROM sc_contact_events`),
+          }>(`SELECT listing_id, ally_id, created_at FROM sc_contact_events ORDER BY created_at DESC LIMIT 25000`),
       cutoffIso
         ? pool.query<{
             listing_id: string;
@@ -136,7 +142,9 @@ export async function getAdminConnectAnalytics(
             `SELECT listing_id, ally_id, status,
                     COALESCE(ally_confirmed_at, created_at) AS event_date
                FROM sc_confirmations
-              WHERE COALESCE(ally_confirmed_at, created_at) >= $1::timestamptz`,
+              WHERE COALESCE(ally_confirmed_at, created_at) >= $1::timestamptz
+              ORDER BY event_date DESC
+              LIMIT 25000`,
             [cutoffIso]
           )
         : pool.query<{
@@ -147,7 +155,9 @@ export async function getAdminConnectAnalytics(
           }>(
             `SELECT listing_id, ally_id, status,
                     COALESCE(ally_confirmed_at, created_at) AS event_date
-               FROM sc_confirmations`
+               FROM sc_confirmations
+              ORDER BY event_date DESC
+              LIMIT 25000`
           ),
     ]);
 

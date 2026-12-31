@@ -663,7 +663,9 @@ export function WorkspacesInitiativesPanel({
                 >
                   <p className="text-[12px] font-semibold text-[var(--studio-ink)] flex items-center gap-1.5">
                     <Activity className="w-3.5 h-3.5 text-[#6E8B14]" />
-                    <span>Publicar actualización de progreso ({detail.progressPct}%)</span>
+                    <span className="tabular-nums">
+                      Publicar actualización de progreso ({detail.progressPct}%)
+                    </span>
                   </p>
                   <div className="grid grid-cols-[1fr_140px] gap-2">
                     <input

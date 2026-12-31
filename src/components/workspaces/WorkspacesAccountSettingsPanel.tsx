@@ -1267,9 +1267,9 @@ export function WorkspacesAccountSettingsPanel({
                             onClick={() => setReportTargetHandle(m.handle)}
                             aria-label={`Reportar a @${m.handle}`}
                             title="Reportar usuario"
-                            className="w-9 h-9 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-muted)] hover:text-[var(--studio-ink)] flex items-center justify-center cursor-pointer transition-colors"
+                            className="w-10 h-10 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-muted)] hover:text-[var(--studio-ink)] flex items-center justify-center cursor-pointer transition-colors"
                           >
-                            <Flag className="w-3.5 h-3.5" />
+                            <Flag className="w-4 h-4" />
                           </button>
                         )}
                         {canEditTarget && !isSelf && (
@@ -1280,14 +1280,14 @@ export function WorkspacesAccountSettingsPanel({
                                 onClick={() =>
                                   void handleRemoveMember(m.sittoAccountId, m.fullName)
                                 }
-                                className="min-h-[34px] px-2.5 rounded-[8px] bg-[#B42318] hover:bg-[#991B1B] text-white text-[11px] font-semibold cursor-pointer"
+                                className="min-h-[40px] px-3 rounded-[8px] bg-[#B42318] hover:bg-[#991B1B] text-white text-[12px] font-semibold cursor-pointer"
                               >
                                 Confirmar
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setConfirmRemoveMemberId(null)}
-                                className="min-h-[34px] px-2 rounded-[8px] border border-[var(--studio-border)] text-[11px] text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer"
+                                className="min-h-[40px] px-2.5 rounded-[8px] border border-[var(--studio-border)] text-[12px] text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer"
                               >
                                 Cancelar
                               </button>
@@ -1298,9 +1298,9 @@ export function WorkspacesAccountSettingsPanel({
                               onClick={() => setConfirmRemoveMemberId(m.sittoAccountId)}
                               aria-label={`Eliminar a ${m.fullName} del workspace`}
                               title="Eliminar miembro del workspace"
-                              className="w-9 h-9 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-muted)] hover:text-[#B42318] dark:hover:text-rose-400 hover:border-rose-500/40 flex items-center justify-center cursor-pointer transition-colors"
+                              className="w-10 h-10 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-muted)] hover:text-[#B42318] dark:hover:text-rose-400 hover:border-rose-500/40 flex items-center justify-center cursor-pointer transition-colors"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 className="w-4 h-4" />
                             </button>
                           )
                         )}
@@ -1342,7 +1342,7 @@ export function WorkspacesAccountSettingsPanel({
 
               {auditLog.length > 0 && (
                 <p className="text-[11px] text-[var(--studio-muted)] tabular-nums">
-                  Bitácora de auditoría: {auditLog.length} eventos registrados en `iam_org_audit_log`.
+                  Bitácora de auditoría: {auditLog.length} eventos registrados.
                 </p>
               )}
             </section>

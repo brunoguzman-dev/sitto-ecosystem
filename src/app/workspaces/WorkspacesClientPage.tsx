@@ -11,7 +11,6 @@ import {
   Calendar,
   CheckSquare,
   Columns3,
-  Compass,
   FolderKanban,
   HelpCircle,
   LayoutDashboard,
@@ -32,20 +31,14 @@ import {
   type StudioNavGroup,
   type StudioNavItem,
 } from '@/components/studio/StudioAppShell';
-import { SittoWorkspacesExplorer } from '@/components/workspaces/SittoWorkspacesExplorer';
 import { WorkspacesAgileOverview } from '@/components/workspaces/WorkspacesAgileOverview';
 import type {
   AccountSettingsTab,
   TeamsSubTab,
 } from '@/components/workspaces/WorkspacesAccountSettingsPanel';
-import { WorkspacesDirectoryView } from '@/components/workspaces/WorkspacesDirectoryView';
-import { WorkspacesOnboardingGuide } from '@/components/workspaces/WorkspacesOnboardingGuide';
 import { WorkspacesSwitcherBar } from '@/components/workspaces/WorkspacesSwitcherBar';
 import type { ProjectViewTab } from '@/components/workspaces/views/types';
-import {
-  WorkspaceLoadingCard,
-  WorkspaceSubTabs,
-} from '@/components/workspaces/WorkspacesUiPrimitives';
+import { WorkspaceLoadingCard } from '@/components/workspaces/WorkspacesUiPrimitives';
 import {
   clearPendingInviteToken,
   peekPendingInviteToken,
@@ -70,13 +63,29 @@ import {
   useSittoOpsStore,
 } from '@/store/useSittoOpsStore';
 
-const INITIAL_SPACES_ENABLED =
-  process.env.NEXT_PUBLIC_SITTO_SPACES_ENABLED === 'true';
-
 const AuthOnboardingModal = dynamic(
   () =>
     import('@/components/auth/AuthOnboardingModal').then(
       (m) => m.AuthOnboardingModal
+    ),
+  { ssr: false, loading: () => null }
+);
+
+const WorkspacesDirectoryView = dynamic(
+  () =>
+    import('@/components/workspaces/WorkspacesDirectoryView').then(
+      (m) => m.WorkspacesDirectoryView
+    ),
+  {
+    ssr: false,
+    loading: () => <WorkspaceLoadingCard text="Cargando equipos y miembros..." />,
+  }
+);
+
+const WorkspacesOnboardingGuide = dynamic(
+  () =>
+    import('@/components/workspaces/WorkspacesOnboardingGuide').then(
+      (m) => m.WorkspacesOnboardingGuide
     ),
   { ssr: false, loading: () => null }
 );
@@ -100,19 +109,6 @@ const WorkspacesTaskForumDrawer = dynamic(
       (m) => m.WorkspacesTaskForumDrawer
     ),
   { ssr: false, loading: () => null }
-);
-
-const WorkspacesReservationsPanel = dynamic(
-  () =>
-    import('@/components/workspaces/WorkspacesReservationsPanel').then(
-      (m) => m.WorkspacesReservationsPanel
-    ),
-  {
-    ssr: false,
-    loading: () => (
-      <WorkspaceLoadingCard text="Cargando historial de reservas y check-ins..." />
-    ),
-  }
 );
 
 const WorkspacesAllWorkView = dynamic(
@@ -176,7 +172,6 @@ export type SeccionWorkspaces =
   | 'TYPES_WORKFLOWS'
   | 'EQUIPO'
   | 'CUENTA'
-  | 'ESPACIOS'
   | 'PERFIL';
 
 const TITULOS_WORKSPACES: Record<SeccionWorkspaces, string> = {
@@ -188,34 +183,22 @@ const TITULOS_WORKSPACES: Record<SeccionWorkspaces, string> = {
   TYPES_WORKFLOWS: 'Tipos y Flujos',
   EQUIPO: 'Equipos',
   CUENTA: 'Configuración del Workspace',
-  ESPACIOS: 'Espacios y Mapa',
   PERFIL: 'Centro Sitto ID',
 };
-
-type SubTabEspacios = 'EXPLORAR' | 'MIS_RESERVAS';
-
-interface CapabilitiesResponse {
-  features?: {
-    spacesEnabled?: boolean;
-  };
-}
 
 export default function SittoWorkspacesPage() {
   const sesionAuthActiva = useSittoOpsStore((s) => s.sesionAuthActiva);
   const setVista = useSittoOpsStore((s) => s.setVista);
 
-  const [spacesEnabled, setSpacesEnabled] = useState(INITIAL_SPACES_ENABLED);
+  const [accountContext, setAccountContext] =
+    useState<IamAccountWorkspaceContextDto | null>(null);
   const [sidebarProjects, setSidebarProjects] = useState<ProjectSummaryDto[]>([]);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(() =>
     getActiveWorkspaceScope()
   );
   const [workspaceScopeReady, setWorkspaceScopeReady] = useState(false);
 
-  const [seccion, setSeccion] = useState<SeccionWorkspaces>(
-    sesionAuthActiva ? 'PANEL' : INITIAL_SPACES_ENABLED ? 'ESPACIOS' : 'PANEL'
-  );
-  const [subTabEspacios, setSubTabEspacios] =
-    useState<SubTabEspacios>('EXPLORAR');
+  const [seccion, setSeccion] = useState<SeccionWorkspaces>('PANEL');
   const [subTabEquipo, setSubTabEquipo] = useState<TeamsSubTab>('EQUIPOS');
   const [accountTab, setAccountTab] = useState<AccountSettingsTab>('WS_GENERAL');
   const [projectView, setProjectView] = useState<ProjectViewTab>('KANBAN');
@@ -271,27 +254,11 @@ export default function SittoWorkspacesPage() {
     []
   );
 
-  // Consultar flags MVP y suscripción en servidor
-  useEffect(() => {
-    let active = true;
-    void workspacesFetch<CapabilitiesResponse>('/api/v1/workspaces/capabilities')
-      .then((res) => {
-        if (!active) return;
-        const feat = res.data.features;
-        if (typeof feat?.spacesEnabled === 'boolean') {
-          setSpacesEnabled(feat.spacesEnabled);
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [sesionAuthActiva, overviewRefreshNonce]);
-
   // Resolver workspace activo determinístico antes de cargar Panel Ágil y barra lateral
   const activeAccountId = sesionAuthActiva?.sittoAccountId ?? null;
   useEffect(() => {
     if (!activeAccountId) {
+      setAccountContext(null);
       setActiveWorkspaceId(null);
       setWorkspaceScopeReady(false);
       setSidebarProjects([]);
@@ -306,7 +273,8 @@ export default function SittoWorkspacesPage() {
     )
       .then((res) => {
         if (!active) return;
-        const ctx = res.data.context;
+        const ctx = res.data.context ?? null;
+        setAccountContext(ctx);
         const workspaces = ctx?.workspaces ?? [];
         const currentStored = getActiveWorkspaceScope();
         const storedValid =
@@ -374,24 +342,10 @@ export default function SittoWorkspacesPage() {
 
   // Sincroniza sección por defecto al iniciar o cerrar sesión
   useEffect(() => {
-    if (!sesionAuthActiva) {
-      if (spacesEnabled && seccion !== 'ESPACIOS') {
-        setSeccion('ESPACIOS');
-        setSubTabEspacios('EXPLORAR');
-      } else if (!spacesEnabled && seccion !== 'PANEL') {
-        setSeccion('PANEL');
-      }
-    } else if (
-      sesionAuthActiva &&
-      seccion === 'ESPACIOS' &&
-      typeof window !== 'undefined'
-    ) {
-      const param = new URLSearchParams(window.location.search).get('seccion');
-      if (!param || !spacesEnabled) {
-        setSeccion('PANEL');
-      }
+    if (!sesionAuthActiva && seccion !== 'PANEL') {
+      setSeccion('PANEL');
     }
-  }, [sesionAuthActiva, seccion, spacesEnabled]);
+  }, [sesionAuthActiva, seccion]);
 
   const abrirAcceso = (tab: 'LOGIN' | 'REGISTRO' = 'LOGIN') => {
     setAuthTabInicial(tab);
@@ -402,17 +356,10 @@ export default function SittoWorkspacesPage() {
     (nextRaw: string) => {
       const upper = nextRaw.toUpperCase();
       let next: SeccionWorkspaces = 'PANEL';
-      let nextSubEsp: SubTabEspacios | null = null;
       let nextSubEq: TeamsSubTab | null = null;
       let nextAccTab: AccountSettingsTab | null = null;
 
-      if (upper === 'EXPLORAR') {
-        next = spacesEnabled ? 'ESPACIOS' : 'PANEL';
-        nextSubEsp = 'EXPLORAR';
-      } else if (upper === 'RESERVAS_ASIENTOS') {
-        next = spacesEnabled ? 'ESPACIOS' : 'PANEL';
-        nextSubEsp = 'MIS_RESERVAS';
-      } else if (
+      if (
         upper === 'TAREAS' ||
         upper === 'PROYECTOS' ||
         upper === 'KANBAN' ||
@@ -426,17 +373,12 @@ export default function SittoWorkspacesPage() {
         upper === 'WORKLOAD' ||
         upper === 'CALENDARIO' ||
         upper === 'MI_ESPACIO' ||
-        upper === 'MODALIDAD' ||
-        upper === 'ASIENTOS_HR'
+        upper === 'MODALIDAD'
       ) {
         next = 'EQUIPO';
       } else if (upper === 'TYPES_WORKFLOWS') {
         next = 'CUENTA';
         nextAccTab = 'WS_TYPES';
-      } else if (upper === 'ESPACIOS') {
-        next = spacesEnabled ? 'ESPACIOS' : 'PANEL';
-      } else if (upper === 'WALLET') {
-        next = 'CUENTA';
       } else if (
         upper === 'ALL_WORK' ||
         upper === 'WORK' ||
@@ -457,10 +399,7 @@ export default function SittoWorkspacesPage() {
         }
       }
 
-      const publicAllowed = spacesEnabled
-        ? next === 'ESPACIOS'
-        : next === 'PANEL';
-      if (!useSittoOpsStore.getState().sesionAuthActiva && !publicAllowed) {
+      if (!useSittoOpsStore.getState().sesionAuthActiva && next !== 'PANEL') {
         setAuthTabInicial('LOGIN');
         setModalAuthAbierto(true);
         return;
@@ -470,7 +409,6 @@ export default function SittoWorkspacesPage() {
       const colab = rolActual === 'COLABORADOR';
 
       setSeccion(next);
-      if (nextSubEsp) setSubTabEspacios(nextSubEsp);
       if (nextSubEq) setSubTabEquipo(nextSubEq);
       if (nextAccTab) setAccountTab(nextAccTab);
       setCloseMobileDrawerNonce((n) => n + 1);
@@ -484,7 +422,7 @@ export default function SittoWorkspacesPage() {
 
       syncUrlParams({ seccion: next });
     },
-    [setVista, spacesEnabled, syncUrlParams]
+    [setVista, syncUrlParams]
   );
 
   const abrirTareaDesdePanel = useCallback(
@@ -873,28 +811,12 @@ export default function SittoWorkspacesPage() {
       },
     ];
 
-    if (spacesEnabled) {
-      groups.push({
-        title: 'Espacios',
-        items: [
-          {
-            id: 'ws-espacios',
-            label: 'Espacios y Mapa',
-            active: seccion === 'ESPACIOS',
-            onClick: () => seleccionarSeccion('ESPACIOS'),
-            icon: <Compass className="w-4 h-4" />,
-          },
-        ],
-      });
-    }
-
     return groups;
   }, [
     sidebarProjects,
     seccion,
     selectedProjectId,
     projectView,
-    spacesEnabled,
     seleccionarSeccion,
     openProjectAtView,
   ]);
@@ -1002,6 +924,7 @@ export default function SittoWorkspacesPage() {
         sesionAuthActiva ? (
           <WorkspacesSwitcherBar
             activeScope={activeWorkspaceId}
+            initialContext={accountContext}
             refreshNonce={overviewRefreshNonce}
             externalOpenJoinNonce={externalOpenJoinNonce}
             onCloseMobileDrawer={() => setCloseMobileDrawerNonce((n) => n + 1)}
@@ -1083,36 +1006,13 @@ export default function SittoWorkspacesPage() {
               type="button"
               onClick={() => setForceOpenGuideNonce((n) => n + 1)}
               aria-label="Abrir guía interactiva de Sitto Workspaces"
-              className="min-h-[38px] sm:min-h-[34px] min-w-[38px] px-2.5 py-1 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[11.5px] font-semibold text-[var(--studio-body)] hover:text-[var(--studio-ink)] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              className="min-h-[40px] min-w-[40px] px-3 py-1.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-body)] hover:text-[var(--studio-ink)] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
             >
               <HelpCircle className="w-3.5 h-3.5 text-[#6E8B14]" />
               <span className="hidden sm:inline">Tutorial</span>
             </button>
           </div>
         )
-      }
-      sidebarFooterCard={
-        spacesEnabled ? (
-          <div className="relative overflow-hidden rounded-[10px] studio-elevated p-2.5 space-y-1">
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 sitto-dot-grid opacity-40"
-            />
-            <div className="relative space-y-1">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[10.5px] font-bold text-[var(--studio-ink)]">
-                  Red Administrada por Sitto
-                </span>
-                <span className="px-1.5 py-0.5 rounded-[5px] bg-[#243016] text-[#EBF1DC] border border-[#364720] text-[9.5px] font-bold">
-                  Central
-                </span>
-              </div>
-              <p className="text-[10.5px] text-[var(--studio-muted)] leading-snug">
-                Coworkings, Oficinas Privadas, Cafeterías y Otros verificados en Paraguay.
-              </p>
-            </div>
-          </div>
-        ) : undefined
       }
     >
       {inviteNotice && (
@@ -1152,7 +1052,7 @@ export default function SittoWorkspacesPage() {
       )}
 
       {/* 1. PANEL ÁGIL (Invitado MVP o Autenticado) */}
-      {seccion === 'PANEL' && !sesionAuthActiva && !spacesEnabled && (
+      {seccion === 'PANEL' && !sesionAuthActiva && (
         <section className="max-w-4xl mx-auto py-4 sm:py-8 space-y-6">
           <div className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-6 sm:p-8 space-y-5">
             <div className="space-y-2 max-w-2xl">
@@ -1209,7 +1109,7 @@ export default function SittoWorkspacesPage() {
         </section>
       )}
 
-      {sesionAuthActiva && !workspaceScopeReady && seccion !== 'ESPACIOS' && (
+      {sesionAuthActiva && !workspaceScopeReady && (
         <WorkspaceLoadingCard text="Sincronizando tu workspace..." />
       )}
 
@@ -1256,38 +1156,6 @@ export default function SittoWorkspacesPage() {
           onOpenProject={(projId) => openProjectAtView(projId, 'KANBAN')}
           onOpenTask={(taskId, projId) => void abrirTareaDesdePanel(taskId, projId)}
         />
-      )}
-
-      {/* 4. ESPACIOS Y MAPA + RESERVAS */}
-      {spacesEnabled && seccion === 'ESPACIOS' && (
-        <div className="space-y-4">
-          {sesionAuthActiva && (
-            <WorkspaceSubTabs
-              tabs={[
-                {
-                  id: 'EXPLORAR',
-                  label: 'Catálogo y Mapa en Asunción y Central',
-                },
-                { id: 'MIS_RESERVAS', label: 'Mis Check-ins y Reservas' },
-              ]}
-              active={subTabEspacios}
-              onSelect={setSubTabEspacios}
-            />
-          )}
-
-          {subTabEspacios === 'EXPLORAR' || !sesionAuthActiva ? (
-            <SittoWorkspacesExplorer
-              onRequestAuth={() => abrirAcceso('LOGIN')}
-              onNavigateSection={(sec) => seleccionarSeccion(sec)}
-              onBalanceChanged={() => setOverviewRefreshNonce((n) => n + 1)}
-            />
-          ) : (
-            <WorkspacesReservationsPanel
-              onBalanceChanged={() => setOverviewRefreshNonce((n) => n + 1)}
-              onNavigateExplore={() => setSubTabEspacios('EXPLORAR')}
-            />
-          )}
-        </div>
       )}
 
       {/* 5. TODO EL TRABAJO (Cross-Project Work) */}

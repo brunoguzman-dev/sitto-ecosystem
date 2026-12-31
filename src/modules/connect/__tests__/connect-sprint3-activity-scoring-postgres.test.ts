@@ -13,7 +13,6 @@ import {
   GET as adminScoringGet,
   PATCH as adminScoringPatch,
 } from '@/app/api/v1/connect/admin/scoring/route';
-import { POST as magicConfirmPost } from '@/app/api/v1/connect/confirmations/magic/route';
 import { POST as listingContactPost } from '@/app/api/v1/connect/listings/[slug]/contact/route';
 import { GET as listingDetailGet } from '@/app/api/v1/connect/listings/[slug]/route';
 import { POST as dbRegisterPost } from '@/app/api/v1/iam/db-register/route';
@@ -360,27 +359,7 @@ describe('Sitto Connect — Sprint 3 Doble Confirmación Híbrida, Actividad, Re
       const secondConfJson = (await secondConfRes.json()) as {
         confirmation: { confirmationId: string };
       };
-
-      const rawMagic = randomBytes(32).toString('hex');
-      const magicHash = createHash('sha256').update(rawMagic).digest('hex');
-      await wsPool.query(
-        `UPDATE sc_confirmations SET magic_token_hash = $2 WHERE confirmation_id = $1`,
-        [secondConfJson.confirmation.confirmationId, magicHash]
-      );
-
-      const magicOkRes = await magicConfirmPost(
-        jsonReq('http://localhost/api/v1/connect/confirmations/magic', 'POST', {
-          token: rawMagic,
-        })
-      );
-      expect(magicOkRes.status).toBe(200);
-
-      const magicReplayRes = await magicConfirmPost(
-        jsonReq('http://localhost/api/v1/connect/confirmations/magic', 'POST', {
-          token: rawMagic,
-        })
-      );
-      expect(magicReplayRes.status).toBe(404);
+      expect(secondConfJson.confirmation.confirmationId).toBeTruthy();
 
       // 10. Sembrar 3 confirmaciones expiradas consecutivas en segunda oferta -> LOW_VISIBILITY
       for (let i = 0; i < 3; i++) {

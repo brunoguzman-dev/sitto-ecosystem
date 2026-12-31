@@ -1,4 +1,8 @@
-import { gunzipSync, gzipSync } from 'node:zlib';
+import { promisify } from 'node:util';
+import { gunzip, gzip } from 'node:zlib';
+
+const gzipAsync = promisify(gzip);
+const gunzipAsync = promisify(gunzip);
 import type { PoolClient } from 'pg';
 import { generateUuidV7 } from '@/iam/crypto';
 import { optimizeRasterMediaBufferServer } from '@/lib/server-media-optimizer';
@@ -906,6 +910,20 @@ export async function assertProjectAccess(
   }
 
   const project = projRes.rows[0];
+  if (project.org_id) {
+    const stillInOrg = await hasActiveOrgMembershipSilent(
+      project.org_id,
+      sittoAccountId
+    );
+    if (!stillInOrg) {
+      throw new WorkspacesPgError(
+        403,
+        'PROJECT_FORBIDDEN',
+        'Tu membresía en la organización fue desactivada o ya no pertenece a este workspace.'
+      );
+    }
+  }
+
   const [memRes, teamRes] = await Promise.all([
     runner.query<RawMembershipRow>(
       `SELECT project_id, sitto_account_id, project_role, work_modality, weekly_schedule_json, joined_at, updated_at
@@ -1322,6 +1340,7 @@ export async function listMyProjects(
             AND archived_at IS NULL
        ) st ON TRUE
       WHERE p.archived_at IS NULL
+        AND (p.org_id IS NULL OR (CARDINALITY($2::uuid[]) > 0 AND p.org_id = ANY($2::uuid[])))
         AND (
            me.sitto_account_id IS NOT NULL
            OR EXISTS (
@@ -1496,6 +1515,24 @@ export async function createProject(params: {
     async (client) => {
       if (validatedOrgId) {
         await assertOrgProjectLimitTx(client, validatedOrgId);
+      } else {
+        const personalCntRes = await runWorkspacesQuery<{ cnt: number }>(
+          client,
+          'projects.create.count_personal',
+          `SELECT COUNT(*)::int AS cnt
+             FROM ws_projects
+            WHERE org_id IS NULL
+              AND owner_account_id = $1
+              AND archived_at IS NULL`,
+          [params.sittoAccountId]
+        );
+        if (Number(personalCntRes.rows[0]?.cnt ?? 0) >= 5) {
+          throw new WorkspacesPgError(
+            403,
+            'WORKSPACE_PROJECT_LIMIT_REACHED',
+            'Alcanzaste el límite de 5 proyectos activos en tu workspace personal durante la etapa Beta.'
+          );
+        }
       }
       await runWorkspacesQuery(
         client,
@@ -3871,7 +3908,7 @@ export async function addTaskFileAttachment(params: {
     finalMimeType = optimized.mime;
   }
 
-  const gzipped = gzipSync(workingBuffer, { level: 9 });
+  const gzipped = await gzipAsync(workingBuffer, { level: 9 });
   const useGzip = gzipped.byteLength < workingBuffer.byteLength;
   const storedBuffer = useGzip ? gzipped : workingBuffer;
   const storedSizeBytes = storedBuffer.byteLength;
@@ -3993,7 +4030,7 @@ export async function getTaskAttachmentBinary(params: {
     );
   }
   const fileData =
-    row.content_encoding === 'gzip' ? gunzipSync(storedData) : storedData;
+    row.content_encoding === 'gzip' ? await gunzipAsync(storedData) : storedData;
   return {
     title: row.title,
     mimeType: row.mime_type ?? 'application/octet-stream',
@@ -4242,8 +4279,13 @@ export async function addTaskComment(params: {
 export async function getAgileOverviewSnapshot(params: {
   sittoAccountId: string;
   orgIds?: string[];
+  orgId?: string | null;
+  personalOnly?: boolean;
 }): Promise<AgileOverviewSnapshotDto> {
-  const allProjects = await listMyProjects(params.sittoAccountId);
+  const allProjects = await listMyProjects(params.sittoAccountId, {
+    orgId: params.orgId,
+    personalOnly: params.personalOnly,
+  });
   const activeProjectsFull = allProjects.filter((p) => p.status === 'ACTIVE');
   const activeProjectIds = activeProjectsFull.map((p) => p.projectId);
 
@@ -4336,7 +4378,8 @@ export async function getAgileOverviewSnapshot(params: {
          FROM ws_project_members pm
          JOIN ws_projects p ON p.project_id = pm.project_id
         WHERE pm.project_id = ANY($1::uuid[])
-        ORDER BY pm.sitto_account_id, pm.updated_at DESC`,
+        ORDER BY pm.sitto_account_id, pm.updated_at DESC
+        LIMIT 100`,
       [activeProjectIds]
     ),
     wsPool.query<{
@@ -4702,6 +4745,8 @@ export interface WorkspaceSearchResultDto {
 export async function searchWorkspacesEntities(params: {
   sittoAccountId: string;
   orgIds: string[];
+  orgId?: string | null;
+  personalOnly?: boolean;
   query: string;
   limit?: number;
 }): Promise<WorkspaceSearchResultDto> {
@@ -4711,8 +4756,20 @@ export async function searchWorkspacesEntities(params: {
     return { projects: [], tasks: [], teams: [] };
   }
   const limit = Math.min(Math.max(1, Math.trunc(params.limit ?? 12)), 20);
-  const like = `%${cleanQ}%`;
+  const escapedQ = cleanQ.replace(/[\\%_]/g, '\\$&');
+  const like = `%${escapedQ}%`;
   const wsPool = getWorkspacesPgPool();
+
+  const filterOrgId =
+    params.orgId && params.orgId.trim() !== ''
+      ? assertUuid(params.orgId.trim(), 'orgId')
+      : null;
+  const scopedOrgIds = params.personalOnly
+    ? []
+    : filterOrgId
+      ? params.orgIds.filter((id) => id === filterOrgId)
+      : params.orgIds;
+  const personalOnlyFlag = Boolean(params.personalOnly);
 
   const [projRes, taskRes, teamRes] = await Promise.all([
     runWorkspacesQuery<{
@@ -4727,7 +4784,17 @@ export async function searchWorkspacesEntities(params: {
       `SELECT p.project_id, p.code, p.name, p.color, p.status
          FROM ws_projects p
         WHERE p.archived_at IS NULL
-          AND (p.name ILIKE $3 OR p.code ILIKE $3)
+          AND (p.name ILIKE $3 ESCAPE '\\' OR p.code ILIKE $3 ESCAPE '\\')
+          AND (
+            ($5::boolean = TRUE AND p.org_id IS NULL)
+            OR (
+              $5::boolean = FALSE
+              AND (
+                ($6::uuid IS NULL AND (p.org_id IS NULL OR (CARDINALITY($2::uuid[]) > 0 AND p.org_id = ANY($2::uuid[]))))
+                OR ($6::uuid IS NOT NULL AND p.org_id = $6::uuid)
+              )
+            )
+          )
           AND (
             EXISTS (SELECT 1 FROM ws_project_members pm WHERE pm.project_id = p.project_id AND pm.sitto_account_id = $1)
             OR EXISTS (
@@ -4740,7 +4807,7 @@ export async function searchWorkspacesEntities(params: {
           )
         ORDER BY p.updated_at DESC
         LIMIT $4`,
-      [params.sittoAccountId, params.orgIds, like, limit]
+      [params.sittoAccountId, scopedOrgIds, like, limit, personalOnlyFlag, filterOrgId]
     ),
     runWorkspacesQuery<{
       task_id: string;
@@ -4759,7 +4826,17 @@ export async function searchWorkspacesEntities(params: {
          JOIN ws_projects p ON p.project_id = tk.project_id
         WHERE p.archived_at IS NULL
           AND tk.archived_at IS NULL
-          AND (tk.code ILIKE $3 OR tk.title ILIKE $3 OR tk.area_tag ILIKE $3)
+          AND (tk.code ILIKE $3 ESCAPE '\\' OR tk.title ILIKE $3 ESCAPE '\\' OR tk.area_tag ILIKE $3 ESCAPE '\\')
+          AND (
+            ($5::boolean = TRUE AND p.org_id IS NULL)
+            OR (
+              $5::boolean = FALSE
+              AND (
+                ($6::uuid IS NULL AND (p.org_id IS NULL OR (CARDINALITY($2::uuid[]) > 0 AND p.org_id = ANY($2::uuid[]))))
+                OR ($6::uuid IS NOT NULL AND p.org_id = $6::uuid)
+              )
+            )
+          )
           AND (
             EXISTS (SELECT 1 FROM ws_project_members pm WHERE pm.project_id = p.project_id AND pm.sitto_account_id = $1)
             OR EXISTS (
@@ -4772,7 +4849,7 @@ export async function searchWorkspacesEntities(params: {
           )
         ORDER BY tk.updated_at DESC
         LIMIT $4`,
-      [params.sittoAccountId, params.orgIds, like, limit]
+      [params.sittoAccountId, scopedOrgIds, like, limit, personalOnlyFlag, filterOrgId]
     ),
     runWorkspacesQuery<{
       team_id: string;
@@ -4787,10 +4864,20 @@ export async function searchWorkspacesEntities(params: {
          FROM ws_teams t
          JOIN ws_team_members tm ON tm.team_id = t.team_id AND tm.sitto_account_id = $1
         WHERE t.status = 'ACTIVE'
-          AND (t.name ILIKE $2 OR t.code ILIKE $2 OR t.area ILIKE $2)
+          AND (t.name ILIKE $2 ESCAPE '\\' OR t.code ILIKE $2 ESCAPE '\\' OR t.area ILIKE $2 ESCAPE '\\')
+          AND (
+            ($4::boolean = TRUE AND t.org_id IS NULL)
+            OR (
+              $4::boolean = FALSE
+              AND (
+                ($5::uuid IS NULL AND (t.org_id IS NULL OR (CARDINALITY($6::uuid[]) > 0 AND t.org_id = ANY($6::uuid[]))))
+                OR ($5::uuid IS NOT NULL AND t.org_id = $5::uuid)
+              )
+            )
+          )
         ORDER BY t.updated_at DESC
         LIMIT $3`,
-      [params.sittoAccountId, like, limit]
+      [params.sittoAccountId, like, limit, personalOnlyFlag, filterOrgId, scopedOrgIds]
     ),
   ]);
 
@@ -5116,28 +5203,34 @@ export async function deleteProject(params: {
     );
   }
 
-  const wsPool = getWorkspacesPgPool();
-  const client = await wsPool.connect();
-  try {
-    await client.query('BEGIN');
-    const del = await client.query(
-      `DELETE FROM ws_projects WHERE project_id = $1`,
-      [params.projectId]
-    );
-    if ((del.rowCount ?? 0) !== 1) {
-      throw new WorkspacesPgError(
-        404,
-        'PROJECT_NOT_FOUND',
-        'El proyecto ya no existe.'
+  await withWorkspacesTx(
+    {
+      sittoAccountId: params.sittoAccountId,
+      activeOrgIds: project.org_id ? [project.org_id] : undefined,
+    },
+    'projects.delete_project',
+    async (client) => {
+      await runWorkspacesQuery(
+        client,
+        'projects.delete.notifications',
+        `DELETE FROM ws_notifications WHERE project_id = $1`,
+        [params.projectId]
       );
+      const del = await runWorkspacesQuery(
+        client,
+        'projects.delete.project_row',
+        `DELETE FROM ws_projects WHERE project_id = $1`,
+        [params.projectId]
+      );
+      if ((del.rowCount ?? 0) !== 1) {
+        throw new WorkspacesPgError(
+          404,
+          'PROJECT_NOT_FOUND',
+          'El proyecto ya no existe.'
+        );
+      }
     }
-    await client.query('COMMIT');
-  } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
-    throw err;
-  } finally {
-    client.release();
-  }
+  );
 
   return {
     deleted: true,

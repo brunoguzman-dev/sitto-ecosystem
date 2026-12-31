@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
-  parseJsonBody,
+  parseValidatedBody,
   resolveVerifiedWorkspaceActor,
   withWorkspacesRoute,
 } from '@/modules/workspaces/workspaces-http';
+import { wsUpdateTaskSchema } from '@/modules/workspaces/workspaces-schemas';
 import {
   deleteProjectTask,
   getTaskDetail,
@@ -32,37 +33,38 @@ export async function PATCH(
 ) {
   return withWorkspacesRoute(req, { routeName: 'workspaces.tasks.update' }, async ({ requestId }) => {
     const actor = await resolveVerifiedWorkspaceActor(req);
-    const body = await parseJsonBody<Record<string, unknown>>(req);
+    const body = await parseValidatedBody(req, wsUpdateTaskSchema);
 
     const task = await updateProjectTask({
       taskId: context.params.taskId,
       sittoAccountId: actor.sittoAccountId,
-      title: body?.title as string | undefined,
-      description: body?.description as string | undefined,
-      status: body?.status as never,
-      priority: body?.priority as never,
-      areaTag: body?.areaTag as string | undefined,
-      labels: body?.labels as string[] | undefined,
-      startAt: body?.startAt as string | null | undefined,
-      dueAt: body?.dueAt as string | null | undefined,
-      boardId: body?.boardId as string | null | undefined,
-      columnId: body?.columnId as string | null | undefined,
-      position: body?.position as number | undefined,
-      checklist: body?.checklist as never,
-      assigneeIds: body?.assigneeIds as string[] | undefined,
-      workItemTypeId: body?.workItemTypeId as string | null | undefined,
+      title: body.title,
+      description: body.description,
+      status: body.status,
+      priority: body.priority,
+      areaTag: body.areaTag,
+      labels: body.labels as string[] | undefined,
+      startAt: body.startAt as string | null | undefined,
+      dueAt: body.dueAt,
+      boardId: body.boardId,
+      columnId: body.columnId,
+      position: body.position as number | undefined,
+      checklist: body.checklist as never,
+      assigneeIds: body.assigneeIds,
+      workItemTypeId: body.workItemTypeId,
       estimatePoints:
-        body?.estimatePoints === null
+        body.estimatePoints === null
           ? null
-          : body?.estimatePoints !== undefined
+          : body.estimatePoints !== undefined
           ? Number(body.estimatePoints)
           : undefined,
       customProperties:
-        body?.customProperties && typeof body.customProperties === 'object'
+        body.customProperties && typeof body.customProperties === 'object'
           ? (body.customProperties as Record<string, unknown>)
           : undefined,
-      archived: typeof body?.archived === 'boolean' ? body.archived : undefined,
-      expectedVersion: body?.expectedVersion as number | undefined,
+      archived: typeof body.archived === 'boolean' ? body.archived : undefined,
+      expectedVersion:
+        (body.expectedVersion as number | undefined) ?? body.version,
     });
 
     return NextResponse.json({ ok: true, task, meta: { requestId } }, { status: 200 });

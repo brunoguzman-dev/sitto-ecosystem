@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   parseCursorParams,
-  parseJsonBody,
   parsePaginationParams,
+  parseValidatedBody,
   resolveVerifiedWorkspaceActor,
   withWorkspacesRoute,
 } from '@/modules/workspaces/workspaces-http';
+import { wsCreateTaskSchema } from '@/modules/workspaces/workspaces-schemas';
 import {
   createProjectTask,
   listProjectTasksPaginated,
@@ -82,31 +83,31 @@ export async function POST(
 ) {
   return withWorkspacesRoute(req, { routeName: 'workspaces.projects.tasks.create' }, async ({ requestId }) => {
     const actor = await resolveVerifiedWorkspaceActor(req);
-    const body = await parseJsonBody<Record<string, unknown>>(req);
+    const body = await parseValidatedBody(req, wsCreateTaskSchema);
 
     const task = await createProjectTask({
       projectId: context.params.projectId,
       sittoAccountId: actor.sittoAccountId,
-      title: String(body?.title ?? ''),
-      description: body?.description as string | undefined,
-      status: body?.status as never,
-      priority: body?.priority as never,
-      areaTag: body?.areaTag as string | undefined,
-      labels: Array.isArray(body?.labels) ? (body.labels as string[]) : undefined,
-      startAt: (body?.startAt as string | null | undefined) ?? null,
-      dueAt: (body?.dueAt as string | null | undefined) ?? null,
-      parentTaskId: (body?.parentTaskId as string | null | undefined) ?? null,
-      boardId: (body?.boardId as string | null | undefined) ?? null,
-      columnId: (body?.columnId as string | null | undefined) ?? null,
-      checklist: body?.checklist as never,
-      assigneeIds: Array.isArray(body?.assigneeIds) ? (body.assigneeIds as string[]) : [],
-      workItemTypeId: (body?.workItemTypeId as string | null | undefined) ?? null,
+      title: body.title,
+      description: body.description,
+      status: body.status,
+      priority: body.priority,
+      areaTag: body.areaTag,
+      labels: Array.isArray(body.labels) ? (body.labels as string[]) : undefined,
+      startAt: (body.startAt as string | null | undefined) ?? null,
+      dueAt: body.dueAt ?? null,
+      parentTaskId: body.parentTaskId ?? null,
+      boardId: body.boardId ?? null,
+      columnId: body.columnId ?? null,
+      checklist: body.checklist as never,
+      assigneeIds: body.assigneeIds ?? [],
+      workItemTypeId: body.workItemTypeId ?? null,
       estimatePoints:
-        body?.estimatePoints !== undefined && body?.estimatePoints !== null
+        body.estimatePoints !== undefined && body.estimatePoints !== null
           ? Number(body.estimatePoints)
           : null,
       customProperties:
-        body?.customProperties && typeof body.customProperties === 'object'
+        body.customProperties && typeof body.customProperties === 'object'
           ? (body.customProperties as Record<string, unknown>)
           : undefined,
     });

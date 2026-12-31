@@ -29,7 +29,6 @@ import { isConnectLocalAdminRuntimeAllowed } from '@/modules/connect/connect-adm
 import {
   buildAllyApplicationDetailLines,
   buildAllyOnboardingMailtoUrl,
-  buildAllyOnboardingWhatsAppUrl,
   buildConnectListingShareUrl,
   buildConnectPaginationDto,
   buildOptimizedMailtoUrl,
@@ -150,18 +149,17 @@ describe('Sitto Connect — Dominio puro, metadata y SSR', () => {
     expect(String(fallbackMeta.title)).toContain('Sitto Connect');
   });
 
-  it('renderiza SSR sin errores para /connect y /connect/[slug]', () => {
+  it('renderiza SSR sin errores para /connect y /connect/[slug]', async () => {
     const catalogHtml = renderToString(React.createElement(ConnectPage, {}));
     expect(catalogHtml).toContain('Servicios y espacios verificados en Paraguay');
     expect(catalogHtml).toContain('OpenFreeMap');
     expect(catalogHtml).toContain('Explorar todo');
 
-    const detailHtml = renderToString(
-      React.createElement(ConnectListingDetailPage, {
-        params: { slug: 'demo-oferta' },
-      })
-    );
-    expect(detailHtml).toContain('Volver al catálogo de Sitto Connect');
+    const detailElement = await ConnectListingDetailPage({
+      params: { slug: 'demo-oferta' },
+    });
+    const detailHtml = renderToString(detailElement);
+    expect(detailHtml).toContain('Volver al catálogo');
   });
 
   it('valida slugs reservados, naturalezas por tipo y enlaces de postulación SC-09', () => {
@@ -175,22 +173,7 @@ describe('Sitto Connect — Dominio puro, metadata y SSR', () => {
     expect(isValidNatureForKind('SPACE', 'COWORKING')).toBe(true);
     expect(isValidNatureForKind('SPACE', 'INGENIERIA')).toBe(false);
 
-    const waUrl = buildAllyOnboardingWhatsAppUrl({
-      sittoWhatsapp: '0981 555 100',
-      businessName: 'Estudio Alpha PY',
-      kind: 'SERVICE',
-      category: 'Finanzas',
-      city: 'Asunción',
-      sittoHandle: '@alpha.py',
-      contactEmail: 'hola@alpha.com.py',
-      notes: 'Auditoría fiscal mensual desde Gs. 650.000',
-    });
-    expect(waUrl.startsWith('https://wa.me/595981555100?text=')).toBe(true);
-    expect(decodeURIComponent(waUrl)).toContain('@alpha.py');
-    expect(decodeURIComponent(waUrl)).toContain('hola@alpha.com.py');
-    expect(decodeURIComponent(waUrl)).toContain('Auditoría fiscal mensual');
-
-    const desktopWaUrl = resolveWhatsAppExternalUrl(waUrl);
+    const desktopWaUrl = resolveWhatsAppExternalUrl('https://wa.me/595981555100?text=Hola');
     expect(desktopWaUrl).toContain('https://api.whatsapp.com/send/');
     expect(desktopWaUrl).toContain('phone=595981555100');
     expect(desktopWaUrl).toContain('app_absent=0');
@@ -472,7 +455,10 @@ describe('Sitto Connect — Dominio puro, metadata y SSR', () => {
     const actMeta = resolveConnectActivityMetadata();
     expect(String(actMeta.title)).toContain('Mi Actividad');
     const actHtml = renderToString(React.createElement(ConnectActivityPage));
-    expect(actHtml).toContain('Actividad y confirmaciones de Sitto Connect');
+    expect(actHtml).toContain('Mi actividad');
+    expect(actHtml).toContain(
+      'Seguí tus contactos, confirmá atenciones y calificá aliados.'
+    );
   });
 
   it('normaliza ServiceSpecs y SpaceSpecs con valores explícitos y fallbacks seguros (SC-04)', () => {
@@ -981,16 +967,6 @@ describe('Sitto Connect — Dominio puro, metadata y SSR', () => {
     });
     expect(lines.some((l) => l.includes('Capacidad máxima: 8'))).toBe(true);
     expect(lines.some((l) => l.includes('Equipamiento: Wi-Fi, Café'))).toBe(true);
-
-    const waUrl = buildAllyOnboardingWhatsAppUrl({
-      businessName: 'Cowork Guaraní',
-      kind: 'SPACE',
-      category: 'Sala de Reuniones',
-      city: 'Asunción',
-      sittoHandle: '@cowork.py',
-      detailLines: lines,
-    });
-    expect(decodeURIComponent(waUrl)).toContain('Sala Villa Morra');
 
     expect(normalizeAccountSegment('company')).toBe('COMPANY');
     expect(normalizeAccountSegment('individual')).toBe('INDIVIDUAL');

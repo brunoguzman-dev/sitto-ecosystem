@@ -31,6 +31,13 @@ export async function POST(
           'Selecciona un archivo válido para adjuntar.'
         );
       }
+      if (file.size > 8 * 1024 * 1024) {
+        throw new WorkspacesPgError(
+          413,
+          'ATTACHMENT_TOO_LARGE',
+          'El archivo supera el máximo permitido (8 MB).'
+        );
+      }
       const arrayBuf = await file.arrayBuffer();
       const buffer = Buffer.from(arrayBuf);
       const customTitle = formData.get('title');

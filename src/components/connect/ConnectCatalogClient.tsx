@@ -131,12 +131,18 @@ export function ConnectCatalogClient({
     }
     return 'POPULAR';
   });
-  const [viewMode, setViewMode] = useState<ViewMode>('split');
+  const [viewMode, setViewMode] = useState<ViewMode>(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      return 'list';
+    }
+    return 'split';
+  });
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState<boolean>(false);
   const [onboardingOpen, setOnboardingOpen] = useState<boolean>(false);
 
   const [catalog, setCatalog] = useState<ConnectCatalogResponseDto>(EMPTY_CATALOG);
   const [loading, setLoading] = useState<boolean>(true);
+  const [loadingMore, setLoadingMore] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [selectedListingId, setSelectedListingId] = useState<string | null>(null);
   const [hoveredListingId, setHoveredListingId] = useState<string | null>(null);
@@ -152,10 +158,40 @@ export function ConnectCatalogClient({
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
-  const fetchCatalog = useCallback(async () => {
-    setLoading(true);
-    setErrorMsg(null);
-    try {
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    const setOrDel = (k: string, v: string) => {
+      if (v) url.searchParams.set(k, v);
+      else url.searchParams.delete(k);
+    };
+    setOrDel('kind', kindFilter !== 'ALL' ? kindFilter : '');
+    setOrDel('nature', natureFilter);
+    setOrDel('coverageMode', coverageFilter);
+    setOrDel('city', cityFilter.trim());
+    setOrDel('search', debouncedSearch);
+    setOrDel('popularOnly', popularOnly ? 'true' : '');
+    setOrDel(
+      'maxPrice',
+      maxPriceInput.trim() && Number(maxPriceInput) > 0
+        ? String(Math.trunc(Number(maxPriceInput)))
+        : ''
+    );
+    setOrDel('sort', sort !== 'POPULAR' ? sort : '');
+    window.history.replaceState({}, '', url.toString());
+  }, [
+    kindFilter,
+    natureFilter,
+    coverageFilter,
+    cityFilter,
+    debouncedSearch,
+    popularOnly,
+    maxPriceInput,
+    sort,
+  ]);
+
+  const buildFilterQuery = useCallback(
+    (offset = 0) => {
       const qs = new URLSearchParams();
       if (kindFilter !== 'ALL') qs.set('kind', kindFilter);
       if (natureFilter) qs.set('nature', natureFilter);
@@ -168,11 +204,28 @@ export function ConnectCatalogClient({
       }
       qs.set('sort', sort);
       qs.set('limit', '60');
+      if (offset > 0) qs.set('offset', String(offset));
       qs.set('demo', isLocalScreenshotDemoClient() ? '1' : '0');
+      return qs;
+    },
+    [
+      kindFilter,
+      natureFilter,
+      coverageFilter,
+      cityFilter,
+      debouncedSearch,
+      popularOnly,
+      maxPriceInput,
+      sort,
+    ]
+  );
 
-      const res = await fetch(`/api/v1/connect/listings?${qs.toString()}`, {
-        cache: 'no-store',
-      });
+  const fetchCatalog = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      const qs = buildFilterQuery(0);
+      const res = await fetch(`/api/v1/connect/listings?${qs.toString()}`);
       const json = (await res.json()) as {
         ok?: boolean;
         error?: string;
@@ -206,16 +259,35 @@ export function ConnectCatalogClient({
     } finally {
       setLoading(false);
     }
-  }, [
-    kindFilter,
-    natureFilter,
-    coverageFilter,
-    cityFilter,
-    debouncedSearch,
-    popularOnly,
-    maxPriceInput,
-    sort,
-  ]);
+  }, [buildFilterQuery]);
+
+  const handleLoadMoreCatalog = async () => {
+    if (loadingMore || catalog.items.length >= catalog.totalCount) return;
+    setLoadingMore(true);
+    try {
+      const qs = buildFilterQuery(catalog.items.length);
+      const res = await fetch(`/api/v1/connect/listings?${qs.toString()}`);
+      const json = (await res.json()) as {
+        ok?: boolean;
+        items?: ConnectListingSummaryDto[];
+        totalCount?: number;
+      };
+      if (res.ok && json.ok && Array.isArray(json.items)) {
+        setCatalog((prev) => ({
+          ...prev,
+          totalCount: json.totalCount ?? prev.totalCount,
+          items: [
+            ...prev.items,
+            ...json.items!.filter(
+              (n) => !prev.items.some((e) => e.listingId === n.listingId)
+            ),
+          ],
+        }));
+      }
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   useEffect(() => {
     void fetchCatalog();
@@ -731,6 +803,8 @@ export function ConnectCatalogClient({
                             <img
                               src={item.coverImageUrl}
                               alt={item.title}
+                              loading="lazy"
+                              decoding="async"
                               className="sitto-img-zoom group-hover:scale-[1.03] w-full h-full object-cover"
                             />
                           ) : (
@@ -819,6 +893,21 @@ export function ConnectCatalogClient({
                     </Link>
                   );
                 })
+              )}
+
+              {catalog.items.length < catalog.totalCount && (
+                <div className="col-span-full flex justify-center pt-2">
+                  <button
+                    type="button"
+                    disabled={loadingMore}
+                    onClick={() => void handleLoadMoreCatalog()}
+                    className="min-h-[42px] px-5 rounded-xl border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-xs font-semibold text-[var(--studio-ink)] cursor-pointer disabled:opacity-50 tabular-nums"
+                  >
+                    {loadingMore
+                      ? 'Cargando más ofertas...'
+                      : `Cargar más ofertas (${catalog.items.length} de ${catalog.totalCount})`}
+                  </button>
+                </div>
               )}
             </div>
           )}

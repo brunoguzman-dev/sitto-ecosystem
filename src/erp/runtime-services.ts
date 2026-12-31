@@ -13,7 +13,6 @@ import {
 import { BpAdvancedService, MdmService } from '@/modules/mdm';
 import { HrAdvancedService, HrOperationsService } from '@/modules/hr';
 import { OperationsService } from '@/modules/operations';
-import { WorkspacesService } from '@/modules/workspaces';
 import { InternalWalletService } from '@/modules/wallet';
 import { InventoryService, WmsService } from '@/modules/inventory';
 import { PurchasingApService, PurchasingService } from '@/modules/purchasing';
@@ -39,7 +38,6 @@ export interface SittoErpRuntime {
   readonly hr: HrOperationsService;
   readonly hrAdvanced: HrAdvancedService;
   readonly ops: OperationsService;
-  readonly workspaces: WorkspacesService;
   readonly wallet: InternalWalletService;
   readonly inventory: InventoryService;
   readonly wms: WmsService;
@@ -75,7 +73,6 @@ export function createSittoErpRuntime(
     hr: new HrOperationsService(driver),
     hrAdvanced: new HrAdvancedService(driver),
     ops: new OperationsService(driver),
-    workspaces: new WorkspacesService(driver),
     wallet: new InternalWalletService(driver),
     inventory: new InventoryService(driver),
     wms: new WmsService(driver),

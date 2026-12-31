@@ -1513,28 +1513,37 @@ export async function moveKanbanTasksBatch(params: {
       const colById = new Map(colsRes.rows.map((c) => [c.column_id, c]));
       let touchedBoardId: string | null = colsRes.rows[0]?.board_id ?? null;
 
+      // Orden determinístico por task_id para eliminar deadlocks cuando dos batches cruzan tarjetas.
+      const orderedTaskIds = Array.from(
+        new Set(moves.map((m) => assertUuid(m.taskId, 'taskId')))
+      ).sort();
+      const lockedTasksRes = await runWorkspacesQuery<{
+        task_id: string;
+        board_id: string | null;
+        column_id: string | null;
+        status: TaskStatus;
+        parent_task_id: string | null;
+        work_item_type_id: string | null;
+        estimate_points: number | null;
+        version: number;
+      }>(
+        client,
+        'kanban.move_batch.lock_tasks_ordered',
+        `SELECT task_id, board_id, column_id, status, parent_task_id,
+                work_item_type_id, estimate_points, version
+           FROM ws_tasks
+          WHERE project_id = $1 AND task_id = ANY($2::uuid[])
+          ORDER BY task_id ASC
+          FOR UPDATE`,
+        [validProjectId, orderedTaskIds]
+      );
+      const freshTaskById = new Map(
+        lockedTasksRes.rows.map((row) => [row.task_id, row])
+      );
+
       for (const move of moves) {
         const taskId = assertUuid(move.taskId, 'taskId');
-        const freshTaskRes = await runWorkspacesQuery<{
-          task_id: string;
-          board_id: string | null;
-          column_id: string | null;
-          status: TaskStatus;
-          parent_task_id: string | null;
-          work_item_type_id: string | null;
-          estimate_points: number | null;
-          version: number;
-        }>(
-          client,
-          'kanban.move_batch.lock_task',
-          `SELECT task_id, board_id, column_id, status, parent_task_id,
-                  work_item_type_id, estimate_points, version
-             FROM ws_tasks
-            WHERE task_id = $1 AND project_id = $2
-            FOR UPDATE`,
-          [taskId, validProjectId]
-        );
-        const freshTask = freshTaskRes.rows[0];
+        const freshTask = freshTaskById.get(taskId);
         if (!freshTask) {
           throw new WorkspacesPgError(404, 'TASK_NOT_FOUND', 'Tarea no encontrada.');
         }

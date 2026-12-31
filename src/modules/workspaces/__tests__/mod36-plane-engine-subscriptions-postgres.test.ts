@@ -32,7 +32,6 @@ import {
   DELETE as projectViewDelete,
   PATCH as projectViewPatch,
 } from '@/app/api/v1/workspaces/projects/[projectId]/views/[viewId]/route';
-import { GET as reservationsGet } from '@/app/api/v1/workspaces/reservations/route';
 import { GET as searchGet } from '@/app/api/v1/workspaces/search/route';
 import {
   GET as seatsGet,
@@ -165,14 +164,6 @@ describe('Módulo 3.6 — Sprint 1: Motor Plane-grade, Secuencias Atómicas, Sus
         features: { spacesEnabled: boolean; walletEnabled: boolean };
       };
       expect(capJson.features.spacesEnabled).toBe(false);
-
-      const resBlocked = await reservationsGet(
-        new NextRequest('http://localhost:3000/api/v1/workspaces/reservations')
-      );
-      expect(resBlocked.status).toBe(403);
-      expect(((await resBlocked.json()) as { code: string }).code).toBe(
-        'FEATURE_DISABLED_MVP'
-      );
       delete process.env.SITTO_ENFORCE_FEATURE_FLAGS_IN_TEST;
 
       // 3. Registrar dos organizaciones aisladas (Tenant A y Tenant B) + un usuario colaborador + viewer

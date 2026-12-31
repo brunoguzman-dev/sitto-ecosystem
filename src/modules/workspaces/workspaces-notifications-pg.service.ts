@@ -48,7 +48,9 @@ function buildVapidAuthHeader(
         JSON.stringify({
           aud: origin,
           exp: Math.floor(Date.now() / 1000) + 12 * 3600,
-          sub: 'mailto:sittoadministracion@gmail.com',
+          sub:
+            process.env.VAPID_SUBJECT?.trim() ||
+            'mailto:sittoadministracion@gmail.com',
         })
       )
     );
@@ -192,6 +194,7 @@ async function dispatchWebPushBestEffort(
             'Content-Encoding': 'aes128gcm',
           },
           body: new Uint8Array(encrypted),
+          signal: AbortSignal.timeout(5000),
         });
         lastStatus = res.status;
         if (res.ok) {
@@ -278,47 +281,52 @@ export async function createWorkspaceNotifications(params: {
   const actorName = (params.actorName ?? '').trim().slice(0, 120);
   const actorHandle = (params.actorHandle ?? '').trim().replace(/^@+/, '').slice(0, 60);
 
-  for (const recipientId of recipients) {
-    const id = generateUuidV7();
-    await pool.query(
-      `INSERT INTO ws_notifications (
-         notification_id, recipient_account_id, actor_account_id,
-         actor_name, actor_handle, event_type, title, body,
-         target_url, project_id, task_id, org_id
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-      [
-        id,
-        recipientId,
-        params.actorAccountId ?? null,
-        actorName,
-        actorHandle,
-        params.eventType,
-        cleanTitle,
-        cleanBody,
-        targetUrl,
-        params.projectId ?? null,
-        params.taskId ?? null,
-        params.orgId ?? null,
-      ]
-    );
+  const ids = recipients.map(() => generateUuidV7());
+  await pool.query(
+    `INSERT INTO ws_notifications (
+       notification_id, recipient_account_id, actor_account_id,
+       actor_name, actor_handle, event_type, title, body,
+       target_url, project_id, task_id, org_id
+     )
+     SELECT u.nid, u.rid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12
+       FROM UNNEST($1::uuid[], $2::uuid[]) AS u(nid, rid)`,
+    [
+      ids,
+      recipients,
+      params.actorAccountId ?? null,
+      actorName,
+      actorHandle,
+      params.eventType,
+      cleanTitle,
+      cleanBody,
+      targetUrl,
+      params.projectId ?? null,
+      params.taskId ?? null,
+      params.orgId ?? null,
+    ]
+  );
 
-    await pool
-      .query(
-        `DELETE FROM ws_notifications
-          WHERE recipient_account_id = $1
-            AND notification_id NOT IN (
-              SELECT notification_id
-                FROM ws_notifications
-               WHERE recipient_account_id = $1
-               ORDER BY created_at DESC
-               LIMIT $2
-            )`,
-        [recipientId, MAX_NOTIFICATIONS_PER_USER]
-      )
-      .catch(() => {});
-  }
+  await pool
+    .query(
+      `WITH ranked AS (
+         SELECT notification_id,
+                ROW_NUMBER() OVER (
+                  PARTITION BY recipient_account_id
+                  ORDER BY created_at DESC
+                ) AS rn
+           FROM ws_notifications
+          WHERE recipient_account_id = ANY($1::uuid[])
+       )
+       DELETE FROM ws_notifications n
+        USING ranked r
+        WHERE n.notification_id = r.notification_id
+          AND r.rn > $2`,
+      [recipients, MAX_NOTIFICATIONS_PER_USER]
+    )
+    .catch(() => {});
 
-  await dispatchWebPushBestEffort(recipients, {
+  // Despacho Web Push no bloqueante para no frenar mutaciones del tablero.
+  void dispatchWebPushBestEffort(recipients, {
     title: cleanTitle,
     body: cleanBody,
     url: targetUrl,
@@ -468,6 +476,21 @@ export async function upsertPushSubscription(params: {
       'Esta suscripción Push ya está vinculada a otra cuenta.'
     );
   }
+  await pool
+    .query(
+      `WITH ranked AS (
+         SELECT subscription_id,
+                ROW_NUMBER() OVER (ORDER BY updated_at DESC) AS rn
+           FROM ws_push_subscriptions
+          WHERE sitto_account_id = $1
+       )
+       DELETE FROM ws_push_subscriptions s
+        USING ranked r
+        WHERE s.subscription_id = r.subscription_id
+          AND r.rn > 10`,
+      [params.sittoAccountId]
+    )
+    .catch(() => {});
   return { subscriptionId: String(res.rows[0].subscription_id) };
 }
 

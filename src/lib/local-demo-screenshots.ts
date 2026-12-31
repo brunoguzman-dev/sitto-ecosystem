@@ -22,13 +22,20 @@ function isLoopbackOrLanHost(hostname: string): boolean {
  * Bloqueado estrictamente cuando `VERCEL === '1'` o en Vitest.
  */
 export function isLocalScreenshotDemoServer(reqDemoParam?: string | null): boolean {
-  if (process.env.VERCEL === '1' || process.env.VITEST === 'true') {
+  if (
+    process.env.VERCEL === '1' ||
+    process.env.VITEST === 'true' ||
+    process.env.NODE_ENV === 'production'
+  ) {
+    return false;
+  }
+  if (process.env.SITTO_LOCAL_DEMO_ENABLED !== 'true') {
     return false;
   }
   const cleanParam = (reqDemoParam ?? '').trim().toLowerCase();
   if (cleanParam === '0' || cleanParam === 'false') return false;
   if (cleanParam === '1' || cleanParam === 'true') return true;
-  return process.env.SITTO_LOCAL_DEMO_ENABLED === 'true';
+  return true;
 }
 
 /**
@@ -36,7 +43,9 @@ export function isLocalScreenshotDemoServer(reqDemoParam?: string | null): boole
  */
 export function isLocalScreenshotDemoClient(): boolean {
   if (typeof window === 'undefined') return false;
-  if (process.env.NEXT_PUBLIC_VERCEL === '1') return false;
+  if (process.env.NEXT_PUBLIC_VERCEL === '1' || process.env.NODE_ENV === 'production') {
+    return false;
+  }
   if (!isLoopbackOrLanHost(window.location.hostname)) return false;
 
   try {

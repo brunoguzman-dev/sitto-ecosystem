@@ -13,7 +13,8 @@ export async function GET(
   try {
     const slug = decodeURIComponent(context.params.slug ?? '').trim();
     const demoParam = req.nextUrl.searchParams.get('demo');
-    const listing = isLocalScreenshotDemoServer(demoParam)
+    const isDemo = isLocalScreenshotDemoServer(demoParam);
+    const listing = isDemo
       ? getDemoConnectListingBySlug(slug)
       : await getPublicConnectListingBySlug(slug);
     if (!listing) {
@@ -29,7 +30,14 @@ export async function GET(
 
     return NextResponse.json(
       { ok: true, listing },
-      { status: 200, headers: { 'Cache-Control': 'no-store' } }
+      {
+        status: 200,
+        headers: {
+          'Cache-Control': isDemo
+            ? 'no-store'
+            : 'public, s-maxage=60, stale-while-revalidate=300',
+        },
+      }
     );
   } catch (err) {
     return connectPgErrorResponse(err);

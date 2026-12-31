@@ -409,6 +409,16 @@ export async function recalculateConnectScoring(options?: {
   let lowVisibilityListings = 0;
   let restoredListings = 0;
 
+  const updListingIds: string[] = [];
+  const updScores: number[] = [];
+  const updV30: number[] = [];
+  const updV60: number[] = [];
+  const updE60: number[] = [];
+  const updConsecExp: number[] = [];
+  const updPopular: boolean[] = [];
+  const updLastVer: Array<Date | null> = [];
+  const updStatus: ConnectListingStatus[] = [];
+
   for (const ev of evaluations) {
     if (ev.isPopular) popularListings += 1;
     if (ev.nextStatus === 'LOW_VISIBILITY') lowVisibilityListings += 1;
@@ -418,28 +428,61 @@ export async function recalculateConnectScoring(options?: {
     }
 
     const counters = computedCounters.get(ev.listingId)!;
+    updListingIds.push(ev.listingId);
+    updScores.push(ev.scoreCurrent);
+    updV30.push(counters.verified30d);
+    updV60.push(counters.verified60d);
+    updE60.push(counters.expired60d);
+    updConsecExp.push(counters.consecutiveExpiredCount);
+    updPopular.push(ev.isPopular);
+    updLastVer.push(counters.lastVerifiedAt);
+    updStatus.push(ev.nextStatus);
+  }
+
+  if (updListingIds.length > 0) {
     await pool.query(
-      `UPDATE sc_listings
-          SET score_current = $2,
-              verified_30d = $3,
-              verified_60d = $4,
-              expired_60d = $5,
-              consecutive_expired_count = $6,
-              is_popular = $7,
-              last_verified_at = $8,
-              status = $9,
+      `UPDATE sc_listings l
+          SET score_current = v.score_current,
+              verified_30d = v.verified_30d,
+              verified_60d = v.verified_60d,
+              expired_60d = v.expired_60d,
+              consecutive_expired_count = v.consecutive_expired_count,
+              is_popular = v.is_popular,
+              last_verified_at = v.last_verified_at,
+              status = v.next_status,
               updated_at = NOW()
-        WHERE listing_id = $1`,
+         FROM UNNEST(
+           $1::uuid[],
+           $2::numeric[],
+           $3::int[],
+           $4::int[],
+           $5::int[],
+           $6::int[],
+           $7::boolean[],
+           $8::timestamptz[],
+           $9::varchar[]
+         ) AS v(
+           listing_id,
+           score_current,
+           verified_30d,
+           verified_60d,
+           expired_60d,
+           consecutive_expired_count,
+           is_popular,
+           last_verified_at,
+           next_status
+         )
+        WHERE l.listing_id = v.listing_id`,
       [
-        ev.listingId,
-        ev.scoreCurrent,
-        counters.verified30d,
-        counters.verified60d,
-        counters.expired60d,
-        counters.consecutiveExpiredCount,
-        ev.isPopular,
-        counters.lastVerifiedAt,
-        ev.nextStatus,
+        updListingIds,
+        updScores,
+        updV30,
+        updV60,
+        updE60,
+        updConsecExp,
+        updPopular,
+        updLastVer,
+        updStatus,
       ]
     );
   }

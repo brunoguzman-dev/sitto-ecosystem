@@ -1,14 +1,32 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { resolveDbSessionFromRequest } from '@/iam/iam-postgres.service';
+import {
+  IamPgServiceError,
+  iamPgErrorResponse,
+  resolveDbSessionFromRequest,
+} from '@/iam/iam-postgres.service';
 import { createConnectListingReport } from '@/modules/connect/connect-report-pg.service';
 import { connectPgErrorResponse } from '@/modules/connect/connect-pg';
+import {
+  connectReportBodySchema,
+  parseConnectValidatedBody,
+} from '@/modules/connect/connect-schemas';
 
 export const dynamic = 'force-dynamic';
 
 function extractClientIp(req: NextRequest): string | null {
+  const vercelIp = req.headers.get('x-vercel-forwarded-for')?.trim();
+  if (vercelIp) return vercelIp.split(',')[0]?.trim() || null;
+  const realIp = req.headers.get('x-real-ip')?.trim();
+  if (realIp) return realIp;
   const fwd = req.headers.get('x-forwarded-for');
-  if (fwd) return fwd.split(',')[0]?.trim() || null;
-  return req.headers.get('x-real-ip');
+  if (fwd) {
+    const parts = fwd
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return parts[parts.length - 1] ?? null;
+  }
+  return null;
 }
 
 export async function POST(
@@ -16,27 +34,15 @@ export async function POST(
   context: { params: { slug: string } }
 ) {
   try {
-    let reporterAccountId: string | null = null;
-    let reporterHandle: string | null = null;
-    try {
-      const session = await resolveDbSessionFromRequest(req);
-      reporterAccountId = session.account.sittoAccountId;
-      reporterHandle = session.account.handle;
-    } catch {
-      // Los visitantes sin sesión también pueden reportar.
-    }
-
-    const body = (await req.json().catch(() => ({}))) as {
-      reasonCode?: string;
-      details?: string;
-    };
+    const session = await resolveDbSessionFromRequest(req);
+    const body = await parseConnectValidatedBody(req, connectReportBodySchema);
 
     const result = await createConnectListingReport({
       slug: decodeURIComponent(context.params.slug ?? '').trim(),
-      reasonCode: String(body.reasonCode ?? ''),
-      details: typeof body.details === 'string' ? body.details : '',
-      reporterAccountId,
-      reporterHandle,
+      reasonCode: body.reasonCode,
+      details: body.details,
+      reporterAccountId: session.account.sittoAccountId,
+      reporterHandle: session.account.handle,
       clientIp: extractClientIp(req),
     });
 
@@ -45,6 +51,7 @@ export async function POST(
       { status: 201, headers: { 'Cache-Control': 'no-store' } }
     );
   } catch (err) {
+    if (err instanceof IamPgServiceError) return iamPgErrorResponse(err);
     return connectPgErrorResponse(err);
   }
 }

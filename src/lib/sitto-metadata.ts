@@ -52,6 +52,7 @@ export interface SittoMetadataSpec {
   metaNote?: string;
   keywords?: string[];
   noIndex?: boolean;
+  imageUrl?: string | null;
 }
 
 export function buildSittoPageMetadata(spec: SittoMetadataSpec): Metadata {
@@ -65,7 +66,12 @@ export function buildSittoPageMetadata(spec: SittoMetadataSpec): Metadata {
   if (spec.metaNote) {
     ogParams.set('meta', spec.metaNote.slice(0, 56));
   }
-  const ogImageUrl = `/api/og?${ogParams.toString()}`;
+  const fallbackOgUrl = `/api/og?${ogParams.toString()}`;
+  const customHttpsImage =
+    spec.imageUrl && /^https:\/\/.+/i.test(spec.imageUrl.trim())
+      ? spec.imageUrl.trim()
+      : null;
+  const ogImageUrl = customHttpsImage ?? fallbackOgUrl;
 
   return {
     title: spec.title,
@@ -569,6 +575,7 @@ export function resolveConnectListingMetadata(
     listingKind: 'SERVICE' | 'SPACE';
     allyDisplayName?: string;
     priceFormatted?: string;
+    coverImageUrl?: string | null;
   } | null,
   fallbackSlug?: string
 ): Metadata {
@@ -601,6 +608,7 @@ export function resolveConnectListingMetadata(
         ? `Espacio${locationPart}`
         : `Servicio${locationPart}`,
     metaNote: metaParts.join(' · ') || 'Oferta verificada · Sitto',
+    imageUrl: listing.coverImageUrl ?? null,
   });
 }
 

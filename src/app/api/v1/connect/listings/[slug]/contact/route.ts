@@ -5,8 +5,11 @@ import {
   resolveDbSessionFromRequest,
 } from '@/iam/iam-postgres.service';
 import { registerContactAndRevealChannels } from '@/modules/connect/connect-catalog-pg.service';
-import type { ConnectContactChannel } from '@/modules/connect/connect-domain';
-import { ConnectPgError, connectPgErrorResponse } from '@/modules/connect/connect-pg';
+import { connectPgErrorResponse } from '@/modules/connect/connect-pg';
+import {
+  connectContactBodySchema,
+  parseConnectValidatedBody,
+} from '@/modules/connect/connect-schemas';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,20 +19,7 @@ export async function POST(
 ) {
   try {
     const session = await resolveDbSessionFromRequest(req);
-    const body = (await req.json().catch(() => ({}))) as {
-      channel?: string;
-    };
-
-    const rawChannel = String(body.channel ?? '')
-      .trim()
-      .toUpperCase();
-    if (rawChannel !== 'WHATSAPP' && rawChannel !== 'EMAIL') {
-      throw new ConnectPgError(
-        400,
-        'INVALID_CONTACT_CHANNEL',
-        'Indicá un canal de contacto válido (WHATSAPP o EMAIL).'
-      );
-    }
+    const body = await parseConnectValidatedBody(req, connectContactBodySchema);
 
     const slug = decodeURIComponent(context.params.slug ?? '').trim();
     const contact = await registerContactAndRevealChannels({
@@ -37,7 +27,7 @@ export async function POST(
       clientAccountId: session.account.sittoAccountId,
       clientName: session.account.fullName || session.account.handle,
       clientHandle: session.account.handle,
-      channel: rawChannel as ConnectContactChannel,
+      channel: body.channel,
     });
 
     return NextResponse.json(

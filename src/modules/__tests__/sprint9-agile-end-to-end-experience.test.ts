@@ -123,19 +123,6 @@ describe('Sprint 9 — Filosofía Ágil (+Humano y +Accesible) End-to-End', () =
     });
     expect(emp1.employeeCode).toBe('EMP-001');
 
-    const spc1 = await h.workspaces.registerPartnerSpace({
-      actor: h.actor,
-      name: 'Café del Sol WorkFriendly',
-      category: 'CAFETERIA_WORKFRIENDLY',
-      zone: 'Las Mercedes',
-      address: 'Padre Cardozo 450',
-      capacitySeats: 16,
-      referenceRatePerPersonPyg: 40_000,
-      benefitDescription: 'Café de especialidad + fibra 500 Mbps',
-      commercialCommissionBps: 1000,
-    });
-    expect(spc1.code).toBe('ESP-01');
-
     const wal1 = await h.wallet.createAllocation({
       actor: h.actor,
       periodYearMonth: '2026-11',
@@ -217,41 +204,13 @@ describe('Sprint 9 — Filosofía Ágil (+Humano y +Accesible) End-to-End', () =
     const balancesAfterSale = await h.inventory.listStockBalances(h.actor.tenantId);
     expect(balancesAfterSale[0]?.onHandQty).toBe(6);
 
-    // 3. Redención QR/PIN en 1 clic (valida PIN + descuenta Billetera + contabiliza gasto ACDOCA)
-    const space = await h.workspaces.registerPartnerSpace({
-      actor: h.actor,
-      name: 'Hub Cowork Villa Morra',
-      category: 'COWORKING',
-      zone: 'Villa Morra',
-      address: 'Senador Long 820',
-      capacitySeats: 25,
-      referenceRatePerPersonPyg: 65_000,
-      benefitDescription: 'Sala privada + café ilimitado',
-      commercialCommissionBps: 1000,
-    });
-    const rsv = await h.workspaces.createReservationWithVoucher({
-      actor: h.actor,
-      spaceId: space.id,
-      scheduledDateIso: '2026-11-18',
-      attendeesCount: 3,
-    });
-
-    const redemption = await h.agile.executeAgileWorkspaceRedemption({
-      actor: h.actor,
-      voucherCode: rsv.voucher.voucherCode,
-      redemptionPin: rsv.plainRedemptionPin,
-      consumedAmountPyg: 195_000,
-    });
-    expect(redemption.voucher.status).toBe('REDEEMED');
-    expect(redemption.walletSettled).toBe(true);
-
-    // Verificar Diario Universal ACDOCA cuadrado (Compra + Venta + Consumo Espacio Aliado)
+    // Verificar Diario Universal ACDOCA cuadrado (Compra + Venta)
     const entries = await h.accounting.listJournalEntries(h.actor.tenantId);
-    expect(entries).toHaveLength(3);
+    expect(entries).toHaveLength(2);
     const tb = await h.accounting.getTrialBalance(h.actor.tenantId, 'PYG');
     expect(tb.balanced).toBe(true);
 
-    // Estado de Resultados: Ingresos 7.400.000 - (COGS 4.800.000 + Espacio 195.000) = 2.405.000
+    // Estado de Resultados: Ingresos 7.400.000 - COGS 4.800.000 = 2.600.000
     const pnl = await h.accounting.getProfitAndLoss({
       tenantId: h.actor.tenantId,
       fromDateIso: '2026-01-01',
@@ -259,7 +218,7 @@ describe('Sprint 9 — Filosofía Ágil (+Humano y +Accesible) End-to-End', () =
       currency: 'PYG',
     });
     expect(pnl.totalRevenueMinor).toBe(7_400_000);
-    expect(pnl.totalExpenseMinor).toBe(4_995_000);
-    expect(pnl.netIncomeMinor).toBe(2_405_000);
+    expect(pnl.totalExpenseMinor).toBe(4_800_000);
+    expect(pnl.netIncomeMinor).toBe(2_600_000);
   });
 });

@@ -9,8 +9,13 @@ const SESSION_COOKIE_NAMES = [
 ] as const;
 
 export const config = {
-  matcher: ['/api/v1/:path*'],
+  matcher: ['/api/v1/:path*', '/connect/admin', '/connect/admin/:path*'],
 };
+
+function isLocalLoopbackHostname(hostname: string): boolean {
+  const h = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  return h === 'localhost' || h === '127.0.0.1' || h === '::1';
+}
 
 function buildAllowedOrigins(req: NextRequest): Set<string> {
   const allowed = new Set<string>();
@@ -43,6 +48,23 @@ function csrfDenied(code: string, message: string): NextResponse {
 }
 
 export function middleware(req: NextRequest) {
+  const path = req.nextUrl.pathname;
+  if (
+    path === '/connect/admin' ||
+    path.startsWith('/connect/admin/') ||
+    path.startsWith('/api/v1/connect/admin')
+  ) {
+    if (
+      process.env.VERCEL === '1' ||
+      (!isLocalLoopbackHostname(req.nextUrl.hostname) && process.env.VITEST !== 'true')
+    ) {
+      return new NextResponse('Not Found', {
+        status: 404,
+        headers: { 'Cache-Control': 'no-store' },
+      });
+    }
+  }
+
   if (!MUTABLE_METHODS.has(req.method)) {
     return NextResponse.next();
   }

@@ -3,8 +3,21 @@ import { generateUuidV7 } from '@/iam/crypto';
 import { IamPgServiceError, iamPgErrorResponse } from '@/iam/iam-postgres.service';
 import { requireConnectLocalAdmin } from '@/modules/connect/connect-admin-auth';
 import { addConnectListingMedia } from '@/modules/connect/connect-admin-pg.service';
-import { uploadConnectListingMediaBinary } from '@/modules/connect/connect-media-storage.service';
-import { ConnectPgError, connectPgErrorResponse } from '@/modules/connect/connect-pg';
+import { isValidUuid } from '@/modules/connect/connect-domain';
+import {
+  CONNECT_MEDIA_MAX_BYTES,
+  uploadConnectListingMediaBinary,
+} from '@/modules/connect/connect-media-storage.service';
+import {
+  ConnectPgError,
+  connectPgErrorResponse,
+  ensureConnectPgSchema,
+  getConnectPgPool,
+} from '@/modules/connect/connect-pg';
+import {
+  connectMediaExternalBodySchema,
+  parseConnectValidatedBody,
+} from '@/modules/connect/connect-schemas';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,6 +28,20 @@ export async function POST(
   try {
     const admin = await requireConnectLocalAdmin(req);
     const listingId = context.params.listingId;
+    if (!isValidUuid(listingId)) {
+      throw new ConnectPgError(400, 'INVALID_LISTING_ID', 'ID de oferta inválido.');
+    }
+
+    await ensureConnectPgSchema();
+    const pool = getConnectPgPool();
+    const existsRes = await pool.query<{ listing_id: string }>(
+      `SELECT listing_id FROM sc_listings WHERE listing_id = $1 LIMIT 1`,
+      [listingId]
+    );
+    if (existsRes.rows.length === 0) {
+      throw new ConnectPgError(404, 'LISTING_NOT_FOUND', 'La oferta no existe.');
+    }
+
     const contentType = (req.headers.get('content-type') ?? '').toLowerCase();
 
     if (contentType.includes('multipart/form-data')) {
@@ -25,6 +52,13 @@ export async function POST(
           422,
           'MISSING_MEDIA_FILE',
           'Adjuntá una imagen en el campo "file".'
+        );
+      }
+      if (fileEntry.size > CONNECT_MEDIA_MAX_BYTES) {
+        throw new ConnectPgError(
+          422,
+          'INVALID_MEDIA_SIZE',
+          'La imagen supera el máximo permitido de 12 MB.'
         );
       }
 
@@ -66,25 +100,16 @@ export async function POST(
       );
     }
 
-    const body = (await req.json().catch(() => ({}))) as {
-      externalUrl?: string;
-      altText?: string;
-      isCover?: boolean;
-    };
-    const externalUrl = String(body.externalUrl ?? '').trim();
-    if (!/^https:\/\/.+/i.test(externalUrl)) {
-      throw new ConnectPgError(
-        422,
-        'INVALID_MEDIA_URL',
-        'Enviá un archivo multipart/form-data o una URL https:// válida.'
-      );
-    }
+    const body = await parseConnectValidatedBody(
+      req,
+      connectMediaExternalBodySchema
+    );
 
     const media = await addConnectListingMedia(
       {
         listingId,
         storagePath: 'external-url',
-        publicUrl: externalUrl,
+        publicUrl: body.externalUrl,
         altText: body.altText,
         isCover: body.isCover,
       },

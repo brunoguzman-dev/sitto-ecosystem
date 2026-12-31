@@ -94,6 +94,7 @@ const SittoConnectMap = dynamic(
 
 export interface ConnectListingDetailClientProps {
   slug: string;
+  initialListing?: ConnectListingDetailDto | null;
 }
 
 const AMENITY_ICON_COMPONENTS: Record<
@@ -153,13 +154,18 @@ function formatFullAddress(address: string, city: string): string {
   return address;
 }
 
-export function ConnectListingDetailClient({ slug }: ConnectListingDetailClientProps) {
+export function ConnectListingDetailClient({
+  slug,
+  initialListing = null,
+}: ConnectListingDetailClientProps) {
   const sesionAuthActiva = useSittoOpsStore((s) => s.sesionAuthActiva);
 
-  const [listing, setListing] = useState<ConnectListingDetailDto | null>(null);
-  const [reviews, setReviews] = useState<ConnectReviewPublicDto[]>([]);
+  const [listing, setListing] = useState<ConnectListingDetailDto | null>(initialListing);
+  const [reviews, setReviews] = useState<ConnectReviewPublicDto[]>(
+    () => initialListing?.reviews ?? []
+  );
   const [reviewsLoadingMore, setReviewsLoadingMore] = useState<boolean>(false);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [loading, setLoading] = useState<boolean>(!initialListing);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [contactPending, setContactPending] = useState<ConnectContactChannel | null>(
@@ -238,8 +244,11 @@ export function ConnectListingDetailClient({ slug }: ConnectListingDetailClientP
   }, [slug]);
 
   useEffect(() => {
+    if (initialListing && initialListing.slug === slug && !isLocalScreenshotDemoClient()) {
+      return;
+    }
     void fetchListing();
-  }, [fetchListing]);
+  }, [fetchListing, initialListing, slug]);
 
   const handleLoadMoreReviews = async () => {
     if (!listing || reviewsLoadingMore) return;
@@ -487,20 +496,20 @@ export function ConnectListingDetailClient({ slug }: ConnectListingDetailClientP
       }
     >
       <div className={listing ? 'space-y-5 pb-20 lg:pb-0' : 'space-y-5'}>
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <Link
             href="/connect"
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--studio-body)] hover:text-[var(--studio-ink)] transition-colors"
+            className="inline-flex min-h-[40px] items-center gap-1.5 text-xs font-medium text-[var(--studio-body)] hover:text-[var(--studio-ink)] transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Volver al catálogo de Sitto Connect</span>
+            <span>Volver al catálogo</span>
           </Link>
           {listing && (
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => void handleShare()}
-                className="sitto-motion-btn inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[var(--studio-border)] px-2.5 text-xs font-semibold text-[var(--studio-ink)] hover:border-[#6E8B14] cursor-pointer"
+                className="sitto-motion-btn inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--studio-border)] px-3 text-xs font-semibold text-[var(--studio-ink)] hover:border-[#6E8B14] cursor-pointer"
               >
                 <Share2 className="w-3.5 h-3.5" />
                 <span>
@@ -510,7 +519,7 @@ export function ConnectListingDetailClient({ slug }: ConnectListingDetailClientP
               <button
                 type="button"
                 onClick={() => setReportOpen(true)}
-                className="sitto-motion-btn inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer"
+                className="sitto-motion-btn inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer"
               >
                 <Flag className="w-3.5 h-3.5" />
                 <span>
@@ -834,14 +843,7 @@ export function ConnectListingDetailClient({ slug }: ConnectListingDetailClientP
                     )}
 
                     {gallery.length > 0 && (
-                      <div className="overflow-hidden rounded-xl border border-[var(--studio-border)] bg-[var(--studio-elevated)]">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={gallery[0].publicUrl}
-                          alt={gallery[0].altText || listing.title}
-                          className="h-44 sm:h-52 w-full object-cover"
-                        />
-                      </div>
+                      <ConnectSpaceGallery media={gallery} title={listing.title} />
                     )}
 
                     {/* Alcance del servicio unificado */}

@@ -191,33 +191,7 @@ describe('Sprint 8 — Estrés Multi-Tenant (10 Empresas Concurrentes), Segurida
           nowUtc: '2026-11-18T13:00:00.000Z',
         });
 
-        // 6. +Sitto Espacios Aliados (5% DEMO vs 12% COMERCIAL) + Billetera Interna
-        const space = await erp.workspaces.registerPartnerSpace({
-          actor: admin,
-          code: 'ESP-CWK-01',
-          name: `Cowork Aliado ${idx + 1}`,
-          category: 'COWORKING',
-          zone: 'Villa Morra',
-          address: 'Av. España 1000',
-          capacitySeats: 12,
-          referenceRatePerPersonPyg: 100_000,
-          benefitDescription: 'Acceso prioritario equipo',
-          commercialCommissionBps: 1200, // 12% en COMERCIAL, 5% automático en DEMO
-        });
-        const rsv = await erp.workspaces.createReservationWithVoucher({
-          actor: collab,
-          spaceId: space.id,
-          costCenterId: cc.id,
-          scheduledDateIso: '2026-11-18',
-          attendeesCount: 4,
-        });
-        const redeemed = await erp.workspaces.redeemVoucher({
-          actor: host,
-          voucherCode: rsv.voucher.voucherCode,
-          redemptionPin: rsv.plainRedemptionPin,
-          consumedAmountPyg: 400_000,
-        });
-
+        // 6. Billetera Interna Operativa (sin espacios físicos acoplados)
         const alloc = await erp.wallet.createAllocation({
           actor: controller,
           code: 'WAL-2026-11',
@@ -229,10 +203,10 @@ describe('Sprint 8 — Estrés Multi-Tenant (10 Empresas Concurrentes), Segurida
           actor: controller,
           allocationId: alloc.id,
           consumedAmountPyg: 400_000,
-          commissionRateBps: redeemed.voucher.commissionRateBps,
-          partnerSpaceId: space.id,
-          reservationId: rsv.reservation.id,
-          voucherId: rsv.voucher.id,
+          commissionRateBps: planTier === 'DEMO' ? 500 : 1200,
+          partnerSpaceId: 'esp-virtual',
+          reservationId: 'rsv-virtual',
+          voucherId: 'vch-virtual',
           memo: `Sesión cowork empresa ${idx + 1}`,
         });
 
@@ -321,7 +295,6 @@ describe('Sprint 8 — Estrés Multi-Tenant (10 Empresas Concurrentes), Segurida
           admin,
           empId: emp.id,
           expectedSalary: 4_500_000 + idx * 100_000,
-          voucherCommission: redeemed.voucher.commissionAmountPyg,
           tb,
           pnl,
           bi,
@@ -334,15 +307,13 @@ describe('Sprint 8 — Estrés Multi-Tenant (10 Empresas Concurrentes), Segurida
     expect(results).toHaveLength(10);
     for (const r of results) {
       expect(r.chain.valid).toBe(true);
-      expect(r.chain.verifiedCount).toBeGreaterThanOrEqual(20);
+      expect(r.chain.verifiedCount).toBeGreaterThanOrEqual(15);
       expect(r.tb.balanced).toBe(true);
       // Ingresos 3.000.000 - COGS 1.800.000 - Cowork 400.000 = Neto 800.000
       expect(r.pnl.totalRevenueMinor).toBe(3_000_000);
       expect(r.pnl.totalExpenseMinor).toBe(2_200_000);
       expect(r.pnl.netIncomeMinor).toBe(800_000);
-      // Comisión: 5% de 400k (20.000) en DEMO vs 12% de 400k (48.000) en COMERCIAL
-      expect(r.voucherCommission).toBe(r.planTier === 'DEMO' ? 20_000 : 48_000);
-      expect(r.bi.northStar.redemptionRatePct).toBe(100);
+      expect(r.bi.northStar.redemptionRatePct).toBe(0);
       expect(r.bi.northStar.confirmedDemosCount).toBe(5);
       expect(r.bi.erpPulse.enabledModulesCount).toBe(10);
 
@@ -351,7 +322,6 @@ describe('Sprint 8 — Estrés Multi-Tenant (10 Empresas Concurrentes), Segurida
       expect(await erp.mdm.listItems(r.tenantId)).toHaveLength(1);
       expect(await erp.purchasing.listPurchaseOrders(r.tenantId)).toHaveLength(1);
       expect(await erp.sales.listSalesOrders(r.tenantId)).toHaveLength(1);
-      expect(await erp.workspaces.listPartnerSpaces(r.tenantId)).toHaveLength(1);
     }
 
     // Pruebas de penetración y aislamiento estricto cruzado (Empresa 0 vs Empresa 1)

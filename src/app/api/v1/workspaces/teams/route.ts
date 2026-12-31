@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   assertVerifiedOrgScope,
-  parseJsonBody,
   parsePaginationParams,
+  parseValidatedBody,
   resolveVerifiedWorkspaceActor,
   resolveWorkspaceScope,
   withWorkspacesRoute,
 } from '@/modules/workspaces/workspaces-http';
+import { wsCreateTeamSchema } from '@/modules/workspaces/workspaces-schemas';
 import {
   createTeam,
   listMyTeams,
@@ -49,25 +50,25 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   return withWorkspacesRoute(req, { routeName: 'workspaces.teams.create' }, async ({ requestId }) => {
     const actor = await resolveVerifiedWorkspaceActor(req);
-    const body = await parseJsonBody<Record<string, unknown>>(req);
+    const body = await parseValidatedBody(req, wsCreateTeamSchema);
     const explicitOrgId = assertVerifiedOrgScope(
       actor,
-      typeof body?.orgId === 'string' ? body.orgId : null
+      typeof body.orgId === 'string' ? body.orgId : null
     );
     const scope = resolveWorkspaceScope(req, actor);
     const orgId = explicitOrgId ?? (scope.mode === 'ORG' ? scope.orgId : null);
 
     const team = await createTeam({
       sittoAccountId: actor.sittoAccountId,
-      name: String(body?.name ?? ''),
-      code: typeof body?.code === 'string' ? body.code : undefined,
-      area: typeof body?.area === 'string' ? body.area : undefined,
-      description: typeof body?.description === 'string' ? body.description : undefined,
-      color: typeof body?.color === 'string' ? body.color : undefined,
+      name: body.name,
+      code: body.code,
+      area: body.area,
+      description: typeof body.description === 'string' ? body.description : undefined,
+      color: body.color,
       orgId,
-      erpDepartmentRef: (body?.erpDepartmentRef as string | null | undefined) ?? null,
-      initialModality: body?.initialModality as never,
-      weeklyCapacityTasks: body?.weeklyCapacityTasks as number | undefined,
+      erpDepartmentRef: (body.erpDepartmentRef as string | null | undefined) ?? null,
+      initialModality: body.initialModality as never,
+      weeklyCapacityTasks: body.weeklyCapacityTasks as number | undefined,
     });
 
     return NextResponse.json({ ok: true, team, meta: { requestId } }, { status: 201 });
