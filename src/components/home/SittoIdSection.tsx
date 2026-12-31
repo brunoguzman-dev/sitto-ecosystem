@@ -10,15 +10,15 @@ export function SittoIdSection({
   return (
     <section
       id="sitto-id"
-      className="border-t border-[var(--studio-border)] mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-12 sm:py-20"
+      className="border-t border-[var(--studio-border)] mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-10 sm:py-16"
     >
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-        <div className="lg:col-span-6 space-y-5 min-w-0">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-10 items-center">
+        <div className="lg:col-span-6 space-y-4 sm:space-y-5 min-w-0">
           <h2 className="sitto-h1 text-[var(--studio-ink)]">
-            Centro ID unifica el acceso de toda tu organización
+            Centro ID unifica el acceso de toda tu empresa
           </h2>
           <p className="sitto-body text-[var(--studio-body)] max-w-xl">
-            Una sola identidad segura para dueños de MiPymes, equipos y aliados comerciales. Administrá tu perfil, empresas y permisos sin repetir registros.
+            Una sola cuenta para dueños, equipos y aliados en Paraguay. Administrá tu perfil, organizaciones y permisos sin duplicar usuarios.
           </p>
 
           <ul className="space-y-3 text-sm text-[var(--studio-body)] pt-1">

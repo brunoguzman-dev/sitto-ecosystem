@@ -5,16 +5,21 @@ import {
   Activity,
   AlertTriangle,
   BarChart3,
+  ChevronDown,
+  ChevronUp,
   FolderKanban,
   Link2,
   Plus,
   Search,
   Shield,
+  SlidersHorizontal,
   Trash2,
   UserMinus,
   UserPlus,
   Users,
 } from 'lucide-react';
+import { SittoUserAvatar } from '@/components/common/SittoUserAvatar';
+import { MobileBottomSheetSelect } from './views/MobileBottomSheetSelect';
 import {
   WorkspacesClientError,
   workspacesFetch,
@@ -111,9 +116,12 @@ export function WorkspacesTeamsPanel({
   const [workloadProjectFilter, setWorkloadProjectFilter] =
     useState<string>('ALL');
   const [workloadSearch, setWorkloadSearch] = useState('');
+  const [workloadFiltersOpen, setWorkloadFiltersOpen] = useState(false);
 
   // Formularios
   const [showNewTeam, setShowNewTeam] = useState(false);
+  const [showAddMemberForm, setShowAddMemberForm] = useState(false);
+  const [showLinkProjectForm, setShowLinkProjectForm] = useState(false);
   const [newTeamName, setNewTeamName] = useState('');
   const [newTeamCode, setNewTeamCode] = useState('');
   const [newTeamArea, setNewTeamArea] = useState('Operaciones');
@@ -507,32 +515,50 @@ export function WorkspacesTeamsPanel({
           />
         )}
 
-        <div className="studio-card rounded-2xl border border-[var(--studio-border)] p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="studio-card rounded-2xl border border-[var(--studio-border)] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <BarChart3 className="h-4 w-4 text-[#495F08] dark:text-[#CBE766]" />
-            <h2 className="text-sm font-bold text-[var(--studio-ink)]">
-              Carga de Trabajo y Asignaciones Activas
+            <h2 className="text-[15px] font-semibold text-[var(--studio-ink)]">
+              Carga de Trabajo
             </h2>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Search className="h-3.5 w-3.5 text-[var(--studio-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                aria-label="Filtrar integrante por nombre o equipo"
-                value={workloadSearch}
-                onChange={(e) => setWorkloadSearch(e.target.value)}
-                placeholder="Buscar integrante..."
-                className="min-h-[40px] rounded-xl border border-[var(--studio-border)] bg-[var(--studio-elevated)] pl-8 pr-3 py-1.5 text-xs text-[var(--studio-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6E8B14]"
-              />
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2">
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1 min-w-0 sm:w-56">
+                <Search className="h-3.5 w-3.5 text-[var(--studio-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  aria-label="Filtrar integrante por nombre o equipo"
+                  value={workloadSearch}
+                  onChange={(e) => setWorkloadSearch(e.target.value)}
+                  placeholder="Buscar integrante..."
+                  className="w-full min-h-[40px] rounded-xl border border-[var(--studio-border)] bg-[var(--studio-elevated)] pl-8 pr-3 py-1.5 text-[13.5px] sm:text-[12.5px] text-[var(--studio-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6E8B14]"
+                />
+              </div>
+              <button
+                type="button"
+                aria-expanded={workloadFiltersOpen}
+                aria-label="Mostrar filtros de carga"
+                onClick={() => setWorkloadFiltersOpen((v) => !v)}
+                className={`sm:hidden min-h-[40px] px-3 rounded-xl border text-[13px] font-medium inline-flex items-center gap-1.5 shrink-0 cursor-pointer ${
+                  workloadFiltersOpen || workloadTeamFilter !== 'ALL' || workloadProjectFilter !== 'ALL'
+                    ? 'border-[#6E8B14] bg-[#B4D927]/15 text-[var(--studio-ink)]'
+                    : 'border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[var(--studio-ink)]'
+                }`}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span>Filtros</span>
+              </button>
             </div>
 
             <select
               aria-label="Filtrar carga por equipo"
               value={workloadTeamFilter}
               onChange={(e) => setWorkloadTeamFilter(e.target.value)}
-              className="min-h-[40px] rounded-xl border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--studio-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6E8B14]"
+              className={`min-h-[40px] rounded-xl border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 py-1.5 text-[13px] sm:text-[12px] font-medium text-[var(--studio-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6E8B14] ${
+                workloadFiltersOpen ? 'block' : 'hidden sm:block'
+              }`}
             >
               <option value="ALL">Todos los equipos</option>
               {teams.map((t) => (
@@ -546,7 +572,9 @@ export function WorkspacesTeamsPanel({
               aria-label="Filtrar carga por proyecto"
               value={workloadProjectFilter}
               onChange={(e) => setWorkloadProjectFilter(e.target.value)}
-              className="min-h-[40px] rounded-xl border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--studio-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6E8B14]"
+              className={`min-h-[40px] rounded-xl border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 py-1.5 text-[13px] sm:text-[12px] font-medium text-[var(--studio-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6E8B14] ${
+                workloadFiltersOpen ? 'block' : 'hidden sm:block'
+              }`}
             >
               <option value="ALL">Todos los proyectos</option>
               {projects.map((p) => (
@@ -796,13 +824,13 @@ export function WorkspacesTeamsPanel({
 
       {/* Encabezado y selector de equipos */}
       <div className="studio-card rounded-2xl border border-[var(--studio-border)] p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2">
             <Users className="h-4 w-4 text-[#495F08] dark:text-[#CBE766]" />
-            <h2 className="text-sm font-bold text-[var(--studio-ink)]">
-              Equipos Operativos y Permisos
+            <h2 className="text-[15px] font-semibold text-[var(--studio-ink)]">
+              Equipos Operativos
             </h2>
-            <span className="rounded-md bg-[var(--studio-elevated)] px-2 py-0.5 text-[11px] font-semibold text-[var(--studio-muted)] tabular-nums">
+            <span className="rounded-md bg-[var(--studio-elevated)] px-2 py-0.5 text-[11px] font-medium text-[var(--studio-muted)] tabular-nums">
               {teams.length}
             </span>
           </div>
@@ -810,49 +838,69 @@ export function WorkspacesTeamsPanel({
           <button
             type="button"
             onClick={() => setShowNewTeam((v) => !v)}
-            className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-[#6E8B14] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#556D10] cursor-pointer"
+            className="min-h-[40px] sm:min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-[#6E8B14] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#556D10] cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" />
-            Nuevo equipo
+            <span>Nuevo equipo</span>
           </button>
         </div>
 
         {teams.length > 0 && (
-          <div className="flex flex-wrap gap-2">
-            {teams.map((t) => {
-              const selected = t.teamId === activeTeam?.teamId;
-              return (
-                <button
-                  key={t.teamId}
-                  type="button"
-                  onClick={() => setSelectedTeamId(t.teamId)}
-                  className={`flex items-center gap-2.5 rounded-xl border px-3 py-2 text-left transition cursor-pointer ${
-                    selected
-                      ? 'border-[#6E8B14] bg-[#B4D927]/15'
-                      : 'border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14]/50'
-                  }`}
-                >
-                  <span
-                    className="h-2.5 w-2.5 rounded-full shrink-0"
-                    style={{ backgroundColor: t.color }}
-                  />
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-mono text-[11px] font-bold text-[#495F08] dark:text-[#CBE766]">
-                        {t.code}
-                      </span>
-                      <span className="text-xs font-semibold text-[var(--studio-ink)] truncate max-w-[150px]">
-                        {t.name}
-                      </span>
+          <>
+            {/* Selector táctil Bottom Sheet en móvil (< sm) */}
+            <div className="sm:hidden">
+              <MobileBottomSheetSelect
+                ariaLabel="Seleccionar equipo activo"
+                title="Seleccionar equipo"
+                value={activeTeam?.teamId ?? ''}
+                onChange={(nextId) => setSelectedTeamId(nextId)}
+                options={teams.map((t) => ({
+                  value: t.teamId,
+                  label: t.name,
+                  badge: t.code,
+                  dotColor: t.color,
+                  subtitle: `${t.area} · ${t.memberCount} pers. · ${t.projectCount} proy.`,
+                }))}
+              />
+            </div>
+
+            {/* Carril horizontal limpio en escritorio (sm+) */}
+            <div className="hidden sm:flex overflow-x-auto no-scrollbar gap-2 pb-0.5">
+              {teams.map((t) => {
+                const selected = t.teamId === activeTeam?.teamId;
+                return (
+                  <button
+                    key={t.teamId}
+                    type="button"
+                    onClick={() => setSelectedTeamId(t.teamId)}
+                    className={`shrink-0 flex items-center gap-2.5 rounded-xl border px-3 py-2 text-left transition cursor-pointer ${
+                      selected
+                        ? 'border-[#6E8B14] bg-[#B4D927]/15'
+                        : 'border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14]/50'
+                    }`}
+                  >
+                    <span
+                      className="h-2.5 w-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: t.color }}
+                    />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono text-[11px] font-semibold text-[#495F08] dark:text-[#CBE766]">
+                          {t.code}
+                        </span>
+                        <span className="text-[12.5px] font-semibold text-[var(--studio-ink)] truncate max-w-[160px]">
+                          {t.name}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-[var(--studio-muted)] tabular-nums">
+                        {t.area} · {t.memberCount} pers. · {t.projectCount} proy.
+                      </div>
                     </div>
-                    <div className="text-[10px] text-[var(--studio-muted)] tabular-nums">
-                      {t.area} · {t.memberCount} pers. · {t.projectCount} proy.
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+                  </button>
+                );
+              })}
+            </div>
+          </>
         )}
 
         {showNewTeam && (
@@ -975,13 +1023,30 @@ export function WorkspacesTeamsPanel({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
           {/* Columna izquierda: Miembros del equipo */}
           <div className="lg:col-span-7 space-y-3">
-            {canManageTeam && (
+            <div className="studio-card rounded-2xl border border-[var(--studio-border)] px-4 py-3 flex items-center justify-between gap-2">
+              <span className="text-[13px] font-semibold text-[var(--studio-ink)] tabular-nums">
+                Integrantes ({members.length})
+              </span>
+              {canManageTeam && (
+                <button
+                  type="button"
+                  aria-expanded={showAddMemberForm}
+                  onClick={() => setShowAddMemberForm((v) => !v)}
+                  className="min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1.5 rounded-xl bg-[#6E8B14] hover:bg-[#556D10] px-3 py-1.5 text-xs font-semibold text-white cursor-pointer"
+                >
+                  <UserPlus className="h-3.5 w-3.5" />
+                  <span>{showAddMemberForm ? 'Cerrar' : '+ Sumar'}</span>
+                </button>
+              )}
+            </div>
+
+            {canManageTeam && showAddMemberForm && (
               <form
                 onSubmit={handleInviteMember}
                 className="studio-card rounded-2xl border border-[var(--studio-border)] p-4 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end"
               >
                 <div className="sm:col-span-5">
-                  <label className="block text-[11px] font-semibold text-[var(--studio-muted)] mb-1">
+                  <label className="block text-[11.5px] font-medium text-[var(--studio-muted)] mb-1">
                     Sumar integrante (@handle o correo)
                   </label>
                   <input
@@ -990,11 +1055,11 @@ export function WorkspacesTeamsPanel({
                     value={inviteIdentifier}
                     onChange={(e) => setInviteIdentifier(e.target.value)}
                     placeholder="@handle o correo Sitto ID"
-                    className="w-full rounded-xl border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 py-2 text-xs text-[var(--studio-ink)]"
+                    className="w-full min-h-[40px] sm:min-h-[36px] rounded-xl border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-3 py-1.5 text-[13.5px] sm:text-[12.5px] text-[var(--studio-ink)]"
                   />
                 </div>
                 <div className="sm:col-span-3">
-                  <label className="block text-[11px] font-semibold text-[var(--studio-muted)] mb-1">
+                  <label className="block text-[11.5px] font-medium text-[var(--studio-muted)] mb-1">
                     Rol equipo
                   </label>
                   <select
@@ -1003,7 +1068,7 @@ export function WorkspacesTeamsPanel({
                     onChange={(e) =>
                       setInviteRole(e.target.value as TeamMemberRole)
                     }
-                    className="w-full rounded-xl border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 py-2 text-xs text-[var(--studio-ink)]"
+                    className="w-full min-h-[40px] sm:min-h-[36px] rounded-xl border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 py-1.5 text-[13px] sm:text-[12px] font-medium text-[var(--studio-ink)]"
                   >
                     <option value="MEMBER">Miembro</option>
                     <option value="LEAD">Líder</option>
@@ -1011,7 +1076,7 @@ export function WorkspacesTeamsPanel({
                   </select>
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-semibold text-[var(--studio-muted)] mb-1">
+                  <label className="block text-[11.5px] font-medium text-[var(--studio-muted)] mb-1">
                     Cap./sem
                   </label>
                   <input
@@ -1020,14 +1085,14 @@ export function WorkspacesTeamsPanel({
                     max={50}
                     value={inviteCapacity}
                     onChange={(e) => setInviteCapacity(e.target.value)}
-                    className="w-full rounded-xl border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 py-2 text-xs text-[var(--studio-ink)] tabular-nums"
+                    className="w-full min-h-[40px] sm:min-h-[36px] rounded-xl border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 py-1.5 text-[13.5px] sm:text-[12px] text-[var(--studio-ink)] tabular-nums"
                   />
                 </div>
                 <div className="sm:col-span-2">
                   <button
                     type="submit"
                     disabled={busy || !inviteIdentifier.trim()}
-                    className="w-full inline-flex items-center justify-center gap-1 rounded-xl bg-[#6E8B14] px-3 py-2 text-xs font-semibold text-white hover:bg-[#556D10] disabled:opacity-50"
+                    className="w-full min-h-[40px] sm:min-h-[36px] inline-flex items-center justify-center gap-1 rounded-xl bg-[#6E8B14] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#556D10] disabled:opacity-50 cursor-pointer"
                   >
                     <UserPlus className="h-3.5 w-3.5" />
                     Sumar
@@ -1045,18 +1110,25 @@ export function WorkspacesTeamsPanel({
                     className="studio-card rounded-2xl border border-[var(--studio-border)] p-4 space-y-2.5"
                   >
                     <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-bold text-[var(--studio-ink)]">
-                            {m.fullName}
-                          </span>
-                          <span className="font-mono text-xs text-[#495F08] dark:text-[#CBE766]">
-                            @{m.handle}
-                          </span>
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <SittoUserAvatar
+                          name={m.fullName}
+                          avatarUrl={m.avatarUrl ?? null}
+                          size="md"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[14px] font-semibold text-[var(--studio-ink)] truncate">
+                              {m.fullName}
+                            </span>
+                            <span className="font-mono text-xs text-[#495F08] dark:text-[#CBE766]">
+                              @{m.handle}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[var(--studio-muted)] mt-0.5 truncate">
+                            {m.especialidad} · {m.workModality}
+                          </p>
                         </div>
-                        <p className="text-xs text-[var(--studio-muted)] mt-0.5">
-                          {m.especialidad} · {m.workModality}
-                        </p>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
                         <span
@@ -1074,7 +1146,7 @@ export function WorkspacesTeamsPanel({
 
                     {canManageTeam && (
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--studio-border)]">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <select
                             aria-label={`Rol equipo de @${m.handle}`}
                             value={m.teamRole}
@@ -1084,14 +1156,14 @@ export function WorkspacesTeamsPanel({
                                 teamRole: e.target.value as TeamMemberRole,
                               })
                             }
-                            className="rounded-lg border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2 py-1 text-xs text-[var(--studio-ink)]"
+                            className="min-h-[40px] sm:min-h-[34px] rounded-lg border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 py-1 text-[13px] sm:text-xs font-medium text-[var(--studio-ink)]"
                           >
                             <option value="ADMIN">Administrador</option>
                             <option value="LEAD">Líder</option>
                             <option value="MEMBER">Miembro</option>
                           </select>
 
-                          <label className="text-[11px] text-[var(--studio-muted)]">
+                          <label className="text-[11.5px] text-[var(--studio-muted)]">
                             Capacidad:
                           </label>
                           <input
@@ -1112,7 +1184,7 @@ export function WorkspacesTeamsPanel({
                                 });
                               }
                             }}
-                            className="w-14 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2 py-1 text-xs text-[var(--studio-ink)] tabular-nums"
+                            className="w-16 min-h-[40px] sm:min-h-[34px] rounded-lg border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 py-1 text-[13.5px] sm:text-xs text-[var(--studio-ink)] tabular-nums"
                           />
                         </div>
 
@@ -1123,7 +1195,7 @@ export function WorkspacesTeamsPanel({
                             onClick={() =>
                               void handleRemoveTeamMember(m.sittoAccountId)
                             }
-                            className="rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white"
+                            className="min-h-[40px] sm:min-h-[34px] rounded-lg bg-rose-600 px-3 py-1 text-xs font-semibold text-white cursor-pointer"
                           >
                             Confirmar retiro
                           </button>
@@ -1133,7 +1205,7 @@ export function WorkspacesTeamsPanel({
                             disabled={busy}
                             onClick={() => setConfirmRemoveId(m.sittoAccountId)}
                             aria-label={`Retirar a @${m.handle}`}
-                            className="rounded-lg border border-[var(--studio-border)] p-1.5 text-[var(--studio-muted)] hover:text-rose-500"
+                            className="min-h-[40px] min-w-[40px] sm:min-h-[34px] sm:min-w-[34px] inline-flex items-center justify-center rounded-lg border border-[var(--studio-border)] p-1.5 text-[var(--studio-muted)] hover:text-rose-500 cursor-pointer"
                           >
                             <UserMinus className="h-3.5 w-3.5" />
                           </button>
@@ -1149,11 +1221,31 @@ export function WorkspacesTeamsPanel({
           {/* Columna derecha: Permisos sobre proyectos y tableros */}
           <div className="lg:col-span-5 space-y-3">
             <div className="studio-card rounded-2xl border border-[var(--studio-border)] p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--studio-ink)]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[var(--studio-ink)] tabular-nums">
                   <Link2 className="h-3.5 w-3.5 text-[#495F08] dark:text-[#CBE766]" />
-                  Permisos sobre Proyectos y Tableros ({linkedProjects.length})
+                  Permisos sobre Proyectos ({linkedProjects.length})
                 </span>
+                {manageableProjects.length > 0 && (
+                  <button
+                    type="button"
+                    aria-expanded={showLinkProjectForm}
+                    onClick={() => setShowLinkProjectForm((v) => !v)}
+                    className="min-h-[38px] sm:min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14] px-2.5 py-1 text-xs font-medium text-[var(--studio-ink)] cursor-pointer shrink-0"
+                  >
+                    {showLinkProjectForm ? (
+                      <>
+                        <ChevronUp className="h-3.5 w-3.5" />
+                        <span>Cerrar</span>
+                      </>
+                    ) : (
+                      <>
+                        <Plus className="h-3.5 w-3.5 text-[#6E8B14]" />
+                        <span>Vincular</span>
+                      </>
+                    )}
+                  </button>
+                )}
               </div>
 
               {linkedProjects.length === 0 ? (
@@ -1171,13 +1263,13 @@ export function WorkspacesTeamsPanel({
                         <button
                           type="button"
                           onClick={() => onOpenProject?.(lp.projectId)}
-                          className="inline-flex items-center gap-2 text-left hover:underline min-w-0"
+                          className="inline-flex items-center gap-2 text-left hover:underline min-w-0 cursor-pointer"
                         >
                           <FolderKanban className="h-3.5 w-3.5 shrink-0 text-[#495F08] dark:text-[#CBE766]" />
-                          <span className="font-mono text-[10.5px] font-bold text-[#495F08] dark:text-[#CBE766]">
+                          <span className="font-mono text-[11px] font-semibold text-[#495F08] dark:text-[#CBE766]">
                             {lp.projectCode}
                           </span>
-                          <span className="text-xs font-semibold text-[var(--studio-ink)] truncate">
+                          <span className="text-[13px] font-semibold text-[var(--studio-ink)] truncate">
                             {lp.projectName}
                           </span>
                         </button>
@@ -1186,14 +1278,14 @@ export function WorkspacesTeamsPanel({
                           disabled={busy}
                           onClick={() => void handleUnlinkProject(lp.projectId)}
                           aria-label={`Desvincular ${lp.projectCode}`}
-                          className="text-[var(--studio-muted)] hover:text-rose-500"
+                          className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center text-[var(--studio-muted)] hover:text-rose-500 cursor-pointer"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       </div>
 
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] text-[var(--studio-muted)]">
+                        <span className="text-[11.5px] text-[var(--studio-muted)]">
                           Permiso del equipo:
                         </span>
                         <select
@@ -1206,7 +1298,7 @@ export function WorkspacesTeamsPanel({
                               e.target.value as TeamAccessRole
                             )
                           }
-                          className="rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2 py-1 text-xs font-medium text-[var(--studio-ink)]"
+                          className="min-h-[38px] sm:min-h-[34px] rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2.5 py-1 text-[13px] sm:text-xs font-medium text-[var(--studio-ink)]"
                         >
                           {(['ADMIN', 'EDITOR', 'COLLABORATOR', 'VIEWER'] as TeamAccessRole[]).map(
                             (r) => (
@@ -1222,12 +1314,12 @@ export function WorkspacesTeamsPanel({
                 </div>
               )}
 
-              {manageableProjects.length > 0 && (
+              {manageableProjects.length > 0 && showLinkProjectForm && (
                 <form
                   onSubmit={handleLinkProject}
                   className="pt-2 border-t border-[var(--studio-border)] space-y-2"
                 >
-                  <label className="block text-[11px] font-semibold text-[var(--studio-muted)]">
+                  <label className="block text-[11.5px] font-medium text-[var(--studio-muted)]">
                     Vincular proyecto existente
                   </label>
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
@@ -1235,7 +1327,7 @@ export function WorkspacesTeamsPanel({
                       aria-label="Seleccionar proyecto a vincular"
                       value={linkProjectId}
                       onChange={(e) => setLinkProjectId(e.target.value)}
-                      className="sm:col-span-7 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 py-1.5 text-xs text-[var(--studio-ink)]"
+                      className="sm:col-span-7 min-h-[40px] sm:min-h-[36px] rounded-lg border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 py-1.5 text-[13px] sm:text-xs font-medium text-[var(--studio-ink)]"
                     >
                       <option value="">Elegir proyecto...</option>
                       {manageableProjects.map((p) => (
@@ -1250,7 +1342,7 @@ export function WorkspacesTeamsPanel({
                       onChange={(e) =>
                         setLinkAccessRole(e.target.value as TeamAccessRole)
                       }
-                      className="sm:col-span-5 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2 py-1.5 text-xs text-[var(--studio-ink)]"
+                      className="sm:col-span-5 min-h-[40px] sm:min-h-[36px] rounded-lg border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 py-1.5 text-[13px] sm:text-xs font-medium text-[var(--studio-ink)]"
                     >
                       <option value="ADMIN">Administrador</option>
                       <option value="EDITOR">Editor</option>
@@ -1261,7 +1353,7 @@ export function WorkspacesTeamsPanel({
                   <button
                     type="submit"
                     disabled={busy || !linkProjectId}
-                    className="w-full rounded-xl bg-[#243016] px-3 py-2 text-xs font-semibold text-white hover:bg-[#1b2410] disabled:opacity-50"
+                    className="w-full min-h-[40px] sm:min-h-[36px] rounded-xl bg-[#243016] px-3 py-2 text-xs font-semibold text-white hover:bg-[#1b2410] disabled:opacity-50 cursor-pointer"
                   >
                     Otorgar acceso al equipo
                   </button>

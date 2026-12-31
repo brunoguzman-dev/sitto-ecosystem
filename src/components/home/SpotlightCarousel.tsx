@@ -104,7 +104,10 @@ export function SpotlightCarousel() {
   };
 
   return (
-    <section className="border-t border-[var(--studio-border)] mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-12 sm:py-20 space-y-6 sm:space-y-8">
+    <section
+      id="flujos"
+      className="border-t border-[var(--studio-border)] mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-10 sm:py-16 space-y-6 sm:space-y-8"
+    >
       <div className="space-y-2 max-w-2xl">
         <h2 className="sitto-h1 text-[var(--studio-ink)]">
           Flujos conectados entre soluciones

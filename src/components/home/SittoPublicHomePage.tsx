@@ -2,7 +2,6 @@
 
 import React, { useEffect, useState } from 'react';
 import { AboutAndDock } from '@/components/home/AboutAndDock';
-import { EcosystemDirectory } from '@/components/home/EcosystemDirectory';
 import { FutureRoadmapSection } from '@/components/home/FutureRoadmapSection';
 import { HomeFaqAndFooter } from '@/components/home/HomeFaqAndFooter';
 import { HomeHero } from '@/components/home/HomeHero';
@@ -64,7 +63,6 @@ export function SittoPublicHomePage({
         <SittoIdSection isAuthenticated={isAuthenticated} />
         <SpotlightCarousel />
         <FutureRoadmapSection />
-        <EcosystemDirectory />
         <HomeFaqAndFooter isAuthenticated={isAuthenticated} />
       </main>
     </div>

@@ -169,14 +169,17 @@ export function WorkspacesAgileOverview({
         icon={LayoutDashboard}
         title={`Mi Trabajo · ${sesionAuthActiva?.nombre || 'Sitto Workspaces'}`}
         subtitle="Prioridades del día, entregas pendientes, avance real de proyectos activos."
-        primaryAction={
-          !esColaborador && onNewTask
-            ? {
-                label: 'Nueva tarea',
-                icon: Plus,
-                onClick: onNewTask,
-              }
-            : undefined
+        extraActions={
+          !esColaborador && onNewTask ? (
+            <button
+              type="button"
+              onClick={onNewTask}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[9px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12px] font-semibold cursor-pointer transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Nueva tarea</span>
+            </button>
+          ) : undefined
         }
       />
 
@@ -331,6 +334,37 @@ export function WorkspacesAgileOverview({
             )}
           </div>
 
+          {/* Acceso directo rápido al último proyecto activo */}
+          {activeTab === 'MIS_TAREAS' && snapshot && snapshot.activeProjects.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                onOpenProject?.(snapshot.activeProjects[0].projectId);
+                onNavigate('PROYECTOS');
+              }}
+              className="w-full rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <FolderKanban className="w-4 h-4 text-[#6E8B14] shrink-0" />
+                <span className="text-[12.5px] font-medium text-[var(--studio-muted)] shrink-0">
+                  Continuar:
+                </span>
+                <span className="font-mono text-[11px] font-semibold text-[#495F08] dark:text-[#CBE766] shrink-0">
+                  {snapshot.activeProjects[0].code}
+                </span>
+                <span className="text-[13px] font-semibold text-[var(--studio-ink)] truncate">
+                  {snapshot.activeProjects[0].name}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="text-[12px] font-medium tabular-nums text-[var(--studio-muted)]">
+                  {snapshot.activeProjects[0].progressPct}%
+                </span>
+                <ArrowRight className="w-3.5 h-3.5 text-[var(--studio-muted)]" />
+              </div>
+            </button>
+          )}
+
           {/* TAB 1: MIS TAREAS (Filas densas tipo Plane + Popover inline) */}
           {activeTab === 'MIS_TAREAS' && (
             <section className="rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] overflow-visible">
@@ -365,7 +399,7 @@ export function WorkspacesAgileOverview({
                           <span className="font-[family-name:var(--font-sitto-mono)] tabular-nums text-[11px] font-semibold text-[var(--studio-muted)] shrink-0 sm:w-[68px]">
                             {task.code}
                           </span>
-                          <span className="text-[13px] font-medium text-[var(--studio-ink)] truncate">
+                          <span className="text-[14px] sm:text-[13.5px] font-semibold text-[var(--studio-ink)] truncate">
                             {task.title}
                           </span>
                           {task.workItemType && (
@@ -380,7 +414,7 @@ export function WorkspacesAgileOverview({
                             </span>
                           )}
                           {typeof task.estimatePoints === 'number' && (
-                            <span className="hidden sm:inline px-1.5 py-0.5 rounded-[5px] bg-[var(--studio-elevated)] text-[10.5px] font-mono tabular-nums text-[var(--studio-muted)] shrink-0">
+                            <span className="hidden sm:inline px-1.5 py-0.5 rounded-[5px] bg-[var(--studio-elevated)] text-[11px] tabular-nums text-[var(--studio-muted)] shrink-0">
                               {task.estimatePoints} pts
                             </span>
                           )}
@@ -391,7 +425,7 @@ export function WorkspacesAgileOverview({
 
                         <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 pl-4 sm:pl-0">
                           {task.dueAt && (
-                            <span className="text-[11px] font-[family-name:var(--font-sitto-mono)] tabular-nums text-[var(--studio-muted)]">
+                            <span className="text-[11.5px] tabular-nums text-[var(--studio-muted)]">
                               {task.dueAt.slice(0, 10)}
                             </span>
                           )}
@@ -417,7 +451,7 @@ export function WorkspacesAgileOverview({
                               });
                             }}
                             trigger={
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14] text-[11.5px] font-medium text-[var(--studio-ink)] transition-colors">
+                              <span className="min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14] text-[12px] font-medium text-[var(--studio-ink)] transition-colors">
                                 <span
                                   className="w-2 h-2 rounded-full shrink-0"
                                   style={{ backgroundColor: currentStatusMeta.dotColor }}
@@ -466,18 +500,20 @@ export function WorkspacesAgileOverview({
                     { key: 'CANCELLED', label: 'Cancelado', color: '#64748B' },
                   ] as const
                 ).map((sg) => (
-                  <div
+                  <button
                     key={sg.key}
-                    className="p-3.5 rounded-[11px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] space-y-1.5"
+                    type="button"
+                    onClick={() => onNavigate('ALL_WORK')}
+                    className="p-3.5 rounded-[11px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] hover:border-[#6E8B14] text-left space-y-1.5 cursor-pointer transition-colors"
                   >
                     <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--studio-muted)]">
                       <span className="w-2 h-2 rounded-full" style={{ backgroundColor: sg.color }} />
                       <span>{sg.label}</span>
                     </div>
-                    <p className="text-[20px] font-bold text-[var(--studio-ink)] tabular-nums">
+                    <p className="text-[20px] font-semibold text-[var(--studio-ink)] tabular-nums">
                       {snapshot.stateGroupSummary?.[sg.key] ?? 0}
                     </p>
-                  </div>
+                  </button>
                 ))}
               </div>
             </section>
@@ -526,8 +562,8 @@ export function WorkspacesAgileOverview({
 
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between text-[11.5px] text-[var(--studio-muted)]">
-                          <span>Avance (Completed / Activas)</span>
-                          <span className="font-mono font-bold tabular-nums text-[var(--studio-ink)]">
+                          <span>Avance</span>
+                          <span className="font-semibold tabular-nums text-[var(--studio-ink)]">
                             {proj.progressPct}%
                           </span>
                         </div>

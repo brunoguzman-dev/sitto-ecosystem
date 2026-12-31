@@ -286,7 +286,7 @@ export function WorkspaceNotificationsPopover({
         onClick={() => setOpen((o) => !o)}
         aria-label={`Notificaciones del workspace${unreadCount > 0 ? ` (${unreadCount} sin leer)` : ''}`}
         aria-expanded={open}
-        className="relative min-h-[40px] min-w-[40px] px-2.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[var(--studio-body)] hover:text-[var(--studio-ink)] inline-flex items-center justify-center cursor-pointer transition-colors"
+        className="relative min-h-[40px] min-w-[40px] px-2.5 rounded-[9px] border border-transparent hover:bg-[var(--studio-elevated)] text-[var(--studio-body)] hover:text-[var(--studio-ink)] inline-flex items-center justify-center cursor-pointer transition-colors"
       >
         <Bell className="w-4 h-4" />
         {unreadCount > 0 && (

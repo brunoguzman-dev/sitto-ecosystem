@@ -7,11 +7,14 @@ import {
   ArrowUpRight,
   Building2,
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Flag,
   FolderKanban,
   KeyRound,
   Plus,
+  Search,
   ShieldCheck,
   Ticket,
   Trash2,
@@ -27,6 +30,7 @@ import { PlaneToolbarHeader } from '@/components/studio/PlaneOperatePrimitives';
 import { WorkspacesSettingsProjectsList } from '@/components/workspaces/WorkspacesSettingsProjectsList';
 import { SittoHelpBubble } from '@/components/workspaces/WorkspacesOnboardingGuide';
 import { StrictDeleteConfirmModal } from '@/components/workspaces/StrictDeleteConfirmModal';
+import { MobileBottomSheetSelect } from '@/components/workspaces/views/MobileBottomSheetSelect';
 import { SittoBetaFeedbackModal } from '@/components/common/SittoBetaFeedbackModal';
 import {
   WorkspaceFeedbackBanner,
@@ -143,6 +147,8 @@ export function WorkspacesAccountSettingsPanel({
   const [deleteWsError, setDeleteWsError] = useState<string | null>(null);
   const [reportTargetHandle, setReportTargetHandle] = useState<string | null>(null);
   const [inviteFormsOpen, setInviteFormsOpen] = useState(false);
+  const [showOptionalFiscal, setShowOptionalFiscal] = useState(false);
+  const [memberSearch, setMemberSearch] = useState('');
 
   useEffect(() => {
     setTab(initialTab);
@@ -485,8 +491,8 @@ export function WorkspacesAccountSettingsPanel({
 
       {mensaje && <WorkspaceFeedbackBanner mensaje={mensaje} onClose={() => setMensaje(null)} />}
 
-      <div className="grid lg:grid-cols-[240px_1fr] gap-4 items-start">
-        <aside className="rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-2 lg:space-y-1 flex lg:flex-col gap-1 overflow-x-auto [scrollbar-width:none]">
+      <div className="grid lg:grid-cols-[240px_1fr] gap-4 items-start min-w-0">
+        <aside className="min-w-0 max-w-full rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-1.5 sm:p-2 lg:space-y-1 flex lg:flex-col gap-1 overflow-x-auto snap-x snap-mandatory [scrollbar-width:none]">
           {(
             [
               {
@@ -527,7 +533,7 @@ export function WorkspacesAccountSettingsPanel({
                 key={item.id}
                 type="button"
                 onClick={() => setTab(item.id)}
-                className={`shrink-0 lg:w-full px-3 py-2 rounded-[9px] text-left text-[12.5px] font-medium flex items-center gap-2 cursor-pointer transition-colors min-h-[38px] whitespace-nowrap ${
+                className={`shrink-0 snap-start lg:w-full px-3 py-2 rounded-[9px] text-left text-[12.5px] font-medium flex items-center gap-2 cursor-pointer transition-colors min-h-[38px] whitespace-nowrap ${
                   active
                     ? 'studio-pill-active border font-semibold'
                     : 'text-[var(--studio-body)] hover:bg-[var(--studio-elevated)]'
@@ -634,35 +640,62 @@ export function WorkspacesAccountSettingsPanel({
           )}
 
           {normalizedTab === 'WS_GENERAL' && (
-            <section className="rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 sm:p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
+            <section className="rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 sm:p-5 space-y-4 min-w-0 overflow-hidden">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 min-w-0">
                 <h2 className="text-[16px] font-semibold text-[var(--studio-ink)]">
                   Workspace
                 </h2>
                 {(context?.workspaces.length ?? 0) > 1 && (
-                  <select
-                    aria-label="Seleccionar workspace para editar"
-                    value={selectedOrgId}
-                    onChange={(e) => {
-                      const nextOrg = context?.workspaces.find((w) => w.orgId === e.target.value);
-                      if (nextOrg) {
-                        setSelectedOrgId(nextOrg.orgId);
-                        setWsName(nextOrg.legalName);
-                        setWsSlug(nextOrg.companyCode);
-                        setWsSize(nextOrg.organizationSize ?? '1-10');
-                        setWsTimezone(nextOrg.timezoneIana ?? 'America/Asuncion');
-                        setWsTaxId(nextOrg.taxId ?? '');
-                        void loadWorkspaceMembers(nextOrg.companyCode);
-                      }
-                    }}
-                    className="px-3 py-1.5 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[13px] font-medium text-[var(--studio-ink)] min-h-[40px]"
-                  >
-                    {context?.workspaces.map((w) => (
-                      <option key={w.orgId} value={w.orgId}>
-                        {w.legalName} ({w.companyCode})
-                      </option>
-                    ))}
-                  </select>
+                  <>
+                    <div className="sm:hidden w-full min-w-0">
+                      <MobileBottomSheetSelect
+                        ariaLabel="Seleccionar workspace para editar"
+                        title="Cambiar workspace a editar"
+                        value={selectedOrgId}
+                        onChange={(nextOrgId) => {
+                          const nextOrg = context?.workspaces.find((w) => w.orgId === nextOrgId);
+                          if (nextOrg) {
+                            setSelectedOrgId(nextOrg.orgId);
+                            setWsName(nextOrg.legalName);
+                            setWsSlug(nextOrg.companyCode);
+                            setWsSize(nextOrg.organizationSize ?? '1-10');
+                            setWsTimezone(nextOrg.timezoneIana ?? 'America/Asuncion');
+                            setWsTaxId(nextOrg.taxId ?? '');
+                            void loadWorkspaceMembers(nextOrg.companyCode);
+                          }
+                        }}
+                        options={(context?.workspaces ?? []).map((w) => ({
+                          value: w.orgId,
+                          label: w.legalName,
+                          badge: w.companyCode,
+                          subtitle: `${w.memberCount ?? 1} miembro(s)`,
+                        }))}
+                      />
+                    </div>
+                    <select
+                      aria-label="Seleccionar workspace para editar"
+                      value={selectedOrgId}
+                      onChange={(e) => {
+                        const nextOrg = context?.workspaces.find((w) => w.orgId === e.target.value);
+                        if (nextOrg) {
+                          setSelectedOrgId(nextOrg.orgId);
+                          setWsName(nextOrg.legalName);
+                          setWsSlug(nextOrg.companyCode);
+                          setWsSize(nextOrg.organizationSize ?? '1-10');
+                          setWsTimezone(nextOrg.timezoneIana ?? 'America/Asuncion');
+                          setWsTaxId(nextOrg.taxId ?? '');
+                          void loadWorkspaceMembers(nextOrg.companyCode);
+                        }
+                      }}
+                      className="hidden sm:block max-w-full min-w-0 px-3 py-1.5 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[13px] font-medium text-[var(--studio-ink)] min-h-[40px]"
+                    >
+                      {context?.workspaces.map((w) => (
+                        <option key={w.orgId} value={w.orgId}>
+                          {w.legalName} ({w.companyCode})
+                        </option>
+                      ))}
+                    </select>
+                  </>
                 )}
               </div>
 
@@ -778,18 +811,37 @@ export function WorkspacesAccountSettingsPanel({
                       <option value="UTC">UTC</option>
                     </select>
                   </div>
-                  <div className="space-y-1">
-                    <label className="text-[12px] font-medium text-[var(--studio-body)]">
-                      RUC / Identificación Fiscal (opcional)
-                    </label>
-                    <input
-                      type="text"
-                      value={wsTaxId}
-                      disabled={callerRole !== 'ADMIN_CORP'}
-                      onChange={(e) => setWsTaxId(e.target.value)}
-                      placeholder="80012345-6"
-                      className="w-full px-3 py-2 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[13.5px] sm:text-[13px] font-mono text-[var(--studio-ink)] min-h-[42px] sm:min-h-[40px]"
-                    />
+                  <div className="sm:col-span-2 space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowOptionalFiscal((v) => !v)}
+                      aria-expanded={showOptionalFiscal}
+                      className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer py-1"
+                    >
+                      {showOptionalFiscal ? (
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        Datos fiscales opcionales{wsTaxId ? ` (${wsTaxId})` : ''}
+                      </span>
+                    </button>
+                    {showOptionalFiscal && (
+                      <div className="space-y-1 max-w-sm">
+                        <label className="text-[12px] font-medium text-[var(--studio-body)]">
+                          RUC / Identificación Fiscal (opcional)
+                        </label>
+                        <input
+                          type="text"
+                          value={wsTaxId}
+                          disabled={callerRole !== 'ADMIN_CORP'}
+                          onChange={(e) => setWsTaxId(e.target.value)}
+                          placeholder="80012345-6"
+                          className="w-full px-3 py-2 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[13.5px] sm:text-[13px] font-mono text-[var(--studio-ink)] min-h-[42px] sm:min-h-[40px]"
+                        />
+                      </div>
+                    )}
                   </div>
                   <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 pt-2">
                     <span className="text-[12px] text-[var(--studio-muted)] tabular-nums">
@@ -1138,8 +1190,32 @@ export function WorkspacesAccountSettingsPanel({
                 </div>
               )}
 
+              {members.length > 3 && (
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-[var(--studio-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="search"
+                    aria-label="Buscar miembro del workspace"
+                    value={memberSearch}
+                    onChange={(e) => setMemberSearch(e.target.value)}
+                    placeholder="Buscar por nombre, @usuario o equipo..."
+                    className="w-full min-h-[40px] rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] pl-9 pr-3 text-[13.5px] sm:text-[13px] text-[var(--studio-ink)] focus:border-[#6E8B14] focus:outline-none"
+                  />
+                </div>
+              )}
+
               <div className="space-y-2">
-                {members.map((m) => {
+                {members
+                  .filter((m) => {
+                    const q = memberSearch.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      m.fullName.toLowerCase().includes(q) ||
+                      m.handle.toLowerCase().includes(q) ||
+                      m.teamName.toLowerCase().includes(q)
+                    );
+                  })
+                  .map((m) => {
                   const roleMeta = getWorkspaceRoleMeta(m.companyRole);
                   const isSelf = m.sittoAccountId === context?.account.sittoAccountId;
                   const canEditTarget =

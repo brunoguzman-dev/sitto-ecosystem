@@ -10,17 +10,17 @@ export function HomeHero({
 }) {
   return (
     <section className="relative overflow-hidden">
-      <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 pt-10 pb-10 sm:pt-20 sm:pb-20">
-        <div className="sitto-fade-up max-w-3xl mx-auto text-center space-y-4 sm:space-y-6">
-          <h1 className="text-[1.85rem] sm:text-5xl lg:text-[3.75rem] font-bold tracking-[-0.04em] leading-[1.06] sm:leading-[1.03] text-[var(--studio-ink)]">
-            Operá, vendé y administrá tu MiPyme desde un solo ecosistema
+      <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 pt-8 pb-10 sm:pt-16 sm:pb-16">
+        <div className="sitto-fade-up max-w-3xl mx-auto text-center space-y-4 sm:space-y-5">
+          <h1 className="text-[1.85rem] sm:text-5xl lg:text-[3.5rem] font-bold tracking-[-0.038em] leading-[1.06] sm:leading-[1.04] text-[var(--studio-ink)]">
+            Organizá, vendé y administrá tu MiPyme en un solo lugar
           </h1>
 
           <p className="sitto-lead text-[var(--studio-body)] max-w-2xl mx-auto">
-            Reuní proyectos en Workspace, aliados verificados en Connect, seguimiento comercial en CRM y control financiero y fiscal en Sitto ERP con una sola cuenta en Centro ID.
+            Coordiná proyectos en Workspace, encontrá aliados en Connect, cerrá ventas en CRM y llevá tu negocio al día en Sitto ERP con una sola cuenta en Centro ID.
           </p>
 
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-1">
             {isAuthenticated ? (
               <Link
                 href="/overview"
@@ -33,7 +33,7 @@ export function HomeHero({
                 href="/acceso?tab=registro&returnUrl=%2Foverview"
                 className="sitto-motion-btn inline-flex min-h-[46px] w-full sm:w-auto items-center justify-center rounded-xl bg-[#6E8B14] hover:bg-[#556D10] dark:bg-[#B4D927] dark:hover:bg-[#a3c71f] px-6 py-2.5 text-sm font-semibold text-white dark:text-zinc-950"
               >
-                Crear cuenta
+                Crear cuenta gratis
               </Link>
             )}
 

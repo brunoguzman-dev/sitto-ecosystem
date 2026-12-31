@@ -6,12 +6,9 @@ import { Menu, Moon, Sun, X } from 'lucide-react';
 import { SittoLogo } from '@/components/brand/SittoLogo';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
 
-const NAV_LINKS = [
-  { href: '#soluciones', label: 'Workspace' },
-  { href: '#connect', label: 'Connect' },
-  { href: '#crm', label: 'CRM' },
-  { href: '#erp', label: 'Sitto ERP' },
-  { href: '#sitto-id', label: 'Centro ID' },
+const SECTION_LINKS = [
+  { href: '#soluciones', label: 'Soluciones' },
+  { href: '#flujos', label: 'Flujos' },
   { href: '#faq', label: 'FAQ' },
 ] as const;
 
@@ -41,30 +38,39 @@ export function HomeNavbar({
             aria-label="Navegación principal"
             className="hidden lg:flex items-center gap-1"
           >
-            {NAV_LINKS.map((item) => (
-              <a
-                key={item.href}
-                href={item.href}
-                className="px-3 py-1.5 rounded-lg text-[13px] font-medium text-[var(--studio-body)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] transition-colors whitespace-nowrap"
-              >
-                {item.label}
-              </a>
-            ))}
+            <a
+              href="#soluciones"
+              className="px-3 py-1.5 rounded-lg text-[13px] font-medium text-[var(--studio-body)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] transition-colors whitespace-nowrap"
+            >
+              Soluciones
+            </a>
+            <a
+              href="#flujos"
+              className="px-3 py-1.5 rounded-lg text-[13px] font-medium text-[var(--studio-body)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] transition-colors whitespace-nowrap"
+            >
+              Flujos
+            </a>
             <Link
               href="/docs/guides"
               className="px-3 py-1.5 rounded-lg text-[13px] font-medium text-[var(--studio-body)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] transition-colors whitespace-nowrap"
             >
-              Documentación
+              Guías
             </Link>
+            <a
+              href="#faq"
+              className="px-3 py-1.5 rounded-lg text-[13px] font-medium text-[var(--studio-body)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] transition-colors whitespace-nowrap"
+            >
+              FAQ
+            </a>
           </nav>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setTemaVisual(esOscuro ? 'CLARO' : 'OSCURO')}
             aria-label={esOscuro ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
-            className="sitto-motion-btn flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-ink)] hover:border-[var(--studio-border-strong)] cursor-pointer"
+            className="sitto-motion-btn flex h-9 w-9 items-center justify-center rounded-lg border border-transparent hover:bg-[var(--studio-elevated)] text-[var(--studio-ink)] cursor-pointer transition-colors"
           >
             {esOscuro ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>
@@ -80,15 +86,15 @@ export function HomeNavbar({
             <>
               <Link
                 href="/acceso?tab=login&returnUrl=%2Foverview"
-                className="sitto-motion-btn hidden sm:inline-flex min-h-[38px] items-center rounded-lg px-3 py-2 text-[13px] font-semibold text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] whitespace-nowrap"
+                className="sitto-motion-btn hidden sm:inline-flex min-h-[38px] items-center rounded-lg px-3 py-2 text-[13px] font-medium text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] whitespace-nowrap"
               >
                 Iniciar sesión
               </Link>
               <Link
-                href="/connect"
+                href="/acceso?tab=registro&returnUrl=%2Foverview"
                 className="sitto-motion-btn inline-flex min-h-[38px] items-center justify-center rounded-lg bg-[#6E8B14] hover:bg-[#556D10] dark:bg-[#B4D927] dark:hover:bg-[#a3c71f] px-3.5 py-2 text-xs sm:text-[13px] font-semibold text-white dark:text-zinc-950 whitespace-nowrap"
               >
-                Explorar Connect
+                Crear cuenta gratis
               </Link>
             </>
           )}
@@ -98,7 +104,7 @@ export function HomeNavbar({
             onClick={() => setMobileMenuOpen((prev) => !prev)}
             aria-label={mobileMenuOpen ? 'Cerrar menú' : 'Abrir menú'}
             aria-expanded={mobileMenuOpen}
-            className="sitto-motion-btn lg:hidden flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-ink)] cursor-pointer"
+            className="sitto-motion-btn lg:hidden flex h-9 w-9 items-center justify-center rounded-lg border border-transparent hover:bg-[var(--studio-elevated)] text-[var(--studio-ink)] cursor-pointer transition-colors"
           >
             {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
           </button>
@@ -107,7 +113,7 @@ export function HomeNavbar({
 
       {mobileMenuOpen && (
         <div className="lg:hidden mx-4 mb-3 rounded-2xl sitto-glass-surface sitto-popover-in px-3 py-3 space-y-1.5">
-          {NAV_LINKS.map((item) => (
+          {SECTION_LINKS.map((item) => (
             <a
               key={item.href}
               href={item.href}
@@ -122,7 +128,7 @@ export function HomeNavbar({
             onClick={() => setMobileMenuOpen(false)}
             className="flex items-center min-h-[44px] px-3 py-2 rounded-lg text-sm font-medium text-[var(--studio-body)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)]"
           >
-            Documentación y guías
+            Guías y documentación
           </Link>
           {!isAuthenticated && (
             <div className="pt-2 border-t border-[var(--studio-border)] flex items-center gap-2">
