@@ -90,7 +90,7 @@ export function DualWorkspaceConnectSummary({
           ) : (
             <div className="border-t border-[var(--studio-border)] pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <p className="text-xs text-[var(--studio-body)]">
-                Todavía no tenés proyectos activos en Workspace.
+                Sin proyectos aún.
               </p>
               <Link
                 href="/workspaces?seccion=PROYECTOS&nuevoProyecto=1"
@@ -155,7 +155,7 @@ export function DualWorkspaceConnectSummary({
           ) : (
             <div className="border-t border-[var(--studio-border)] pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <p className="text-xs text-[var(--studio-body)]">
-                Aún no registraste contactos en el catálogo de Connect.
+                Sin contactos registrados.
               </p>
               <Link
                 href="/connect"
@@ -233,7 +233,7 @@ export function DualWorkspaceConnectSummary({
           ) : (
             <div className="border-t border-[var(--studio-border)] pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <p className="text-xs text-[var(--studio-body)]">
-                Capturá tu primer prospecto sin RUC y seguí cada oportunidad.
+                Registrá prospectos sin RUC inicial.
               </p>
               <Link
                 href="/crm/leads"
@@ -304,8 +304,8 @@ export function DualWorkspaceConnectSummary({
             <div className="border-t border-[var(--studio-border)] pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <p className="text-xs text-[var(--studio-body)]">
                 {erpSummary.canCreateErpCompany
-                  ? 'Creá tu sociedad ERP con RUC opcional en borrador.'
-                  : 'Ingresá con invitación o solicitá acceso para administrar tu negocio.'}
+                  ? 'Creá tu sociedad ERP.'
+                  : 'Ingresá con código o invitación.'}
               </p>
               <Link
                 href="/erp/gate"

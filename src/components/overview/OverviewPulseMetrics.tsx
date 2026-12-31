@@ -33,10 +33,10 @@ export function OverviewPulseMetrics({
       : 'Acceso';
 
   const erpNote = erpSummary.activeCompanyName
-    ? `${erpSummary.activeRoleLabel ?? 'Miembro'} · ${erpSummary.isTaxReady ? 'RUC activo' : 'En borrador'}`
+    ? `${erpSummary.activeRoleLabel ?? 'Miembro'} · ${erpSummary.isTaxReady ? 'RUC activo' : 'Borrador'}`
     : erpSummary.canCreateErpCompany
-      ? 'Podés crear tu sociedad'
-      : 'Ingresá con invitación o plan';
+      ? 'Crear sociedad'
+      : 'Portal Gate';
 
   const erpAccessible = isSittoErpRouteAccessible();
   const crmAccessible = isSittoCrmRouteAccessible();
@@ -45,20 +45,14 @@ export function OverviewPulseMetrics({
     {
       label: 'Proyectos activos',
       value: workSummary.activeProjectCount,
-      note:
-        workSummary.activeProjectCount > 0
-          ? 'En ejecución en Workspace'
-          : 'Listo para crear tu primero',
+      note: workSummary.activeProjectCount > 0 ? 'Activos' : 'Sin proyectos',
       href: '/workspaces',
       highlight: false,
     },
     {
       label: 'Tareas asignadas',
       value: workSummary.assignedOpenCount,
-      note:
-        urgentTasks > 0
-          ? `${urgentTasks} para hoy o atrasadas`
-          : 'Sin vencimientos urgentes',
+      note: urgentTasks > 0 ? `${urgentTasks} urgentes` : 'Al día',
       href: '/workspaces',
       highlight: urgentTasks > 0,
     },
@@ -75,8 +69,8 @@ export function OverviewPulseMetrics({
             label: 'Oportunidades CRM',
             value: crmSummary.openOpportunitiesCount,
             note: crmSummary.accessible
-              ? `${crmSummary.leadsCount} prospectos activos`
-              : 'Vinculá una empresa ERP',
+              ? `${crmSummary.leadsCount} prospectos`
+              : 'Sin vínculo ERP',
             href: '/crm',
             highlight: crmSummary.urgentActivitiesCount > 0,
           },

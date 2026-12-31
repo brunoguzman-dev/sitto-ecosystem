@@ -206,10 +206,10 @@ export function WorkspacesDashboardsPanel({
     if (!analytics) return null;
     const spanClass =
       w.widthSpan === 12
-        ? 'lg:col-span-12'
+        ? 'lg:col-span-12 min-w-0'
         : w.widthSpan === 4
-        ? 'lg:col-span-4'
-        : 'lg:col-span-6';
+        ? 'lg:col-span-4 min-w-0'
+        : 'lg:col-span-6 min-w-0';
 
     switch (w.widgetKey) {
       case 'KPI_SUMMARY': {
@@ -245,7 +245,7 @@ export function WorkspacesDashboardsPanel({
         return (
           <section
             key={w.widgetId}
-            className={`${spanClass} rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 space-y-3`}
+            className={`${spanClass} rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 space-y-3 overflow-hidden`}
           >
             <h2 className="text-[14px] font-bold text-[var(--studio-ink)]">{w.title}</h2>
             <div className="h-3 rounded-full bg-[var(--studio-elevated)] overflow-hidden flex">
@@ -294,7 +294,7 @@ export function WorkspacesDashboardsPanel({
         return (
           <section
             key={w.widgetId}
-            className={`${spanClass} rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 space-y-3`}
+            className={`${spanClass} rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 space-y-3 overflow-hidden`}
           >
             <div className="flex items-center justify-between">
               <h2 className="text-[14px] font-bold text-[var(--studio-ink)]">{w.title}</h2>
@@ -338,14 +338,14 @@ export function WorkspacesDashboardsPanel({
         return (
           <section
             key={w.widgetId}
-            className={`${spanClass} rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 space-y-3`}
+            className={`${spanClass} rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 space-y-3 overflow-hidden`}
           >
-            <div className="flex items-center justify-between">
-              <h2 className="text-[14px] font-bold text-[var(--studio-ink)]">{w.title}</h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-[14px] font-bold text-[var(--studio-ink)] truncate">{w.title}</h2>
               <button
                 type="button"
                 onClick={onOpenInitiatives}
-                className="text-[11.5px] font-semibold text-[#6E8B14] hover:underline cursor-pointer"
+                className="text-[11.5px] font-semibold text-[#6E8B14] hover:underline cursor-pointer shrink-0"
               >
                 Ver todas
               </button>
@@ -355,23 +355,23 @@ export function WorkspacesDashboardsPanel({
                 Sin iniciativas activas en este workspace.
               </p>
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-2 min-w-0">
                 {analytics.initiativesHealth.slice(0, 5).map((ini) => (
                   <button
                     key={ini.initiativeId}
                     type="button"
                     onClick={onOpenInitiatives}
-                    className="w-full p-2.5 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] hover:border-[#6E8B14] text-left space-y-1.5 cursor-pointer"
+                    className="w-full min-w-0 overflow-hidden p-2.5 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] hover:border-[#6E8B14] text-left space-y-1.5 cursor-pointer"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[12.5px] font-semibold text-[var(--studio-ink)] truncate inline-flex items-center gap-1.5">
+                    <div className="flex items-center justify-between gap-2 min-w-0">
+                      <span className="min-w-0 flex-1 text-[12.5px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 overflow-hidden">
                         <Target className="w-3.5 h-3.5 text-[#6E8B14] shrink-0" />
-                        <span className="font-mono text-[11px] text-[var(--studio-muted)]">
+                        <span className="font-mono text-[11px] text-[var(--studio-muted)] shrink-0">
                           {ini.code}
                         </span>
-                        <span className="truncate">{ini.name}</span>
+                        <span className="min-w-0 truncate">{ini.name}</span>
                       </span>
-                      <span className="font-mono text-[11.5px] font-bold tabular-nums text-[var(--studio-ink)]">
+                      <span className="font-mono text-[11.5px] font-bold tabular-nums text-[var(--studio-ink)] shrink-0">
                         {ini.progressPct}%
                       </span>
                     </div>
@@ -393,26 +393,26 @@ export function WorkspacesDashboardsPanel({
         return (
           <section
             key={w.widgetId}
-            className={`${spanClass} rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 space-y-3`}
+            className={`${spanClass} rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 space-y-3 overflow-hidden`}
           >
             <h2 className="text-[14px] font-bold text-[var(--studio-ink)]">{w.title}</h2>
-            <div className="space-y-2">
+            <div className="space-y-2 min-w-0">
               {analytics.projectsProgress.slice(0, 5).map((p) => (
                 <button
                   key={p.projectId}
                   type="button"
                   onClick={() => onOpenProject(p.projectId)}
-                  className="w-full p-2.5 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] hover:border-[#6E8B14] text-left space-y-1.5 cursor-pointer"
+                  className="w-full min-w-0 overflow-hidden p-2.5 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] hover:border-[#6E8B14] text-left space-y-1.5 cursor-pointer"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[12.5px] font-semibold text-[var(--studio-ink)] truncate inline-flex items-center gap-1.5">
+                  <div className="flex items-center justify-between gap-2 min-w-0">
+                    <span className="min-w-0 flex-1 text-[12.5px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 overflow-hidden">
                       <FolderKanban className="w-3.5 h-3.5 text-[#6E8B14] shrink-0" />
-                      <span className="font-mono text-[11px] text-[var(--studio-muted)]">
+                      <span className="font-mono text-[11px] text-[var(--studio-muted)] shrink-0">
                         {p.code}
                       </span>
-                      <span className="truncate">{p.name}</span>
+                      <span className="min-w-0 truncate">{p.name}</span>
                     </span>
-                    <span className="font-mono text-[11.5px] font-bold tabular-nums text-[var(--studio-ink)]">
+                    <span className="font-mono text-[11.5px] font-bold tabular-nums text-[var(--studio-ink)] shrink-0">
                       {p.doneCount}/{p.taskCount} ({p.progressPct}%)
                     </span>
                   </div>
@@ -434,7 +434,7 @@ export function WorkspacesDashboardsPanel({
         return (
           <section
             key={w.widgetId}
-            className={`${spanClass} rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 space-y-3`}
+            className={`${spanClass} rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 space-y-3 overflow-hidden`}
           >
             <h2 className="text-[14px] font-bold text-[var(--studio-ink)]">{w.title}</h2>
             <div className="space-y-2">
@@ -469,7 +469,7 @@ export function WorkspacesDashboardsPanel({
         return (
           <section
             key={w.widgetId}
-            className={`${spanClass} rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 space-y-3`}
+            className={`${spanClass} rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 space-y-3 overflow-hidden`}
           >
             <h2 className="text-[14px] font-bold text-[var(--studio-ink)]">{w.title}</h2>
             <div className="space-y-2">
@@ -501,7 +501,7 @@ export function WorkspacesDashboardsPanel({
         return (
           <section
             key={w.widgetId}
-            className={`${spanClass} rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 space-y-3`}
+            className={`${spanClass} rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 space-y-3 overflow-hidden`}
           >
             <h2 className="text-[14px] font-bold text-[var(--studio-ink)]">{w.title}</h2>
             {analytics.teamWorkload.length === 0 ? (
@@ -536,10 +536,10 @@ export function WorkspacesDashboardsPanel({
         return (
           <section
             key={w.widgetId}
-            className={`${spanClass} rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 space-y-3`}
+            className={`${spanClass} rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 space-y-3 overflow-hidden`}
           >
             <h2 className="text-[14px] font-bold text-[var(--studio-ink)] flex items-center gap-1.5">
-              <AlertTriangle className="w-4 h-4 text-rose-500" />
+              <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
               <span>{w.title}</span>
             </h2>
             {analytics.overdueWatchlist.length === 0 ? (
@@ -547,19 +547,19 @@ export function WorkspacesDashboardsPanel({
                 Sin elementos vencidos en este alcance.
               </p>
             ) : (
-              <div className="grid md:grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 min-w-0">
                 {analytics.overdueWatchlist.map((t) => (
                   <button
                     key={t.taskId}
                     type="button"
                     onClick={() => onOpenTask(t.taskId, t.projectId)}
-                    className="p-2.5 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] hover:border-[#6E8B14] text-left flex items-center justify-between gap-2 cursor-pointer"
+                    className="w-full min-w-0 overflow-hidden p-2.5 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] hover:border-[#6E8B14] text-left flex items-center justify-between gap-2 cursor-pointer"
                   >
-                    <span className="min-w-0 flex items-center gap-2">
+                    <span className="min-w-0 flex-1 flex items-center gap-2 overflow-hidden">
                       <span className="font-mono text-[11px] font-bold text-rose-500 shrink-0">
                         {t.code}
                       </span>
-                      <span className="text-[12.5px] font-medium text-[var(--studio-ink)] truncate">
+                      <span className="min-w-0 flex-1 text-[12.5px] font-medium text-[var(--studio-ink)] truncate">
                         {t.title}
                       </span>
                     </span>

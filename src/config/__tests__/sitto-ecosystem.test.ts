@@ -103,6 +103,7 @@ describe('Configuración compartida del ecosistema, /home y /overview', () => {
     expect(anonVisibleText).toContain('Hecho en Paraguay');
     expect(anonHtml).toContain('href="/crm"');
     expect(anonVisibleText).not.toContain('Próximamente');
+    expect(anonVisibleText).not.toContain('Flujos conectados entre soluciones');
 
     // QuickAccessStrip eliminado de /home
     expect(anonVisibleText).not.toContain('Explorar Connect abierto');

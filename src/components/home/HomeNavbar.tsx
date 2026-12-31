@@ -8,7 +8,7 @@ import { useSittoOpsStore } from '@/store/useSittoOpsStore';
 
 const SECTION_LINKS = [
   { href: '#soluciones', label: 'Soluciones' },
-  { href: '#flujos', label: 'Flujos' },
+  { href: '#erp', label: 'ERP y CRM' },
   { href: '#faq', label: 'FAQ' },
 ] as const;
 
@@ -19,11 +19,11 @@ export function HomeNavbar({
 }) {
   const temaVisual = useSittoOpsStore((s) => s.temaVisual);
   const setTemaVisual = useSittoOpsStore((s) => s.setTemaVisual);
-  const esOscuro = temaVisual !== 'CLARO';
+  const esOscuro = temaVisual === 'OSCURO';
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   return (
-    <header className="sitto-safe-header sticky top-0 z-40 w-full bg-[var(--studio-canvas)]/88 backdrop-blur-md">
+    <header className="sitto-safe-header sticky top-0 z-40 w-full bg-[var(--studio-canvas)]/90 backdrop-blur-md">
       <div className="mx-auto flex h-14 sm:h-16 max-w-6xl items-center justify-between gap-2.5 sm:gap-3 px-4 sm:px-6 lg:px-8">
         <div className="flex items-center gap-6 min-w-0">
           <Link
@@ -45,10 +45,10 @@ export function HomeNavbar({
               Soluciones
             </a>
             <a
-              href="#flujos"
+              href="#erp"
               className="px-3 py-1.5 rounded-lg text-[13px] font-medium text-[var(--studio-body)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] transition-colors whitespace-nowrap"
             >
-              Flujos
+              ERP y CRM
             </a>
             <Link
               href="/docs/guides"
@@ -70,7 +70,7 @@ export function HomeNavbar({
             type="button"
             onClick={() => setTemaVisual(esOscuro ? 'CLARO' : 'OSCURO')}
             aria-label={esOscuro ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
-            className="sitto-motion-btn flex h-9 w-9 items-center justify-center rounded-lg border border-transparent hover:bg-[var(--studio-elevated)] text-[var(--studio-ink)] cursor-pointer transition-colors"
+            className="sitto-motion-btn flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] text-[var(--studio-ink)] cursor-pointer transition-colors"
           >
             {esOscuro ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>
@@ -128,7 +128,7 @@ export function HomeNavbar({
             onClick={() => setMobileMenuOpen(false)}
             className="flex items-center min-h-[44px] px-3 py-2 rounded-lg text-sm font-medium text-[var(--studio-body)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)]"
           >
-            Guías y documentación
+            Guías
           </Link>
           {!isAuthenticated && (
             <div className="pt-2 border-t border-[var(--studio-border)] flex items-center gap-2">

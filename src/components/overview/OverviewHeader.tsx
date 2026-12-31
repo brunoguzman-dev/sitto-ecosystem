@@ -37,13 +37,10 @@ export function OverviewHeader({
             size="md"
             className="w-10 h-10 sm:w-11 sm:h-11 text-sm shrink-0"
           />
-          <div className="space-y-0.5 min-w-0">
+          <div className="min-w-0">
             <h1 className="text-[1.45rem] sm:text-[2rem] font-bold tracking-[-0.035em] leading-[1.08] text-[var(--studio-ink)] truncate">
               Hola, {firstName}
             </h1>
-            <p className="text-xs sm:text-sm text-[var(--studio-muted)] truncate">
-              Workspace, Connect, CRM y Sitto ERP
-            </p>
           </div>
         </div>
 

@@ -152,7 +152,7 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
     expect(stSim.ultimaSimulacionMacro?.totalEmpresas).toBe(10);
 
     // Accesibilidad visual + jornada >5h y pausa activa
-    stSim.setTemaVisual('OSCURO');
+    stSim.setTemaVisual('CLARO');
     stSim.setEscalaTexto('GRANDE');
     stSim.setDensidadInterfaz('COMPACTA');
     stSim.simularJornadaExtendida5Horas();
@@ -164,16 +164,16 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
     stSim.registrarPausaActivaDescanso();
     expect(useSittoOpsStore.getState().minutosJornadaActiva).toBeLessThan(300);
 
-    // Restauración estricta a estado virgen sin contaminación persistente
+    // Restauración estricta a estado virgen sin contaminación persistente (Light Mode predeterminado)
     useSittoOpsStore.getState().resetearDemo();
     const stVirgen = useSittoOpsStore.getState();
     expect(stVirgen.empresas).toHaveLength(0);
     expect(stVirgen.cuentasRegistradas).toHaveLength(0);
     expect(stVirgen.ultimaSimulacionMacro).toBeNull();
-    expect(stVirgen.temaVisual).toBe('OSCURO');
-    stVirgen.setTemaVisual('CLARO');
-    expect(useSittoOpsStore.getState().temaVisual).toBe('CLARO');
+    expect(stVirgen.temaVisual).toBe('CLARO');
     stVirgen.setTemaVisual('OSCURO');
+    expect(useSittoOpsStore.getState().temaVisual).toBe('OSCURO');
+    stVirgen.setTemaVisual('CLARO');
   });
 
   it('arranca 100% limpio sin cuentas precargadas y aísla estrictamente dos empresas registradas reales en Admin', () => {
@@ -269,7 +269,7 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
     expect(htmlLogin).toContain('Ingresá con tu cuenta personal de Sitto');
     expect(htmlLogin).toContain('Una sola cuenta para todo tu ecosistema Sitto');
     expect(htmlLogin).toContain('Privacidad por defecto');
-    expect(htmlLogin).toContain('aria-label="Cambiar a modo claro"');
+    expect(htmlLogin).toContain('aria-label="Cambiar a modo oscuro"');
     expect(htmlLogin).toContain('Volver a inicio');
     expect(htmlLogin).toContain('Tu correo queda oculto por defecto en Centro ID.');
     expect(htmlLogin).toContain('aria-label="Mostrar contraseña"');

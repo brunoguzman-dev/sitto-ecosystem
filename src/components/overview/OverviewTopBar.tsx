@@ -31,7 +31,7 @@ export function OverviewTopBar({
 }) {
   const temaVisual = useSittoOpsStore((s) => s.temaVisual);
   const setTemaVisual = useSittoOpsStore((s) => s.setTemaVisual);
-  const esOscuro = temaVisual !== 'CLARO';
+  const esOscuro = temaVisual === 'OSCURO';
   const [menuOpen, setMenuOpen] = useState(false);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);

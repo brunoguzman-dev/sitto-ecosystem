@@ -180,7 +180,7 @@ export function AuthOnboardingModal({
   const sesionAuthActiva = useSittoOpsStore((s) => s.sesionAuthActiva);
   const temaVisual = useSittoOpsStore((s) => s.temaVisual);
   const setTemaVisual = useSittoOpsStore((s) => s.setTemaVisual);
-  const esOscuro = temaVisual !== 'CLARO';
+  const esOscuro = temaVisual === 'OSCURO';
   const cuentasRegistradas = useSittoOpsStore((s) => s.cuentasRegistradas);
   const invitacionesEquipo = useSittoOpsStore((s) => s.invitacionesEquipo);
   const equipos = useSittoOpsStore((s) => s.equipos);

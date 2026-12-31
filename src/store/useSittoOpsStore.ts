@@ -3,6 +3,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { isLocalScreenshotDemoClient } from '@/lib/local-demo-screenshots';
+import { applySittoThemeToDom } from '@/lib/sitto-theme';
 import {
   ComentarioRevisionItem,
   DedicacionMiembro,
@@ -799,7 +800,7 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
       notificaciones: [],
       toastActivo: null,
 
-      temaVisual: 'OSCURO',
+      temaVisual: 'CLARO',
       escalaTexto: 'NORMAL',
       densidadInterfaz: 'COMODA',
       minutosJornadaActiva: 195,
@@ -5548,7 +5549,7 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
           toastActivo: null,
           ultimaSimulacionMacro: null,
           minutosJornadaActiva: 195,
-          temaVisual: 'OSCURO',
+          temaVisual: 'CLARO',
           escalaTexto: 'NORMAL',
           densidadInterfaz: 'COMODA',
           nivelCapacitacionUsuario: 'INTERMEDIO',
@@ -5559,7 +5560,11 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
         });
       },
 
-      setTemaVisual: (temaVisual) => set({ temaVisual }),
+      setTemaVisual: (temaVisual) => {
+        const normalized = temaVisual === 'OSCURO' ? 'OSCURO' : 'CLARO';
+        applySittoThemeToDom(normalized);
+        set({ temaVisual: normalized });
+      },
       setEscalaTexto: (escalaTexto) => set({ escalaTexto }),
       setDensidadInterfaz: (densidadInterfaz) => set({ densidadInterfaz }),
       setNivelCapacitacionUsuario: (nivelCapacitacionUsuario) =>
@@ -6156,10 +6161,7 @@ export const useSittoOpsStore = create<SittoOpsStore>()(
             ? persistedState.notificaciones
             : currentState.notificaciones,
           temaVisual:
-            persistedState.temaVisual === 'CLARO' ||
-            persistedState.temaVisual === 'ALTO_CONTRASTE'
-              ? persistedState.temaVisual
-              : 'OSCURO',
+            persistedState.temaVisual === 'OSCURO' ? 'OSCURO' : 'CLARO',
           escalaTexto:
             persistedState.escalaTexto === 'GRANDE' ? 'GRANDE' : 'NORMAL',
           densidadInterfaz:

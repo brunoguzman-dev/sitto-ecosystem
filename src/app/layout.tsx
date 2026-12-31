@@ -4,6 +4,7 @@ import { JetBrains_Mono, Plus_Jakarta_Sans } from 'next/font/google';
 import './globals.css';
 import { PwaRegistrar } from '@/components/PwaRegistrar';
 import { SittoRouteProgress } from '@/components/common/SittoRouteProgress';
+import { SittoThemeSynchronizer } from '@/components/common/SittoThemeSynchronizer';
 import { ToastNotificacion } from '@/components/common/ToastNotificacion';
 import {
   resolveHomeMetadata,
@@ -95,7 +96,7 @@ export default function RootLayout({
   return (
     <html
       lang="es"
-      className={`sitto-dark ${plusJakartaSans.variable} ${jetbrainsMono.variable}`}
+      className={`${plusJakartaSans.variable} ${jetbrainsMono.variable}`}
     >
       <head>
         <script
@@ -103,19 +104,25 @@ export default function RootLayout({
             __html: `
               (function() {
                 try {
-                  var raw = localStorage.getItem('sitto-ops-storage');
                   var root = document.documentElement;
-                  var isLight = false;
-                  if (raw) {
-                    var parsed = JSON.parse(raw);
-                    var tv = parsed && parsed.state && parsed.state.temaVisual;
-                    if (tv === 'CLARO') {
-                      isLight = true;
-                      root.classList.remove('sitto-dark');
+                  var savedTheme = null;
+                  try {
+                    savedTheme = localStorage.getItem('sitto-theme');
+                  } catch (e) {}
+                  if (savedTheme !== 'OSCURO' && savedTheme !== 'CLARO') {
+                    var raw = localStorage.getItem('sitto-workspace-general-v6');
+                    if (raw) {
+                      var parsed = JSON.parse(raw);
+                      var tv = parsed && parsed.state && parsed.state.temaVisual;
+                      if (tv === 'OSCURO' || tv === 'CLARO') {
+                        savedTheme = tv;
+                      }
                     }
-                    root.classList.remove('sitto-high-contrast');
                   }
-                  var nextColor = isLight ? '#F7F8FA' : '#090A0C';
+                  var isDark = savedTheme === 'OSCURO';
+                  root.classList.toggle('sitto-dark', isDark);
+                  root.classList.remove('sitto-high-contrast');
+                  var nextColor = isDark ? '#090A0C' : '#F7F8FA';
                   document.querySelectorAll('meta[name="theme-color"]').forEach(function(m) {
                     m.setAttribute('content', nextColor);
                   });
@@ -166,6 +173,7 @@ export default function RootLayout({
         </Suspense>
         {children}
         <ToastNotificacion />
+        <SittoThemeSynchronizer />
         <PwaRegistrar />
       </body>
     </html>

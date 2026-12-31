@@ -55,7 +55,7 @@ export function SittoOverviewClient({
   erpSummary?: OverviewErpSummary;
 }) {
   const temaVisual = useSittoOpsStore((s) => s.temaVisual);
-  const esOscuro = temaVisual !== 'CLARO';
+  const esOscuro = temaVisual === 'OSCURO';
 
   useEffect(() => {
     const root = document.documentElement;

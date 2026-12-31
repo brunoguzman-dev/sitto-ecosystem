@@ -151,7 +151,7 @@ export function SittoErpGateView({
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const root = document.documentElement;
-    const isDark = temaVisual !== 'CLARO';
+    const isDark = temaVisual === 'OSCURO';
     root.classList.remove('sitto-high-contrast');
     root.classList.toggle('sitto-dark', isDark);
     const color = isDark ? '#090A0C' : '#F7F8FA';
@@ -447,7 +447,7 @@ export function SittoErpGateView({
     );
   }
 
-  const isDark = temaVisual !== 'CLARO';
+  const isDark = temaVisual === 'OSCURO';
   const canCreate = Boolean(gateData?.entitlements?.canCreateErpCompany);
   const maxCompanies = Number(gateData?.entitlements?.maxErpCompanies ?? 0);
   const ownedCompanies = Number(gateData?.entitlements?.ownedErpCompaniesCount ?? 0);

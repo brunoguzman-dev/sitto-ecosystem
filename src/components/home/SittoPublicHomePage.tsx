@@ -1,14 +1,13 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { AboutAndDock } from '@/components/home/AboutAndDock';
 import { FutureRoadmapSection } from '@/components/home/FutureRoadmapSection';
 import { HomeFaqAndFooter } from '@/components/home/HomeFaqAndFooter';
 import { HomeHero } from '@/components/home/HomeHero';
 import { HomeNavbar } from '@/components/home/HomeNavbar';
-import { ModuleBentoShowcase } from '@/components/home/ModuleBentoShowcase';
+import { HomeSolutionsGrid } from '@/components/home/HomeSolutionsGrid';
 import { SittoIdSection } from '@/components/home/SittoIdSection';
-import { SpotlightCarousel } from '@/components/home/SpotlightCarousel';
+import { applySittoThemeToDom } from '@/lib/sitto-theme';
 import {
   asegurarRehidratacionSitto,
   sincronizarSesionServidorSiAplica,
@@ -23,17 +22,10 @@ export function SittoPublicHomePage({
   const temaVisual = useSittoOpsStore((s) => s.temaVisual);
   const sesionAuthActiva = useSittoOpsStore((s) => s.sesionAuthActiva);
   const [clientSynced, setClientSynced] = useState(false);
-  const esOscuro = temaVisual !== 'CLARO';
 
   useEffect(() => {
-    const root = document.documentElement;
-    root.classList.remove('sitto-high-contrast');
-    root.classList.toggle('sitto-dark', esOscuro);
-    const color = esOscuro ? '#090A0C' : '#F7F8FA';
-    document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
-      m.setAttribute('content', color);
-    });
-  }, [esOscuro]);
+    applySittoThemeToDom(temaVisual);
+  }, [temaVisual]);
 
   useEffect(() => {
     let active = true;
@@ -58,11 +50,9 @@ export function SittoPublicHomePage({
       <HomeNavbar isAuthenticated={isAuthenticated} />
       <main className="flex-1">
         <HomeHero isAuthenticated={isAuthenticated} />
-        <AboutAndDock />
-        <ModuleBentoShowcase />
-        <SittoIdSection isAuthenticated={isAuthenticated} />
-        <SpotlightCarousel />
+        <HomeSolutionsGrid />
         <FutureRoadmapSection />
+        <SittoIdSection isAuthenticated={isAuthenticated} />
         <HomeFaqAndFooter isAuthenticated={isAuthenticated} />
       </main>
     </div>
