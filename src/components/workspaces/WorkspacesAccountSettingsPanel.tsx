@@ -12,7 +12,6 @@ import {
   FolderKanban,
   KeyRound,
   Plus,
-  RefreshCw,
   ShieldCheck,
   Ticket,
   Trash2,
@@ -93,14 +92,6 @@ interface WorkspacesAccountSettingsPanelProps {
   onSubscriptionSynced?: (sub: OrgSubscriptionSummaryDto | null) => void;
 }
 
-function ScopeChip({ text }: { text: string }) {
-  return (
-    <span className="inline-block rounded-full border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--studio-muted)]">
-      {text}
-    </span>
-  );
-}
-
 const ROLE_LABELS: Record<CompanyRoleDto, string> = {
   ADMIN_CORP: 'Administrador',
   LIDER_EQUIPO: 'Líder de Equipo',
@@ -151,6 +142,7 @@ export function WorkspacesAccountSettingsPanel({
   const [deleteWsBusy, setDeleteWsBusy] = useState(false);
   const [deleteWsError, setDeleteWsError] = useState<string | null>(null);
   const [reportTargetHandle, setReportTargetHandle] = useState<string | null>(null);
+  const [inviteFormsOpen, setInviteFormsOpen] = useState(false);
 
   useEffect(() => {
     setTab(initialTab);
@@ -231,8 +223,6 @@ export function WorkspacesAccountSettingsPanel({
 
   const [wsBrand, setWsBrand] = useState('#6E8B14');
   const [wsLogo, setWsLogo] = useState<string | null>(null);
-  const [privEmail, setPrivEmail] = useState(false);
-  const [privBio, setPrivBio] = useState(true);
   const currentOrgId = currentOrg?.orgId;
   const currentOrgBrand = currentOrg?.brandColor;
   const currentOrgLogo = currentOrg?.logoUrl;
@@ -248,21 +238,6 @@ export function WorkspacesAccountSettingsPanel({
       setWsLogo(await compressAvatarToDataUrl(file));
     } catch {
       setMensaje({ tipo: 'error', texto: 'No se pudo procesar la imagen del logo.' });
-    }
-  };
-
-  const savePrivacy = async (next: { showEmailInProjects?: boolean; showBioInDirectory?: boolean }) => {
-    try {
-      await workspacesFetch('/api/v1/iam/id/profile', {
-        method: 'PATCH',
-        body: JSON.stringify({ privacySettings: next }),
-      });
-      emitSittoToast({ titulo: 'Privacidad actualizada', mensaje: 'Cambios guardados', nivel: 'success' });
-    } catch (err) {
-      setMensaje({
-        tipo: 'error',
-        texto: err instanceof Error ? err.message : 'No se pudo guardar la privacidad.',
-      });
     }
   };
 
@@ -499,22 +474,12 @@ export function WorkspacesAccountSettingsPanel({
     <div className="space-y-4 max-w-7xl mx-auto">
       <PlaneToolbarHeader
         title="Configuración del Workspace"
-        subtitle="Ajustes del espacio, proyectos, miembros y seguridad."
+        subtitle="Ajustes del espacio, proyectos, miembros y tu cuenta Sitto ID."
         extraActions={
-          <div className="flex items-center gap-2">
-            <SittoHelpBubble
-              title="Configuración por categorías"
-              text="Aquí se centralizan todos los ajustes del espacio: datos generales, miembros y códigos de invitación, proyectos, tipos/flujos, seguridad y privacidad de tu cuenta Sitto ID."
-            />
-            <button
-              type="button"
-              onClick={() => void loadAll()}
-              className="px-3 py-1.5 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] text-[12px] font-semibold text-[var(--studio-body)] flex items-center gap-1.5 cursor-pointer min-h-[40px]"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>Actualizar</span>
-            </button>
-          </div>
+          <SittoHelpBubble
+            title="Configuración por categorías"
+            text="Ajustes del workspace activo, invitaciones, proyectos, tipos/flujos y accesos directos a tu cuenta global en Centro Sitto ID."
+          />
         }
       />
 
@@ -546,7 +511,7 @@ export function WorkspacesAccountSettingsPanel({
               },
               {
                 id: 'PROFILE' as const,
-                label: 'Seguridad y Privacidad',
+                label: 'Cuenta Sitto ID',
                 icon: <ShieldCheck className="w-3.5 h-3.5 shrink-0" />,
               },
             ] as const
@@ -578,29 +543,23 @@ export function WorkspacesAccountSettingsPanel({
         {/* Contenido */}
         <div className="space-y-4 min-w-0">
           {normalizedTab === 'WS_PROJECTS' && (
-            <div className="space-y-3">
-              <ScopeChip text="Alcance: proyectos del workspace activo" />
-              <WorkspacesSettingsProjectsList
-                refreshNonce={refreshNonce}
-                onOpenSettings={(pid) => onOpenProjectSettings?.(pid)}
-              />
-            </div>
+            <WorkspacesSettingsProjectsList
+              refreshNonce={refreshNonce}
+              onOpenSettings={(pid) => onOpenProjectSettings?.(pid)}
+            />
           )}
 
           {normalizedTab === 'WS_TYPES' && (
-            <div className="space-y-3">
-              <ScopeChip text="Alcance: tipos y flujos del proyecto seleccionado" />
-              <WorkspacesTypesWorkflowsPanel
-                embedded
-                projectId={selectedProjectId}
-                onSelectProjectId={(pid) => onSelectProjectId?.(pid)}
-                refreshNonce={refreshNonce}
-              />
-            </div>
+            <WorkspacesTypesWorkflowsPanel
+              embedded
+              projectId={selectedProjectId}
+              onSelectProjectId={(pid) => onSelectProjectId?.(pid)}
+              refreshNonce={refreshNonce}
+            />
           )}
 
           {normalizedTab === 'SITTO_ID' && (
-            <section className="rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-4">
+            <section className="rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 sm:p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
                   <SittoUserAvatar
@@ -613,13 +572,13 @@ export function WorkspacesAccountSettingsPanel({
                       Identidad Única Sitto ID
                     </h2>
                     <p className="text-[12.5px] text-[var(--studio-muted)]">
-                      Cambia tu foto de perfil, contraseña, 2FA TOTP, sesiones y privacidad en Sitto ID.
+                      Tu foto, @usuario, 2FA TOTP, sesiones y privacidad global se administran en Centro Sitto ID.
                     </p>
                   </div>
                 </div>
                 <Link
                   href="/id"
-                  className="min-h-[38px] px-4 py-2 rounded-[9px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12.5px] font-semibold inline-flex items-center gap-1.5 transition-colors"
+                  className="min-h-[40px] px-4 py-2 rounded-[9px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12.5px] font-semibold inline-flex items-center gap-1.5 transition-colors"
                 >
                   <span>Abrir Centro Sitto ID</span>
                   <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -628,18 +587,18 @@ export function WorkspacesAccountSettingsPanel({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-[12.5px]">
                 <div className="p-3.5 rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] space-y-1">
-                  <span className="text-[11px] font-semibold text-[var(--studio-muted)]">Cuenta activa</span>
-                  <p className="font-bold text-[var(--studio-ink)] truncate">
+                  <span className="text-[11px] font-medium text-[var(--studio-muted)]">Cuenta activa</span>
+                  <p className="font-semibold text-[var(--studio-ink)] truncate">
                     {context?.account.fullName}
                   </p>
                   <p className="font-mono text-[11.5px] text-[var(--studio-body)] truncate">
-                    @{context?.account.handle} · {context?.account.email}
+                    @{context?.account.handle}
                   </p>
                 </div>
 
                 <div className="p-3.5 rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] space-y-1">
-                  <span className="text-[11px] font-semibold text-[var(--studio-muted)]">Seguridad y sesiones</span>
-                  <p className="font-bold text-[var(--studio-ink)] tabular-nums">
+                  <span className="text-[11px] font-medium text-[var(--studio-muted)]">Seguridad y sesiones</span>
+                  <p className="font-semibold text-[var(--studio-ink)] tabular-nums">
                     {context?.account.mfaEnabled ? 'MFA TOTP Activo' : 'Sin 2FA TOTP'}
                   </p>
                   <p className="text-[11.5px] text-[var(--studio-body)] tabular-nums">
@@ -647,72 +606,39 @@ export function WorkspacesAccountSettingsPanel({
                   </p>
                 </div>
 
-                <div className="p-3.5 rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] space-y-1">
-                  <span className="text-[11px] font-semibold text-[var(--studio-muted)]">Accesos rápidos en /id</span>
-                  <div className="flex flex-wrap gap-1.5 pt-0.5">
+                <div className="p-3.5 rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] space-y-1.5">
+                  <span className="text-[11px] font-medium text-[var(--studio-muted)]">Ir directamente a</span>
+                  <div className="flex flex-wrap gap-1.5">
                     <Link
                       href="/id?seccion=PROFILE"
-                      className="px-2 py-1 rounded-[6px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[11px] font-semibold text-[var(--studio-ink)]"
+                      className="min-h-[34px] px-2.5 py-1 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[11.5px] font-medium text-[var(--studio-ink)] inline-flex items-center"
                     >
                       Perfil
                     </Link>
                     <Link
                       href="/id?seccion=SECURITY"
-                      className="px-2 py-1 rounded-[6px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[11px] font-semibold text-[var(--studio-ink)]"
+                      className="min-h-[34px] px-2.5 py-1 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[11.5px] font-medium text-[var(--studio-ink)] inline-flex items-center"
                     >
-                      2FA y Sesiones
+                      Seguridad y 2FA
                     </Link>
                     <Link
-                      href="/id?seccion=ORGANIZATIONS"
-                      className="px-2 py-1 rounded-[6px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[11px] font-semibold text-[var(--studio-ink)]"
+                      href="/id?seccion=SHARING"
+                      className="min-h-[34px] px-2.5 py-1 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[11.5px] font-medium text-[var(--studio-ink)] inline-flex items-center"
                     >
-                      Organizaciones
+                      Privacidad
                     </Link>
                   </div>
                 </div>
-              </div>
-
-              <div className="space-y-2 rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] p-3.5">
-                <ScopeChip text="Alcance: cuenta global Sitto ID (aplica a todos tus workspaces)" />
-                {[
-                  {
-                    label: 'Mostrar mi correo a miembros de mis proyectos',
-                    value: privEmail,
-                    set: (v: boolean) => {
-                      setPrivEmail(v);
-                      void savePrivacy({ showEmailInProjects: v });
-                    },
-                  },
-                  {
-                    label: 'Mostrar mi biografía en el directorio',
-                    value: privBio,
-                    set: (v: boolean) => {
-                      setPrivBio(v);
-                      void savePrivacy({ showBioInDirectory: v });
-                    },
-                  },
-                ].map((row) => (
-                  <label key={row.label} className="flex min-h-[40px] cursor-pointer items-center justify-between gap-3 text-[12.5px] text-[var(--studio-body)]">
-                    <span>{row.label}</span>
-                    <input
-                      type="checkbox"
-                      checked={row.value}
-                      onChange={(e) => row.set(e.target.checked)}
-                      className="h-4 w-4 accent-[#6E8B14]"
-                    />
-                  </label>
-                ))}
               </div>
             </section>
           )}
 
           {normalizedTab === 'WS_GENERAL' && (
-            <section className="rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-4">
+            <section className="rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 sm:p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
+                <h2 className="text-[16px] font-semibold text-[var(--studio-ink)]">
                   Workspace
                 </h2>
-                <ScopeChip text="Alcance: solo este workspace" />
                 {(context?.workspaces.length ?? 0) > 1 && (
                   <select
                     aria-label="Seleccionar workspace para editar"
@@ -729,7 +655,7 @@ export function WorkspacesAccountSettingsPanel({
                         void loadWorkspaceMembers(nextOrg.companyCode);
                       }
                     }}
-                    className="px-3 py-1.5 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[12.5px] text-[var(--studio-ink)] min-h-[40px]"
+                    className="px-3 py-1.5 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[13px] font-medium text-[var(--studio-ink)] min-h-[40px]"
                   >
                     {context?.workspaces.map((w) => (
                       <option key={w.orgId} value={w.orgId}>
@@ -746,32 +672,34 @@ export function WorkspacesAccountSettingsPanel({
                 </p>
               ) : (
                 <form onSubmit={handleSaveWorkspaceGeneral} className="grid sm:grid-cols-2 gap-3.5">
-                  <div className="sm:col-span-2 flex flex-wrap items-center gap-4">
-                    <span
-                      className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl text-lg font-bold text-white"
-                      style={{ backgroundColor: wsBrand }}
-                    >
-                      {wsLogo ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={wsLogo} alt="Logo del workspace" className="h-full w-full object-cover" />
-                      ) : (
-                        (wsName || 'W').slice(0, 2).toUpperCase()
-                      )}
-                    </span>
-                    <div className="flex flex-col gap-1">
-                      <span className="text-[11px] font-semibold text-[var(--studio-muted)]">
-                        Color identificador
+                  <div className="sm:col-span-2 flex flex-col sm:flex-row sm:items-center gap-4">
+                    <div className="flex items-center gap-3.5">
+                      <span
+                        className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl text-lg font-semibold text-white"
+                        style={{ backgroundColor: wsBrand }}
+                      >
+                        {wsLogo ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={wsLogo} alt="Logo del workspace" className="h-full w-full object-cover" />
+                        ) : (
+                          (wsName || 'W').slice(0, 2).toUpperCase()
+                        )}
                       </span>
-                      <SittoColorPicker
-                        ariaLabel="Color del workspace"
-                        disabled={callerRole !== 'ADMIN_CORP'}
-                        value={wsBrand}
-                        onChange={setWsBrand}
-                      />
+                      <div className="flex flex-col gap-1">
+                        <span className="text-[11.5px] font-medium text-[var(--studio-muted)]">
+                          Color identificador
+                        </span>
+                        <SittoColorPicker
+                          ariaLabel="Color del workspace"
+                          disabled={callerRole !== 'ADMIN_CORP'}
+                          value={wsBrand}
+                          onChange={setWsBrand}
+                        />
+                      </div>
                     </div>
                     {callerRole === 'ADMIN_CORP' && (
-                      <div className="flex items-center gap-2">
-                        <label className="min-h-[40px] cursor-pointer rounded-[9px] border border-[var(--studio-border)] px-3 py-2 text-xs font-semibold text-[var(--studio-body)] hover:bg-[var(--studio-elevated)]">
+                      <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+                        <label className="min-h-[40px] cursor-pointer rounded-[9px] border border-[var(--studio-border)] px-3 py-2 text-[12px] font-medium text-[var(--studio-body)] hover:bg-[var(--studio-elevated)] inline-flex items-center">
                           Subir logo (opcional)
                           <input
                             type="file"
@@ -784,7 +712,7 @@ export function WorkspacesAccountSettingsPanel({
                           <button
                             type="button"
                             onClick={() => setWsLogo(null)}
-                            className="min-h-[40px] rounded-[9px] px-3 text-xs font-semibold text-[var(--studio-muted)] hover:bg-[var(--studio-elevated)]"
+                            className="min-h-[40px] rounded-[9px] px-3 text-[12px] font-medium text-[var(--studio-muted)] hover:bg-[var(--studio-elevated)]"
                           >
                             Quitar
                           </button>
@@ -793,7 +721,7 @@ export function WorkspacesAccountSettingsPanel({
                     )}
                   </div>
                   <div className="space-y-1">
-                    <label className="text-[12px] font-semibold text-[var(--studio-body)]">
+                    <label className="text-[12px] font-medium text-[var(--studio-body)]">
                       Nombre del Workspace
                     </label>
                     <input
@@ -801,11 +729,11 @@ export function WorkspacesAccountSettingsPanel({
                       value={wsName}
                       disabled={callerRole !== 'ADMIN_CORP'}
                       onChange={(e) => setWsName(e.target.value)}
-                      className="w-full px-3 py-2 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[13px] text-[var(--studio-ink)] min-h-[40px]"
+                      className="w-full px-3 py-2 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[13.5px] sm:text-[13px] text-[var(--studio-ink)] min-h-[42px] sm:min-h-[40px]"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label className="text-[12px] font-semibold text-[var(--studio-body)]">
+                    <label className="text-[12px] font-medium text-[var(--studio-body)]">
                       Identificador / Slug
                     </label>
                     <input
@@ -813,11 +741,11 @@ export function WorkspacesAccountSettingsPanel({
                       value={wsSlug}
                       disabled={callerRole !== 'ADMIN_CORP'}
                       onChange={(e) => setWsSlug(e.target.value)}
-                      className="w-full px-3 py-2 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[13px] font-mono text-[var(--studio-ink)] min-h-[40px]"
+                      className="w-full px-3 py-2 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[13.5px] sm:text-[13px] font-mono text-[var(--studio-ink)] min-h-[42px] sm:min-h-[40px]"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label className="text-[12px] font-semibold text-[var(--studio-body)]">
+                    <label className="text-[12px] font-medium text-[var(--studio-body)]">
                       Tamaño de Organización
                     </label>
                     <select
@@ -825,7 +753,7 @@ export function WorkspacesAccountSettingsPanel({
                       value={wsSize}
                       disabled={callerRole !== 'ADMIN_CORP'}
                       onChange={(e) => setWsSize(e.target.value)}
-                      className="w-full px-3 py-2 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[13px] text-[var(--studio-ink)] min-h-[40px]"
+                      className="w-full px-3 py-2 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[13px] font-medium text-[var(--studio-ink)] min-h-[42px] sm:min-h-[40px]"
                     >
                       <option value="1-10">1 – 10 personas (Microempresa)</option>
                       <option value="11-50">11 – 50 personas (Pequeña)</option>
@@ -834,7 +762,7 @@ export function WorkspacesAccountSettingsPanel({
                     </select>
                   </div>
                   <div className="space-y-1">
-                    <label className="text-[12px] font-semibold text-[var(--studio-body)]">
+                    <label className="text-[12px] font-medium text-[var(--studio-body)]">
                       Zona Horaria
                     </label>
                     <select
@@ -842,7 +770,7 @@ export function WorkspacesAccountSettingsPanel({
                       value={wsTimezone}
                       disabled={callerRole !== 'ADMIN_CORP'}
                       onChange={(e) => setWsTimezone(e.target.value)}
-                      className="w-full px-3 py-2 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[13px] text-[var(--studio-ink)] min-h-[40px]"
+                      className="w-full px-3 py-2 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[13px] font-medium text-[var(--studio-ink)] min-h-[42px] sm:min-h-[40px]"
                     >
                       <option value="America/Asuncion">America/Asuncion (PYT UTC-3)</option>
                       <option value="America/Argentina/Buenos_Aires">America/Buenos_Aires</option>
@@ -851,7 +779,7 @@ export function WorkspacesAccountSettingsPanel({
                     </select>
                   </div>
                   <div className="space-y-1">
-                    <label className="text-[12px] font-semibold text-[var(--studio-body)]">
+                    <label className="text-[12px] font-medium text-[var(--studio-body)]">
                       RUC / Identificación Fiscal (opcional)
                     </label>
                     <input
@@ -860,18 +788,18 @@ export function WorkspacesAccountSettingsPanel({
                       disabled={callerRole !== 'ADMIN_CORP'}
                       onChange={(e) => setWsTaxId(e.target.value)}
                       placeholder="80012345-6"
-                      className="w-full px-3 py-2 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[13px] font-mono text-[var(--studio-ink)] min-h-[40px]"
+                      className="w-full px-3 py-2 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[13.5px] sm:text-[13px] font-mono text-[var(--studio-ink)] min-h-[42px] sm:min-h-[40px]"
                     />
                   </div>
-                  <div className="sm:col-span-2 flex items-center justify-between pt-2">
-                    <span className="text-[11.5px] text-[var(--studio-muted)] tabular-nums">
-                      Tu rol: <strong className="text-[var(--studio-ink)]">{ROLE_LABELS[currentOrg.roleInCompany]}</strong> · {currentOrg.memberCount ?? members.length} miembros activos
+                  <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 pt-2">
+                    <span className="text-[12px] text-[var(--studio-muted)] tabular-nums">
+                      Tu rol: <strong className="font-semibold text-[var(--studio-ink)]">{ROLE_LABELS[currentOrg.roleInCompany]}</strong> · {currentOrg.memberCount ?? members.length} miembros activos
                     </span>
                     {callerRole === 'ADMIN_CORP' && (
                       <button
                         type="submit"
                         disabled={savingWs}
-                        className="px-4 py-2 rounded-[10px] bg-[#6E8B14] hover:bg-[#5B7410] disabled:opacity-50 text-white text-[12.5px] font-semibold cursor-pointer min-h-[40px]"
+                        className="w-full sm:w-auto px-4 py-2 rounded-[10px] bg-[#6E8B14] hover:bg-[#5B7410] disabled:opacity-50 text-white text-[12.5px] font-semibold cursor-pointer min-h-[40px]"
                       >
                         {savingWs ? 'Guardando...' : 'Guardar configuración'}
                       </button>
@@ -1068,19 +996,32 @@ export function WorkspacesAccountSettingsPanel({
                 )}
               </section>
 
-              <section className="rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-[16px] font-bold text-[var(--studio-ink)]">
-                  Miembros e Invitaciones ({members.length})
-                </h2>
-                {currentOrg && (
-                  <span className="text-[11.5px] font-mono text-[var(--studio-muted)]">
-                    {currentOrg.legalName} ({currentOrg.companyCode})
-                  </span>
+              <section className="rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 sm:p-5 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="min-w-0">
+                  <h2 className="text-[16px] font-semibold text-[var(--studio-ink)]">
+                    Miembros e Invitaciones ({members.length})
+                  </h2>
+                  {currentOrg && (
+                    <span className="text-[11.5px] font-mono text-[var(--studio-muted)]">
+                      {currentOrg.legalName} ({currentOrg.companyCode})
+                    </span>
+                  )}
+                </div>
+                {canManageWorkspace && currentOrg && (
+                  <button
+                    type="button"
+                    aria-expanded={inviteFormsOpen}
+                    onClick={() => setInviteFormsOpen((v) => !v)}
+                    className="min-h-[40px] px-3.5 py-1.5 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>{inviteFormsOpen ? 'Ocultar formulario' : 'Invitar o agregar'}</span>
+                  </button>
                 )}
               </div>
 
-              {canManageWorkspace && currentOrg && (
+              {canManageWorkspace && currentOrg && inviteFormsOpen && (
                 <div className="grid md:grid-cols-2 gap-4">
                   <form
                     onSubmit={handleAddMember}
@@ -1096,14 +1037,14 @@ export function WorkspacesAccountSettingsPanel({
                       value={addIdent}
                       onChange={(e) => setAddIdent(e.target.value)}
                       placeholder="@usuario o correo"
-                      className="w-full px-3 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[12.5px] text-[var(--studio-ink)] min-h-[40px]"
+                      className="w-full px-3 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[13.5px] sm:text-[12.5px] text-[var(--studio-ink)] min-h-[40px]"
                     />
                     <div className="grid grid-cols-2 gap-2">
                       <select
                         aria-label="Rol inicial del miembro"
                         value={addRole}
                         onChange={(e) => setAddRole(e.target.value as CompanyRoleDto)}
-                        className="px-2.5 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[12px] text-[var(--studio-ink)] min-h-[40px]"
+                        className="px-2.5 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[13px] sm:text-[12px] font-medium text-[var(--studio-ink)] min-h-[40px]"
                       >
                         {callerRole === 'ADMIN_CORP' && (
                           <option value="ADMIN_CORP">
@@ -1125,7 +1066,7 @@ export function WorkspacesAccountSettingsPanel({
                         value={addTeam}
                         onChange={(e) => setAddTeam(e.target.value)}
                         placeholder="Equipo"
-                        className="px-2.5 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[12px] text-[var(--studio-ink)] min-h-[40px]"
+                        className="px-2.5 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[13.5px] sm:text-[12px] text-[var(--studio-ink)] min-h-[40px]"
                       />
                     </div>
                     <p className="text-[11px] text-[var(--studio-muted)] leading-snug">
@@ -1152,13 +1093,13 @@ export function WorkspacesAccountSettingsPanel({
                       value={inviteTargetEmail}
                       onChange={(e) => setInviteTargetEmail(e.target.value)}
                       placeholder="Correo destino (opcional para enlace abierto)"
-                      className="w-full px-3 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[12.5px] text-[var(--studio-ink)] min-h-[40px]"
+                      className="w-full px-3 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[13.5px] sm:text-[12.5px] text-[var(--studio-ink)] min-h-[40px]"
                     />
                     <select
                       aria-label="Rol de la invitación"
                       value={inviteRole}
                       onChange={(e) => setInviteRole(e.target.value as CompanyRoleDto)}
-                      className="w-full px-2.5 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[12px] text-[var(--studio-ink)] min-h-[40px]"
+                      className="w-full px-2.5 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[13px] sm:text-[12px] font-medium text-[var(--studio-ink)] min-h-[40px]"
                     >
                       {callerRole === 'ADMIN_CORP' && (
                         <option value="ADMIN_CORP">Administrador</option>
@@ -1209,7 +1150,7 @@ export function WorkspacesAccountSettingsPanel({
                   return (
                     <div
                       key={m.sittoAccountId}
-                      className="p-3 rounded-[11px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] flex flex-wrap items-center justify-between gap-3"
+                      className="p-3 rounded-[11px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                     >
                       <div className="flex items-center gap-2.5 min-w-0 flex-1">
                         <SittoUserAvatar
@@ -1218,16 +1159,17 @@ export function WorkspacesAccountSettingsPanel({
                           size="md"
                         />
                         <div className="min-w-0">
-                          <p className="text-[13px] font-semibold text-[var(--studio-ink)] truncate">
+                          <p className="text-[13.5px] sm:text-[13px] font-semibold text-[var(--studio-ink)] truncate">
                             {m.fullName}{' '}
                             <span className="font-mono text-[11.5px] font-normal text-[var(--studio-muted)]">
                               @{m.handle}
                             </span>
                           </p>
-                          <p className="text-[11.5px] text-[var(--studio-muted)] truncate">
-                            {m.email} · {m.teamName}
+                          <p className="text-[12px] text-[var(--studio-muted)] truncate">
+                            {m.teamName}
+                            <span className="hidden sm:inline"> · {m.email}</span>
                           </p>
-                          <p className="text-[11px] text-[var(--studio-muted)] mt-0.5 leading-snug">
+                          <p className="hidden sm:block text-[11px] text-[var(--studio-muted)] mt-0.5 leading-snug">
                             <span className="font-medium text-[var(--studio-body)]">
                               {roleMeta.label}:
                             </span>{' '}
@@ -1246,7 +1188,7 @@ export function WorkspacesAccountSettingsPanel({
                                 e.target.value as CompanyRoleDto
                               )
                             }
-                            className="px-2.5 py-1.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[12px] text-[var(--studio-ink)] min-h-[36px]"
+                            className="flex-1 sm:flex-initial px-2.5 py-1.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[13px] sm:text-[12px] font-medium text-[var(--studio-ink)] min-h-[40px] sm:min-h-[36px]"
                           >
                             {callerRole === 'ADMIN_CORP' && (
                               <option value="ADMIN_CORP">Administrador</option>

@@ -35,12 +35,12 @@ import { SittoIdSecurityPanel } from './SittoIdSecurityPanel';
 import { SittoIdSharingPrivacyPanel } from './SittoIdSharingPrivacyPanel';
 
 const SECTION_TITLES: Record<SittoIdSectionKey, string> = {
-  OVERVIEW: 'Resumen de Identidad',
-  PROFILE: 'Perfil y Preferencias',
-  SECURITY: 'Seguridad, 2FA y Sesiones',
-  ORGANIZATIONS: 'Organizaciones y Roles',
-  SHARING: 'Privacidad y Datos',
-  PLATFORM_ADMIN: 'Gobernanza de Plataforma',
+  OVERVIEW: 'Resumen',
+  PROFILE: 'Perfil',
+  SECURITY: 'Seguridad',
+  ORGANIZATIONS: 'Organizaciones',
+  SHARING: 'Privacidad',
+  PLATFORM_ADMIN: 'Plataforma',
 };
 
 export function SittoIdCenterShell({
@@ -119,8 +119,6 @@ export function SittoIdCenterShell({
     overview?.account.platformRole === 'PLATFORM_ADMIN' ||
     overview?.account.platformRole === 'PLATFORM_OPERATOR';
 
-  const isSecurityGroup = section === 'SECURITY' || section === 'SHARING';
-
   const navGroups: StudioNavGroup[] = useMemo(() => {
     const base: StudioNavGroup[] = [
       {
@@ -150,11 +148,18 @@ export function SittoIdCenterShell({
           },
           {
             id: 'id-security',
-            label: 'Seguridad y Privacidad',
-            active: isSecurityGroup,
+            label: 'Seguridad y Sesiones',
+            active: section === 'SECURITY',
             onClick: () => selectSection('SECURITY'),
             badge: overview?.account.mfaEnabled ? '2FA' : '!',
             icon: <Lock className="w-4 h-4" />,
+          },
+          {
+            id: 'id-privacy',
+            label: 'Privacidad y Datos',
+            active: section === 'SHARING',
+            onClick: () => selectSection('SHARING'),
+            icon: <Eye className="w-4 h-4" />,
           },
         ],
       },
@@ -176,7 +181,7 @@ export function SittoIdCenterShell({
     }
 
     return base;
-  }, [section, selectSection, overview, isPlatformAdmin, isSecurityGroup]);
+  }, [section, selectSection, overview, isPlatformAdmin]);
 
   const mobilePrimaryItems: StudioMobileNavItem[] = [
     {
@@ -203,9 +208,16 @@ export function SittoIdCenterShell({
     {
       id: 'id-mob-sec',
       label: 'Seguridad',
-      active: isSecurityGroup,
+      active: section === 'SECURITY',
       onClick: () => selectSection('SECURITY'),
       icon: <Lock className="w-4 h-4" />,
+    },
+    {
+      id: 'id-mob-priv',
+      label: 'Privacidad',
+      active: section === 'SHARING',
+      onClick: () => selectSection('SHARING'),
+      icon: <Eye className="w-4 h-4" />,
     },
   ];
 
@@ -262,15 +274,18 @@ export function SittoIdCenterShell({
       breadcrumbCurrent={SECTION_TITLES[section]}
       navGroups={navGroups}
       mobilePrimaryItems={mobilePrimaryItems}
+      hideMobileMore
       disableCommandPalette={true}
       headerActions={
         <button
           type="button"
           onClick={() => void loadOverview()}
-          className="min-h-[34px] px-2.5 py-1 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[11.5px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 cursor-pointer"
+          aria-label="Sincronizar datos"
+          title="Sincronizar"
+          className="min-h-[40px] min-w-[40px] sm:min-h-[34px] sm:px-2.5 sm:py-1 rounded-[9px] border border-transparent hover:bg-[var(--studio-elevated)] text-[12px] font-medium text-[var(--studio-body)] hover:text-[var(--studio-ink)] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
         >
-          <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Sincronizar</span>
+          <RefreshCw className="w-4 h-4 sm:w-3.5 sm:h-3.5" aria-hidden="true" />
+          <span className="hidden sm:inline">Sincronizar</span>
         </button>
       }
     >
@@ -297,43 +312,6 @@ export function SittoIdCenterShell({
         </div>
       ) : overview ? (
         <div className="space-y-4">
-          {isSecurityGroup && (
-            <div className="max-w-6xl mx-auto flex flex-wrap items-center gap-1.5 border-b border-[var(--studio-border)] pb-3">
-              {(
-                [
-                  {
-                    id: 'SECURITY' as const,
-                    label: 'Acceso, 2FA y Sesiones',
-                    icon: Lock,
-                  },
-                  {
-                    id: 'SHARING' as const,
-                    label: 'Privacidad y Datos Compartidos',
-                    icon: Eye,
-                  },
-                ] as const
-              ).map((tabItem) => {
-                const TabIcon = tabItem.icon;
-                const active = section === tabItem.id;
-                return (
-                  <button
-                    key={tabItem.id}
-                    type="button"
-                    onClick={() => selectSection(tabItem.id)}
-                    className={`min-h-[38px] px-3.5 py-1.5 rounded-[9px] text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                      active
-                        ? 'bg-[#6E8B14] text-white'
-                        : 'border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-body)] hover:text-[var(--studio-ink)]'
-                    }`}
-                  >
-                    <TabIcon className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>{tabItem.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
           {section === 'OVERVIEW' && (
             <SittoIdOverviewPanel overview={overview} onNavigate={selectSection} />
           )}

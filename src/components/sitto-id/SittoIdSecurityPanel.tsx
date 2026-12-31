@@ -665,24 +665,24 @@ export function SittoIdSecurityPanel({
 
       {/* Sesiones activas + Auditoría */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <section className="rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-3">
+        <section className="rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 sm:p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-[15.5px] font-bold text-[var(--studio-ink)] flex items-center gap-2">
+            <h2 className="text-[15.5px] font-semibold text-[var(--studio-ink)] flex items-center gap-2">
               <Laptop className="w-4 h-4 text-[#6E8B14]" aria-hidden="true" />
-              <span>Sesiones únicas Sitto ID ({sessions.length})</span>
+              <span className="tabular-nums">Sesiones únicas Sitto ID ({sessions.length})</span>
             </h2>
             {sessions.length > 1 && (
               <button
                 type="button"
                 onClick={() => void handleRevokeSession(undefined, true)}
-                className="min-h-[36px] px-3 py-1 rounded-[8px] border border-rose-500/40 bg-rose-500/10 text-[#B42318] dark:text-rose-300 text-[11.5px] font-semibold cursor-pointer"
+                className="min-h-[40px] sm:min-h-[36px] px-3 py-1.5 rounded-[9px] border border-rose-500/40 bg-rose-500/10 text-[#B42318] dark:text-rose-300 text-[12px] font-semibold cursor-pointer"
               >
                 Cerrar otras sesiones
               </button>
             )}
           </div>
 
-          <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+          <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
             {sessions.map((s) => {
               const { device, browser } = parseDeviceAndBrowser(s.userAgent);
               return (
@@ -690,21 +690,24 @@ export function SittoIdSecurityPanel({
                   key={s.sessionId}
                   className="p-3 rounded-[11px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] flex items-center justify-between gap-3"
                 >
-                  <div className="min-w-0">
-                    <p className="text-[12.5px] font-semibold text-[var(--studio-ink)] truncate">
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="text-[13px] font-medium text-[var(--studio-ink)] truncate">
                       {device} · {browser}
                       {s.isCurrent && (
-                        <span className="ml-2 px-1.5 py-0.5 rounded-[5px] bg-[#B4D927]/20 text-[#495F08] dark:text-[#CBE766] text-[10px] font-bold">
+                        <span className="ml-2 px-1.5 py-0.5 rounded-[5px] bg-[#B4D927]/20 text-[#495F08] dark:text-[#CBE766] text-[10px] font-semibold">
                           Actual
                         </span>
                       )}
+                    </p>
+                    <p className="text-[11px] text-[var(--studio-muted)] tabular-nums truncate">
+                      Iniciada: {formatIsoDateTime(s.createdAt)}
                     </p>
                   </div>
                   {!s.isCurrent && (
                     <button
                       type="button"
                       onClick={() => void handleRevokeSession(s.sessionId)}
-                      className="min-h-[36px] px-2.5 py-1 rounded-[8px] border border-[var(--studio-border)] hover:border-rose-500 text-[11.5px] font-semibold text-[var(--studio-body)] inline-flex items-center gap-1 cursor-pointer shrink-0"
+                      className="min-h-[40px] px-3 py-1.5 rounded-[8px] border border-[var(--studio-border)] hover:border-rose-500 text-[12px] font-medium text-[var(--studio-body)] hover:text-[#B42318] dark:hover:text-rose-300 inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Revocar</span>
@@ -716,11 +719,11 @@ export function SittoIdSecurityPanel({
           </div>
         </section>
 
-        <section className="rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-3">
+        <section className="rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 sm:p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-[15.5px] font-bold text-[var(--studio-ink)] flex items-center gap-2">
+            <h2 className="text-[15.5px] font-semibold text-[var(--studio-ink)] flex items-center gap-2">
               <Lock className="w-4 h-4 text-[#6E8B14]" aria-hidden="true" />
-              <span>Bitácora de eventos de identidad</span>
+              <span>Bitácora de identidad</span>
             </h2>
             <span className="text-[11px] text-[var(--studio-muted)] tabular-nums">
               Últimos 10

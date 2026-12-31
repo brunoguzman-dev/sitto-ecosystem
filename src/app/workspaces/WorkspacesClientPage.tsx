@@ -14,6 +14,8 @@ import {
   FolderKanban,
   HelpCircle,
   LayoutDashboard,
+  MessageSquare,
+  MoreHorizontal,
   Plus,
   Settings,
   Settings2,
@@ -229,9 +231,32 @@ export default function SittoWorkspacesPage() {
 
   const [modalAuthAbierto, setModalAuthAbierto] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [mobileTopMenuOpen, setMobileTopMenuOpen] = useState(false);
+  const mobileTopMenuRef = useRef<HTMLDivElement | null>(null);
   const [authTabInicial, setAuthTabInicial] = useState<'LOGIN' | 'REGISTRO'>(
     'LOGIN'
   );
+
+  useEffect(() => {
+    if (!mobileTopMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (
+        mobileTopMenuRef.current &&
+        !mobileTopMenuRef.current.contains(e.target as Node)
+      ) {
+        setMobileTopMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileTopMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mobileTopMenuOpen]);
 
   const esColaborador = sesionAuthActiva?.rol === 'COLABORADOR';
 
@@ -977,7 +1002,7 @@ export default function SittoWorkspacesPage() {
             </Link>
           </div>
         ) : (
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1 sm:gap-1.5">
             <WorkspaceNotificationsPopover
               onNavigateTarget={({ projectId, taskId, url }) => {
                 if (taskId) {
@@ -993,24 +1018,64 @@ export default function SittoWorkspacesPage() {
                 }
               }}
             />
+
+            {/* Escritorio (sm+): botones ghost ligeros */}
             <button
               type="button"
               onClick={() => setFeedbackOpen(true)}
               aria-label="Reportar bug o enviar sugerencia"
-              className="min-h-[38px] sm:min-h-[34px] px-2.5 py-1 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[12px] font-medium text-[var(--studio-body)] hover:text-[var(--studio-ink)] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="hidden sm:inline-flex min-h-[34px] px-2.5 py-1 rounded-[8px] border border-transparent hover:bg-[var(--studio-elevated)] text-[12px] font-medium text-[var(--studio-body)] hover:text-[var(--studio-ink)] items-center gap-1.5 cursor-pointer transition-colors"
             >
-              <span className="hidden sm:inline">Feedback</span>
-              <span className="sm:hidden">Bug</span>
+              <span>Feedback</span>
             </button>
             <button
               type="button"
               onClick={() => setForceOpenGuideNonce((n) => n + 1)}
               aria-label="Abrir guía interactiva de Sitto Workspaces"
-              className="min-h-[38px] min-w-[38px] sm:min-h-[34px] px-2.5 sm:px-3 py-1 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[12px] font-medium text-[var(--studio-body)] hover:text-[var(--studio-ink)] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              className="hidden sm:inline-flex min-h-[34px] px-2.5 py-1 rounded-[8px] border border-transparent hover:bg-[var(--studio-elevated)] text-[12px] font-medium text-[var(--studio-body)] hover:text-[var(--studio-ink)] items-center justify-center gap-1.5 cursor-pointer transition-colors"
             >
               <HelpCircle className="w-3.5 h-3.5 text-[#6E8B14]" />
-              <span className="hidden sm:inline">Tutorial</span>
+              <span>Tutorial</span>
             </button>
+
+            {/* Móvil (< sm): menú compacto ⋯ ghost */}
+            <div ref={mobileTopMenuRef} className="relative sm:hidden">
+              <button
+                type="button"
+                aria-label="Más opciones de cabecera"
+                aria-expanded={mobileTopMenuOpen}
+                onClick={() => setMobileTopMenuOpen((v) => !v)}
+                className="min-h-[40px] min-w-[40px] w-10 h-10 rounded-[9px] border border-transparent hover:bg-[var(--studio-elevated)] text-[var(--studio-body)] hover:text-[var(--studio-ink)] inline-flex items-center justify-center cursor-pointer transition-colors"
+              >
+                <MoreHorizontal className="w-4 h-4" />
+              </button>
+              {mobileTopMenuOpen && (
+                <div className="absolute right-0 mt-1.5 w-48 rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-1.5 shadow-xl z-50 space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileTopMenuOpen(false);
+                      setFeedbackOpen(true);
+                    }}
+                    className="w-full min-h-[40px] rounded-[8px] px-3 text-left text-[13px] font-medium text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] inline-flex items-center gap-2 cursor-pointer"
+                  >
+                    <MessageSquare className="w-4 h-4 text-[var(--studio-muted)]" />
+                    <span>Reportar bug / Feedback</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileTopMenuOpen(false);
+                      setForceOpenGuideNonce((n) => n + 1);
+                    }}
+                    className="w-full min-h-[40px] rounded-[8px] px-3 text-left text-[13px] font-medium text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] inline-flex items-center gap-2 cursor-pointer"
+                  >
+                    <HelpCircle className="w-4 h-4 text-[#6E8B14]" />
+                    <span>Ver tutorial</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         )
       }

@@ -205,7 +205,7 @@ export function SittoIdSharingPrivacyPanel({
   return (
     <div className="space-y-5 max-w-4xl mx-auto">
       <div>
-        <h1 className="text-[22px] font-bold tracking-[-0.03em] text-[var(--studio-ink)]">
+        <h1 className="text-[20px] sm:text-[22px] font-semibold tracking-[-0.03em] text-[var(--studio-ink)]">
           Privacidad y Datos
         </h1>
         <p className="text-[13px] text-[var(--studio-muted)]">
@@ -215,16 +215,16 @@ export function SittoIdSharingPrivacyPanel({
 
       <SittoIdFeedbackBanner feedback={feedback} onDismiss={() => setFeedback(null)} />
 
-      <div className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] px-4 py-3 text-[12px] text-[var(--studio-body)]">
+      <div className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] px-4 py-3 text-[12.5px] text-[var(--studio-body)]">
         <span className="font-semibold text-[var(--studio-ink)]">Por defecto:</span> solo son visibles tu nombre,{' '}
         <span className="font-mono">@usuario</span>, foto de perfil, biografía y rol. Tu correo (Gmail) y datos privados permanecen ocultos salvo que los habilites abajo.
       </div>
 
       {/* 1. Visibilidad en tus equipos */}
-      <section className="rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-4">
+      <section className="rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-[15.5px] font-bold text-[var(--studio-ink)] flex items-center gap-2">
+            <h2 className="text-[15.5px] font-semibold text-[var(--studio-ink)] flex items-center gap-2">
               <Eye className="w-4 h-4 text-[#6E8B14]" aria-hidden="true" />
               <span>Visibilidad en tus equipos</span>
             </h2>
@@ -236,7 +236,7 @@ export function SittoIdSharingPrivacyPanel({
             type="button"
             disabled={savingOrg}
             onClick={() => void handleSaveOrgPrivacy()}
-            className="min-h-[38px] px-4 py-1.5 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12px] font-semibold cursor-pointer disabled:opacity-60"
+            className="min-h-[40px] sm:min-h-[38px] px-4 py-1.5 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12.5px] font-semibold cursor-pointer disabled:opacity-60"
           >
             {savingOrg ? 'Guardando...' : 'Guardar visibilidad'}
           </button>
@@ -246,13 +246,13 @@ export function SittoIdSharingPrivacyPanel({
           {CORE_VISIBILITY_OPTIONS.map((opt) => (
             <label
               key={opt.key}
-              className="px-4 py-3 flex items-center justify-between gap-4 cursor-pointer hover:bg-[var(--studio-surface)]/50 transition-colors"
+              className="min-h-[48px] px-4 py-3 flex items-center justify-between gap-4 cursor-pointer hover:bg-[var(--studio-surface)]/50 transition-colors"
             >
               <div className="min-w-0">
-                <p className="text-[13px] font-semibold text-[var(--studio-ink)]">
+                <p className="text-[13px] font-medium text-[var(--studio-ink)]">
                   {opt.label}
                 </p>
-                <p className="text-[11.5px] text-[var(--studio-muted)]">
+                <p className="text-[12px] text-[var(--studio-muted)]">
                   {opt.desc}
                 </p>
               </div>
@@ -265,7 +265,7 @@ export function SittoIdSharingPrivacyPanel({
                     [opt.key]: e.target.checked,
                   }))
                 }
-                className="w-4 h-4 accent-[#6E8B14] shrink-0"
+                className="w-5 h-5 sm:w-4 sm:h-4 accent-[#6E8B14] shrink-0"
               />
             </label>
           ))}
@@ -357,13 +357,13 @@ export function SittoIdSharingPrivacyPanel({
             {optionalConsents.map((c) => (
               <label
                 key={c.key}
-                className="px-4 py-3 flex items-center justify-between gap-4 cursor-pointer hover:bg-[var(--studio-surface)]/50 transition-colors"
+                className="min-h-[48px] px-4 py-3 flex items-center justify-between gap-4 cursor-pointer hover:bg-[var(--studio-surface)]/50 transition-colors"
               >
                 <div className="min-w-0">
-                  <p className="text-[13px] font-semibold text-[var(--studio-ink)]">
+                  <p className="text-[13px] font-medium text-[var(--studio-ink)]">
                     {c.title}
                   </p>
-                  <p className="text-[11.5px] text-[var(--studio-muted)]">
+                  <p className="text-[12px] text-[var(--studio-muted)]">
                     {c.description}
                   </p>
                 </div>
@@ -376,7 +376,7 @@ export function SittoIdSharingPrivacyPanel({
                       [c.key]: e.target.checked,
                     }))
                   }
-                  className="w-4 h-4 accent-[#6E8B14] shrink-0"
+                  className="w-5 h-5 sm:w-4 sm:h-4 accent-[#6E8B14] shrink-0"
                 />
               </label>
             ))}

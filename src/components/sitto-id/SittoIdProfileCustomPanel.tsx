@@ -105,11 +105,10 @@ export function SittoIdProfileCustomPanel({
     setHandleStatus({ state: 'CHECKING' });
     let cancelled = false;
     const timer = setTimeout(() => {
-      void fetch(
+      void sittoIdFetch<{ available?: boolean; reason?: string }>(
         `/api/v1/iam/check-handle?handle=${encodeURIComponent(localCheck.normalized)}`
       )
-        .then((r) => r.json())
-        .then((data: { available?: boolean; reason?: string }) => {
+        .then(({ data }) => {
           if (cancelled) return;
           if (data.available) {
             setHandleStatus({
@@ -317,20 +316,37 @@ export function SittoIdProfileCustomPanel({
     await executeProfileSave(false);
   };
 
+  const handleResetDrafts = () => {
+    setHandle(overview.account.handle);
+    setHandleStatus({ state: 'IDLE' });
+    setFullName(overview.account.fullName);
+    setDisplayTitle(overview.profile.displayTitle);
+    setAvatarAccent(overview.profile.avatarAccent);
+    setBio(overview.profile.bio);
+    setEspecialidad(overview.profile.especialidad);
+    setArea(overview.profile.area);
+    setSkillsText(overview.profile.skills.join(', '));
+    setPhonePrivate(overview.profile.phonePrivate ?? '');
+    setLocale(overview.account.locale || 'es-PY');
+    setTimezoneIana(overview.account.timezoneIana || 'America/Asuncion');
+    setNotifPrefs(overview.profile.notificationPreferences);
+    setFeedback(null);
+  };
+
   return (
-    <form onSubmit={handleSubmit} className="space-y-5 max-w-5xl mx-auto">
+    <form onSubmit={handleSubmit} className="space-y-5 max-w-5xl mx-auto pb-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-[22px] font-bold tracking-[-0.03em] text-[var(--studio-ink)]">
-            Perfil y Preferencias de Identidad
+          <h1 className="text-[20px] sm:text-[22px] font-semibold tracking-[-0.03em] text-[var(--studio-ink)]">
+            Perfil y Preferencias
           </h1>
           <p className="text-[13px] text-[var(--studio-muted)]">
             Datos personales, foto de perfil o monograma, biografía, idioma y zona horaria.
           </p>
         </div>
-        <div className="flex items-center gap-2.5">
+        <div className="hidden sm:flex items-center gap-2.5">
           {hasUnsavedChanges && (
-            <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full border border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300">
+            <span className="text-[11px] font-medium px-2.5 py-1 rounded-full border border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300">
               Cambios sin guardar
             </span>
           )}
@@ -672,7 +688,7 @@ export function SittoIdProfileCustomPanel({
                   },
                   {
                     key: 'taskDigest' as const,
-                    label: 'Resumen diario de tareas y reservas asignadas',
+                    label: 'Resumen diario de tareas asignadas',
                   },
                   {
                     key: 'productUpdates' as const,
@@ -681,7 +697,7 @@ export function SittoIdProfileCustomPanel({
                 ].map((item) => (
                   <label
                     key={item.key}
-                    className="flex items-center justify-between gap-3 p-2.5 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] cursor-pointer text-[12px]"
+                    className="min-h-[44px] flex items-center justify-between gap-3 p-3 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] cursor-pointer text-[12.5px]"
                   >
                     <span className="text-[var(--studio-ink)] font-medium">{item.label}</span>
                     <input
@@ -702,6 +718,36 @@ export function SittoIdProfileCustomPanel({
           </div>
         )}
       </section>
+
+      {hasUnsavedChanges && (
+        <div
+          role="region"
+          aria-label="Cambios pendientes de guardar"
+          className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] lg:bottom-4 z-20 rounded-[14px] border border-[#6E8B14]/45 bg-[var(--studio-surface)]/95 backdrop-blur-md shadow-xl px-4 py-3 flex items-center justify-between gap-3"
+        >
+          <span className="text-[12.5px] font-medium text-[var(--studio-ink)] truncate">
+            Tenés cambios sin guardar
+          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={handleResetDrafts}
+              className="min-h-[40px] px-3 rounded-[9px] border border-[var(--studio-border)] text-[12.5px] font-medium text-[var(--studio-body)] hover:text-[var(--studio-ink)] cursor-pointer disabled:opacity-50"
+            >
+              Descartar
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="min-h-[40px] px-4 rounded-[9px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+            >
+              <Save className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{saving ? 'Guardando...' : 'Guardar cambios'}</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {confirmHandleOpen && (
         <div

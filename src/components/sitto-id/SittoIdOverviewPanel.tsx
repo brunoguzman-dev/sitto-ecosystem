@@ -2,13 +2,16 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { ArrowUpRight, Check, Copy } from 'lucide-react';
+import { ArrowUpRight, Check, Copy, Eye, EyeOff } from 'lucide-react';
 import { SittoSolutionMark } from '@/components/brand/SittoSolutionMarks';
 import { SittoProfileGlassBanner } from '@/components/common/SittoProfileGlassBanner';
 import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import { type SittoIdOverviewDto } from '@/iam/sitto-id-domain';
 import { calcularInicialesNombre } from '@/lib/ops-logic';
-import { isSittoErpEnabled } from '@/lib/sitto-public-flags';
+import {
+  isSittoCrmRouteAccessible,
+  isSittoErpEnabled,
+} from '@/lib/sitto-public-flags';
 
 export type SittoIdSectionKey =
   | 'OVERVIEW'
@@ -26,8 +29,10 @@ export function SittoIdOverviewPanel({
   onNavigate: (sec: SittoIdSectionKey) => void;
 }) {
   const { account, profile, organizations, sessions } = overview;
+  const [showEmail, setShowEmail] = useState(false);
   const initials = calcularInicialesNombre(account.fullName || account.handle);
   const erpEnabled = isSittoErpEnabled();
+  const crmVisible = isSittoCrmRouteAccessible();
   const hasAvatarOrBio = Boolean(profile.avatarUrl || profile.bio.trim());
   const sessionLabel =
     sessions.length === 1 ? '1 sesión activa' : `${sessions.length} sesiones activas`;
@@ -69,18 +74,35 @@ export function SittoIdOverviewPanel({
               )}
             </div>
             <div className="space-y-1 min-w-0">
-              <h1 className="text-[22px] sm:text-[26px] font-bold tracking-[-0.03em] text-[var(--studio-ink)] leading-tight">
+              <h1 className="text-[20px] sm:text-[24px] font-semibold tracking-[-0.03em] text-[var(--studio-ink)] leading-tight">
                 {account.fullName}
               </h1>
-              <p className="text-[13px] text-[var(--studio-body)] flex flex-wrap items-center gap-2">
+              <div className="text-[13px] text-[var(--studio-body)] flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="font-mono text-[#495F08] dark:text-[#B4D927] font-semibold">
                   @{account.handle}
                 </span>
                 <span>·</span>
                 <span>{profile.displayTitle || profile.especialidad}</span>
                 <span>·</span>
-                <span>{account.email}</span>
-              </p>
+                <button
+                  type="button"
+                  onClick={() => setShowEmail((v) => !v)}
+                  aria-label={showEmail ? 'Ocultar correo' : 'Mostrar correo'}
+                  className="inline-flex items-center gap-1 rounded-[6px] px-1.5 py-0.5 text-[12px] text-[var(--studio-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] cursor-pointer transition-colors"
+                >
+                  {showEmail ? (
+                    <>
+                      <span>{account.email}</span>
+                      <EyeOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    </>
+                  ) : (
+                    <>
+                      <span>Correo oculto</span>
+                      <Eye className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
           </div>
 
@@ -113,7 +135,7 @@ export function SittoIdOverviewPanel({
           <span className="block text-[12px] font-medium text-[var(--studio-muted)]">
             Seguridad y sesiones
           </span>
-          <p className="text-[19px] font-bold text-[var(--studio-ink)] tracking-[-0.02em] tabular-nums">
+          <p className="text-[17px] sm:text-[18px] font-semibold text-[var(--studio-ink)] tracking-[-0.02em] tabular-nums">
             {account.mfaEnabled ? 'Protección activa' : 'Verificación pendiente'}
           </p>
           <p className="text-[12px] text-[var(--studio-muted)] tabular-nums">
@@ -130,7 +152,7 @@ export function SittoIdOverviewPanel({
           <span className="block text-[12px] font-medium text-[var(--studio-muted)]">
             Organizaciones vinculadas
           </span>
-          <p className="text-[19px] font-bold text-[var(--studio-ink)] tracking-[-0.02em] tabular-nums">
+          <p className="text-[17px] sm:text-[18px] font-semibold text-[var(--studio-ink)] tracking-[-0.02em] tabular-nums">
             {organizations.length}
           </p>
           <p className="text-[12px] text-[var(--studio-muted)] tabular-nums">
@@ -146,7 +168,7 @@ export function SittoIdOverviewPanel({
           <span className="block text-[12px] font-medium text-[var(--studio-muted)]">
             Privacidad y datos
           </span>
-          <p className="text-[19px] font-bold text-[var(--studio-ink)] tracking-[-0.02em]">
+          <p className="text-[17px] sm:text-[18px] font-semibold text-[var(--studio-ink)] tracking-[-0.02em]">
             {profile.privacySettings.showEmailInProjects
               ? 'Visible en equipo'
               : 'Perfil discreto'}
@@ -162,15 +184,19 @@ export function SittoIdOverviewPanel({
         <div className="lg:col-span-7 rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-4 flex flex-col justify-between">
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-[16px] font-bold tracking-[-0.02em] text-[var(--studio-ink)]">
+              <h2 className="text-[15.5px] font-semibold tracking-[-0.02em] text-[var(--studio-ink)]">
                 Accesos en Sitto Ecosystems
               </h2>
               <CopyIdPill accountId={account.sittoAccountId} />
             </div>
 
             <div
-              className={`grid grid-cols-1 ${
-                erpEnabled ? 'sm:grid-cols-3' : 'sm:grid-cols-2'
+              className={`grid grid-cols-1 sm:grid-cols-2 ${
+                erpEnabled && crmVisible
+                  ? 'xl:grid-cols-4'
+                  : erpEnabled || crmVisible
+                    ? 'lg:grid-cols-3'
+                    : ''
               } gap-3`}
             >
               {erpEnabled && (
@@ -186,7 +212,7 @@ export function SittoIdOverviewPanel({
                     />
                   </div>
                   <div>
-                    <p className="text-[14px] font-bold text-[var(--studio-ink)]">
+                    <p className="text-[14px] font-semibold text-[var(--studio-ink)]">
                       Sitto ERP
                     </p>
                     <p className="text-[12px] text-[var(--studio-muted)] mt-0.5 leading-relaxed">
@@ -208,7 +234,7 @@ export function SittoIdOverviewPanel({
                   />
                 </div>
                 <div>
-                  <p className="text-[14px] font-bold text-[var(--studio-ink)]">
+                  <p className="text-[14px] font-semibold text-[var(--studio-ink)]">
                     Workspace
                   </p>
                   <p className="text-[12px] text-[var(--studio-muted)] mt-0.5 leading-relaxed">
@@ -216,6 +242,29 @@ export function SittoIdOverviewPanel({
                   </p>
                 </div>
               </Link>
+
+              {crmVisible && (
+                <Link
+                  href="/crm"
+                  className="group sitto-motion-card rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] hover:border-[#6E8B14] dark:hover:border-[#B4D927] p-4 flex flex-col justify-between gap-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <SittoSolutionMark id="crm" size="sm" />
+                    <ArrowUpRight
+                      className="w-4 h-4 text-[var(--studio-muted)] transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                      aria-hidden="true"
+                    />
+                  </div>
+                  <div>
+                    <p className="text-[14px] font-semibold text-[var(--studio-ink)]">
+                      CRM
+                    </p>
+                    <p className="text-[12px] text-[var(--studio-muted)] mt-0.5 leading-relaxed">
+                      Prospectos, pipeline comercial y seguimiento.
+                    </p>
+                  </div>
+                </Link>
+              )}
 
               <Link
                 href="/connect"
@@ -229,7 +278,7 @@ export function SittoIdOverviewPanel({
                   />
                 </div>
                 <div>
-                  <p className="text-[14px] font-bold text-[var(--studio-ink)]">
+                  <p className="text-[14px] font-semibold text-[var(--studio-ink)]">
                     Connect
                   </p>
                   <p className="text-[12px] text-[var(--studio-muted)] mt-0.5 leading-relaxed">
@@ -310,7 +359,7 @@ export function SittoIdOverviewPanel({
                 className={`text-[11.5px] font-semibold ${
                   account.mfaEnabled
                     ? 'text-[#495F08] dark:text-[#B4D927]'
-                    : 'text-[#495F08] dark:text-[#B4D927]'
+                    : 'text-[#B45309] dark:text-amber-300'
                 }`}
               >
                 {account.mfaEnabled ? 'Activa' : 'Activar'}

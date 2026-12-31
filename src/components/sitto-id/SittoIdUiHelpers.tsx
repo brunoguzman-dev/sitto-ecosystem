@@ -128,7 +128,7 @@ export function formatIsoDateTime(iso: string | null | undefined): string {
 }
 
 export const FIELD_INPUT_CLS =
-  'w-full min-h-[40px] px-3 py-2 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[13px] text-[var(--studio-ink)] placeholder:text-[var(--studio-muted)] focus:outline-none focus:border-[#6E8B14] focus:ring-2 focus:ring-[#6E8B14]/20 transition-colors';
+  'w-full min-h-[42px] sm:min-h-[40px] px-3 py-2 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[13.5px] sm:text-[13px] text-[var(--studio-ink)] placeholder:text-[var(--studio-muted)] focus:outline-none focus:border-[#6E8B14] focus:ring-2 focus:ring-[#6E8B14]/20 transition-colors';
 
 export const FIELD_LABEL_CLS =
-  'block text-[11.5px] font-semibold text-[var(--studio-body)] mb-1.5';
+  'block text-[12px] font-medium text-[var(--studio-body)] mb-1.5';

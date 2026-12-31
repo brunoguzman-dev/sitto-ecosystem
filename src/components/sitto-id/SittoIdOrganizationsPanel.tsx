@@ -214,8 +214,8 @@ export function SittoIdOrganizationsPanel({
   return (
     <div className="space-y-5 max-w-6xl mx-auto">
       <div>
-        <h1 className="text-[22px] font-bold tracking-[-0.03em] text-[var(--studio-ink)]">
-          Organizaciones, Equipos y Membresías
+        <h1 className="text-[20px] sm:text-[22px] font-semibold tracking-[-0.03em] text-[var(--studio-ink)]">
+          Organizaciones y Membresías
         </h1>
         <p className="text-[13px] text-[var(--studio-muted)]">
           Visualizá tus organizaciones de Workspace asociadas a @{account.handle}, gestioná invitaciones y administrá equipos. El acceso a empresas de ERP/CRM se autentica de forma independiente desde el Portal ERP.
@@ -225,11 +225,11 @@ export function SittoIdOrganizationsPanel({
       <SittoIdFeedbackBanner feedback={feedback} onDismiss={() => setFeedback(null)} />
 
       {/* Matriz de Organizaciones */}
-      <section className="rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-4">
+      <section className="rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-[16px] font-bold text-[var(--studio-ink)] flex items-center gap-2">
+          <h2 className="text-[15.5px] font-semibold text-[var(--studio-ink)] flex items-center gap-2">
             <Building2 className="w-4 h-4 text-[#6E8B14]" aria-hidden="true" />
-            <span>Mis organizaciones ({organizations.length})</span>
+            <span className="tabular-nums">Mis organizaciones ({organizations.length})</span>
           </h2>
         </div>
 
@@ -238,55 +238,102 @@ export function SittoIdOrganizationsPanel({
             Aún no pertenecés a ninguna organización. Creá una abajo o canjeá un código de invitación.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-[12.5px]">
-              <thead>
-                <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)] text-[11.5px]">
-                  <th className="py-2.5 pr-3 font-semibold">Organización</th>
-                  <th className="py-2.5 px-3 font-semibold">Código</th>
-                  <th className="py-2.5 px-3 font-semibold">Rol</th>
-                  <th className="py-2.5 px-3 font-semibold">Equipo</th>
-                  <th className="py-2.5 px-3 font-semibold">Miembros</th>
-                  <th className="py-2.5 pl-3 font-semibold">Cobertura</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--studio-border)]">
-                {organizations.map((org) => (
-                  <tr key={org.orgId}>
-                    <td className="py-3 pr-3 font-semibold text-[var(--studio-ink)]">
-                      {org.legalName}
-                      {org.taxId && (
-                        <span className="block text-[11px] font-mono font-normal text-[var(--studio-muted)]">
-                          RUC: {org.taxId}
+          <>
+            {/* Vista en tarjetas para móvil (< md) */}
+            <div className="md:hidden space-y-2.5">
+              {organizations.map((org) => (
+                <article
+                  key={org.orgId}
+                  className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] p-3.5 space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[14px] font-semibold text-[var(--studio-ink)] truncate">
+                        {org.legalName}
+                      </p>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono text-[11px] font-medium px-2 py-0.5 rounded-[6px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-body)]">
+                          {org.companyCode}
                         </span>
-                      )}
-                    </td>
-                    <td className="py-3 px-3 font-mono text-[12px] text-[var(--studio-body)]">
-                      {org.companyCode}
-                    </td>
-                    <td className="py-3 px-3">
-                      <span className="px-2 py-0.5 rounded-[6px] border border-[#6E8B14]/40 bg-[#B4D927]/12 text-[#495F08] dark:text-[#CBE766] text-[11px] font-semibold">
-                        {ROLE_LABEL[org.roleInCompany] ?? org.roleInCompany}
-                      </span>
-                    </td>
-                    <td className="py-3 px-3 text-[var(--studio-body)]">
-                      {org.teamName || 'Equipo Principal'}
-                    </td>
-                    <td className="py-3 px-3 tabular-nums text-[var(--studio-ink)] font-semibold">
-                      {org.memberCount ?? 1}
-                    </td>
-                    <td className="py-3 pl-3">
-                      <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold">
-                        <span className="px-2 py-0.5 rounded-[5px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[var(--studio-ink)]">
-                          Workspace
-                        </span>
+                        {org.taxId && (
+                          <span className="font-mono text-[11px] text-[var(--studio-muted)]">
+                            RUC: {org.taxId}
+                          </span>
+                        )}
                       </div>
-                    </td>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-[6px] border border-[#6E8B14]/40 bg-[#B4D927]/12 text-[#495F08] dark:text-[#CBE766] text-[11px] font-medium shrink-0">
+                      {ROLE_LABEL[org.roleInCompany] ?? org.roleInCompany}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--studio-border)]/70 text-[12px] text-[var(--studio-muted)]">
+                    <span className="truncate">
+                      {org.teamName || 'Equipo Principal'} ·{' '}
+                      <span className="tabular-nums font-medium text-[var(--studio-ink)]">
+                        {org.memberCount ?? 1}{' '}
+                        {(org.memberCount ?? 1) === 1 ? 'miembro' : 'miembros'}
+                      </span>
+                    </span>
+                    <span className="px-2 py-0.5 rounded-[5px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[11px] font-medium text-[var(--studio-ink)] shrink-0">
+                      Workspace
+                    </span>
+                  </div>
+                </article>
+              ))}
+            </div>
+
+            {/* Tabla completa en escritorio (md+) */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse text-[12.5px]">
+                <thead>
+                  <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)] text-[11.5px]">
+                    <th className="py-2.5 pr-3 font-semibold">Organización</th>
+                    <th className="py-2.5 px-3 font-semibold">Código</th>
+                    <th className="py-2.5 px-3 font-semibold">Rol</th>
+                    <th className="py-2.5 px-3 font-semibold">Equipo</th>
+                    <th className="py-2.5 px-3 font-semibold">Miembros</th>
+                    <th className="py-2.5 pl-3 font-semibold">Cobertura</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-[var(--studio-border)]">
+                  {organizations.map((org) => (
+                    <tr key={org.orgId}>
+                      <td className="py-3 pr-3 font-semibold text-[var(--studio-ink)]">
+                        {org.legalName}
+                        {org.taxId && (
+                          <span className="block text-[11px] font-mono font-normal text-[var(--studio-muted)]">
+                            RUC: {org.taxId}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 font-mono text-[12px] text-[var(--studio-body)]">
+                        {org.companyCode}
+                      </td>
+                      <td className="py-3 px-3">
+                        <span className="px-2 py-0.5 rounded-[6px] border border-[#6E8B14]/40 bg-[#B4D927]/12 text-[#495F08] dark:text-[#CBE766] text-[11px] font-semibold">
+                          {ROLE_LABEL[org.roleInCompany] ?? org.roleInCompany}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3 text-[var(--studio-body)]">
+                        {org.teamName || 'Equipo Principal'}
+                      </td>
+                      <td className="py-3 px-3 tabular-nums text-[var(--studio-ink)] font-semibold">
+                        {org.memberCount ?? 1}
+                      </td>
+                      <td className="py-3 pl-3">
+                        <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold">
+                          <span className="px-2 py-0.5 rounded-[5px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[var(--studio-ink)]">
+                            Workspace
+                          </span>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </section>
 
