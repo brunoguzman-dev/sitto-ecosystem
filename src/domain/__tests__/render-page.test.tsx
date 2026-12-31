@@ -265,7 +265,13 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
     const htmlLogin = renderToString(
       <AuthOnboardingModal abierto={true} modoPantallaCompleta={true} initialTab="LOGIN" />
     ).replace(/<!-- -->/g, '');
+    expect(htmlLogin).toContain('Iniciá sesión en Centro ID');
     expect(htmlLogin).toContain('Ingresá con tu cuenta personal de Sitto');
+    expect(htmlLogin).toContain('Una sola cuenta para todo tu ecosistema Sitto');
+    expect(htmlLogin).toContain('Privacidad por defecto');
+    expect(htmlLogin).toContain('aria-label="Cambiar a modo claro"');
+    expect(htmlLogin).toContain('Volver a inicio');
+    expect(htmlLogin).toContain('Tu correo queda oculto por defecto en Centro ID.');
     expect(htmlLogin).toContain('aria-label="Mostrar contraseña"');
     expect(htmlLogin).toContain('Creá tu cuenta');
     expect(htmlLogin).not.toContain('AdminSur#2026');
@@ -273,12 +279,15 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
     const htmlRegistroPaso1 = renderToString(
       <AuthOnboardingModal abierto={true} modoPantallaCompleta={true} initialTab="REGISTRO" />
     ).replace(/<!-- -->/g, '');
+    expect(htmlRegistroPaso1).toContain('Creá tu cuenta');
     expect(htmlRegistroPaso1).toContain('1. Tu cuenta');
     expect(htmlRegistroPaso1).toContain('2. Tu rol');
     expect(htmlRegistroPaso1).toContain('3. Tu espacio');
     expect(htmlRegistroPaso1).toContain('Nombre y apellido');
     expect(htmlRegistroPaso1).toContain('Usuario único (@handle)');
     expect(htmlRegistroPaso1).toContain('Correo electrónico');
+    expect(htmlRegistroPaso1).toContain('Tu correo permanece oculto por defecto en Centro ID.');
+    expect(htmlRegistroPaso1).toContain('Personalizar foto y color (opcional)');
     expect(htmlRegistroPaso1).toContain('Continuar');
     expect(htmlRegistroPaso1).not.toContain('¿Cuál es tu rol en Sitto?');
     expect(htmlRegistroPaso1).not.toContain('Presupuesto sesión (Gs.)');
@@ -737,6 +746,9 @@ describe('Render SSR sin errores de interfaz ni datos falsos (Next.js App Router
       <AuthOnboardingModal abierto={true} modoPantallaCompleta={true} initialTab="LOGIN" targetProduct="ERP" />
     ).replace(/<!-- -->/g, '');
     expect(htmlLogin).toContain('Iniciar sesión');
+    expect(htmlLogin).toContain('Identidad verificada para Sitto ERP');
+    expect(htmlLogin).not.toContain('Workspaces');
+    expect(htmlLogin).not.toContain('Sitto Wallet');
     expect(htmlLogin).not.toContain('Continuar con Google');
     expect(htmlLogin).not.toContain('Continuar con Microsoft');
     expect(htmlLogin).not.toContain('Continuar con Atlassian');

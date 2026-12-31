@@ -99,6 +99,10 @@ describe('Configuración compartida del ecosistema, /home y /overview', () => {
     expect(anonVisibleText).toContain('Abrir Sitto ERP');
     expect(anonVisibleText).toContain('Iniciar sesión');
     expect(anonVisibleText).toContain('Crear cuenta');
+    expect(anonVisibleText).toContain('Datos privados por defecto');
+    expect(anonVisibleText).toContain('Hecho en Paraguay');
+    expect(anonHtml).toContain('href="/crm"');
+    expect(anonVisibleText).not.toContain('Próximamente');
 
     // QuickAccessStrip eliminado de /home
     expect(anonVisibleText).not.toContain('Explorar Connect abierto');

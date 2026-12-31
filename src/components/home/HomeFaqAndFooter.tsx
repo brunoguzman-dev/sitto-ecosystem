@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { ChevronDown } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, ShieldCheck } from 'lucide-react';
 import { SittoBetaFeedbackModal, type BetaFeedbackType } from '@/components/common/SittoBetaFeedbackModal';
 import { SittoLogo } from '@/components/brand/SittoLogo';
 import { ConnectAllyOnboardingModal } from '@/components/connect/ConnectAllyOnboardingModal';
@@ -12,12 +12,14 @@ import {
   type SittoFaqCategoryId,
   buildOfficialAllyContactLinks,
 } from '@/config/sitto-ecosystem';
+import { isSittoErpRouteAccessible } from '@/lib/sitto-public-flags';
 
 export function HomeFaqAndFooter({
   isAuthenticated,
 }: {
   isAuthenticated: boolean;
 }) {
+  const erpAccessible = isSittoErpRouteAccessible();
   const [activeCategoryId, setActiveCategoryId] = useState<SittoFaqCategoryId>(
     SITTO_PUBLIC_FAQ_CATEGORIES[0].id
   );
@@ -94,7 +96,7 @@ export function HomeFaqAndFooter({
         <div
           role="tablist"
           aria-label="Categorías de preguntas frecuentes"
-          className="flex flex-wrap gap-2"
+          className="flex flex-nowrap sm:flex-wrap gap-2 overflow-x-auto pb-1 -mx-4 px-4 sm:mx-0 sm:px-0 sm:pb-0"
         >
           {SITTO_PUBLIC_FAQ_CATEGORIES.map((category) => {
             const isSelected = category.id === activeCategory.id;
@@ -105,7 +107,7 @@ export function HomeFaqAndFooter({
                 role="tab"
                 aria-selected={isSelected}
                 onClick={() => handleSelectCategory(category.id)}
-                className={`sitto-motion-btn min-h-[38px] rounded-xl border px-3.5 py-1.5 text-xs font-semibold cursor-pointer ${
+                className={`sitto-motion-btn min-h-[38px] rounded-xl border px-3.5 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
                   isSelected
                     ? 'border-[#6E8B14] dark:border-[#B4D927] bg-[#6E8B14]/10 dark:bg-[#B4D927]/12 text-[#495F08] dark:text-[#CBE766]'
                     : 'border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-body)] hover:text-[var(--studio-ink)] hover:border-[var(--studio-border-strong)]'
@@ -225,44 +227,62 @@ export function HomeFaqAndFooter({
         </div>
       </section>
 
-      {/* Banner Final Centrado (sin logos decorativos ni glow) */}
+      {/* Banner Final Contrastado Precision Studio */}
       <section className="border-t border-[var(--studio-border)]">
-        <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-14 sm:py-20 text-center space-y-5 sm:space-y-6">
-          <div className="max-w-xl mx-auto space-y-2.5">
-            <h2 className="sitto-h1 text-[var(--studio-ink)]">
-              Empezá a operar con Sitto hoy
-            </h2>
-            <p className="sitto-body text-[var(--studio-body)]">
-              Creá tu cuenta en Centro ID en segundos, sumá a tu equipo o explorá aliados verificados en Paraguay.
-            </p>
-          </div>
+        <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-12 sm:py-16">
+          <div className="rounded-3xl border border-[var(--studio-border-strong)] bg-[var(--studio-surface)] dark:bg-[var(--studio-rail)] px-5 py-10 sm:px-10 sm:py-14 text-center space-y-5 sm:space-y-6">
+            <div className="max-w-xl mx-auto space-y-2.5">
+              <h2 className="sitto-h1 text-[var(--studio-ink)]">
+                Empezá a operar con Sitto hoy
+              </h2>
+              <p className="sitto-body text-[var(--studio-body)]">
+                Creá tu cuenta en Centro ID en segundos, sumá a tu equipo o explorá aliados verificados en Paraguay.
+              </p>
+            </div>
 
-          <div>
-            {isAuthenticated ? (
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+              {isAuthenticated ? (
+                <Link
+                  href="/overview"
+                  className="sitto-motion-btn inline-flex min-h-[46px] w-full sm:w-auto items-center justify-center rounded-xl bg-[#6E8B14] hover:bg-[#556D10] dark:bg-[#B4D927] dark:hover:bg-[#a3c71f] px-6 py-2.5 text-sm font-semibold text-white dark:text-zinc-950 transition-colors"
+                >
+                  Ir a mi Overview
+                </Link>
+              ) : (
+                <Link
+                  href="/acceso?tab=registro&returnUrl=%2Foverview"
+                  className="sitto-motion-btn inline-flex min-h-[46px] w-full sm:w-auto items-center justify-center rounded-xl bg-[#6E8B14] hover:bg-[#556D10] dark:bg-[#B4D927] dark:hover:bg-[#a3c71f] px-6 py-2.5 text-sm font-semibold text-white dark:text-zinc-950 transition-colors"
+                >
+                  Crear cuenta gratis
+                </Link>
+              )}
+
               <Link
-                href="/overview"
-                className="inline-flex min-h-[46px] items-center justify-center rounded-xl bg-[#6E8B14] hover:bg-[#556D10] dark:bg-[#B4D927] dark:hover:bg-[#a3c71f] px-6 py-2.5 text-sm font-semibold text-white dark:text-zinc-950 transition-colors"
+                href="/connect"
+                className="sitto-motion-btn inline-flex min-h-[46px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border border-[var(--studio-border-strong)] bg-[var(--studio-canvas)] hover:bg-[var(--studio-elevated)] px-6 py-2.5 text-sm font-semibold text-[var(--studio-ink)] transition-colors"
               >
-                Ir a mi Overview
+                <span>Explorar Connect</span>
+                <ArrowUpRight className="w-4 h-4 text-[var(--studio-muted)]" aria-hidden="true" />
               </Link>
-            ) : (
-              <Link
-                href="/acceso?tab=registro&returnUrl=%2Foverview"
-                className="inline-flex min-h-[46px] items-center justify-center rounded-xl bg-[#6E8B14] hover:bg-[#556D10] dark:bg-[#B4D927] dark:hover:bg-[#a3c71f] px-6 py-2.5 text-sm font-semibold text-white dark:text-zinc-950 transition-colors"
-              >
-                Crear cuenta
-              </Link>
-            )}
+            </div>
+
+            <p className="text-xs text-[var(--studio-muted)] inline-flex items-center justify-center gap-1.5">
+              <ShieldCheck
+                className="w-3.5 h-3.5 shrink-0 text-[#6E8B14] dark:text-[#B4D927]"
+                aria-hidden="true"
+              />
+              <span>Cuenta Centro ID gratuita · Datos privados por defecto · Hecho en Paraguay</span>
+            </p>
           </div>
         </div>
       </section>
 
-      {/* Footer 4 Columnas */}
+      {/* Footer 4 Columnas (2 columnas compactas en móvil) */}
       <footer className="border-t border-[var(--studio-border)] bg-[var(--studio-rail)] mt-auto">
-        <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 text-xs">
-          <div className="space-y-3">
+        <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-10 sm:py-12 grid grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-8 text-xs">
+          <div className="col-span-2 lg:col-span-1 space-y-3">
             <SittoLogo />
-            <p className="text-[var(--studio-muted)] leading-relaxed">
+            <p className="text-[var(--studio-muted)] leading-relaxed max-w-xs">
               Soluciones para MiPymes y equipos en Paraguay conectadas en una única plataforma.
             </p>
           </div>
@@ -281,15 +301,25 @@ export function HomeFaqAndFooter({
                 </Link>
               </li>
               <li>
+                <Link href="/crm" className="hover:text-[var(--studio-ink)]">
+                  CRM
+                </Link>
+              </li>
+              <li>
                 <Link href="/id" className="hover:text-[var(--studio-ink)]">
                   Centro ID
                 </Link>
               </li>
-              <li className="text-[var(--studio-muted)] flex items-center gap-2">
-                <span>Sitto ERP</span>
-                <span className="rounded px-1.5 py-0.5 text-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)]">
-                  Próximamente
-                </span>
+              <li>
+                {erpAccessible ? (
+                  <Link href="/erp" className="hover:text-[var(--studio-ink)]">
+                    Sitto ERP
+                  </Link>
+                ) : (
+                  <a href="#erp" className="hover:text-[var(--studio-ink)]">
+                    Sitto ERP
+                  </a>
+                )}
               </li>
             </ul>
           </div>
@@ -322,9 +352,11 @@ export function HomeFaqAndFooter({
               <li>
                 <a
                   href={`mailto:${allyLinks.emailAddress}`}
+                  title={allyLinks.emailAddress}
+                  aria-label={`Enviar correo a ${allyLinks.emailAddress}`}
                   className="hover:text-[var(--studio-ink)]"
                 >
-                  Gmail ({allyLinks.emailAddress})
+                  Gmail
                 </a>
               </li>
               <li>
@@ -350,9 +382,9 @@ export function HomeFaqAndFooter({
             </ul>
           </div>
 
-          <div className="space-y-2.5">
+          <div className="col-span-2 lg:col-span-1 space-y-2.5">
             <p className="font-semibold text-[var(--studio-ink)]">Cuenta</p>
-            <ul className="space-y-2 text-[var(--studio-body)]">
+            <ul className="grid grid-cols-2 lg:grid-cols-1 gap-2 text-[var(--studio-body)]">
               {isAuthenticated ? (
                 <li>
                   <Link href="/overview" className="hover:text-[var(--studio-ink)]">
