@@ -71,14 +71,14 @@ export function HomeSolutionsGrid() {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-x-10 gap-y-12 sm:gap-y-14">
         {solutions.map((item) => (
           <Link
             key={item.id}
             href={item.href}
-            className="group sitto-motion-card rounded-3xl border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[var(--studio-border-strong)] overflow-hidden flex flex-col"
+            className="group flex flex-col gap-4"
           >
-            <div className="aspect-[16/9] w-full bg-[var(--studio-elevated)] overflow-hidden">
+            <div className="aspect-[16/10] w-full bg-[var(--studio-elevated)] overflow-hidden">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={item.image}
@@ -88,8 +88,8 @@ export function HomeSolutionsGrid() {
               />
             </div>
 
-            <div className="p-5 sm:p-6 flex-1 flex flex-col justify-between gap-4">
-              <div className="space-y-2">
+            <div className="flex-1 flex flex-col justify-between gap-3">
+              <div className="space-y-1.5">
                 <div className="flex items-center gap-2.5">
                   <SittoSolutionMark id={item.id} size="sm" />
                   <h3 className="sitto-h2 text-[var(--studio-ink)]">{item.name}</h3>

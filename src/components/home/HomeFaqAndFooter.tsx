@@ -131,11 +131,11 @@ export function HomeFaqAndFooter({
         </div>
       </section>
 
-      {/* CTA Final Contrastado (Negro + Verde Deep Cypress / Lime) */}
-      <section className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 pb-12 sm:pb-20">
-        <div className="rounded-3xl bg-[#0E1210] dark:bg-[#14161A] border border-[#243016] dark:border-[var(--studio-border-strong)] text-white px-6 py-12 sm:px-12 sm:py-16 text-center space-y-5">
+      {/* CTA Final Contrastado Full-Width (Negro + Verde Deep Cypress / Lime) */}
+      <section className="w-full bg-[#0E1210] dark:bg-[#111317] text-white border-t border-white/10">
+        <div className="mx-auto w-full max-w-4xl px-4 sm:px-6 lg:px-8 py-16 sm:py-24 text-center space-y-5">
           <div className="max-w-lg mx-auto space-y-2">
-            <h2 className="text-2xl sm:text-[2.1rem] font-bold tracking-[-0.03em] leading-[1.1] text-white">
+            <h2 className="text-2xl sm:text-[2.25rem] font-bold tracking-[-0.03em] leading-[1.08] text-white">
               Empezá gratis con Sitto hoy
             </h2>
             <p className="text-sm sm:text-[15px] text-zinc-300">

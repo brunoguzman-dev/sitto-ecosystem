@@ -46,7 +46,7 @@ export function SittoIdSection({
         </div>
 
         <div className="lg:col-span-6 min-w-0">
-          <div className="rounded-3xl overflow-hidden border border-[var(--studio-border)] bg-[var(--studio-elevated)] aspect-[16/10] sm:aspect-[4/3]">
+          <div className="aspect-[16/10] sm:aspect-[4/3] w-full bg-[var(--studio-elevated)] overflow-hidden">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={SITTO_ECOSYSTEM_MEDIA.sittoIdMobile}

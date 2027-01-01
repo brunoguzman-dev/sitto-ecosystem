@@ -53,7 +53,7 @@ export function HomeHero({
           </div>
 
           <div className="lg:col-span-6 min-w-0">
-            <div className="rounded-3xl overflow-hidden border border-[var(--studio-border)] bg-[var(--studio-elevated)] aspect-[4/3]">
+            <div className="-mx-4 w-[calc(100%+2rem)] sm:mx-0 sm:w-full aspect-[4/3] sm:aspect-[16/10] lg:aspect-[5/4] overflow-hidden bg-[var(--studio-elevated)]">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={SITTO_ECOSYSTEM_MEDIA.heroStudio}

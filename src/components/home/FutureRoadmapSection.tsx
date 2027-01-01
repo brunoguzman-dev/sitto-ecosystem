@@ -10,20 +10,20 @@ export function FutureRoadmapSection() {
   return (
     <section
       id="erp"
-      className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 pb-12 sm:pb-20"
+      className="w-full bg-[#0E1210] dark:bg-[#111317] text-white"
     >
-      <div className="rounded-3xl bg-[#0E1210] dark:bg-[#14161A] border border-[#243016] dark:border-[var(--studio-border-strong)] text-white overflow-hidden grid grid-cols-1 lg:grid-cols-12">
-        <div className="lg:col-span-7 p-6 sm:p-10 flex flex-col justify-between gap-7 min-w-0">
+      <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-14 sm:py-20 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+        <div className="lg:col-span-7 flex flex-col justify-between gap-7 min-w-0">
           <div className="space-y-3">
-            <h2 className="text-2xl sm:text-[2rem] font-bold tracking-[-0.03em] leading-[1.12] text-white">
+            <h2 className="text-2xl sm:text-[2.15rem] font-bold tracking-[-0.03em] leading-[1.1] text-white">
               Sitto ERP y CRM para operar a escala
             </h2>
-            <p className="text-sm sm:text-[15px] text-zinc-300 max-w-lg leading-relaxed">
+            <p className="text-sm sm:text-[15.5px] text-zinc-300 max-w-lg leading-relaxed">
               Del primer prospecto al cierre fiscal, con acceso aislado 1 a 1 en el Portal Gate.
             </p>
           </div>
 
-          <div className="grid grid-cols-2 gap-4 border-t border-white/10 pt-5">
+          <div className="grid grid-cols-2 gap-4 border-t border-white/10 pt-5 max-w-md">
             <div>
               <p className="text-xs text-zinc-400">Empresas por plan</p>
               <p className="text-sm font-semibold text-white mt-0.5 tabular-nums">
@@ -61,14 +61,16 @@ export function FutureRoadmapSection() {
           </div>
         </div>
 
-        <div className="lg:col-span-5 min-h-[220px] lg:min-h-full bg-[#1B1E24] overflow-hidden">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={SITTO_ECOSYSTEM_MEDIA.spaceCafe}
-            alt="Espacio de trabajo empresarial operando Sitto ERP y CRM"
-            loading="lazy"
-            className="w-full h-full object-cover"
-          />
+        <div className="lg:col-span-5 min-w-0">
+          <div className="aspect-[4/3] w-full bg-[#1B1E24] overflow-hidden">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={SITTO_ECOSYSTEM_MEDIA.spaceCafe}
+              alt="Espacio de trabajo empresarial operando Sitto ERP y CRM"
+              loading="lazy"
+              className="w-full h-full object-cover"
+            />
+          </div>
         </div>
       </div>
     </section>
