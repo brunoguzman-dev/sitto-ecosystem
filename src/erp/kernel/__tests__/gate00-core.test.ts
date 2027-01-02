@@ -576,7 +576,7 @@ describe('Gate 00 — Core Architecture, 7 Motores, DB Domains/RLS & Paridad Sid
     expect(jeNode?.submodule.label).toBe('Asiento contable');
 
     const aiNode = findErpRouteNode('/erp/reports/ai-copilot');
-    expect(aiNode?.module.label).toBe('16. Informes, BI & IA');
+    expect(aiNode?.module.label).toBe('16. Informes y BI');
     expect(aiNode?.submodule.targetSprint).toBe('S16');
   });
 });

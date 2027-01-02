@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isDirectPgTestBypassAllowed } from '@/lib/demo-mode';
+import type { ErpPermissionCode } from '@/modules/administration/erp-rbac-domain';
 import { assertErpPermissions } from '@/modules/administration/erp-rbac-guard';
 import { getMod02Pool, type Mod02Context } from '@/modules/finance/mod02-db';
 import {
@@ -20,12 +21,42 @@ export function getMod03CrmService(): Mod03CrmPgService {
   return globalThis.__sittoMod03CrmService;
 }
 
-export async function resolveMod03RequestContext(req: NextRequest): Promise<{
+export function resolveDefaultMod03Permissions(
+  method: string,
+  pathname: string
+): readonly ErpPermissionCode[] {
+  const m = method.toUpperCase();
+  if (m === 'GET' || m === 'HEAD') {
+    return ['CRM.ACCESS'];
+  }
+  if (pathname.startsWith('/api/v1/crm/reports/')) {
+    return ['CRM.ACCESS', 'RPT.STANDARD.READ'];
+  }
+  if (
+    pathname.startsWith('/api/v1/crm/setup') ||
+    pathname.startsWith('/api/v1/crm/campaigns') ||
+    pathname.startsWith('/api/v1/crm/target-groups')
+  ) {
+    return ['ADM.COMPANY.MANAGE', 'CRM.ALL_COMPANY.READ'];
+  }
+  if (pathname.startsWith('/api/v1/crm/leads')) {
+    return ['CRM.LEADS.WRITE', 'CRM.OPPORTUNITIES.WRITE'];
+  }
+  return ['CRM.OPPORTUNITIES.WRITE', 'CRM.LEADS.WRITE'];
+}
+
+export async function resolveMod03RequestContext(
+  req: NextRequest,
+  options?: { requiredPermissions?: readonly ErpPermissionCode[] }
+): Promise<{
   ctx: Mod02Context;
   viewerUserId: number;
 }> {
   const { ctx } = await resolveMod02ContextFromRequest(req);
-  assertErpPermissions(ctx, ['CRM.ACCESS']);
+  const perms =
+    options?.requiredPermissions ??
+    resolveDefaultMod03Permissions(req.method, req.nextUrl.pathname);
+  assertErpPermissions(ctx, perms);
   let viewerUserId = ctx.userId;
   if (isDirectPgTestBypassAllowed()) {
     const viewerHdr = req.headers.get('x-viewer-user-id') ?? req.headers.get('x-user-id');

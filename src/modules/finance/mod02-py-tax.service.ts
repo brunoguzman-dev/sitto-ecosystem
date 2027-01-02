@@ -29,6 +29,182 @@ import {
 import { Mod02FinancePgService } from './mod02-postgres.service';
 import { Mod02ApiError } from './mod02-shared';
 
+export interface Rg90MarangatuRowInput {
+  bookType: string;
+  idTypeCode?: string | null;
+  counterpartyTaxId: string;
+  counterpartyName: string;
+  voucherTypeCode?: string | null;
+  issueDate: string;
+  timbradoNumber?: string | null;
+  voucherNumber: string;
+  gravado10Lc: string | number;
+  iva10Lc: string | number;
+  gravado5Lc: string | number;
+  iva5Lc: string | number;
+  exentoLc: string | number;
+  totalLc?: string | number;
+  saleCondition?: string | null;
+  currencyCode?: string | null;
+  imputaIva?: boolean;
+  imputaIre?: boolean;
+  imputaIrp?: boolean;
+  associatedVoucher?: string | null;
+  associatedTimbrado?: string | null;
+  cdc44?: string | null;
+}
+
+/**
+ * Formatea una fila de Libro RG 90 en el layout oficial de 20 columnas tab-delimited para Marangatú.
+ */
+export function formatRg90MarangatuRow(r: Rg90MarangatuRowInput): string {
+  const book = String(r.bookType ?? 'VENTAS').trim().toUpperCase();
+  const tipoRegistro =
+    book === 'VENTAS'
+      ? '1'
+      : book === 'COMPRAS'
+        ? '2'
+        : book === 'INGRESOS'
+          ? '3'
+          : book === 'EGRESOS'
+            ? '4'
+            : book;
+  const idTypeCode = String(r.idTypeCode ?? '11').trim() || '11';
+  const rawDoc = String(r.counterpartyTaxId ?? '').trim();
+  const nroDoc =
+    idTypeCode === '11' || idTypeCode === '15' ? (rawDoc.split('-')[0] ?? rawDoc) : rawDoc;
+  const razonSocial = sanitizeSpreadsheetCell(String(r.counterpartyName ?? '')).replace(/\t/g, ' ');
+  const tipoComprobante = String(r.voucherTypeCode ?? '109').trim() || '109';
+  const fechaPy = formatIsoToParaguayDate(String(r.issueDate ?? '').slice(0, 10));
+  const timbradoDigits = String(r.timbradoNumber ?? '')
+    .replace(/\D+/g, '')
+    .slice(0, 8);
+  const nroComprobante = sanitizeSpreadsheetCell(String(r.voucherNumber ?? '')).replace(/\t/g, ' ');
+
+  const grav10Incl = ErpDecimal.from(String(r.gravado10Lc ?? 0), 0)
+    .add(ErpDecimal.from(String(r.iva10Lc ?? 0), 0))
+    .round(0);
+  const grav5Incl = ErpDecimal.from(String(r.gravado5Lc ?? 0), 0)
+    .add(ErpDecimal.from(String(r.iva5Lc ?? 0), 0))
+    .round(0);
+  const exento = ErpDecimal.from(String(r.exentoLc ?? 0), 0).round(0);
+  const totalCuadrado = grav10Incl.add(grav5Incl).add(exento).round(0);
+
+  const cond = String(r.saleCondition ?? 'CONTADO').trim().toUpperCase() === 'CREDITO' ? '2' : '1';
+  const cur = String(r.currencyCode ?? 'PYG').trim().toUpperCase();
+  const monedaExtranjera = cur !== 'PYG' ? 'S' : 'N';
+  const imputaIva = Boolean(r.imputaIva ?? true);
+  const imputaIre = Boolean(r.imputaIre ?? true);
+  const imputaIrp = Boolean(r.imputaIrp ?? false);
+  const noImputa = !imputaIva && !imputaIre && !imputaIrp;
+
+  const compAsociado = sanitizeSpreadsheetCell(String(r.associatedVoucher ?? '')).replace(/\t/g, ' ');
+  const timbAsociadoOCdc = sanitizeSpreadsheetCell(
+    String(r.associatedTimbrado ?? r.cdc44 ?? '')
+  ).replace(/\t/g, ' ');
+
+  return [
+    tipoRegistro,
+    idTypeCode,
+    sanitizeSpreadsheetCell(nroDoc).replace(/\t/g, ' '),
+    razonSocial,
+    tipoComprobante,
+    fechaPy,
+    timbradoDigits,
+    nroComprobante,
+    grav10Incl.toFixed(0),
+    grav5Incl.toFixed(0),
+    exento.toFixed(0),
+    totalCuadrado.toFixed(0),
+    cond,
+    monedaExtranjera,
+    imputaIva ? 'S' : 'N',
+    imputaIre ? 'S' : 'N',
+    imputaIrp ? 'S' : 'N',
+    noImputa ? 'S' : 'N',
+    compAsociado,
+    timbAsociadoOCdc,
+  ].join('\t');
+}
+
+export interface TesakaExportRecordInput {
+  whtCertId?: number;
+  certificateNumber: string;
+  issueDate: string;
+  issueDatePy?: string;
+  taxType: string;
+  whtCode: string;
+  bpTaxId: string;
+  bpName: string;
+  invoiceRef?: string;
+  timbradoNumber?: string | null;
+  baseAmountLc: string | number;
+  presumedBasePct?: string | number;
+  ratePct: string | number;
+  retainedAmountLc: string | number;
+  currencyCode?: string;
+  tesakaStatus?: string;
+}
+
+/**
+ * Construye el payload oficial Tesakã (DNIT Paraguay) para importación de comprobantes de retención.
+ */
+export function buildTesakaOfficialPayload(
+  records: readonly TesakaExportRecordInput[]
+): Array<Record<string, unknown>> {
+  return records.map((rec) => {
+    const cleanTaxId = String(rec.bpTaxId ?? '').trim();
+    const parts = cleanTaxId.split('-');
+    const rucBody = parts[0] ?? cleanTaxId;
+    const dv = parts.length > 1 ? (parts[1] ?? '').trim() : '';
+    const isIva = String(rec.taxType ?? '').trim().toUpperCase() === 'IVA';
+    const baseNum = Number(rec.baseAmountLc || 0);
+    const rateNum = Number(rec.ratePct || 0);
+    const retNum = Number(rec.retainedAmountLc || 0);
+    const issueIso = String(rec.issueDate ?? '').slice(0, 10);
+
+    return {
+      atributos: {
+        fechaCreacion: issueIso,
+        fechaHoraCreacion: `${issueIso}T12:00:00`,
+      },
+      informado: {
+        situacion: dv ? 'CONTRIBUYENTE' : 'NO_CONTRIBUYENTE',
+        tipoIdentificacion: dv ? 'RUC' : 'CEDULA',
+        ruc: rucBody,
+        dv: dv || undefined,
+        nombre: String(rec.bpName ?? '').trim(),
+      },
+      transaccion: {
+        condicionCompra: 'CONTADO',
+        numeroComprobanteVenta: String(rec.invoiceRef ?? rec.certificateNumber),
+        fecha: issueIso,
+        tipoComprobante: 1,
+        numeroTimbrado: String(rec.timbradoNumber ?? ''),
+      },
+      retencion: {
+        fecha: issueIso,
+        moneda: String(rec.currencyCode ?? 'PYG').toUpperCase(),
+        retencionRenta: !isIva,
+        conceptoRenta: !isIva ? String(rec.whtCode ?? 'RET-IRE') : undefined,
+        retencionIva: isIva,
+        conceptoIva: isIva ? String(rec.whtCode ?? 'RET-IVA-30') : undefined,
+        rentaPorcentaje: !isIva ? rateNum : 0,
+        ivaPorcentaje: isIva ? rateNum : 0,
+        montoRetenido: Math.round(retNum),
+      },
+      detalle: [
+        {
+          cantidad: 1,
+          tasaAplica: '10',
+          precioUnitario: Math.round(baseNum),
+          descripcion: `Retención ${rec.taxType} (${rec.whtCode}) · Comp. ${rec.certificateNumber}`,
+        },
+      ],
+    };
+  });
+}
+
 let pyTaxSchemaPromise: Promise<void> | null = null;
 
 function sanitizeSpreadsheetCell(raw: string): string {
@@ -797,6 +973,7 @@ export class Mod02PyTaxPgService {
           imputaIre: Boolean(r.imputa_ire),
           imputaIrp: Boolean(r.imputa_irp),
           creditIvaAllocation: String(r.credit_iva_allocation ?? 'DIRECT_TAXABLE'),
+          currencyCode: String(r.currency_code ?? 'PYG'),
           cdc44: r.cdc_44 ? String(r.cdc_44) : null,
         };
       });
@@ -813,27 +990,7 @@ export class Mod02PyTaxPgService {
 
       const padM = String(params.month).padStart(2, '0');
       if (format === 'TSV' || format === 'MARANGATU_TXT') {
-        const lines = rows.map((r) =>
-          [
-            r.bookType === 'VENTAS' ? '1' : r.bookType === 'COMPRAS' ? '2' : r.bookType,
-            r.idTypeCode,
-            sanitizeSpreadsheetCell(r.counterpartyTaxId.split('-')[0] ?? r.counterpartyTaxId),
-            sanitizeSpreadsheetCell(r.counterpartyName),
-            r.voucherTypeCode,
-            formatIsoToParaguayDate(r.issueDate),
-            r.timbradoNumber,
-            sanitizeSpreadsheetCell(r.voucherNumber),
-            ErpDecimal.from(r.gravado10Lc, 0).add(ErpDecimal.from(r.iva10Lc, 0)).toFixed(0),
-            ErpDecimal.from(r.gravado5Lc, 0).add(ErpDecimal.from(r.iva5Lc, 0)).toFixed(0),
-            ErpDecimal.from(r.exentoLc, 0).toFixed(0),
-            ErpDecimal.from(r.totalLc, 0).toFixed(0),
-            r.saleCondition === 'CREDITO' ? '2' : '1',
-            r.imputaIva ? 'S' : 'N',
-            r.imputaIre ? 'S' : 'N',
-            r.imputaIrp ? 'S' : 'N',
-            r.cdc44 ?? '',
-          ].join('\t')
-        );
+        const lines = rows.map((r) => formatRg90MarangatuRow(r));
         return {
           periodYear: params.year,
           periodMonth: params.month,
@@ -873,7 +1030,7 @@ export class Mod02PyTaxPgService {
             escapeCsvCell(r.counterpartyTaxId),
             escapeCsvCell(r.counterpartyName),
             escapeCsvCell(r.voucherTypeCode),
-            escapeCsvCell(r.issueDate),
+            escapeCsvCell(formatIsoToParaguayDate(r.issueDate)),
             escapeCsvCell(r.timbradoNumber),
             escapeCsvCell(r.voucherNumber),
             r.gravado10Lc,
@@ -1162,6 +1319,7 @@ export class Mod02PyTaxPgService {
           bpTaxId: String(r.bp_tax_id),
           bpName: String(r.bp_name),
           invoiceRef: r.invoice_ref ? String(r.invoice_ref) : '',
+          timbradoNumber: r.timbrado_number ? String(r.timbrado_number) : null,
           baseAmountLc: String(r.base_amount_lc),
           presumedBasePct: String(r.presumed_base_pct ?? '100'),
           ratePct: String(r.rate_pct),
@@ -1239,6 +1397,7 @@ export class Mod02PyTaxPgService {
             periodMonth: params.month,
             count: records.length,
             totalRetainedLc: totalRet.toFixed(0),
+            comprobantes: buildTesakaOfficialPayload(records),
             records,
           },
           null,

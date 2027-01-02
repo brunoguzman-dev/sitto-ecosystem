@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowRight,
@@ -107,6 +107,28 @@ function mapSidebarNode(node: ErpSidebarNode, cleanPathname: string): StudioNavI
   };
 }
 
+interface ErpShellContextValue {
+  experienceMode: ErpExperienceMode;
+  setExperienceMode: (mode: ErpExperienceMode) => void;
+  activeSession: {
+    companyId: number;
+    companyCode: string;
+    legalName: string;
+    roleCode?: string | null;
+    fromCurrentBrowser: boolean;
+  } | null;
+}
+
+const ErpShellContext = createContext<ErpShellContextValue>({
+  experienceMode: 'CORE_MIPYME',
+  setExperienceMode: () => {},
+  activeSession: null,
+});
+
+export function useErpShellContext(): ErpShellContextValue {
+  return useContext(ErpShellContext);
+}
+
 interface ErpShellLayoutProps {
   pathname: string;
   breadcrumbCurrent: string;
@@ -133,6 +155,7 @@ export function ErpShellLayout({
       companyId: number;
       companyCode: string;
       legalName: string;
+      roleCode?: string | null;
       fromCurrentBrowser: boolean;
     } | null;
     errorText: string | null;
@@ -199,6 +222,7 @@ export function ErpShellLayout({
                 companyId: number;
                 companyCode: string;
                 legalName: string;
+                roleCode?: string | null;
                 fromCurrentBrowser?: boolean;
               } | null;
             } | null)
@@ -208,6 +232,7 @@ export function ErpShellLayout({
             companyId: gateData.activeSession.companyId,
             companyCode: gateData.activeSession.companyCode,
             legalName: gateData.activeSession.legalName,
+            roleCode: gateData.activeSession.roleCode ?? null,
             fromCurrentBrowser: Boolean(gateData.activeSession.fromCurrentBrowser),
           }
         : null;
@@ -565,7 +590,7 @@ export function ErpShellLayout({
           </button>
         </div>
 
-        {(cleanPathname === '/erp' || onboardingOpen) && (() => {
+        {onboardingOpen && (() => {
           const activeMod = findErpRouteNode(cleanPathname)?.module;
           return (
             <InAppOnboardingCard
@@ -576,8 +601,8 @@ export function ErpShellLayout({
               guideHref={getErpModuleDocHref(activeMod?.moduleCode)}
               guideLabel={
                 activeMod
-                  ? `Guía de ${activeMod.label} (.md)`
-                  : 'Documentación de 16 módulos (.md)'
+                  ? `Guía de ${activeMod.label}`
+                  : 'Manual de 16 módulos'
               }
               forceOpen={onboardingOpen}
               onDismiss={() => setOnboardingOpen(false)}
@@ -585,7 +610,15 @@ export function ErpShellLayout({
           );
         })()}
 
-        {children}
+        <ErpShellContext.Provider
+          value={{
+            experienceMode,
+            setExperienceMode: handleModeChange,
+            activeSession: accessState.activeSession,
+          }}
+        >
+          {children}
+        </ErpShellContext.Provider>
       </div>
 
       <ErpEnterpriseSearchModal

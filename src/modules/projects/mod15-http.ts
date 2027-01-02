@@ -20,6 +20,17 @@ export function getMod15Service(): Mod15ProjectsPgService {
   return globalThis.__sittoMod15Service;
 }
 
+export function resolveDefaultMod15Permissions(
+  method: string,
+  pathname = ''
+): readonly ErpPermissionCode[] {
+  const m = method.toUpperCase();
+  if (m === 'GET' || m === 'HEAD' || pathname.startsWith('/api/v1/projects/reports/')) {
+    return ['ERP.DASHBOARD.VIEW', 'FIN.LEDGER.READ', 'RPT.STANDARD.READ'];
+  }
+  return ['ADM.COMPANY.MANAGE', 'FIN.LEDGER.POST'];
+}
+
 export async function resolveMod15RequestContext(
   req: NextRequest,
   options?: { requiredPermissions?: readonly ErpPermissionCode[] }
@@ -27,7 +38,10 @@ export async function resolveMod15RequestContext(
   ctx: Mod02Context;
 }> {
   const { ctx } = await resolveMod02ContextFromRequest(req);
-  assertErpPermissions(ctx, options?.requiredPermissions ?? []);
+  const perms =
+    options?.requiredPermissions ??
+    resolveDefaultMod15Permissions(req.method, req.nextUrl.pathname);
+  assertErpPermissions(ctx, perms);
   return { ctx };
 }
 

@@ -7,6 +7,8 @@ import {
   isDirectPgTestBypassAllowed,
   isUnauthenticatedAccessAllowed,
 } from '@/lib/demo-mode';
+import type { ErpPermissionCode } from '@/modules/administration/erp-rbac-domain';
+import { assertErpPermissions } from '@/modules/administration/erp-rbac-guard';
 import { resolveErpSessionContextFromCookie } from '@/modules/administration/erp-session-auth';
 import { type Mod02Context, getMod02Pool } from './mod02-db';
 import { Mod02FixedAssetsPgService } from './mod02-fixed-assets.service';
@@ -188,11 +190,45 @@ async function seedCompanyDefaultsIfEmpty(
   return ctx;
 }
 
-export async function resolveMod02ContextFromRequest(req: NextRequest): Promise<{
+export function resolveDefaultMod02Permissions(
+  method: string,
+  pathname: string
+): readonly ErpPermissionCode[] {
+  if (!pathname.startsWith('/api/v1/finance')) {
+    return [];
+  }
+  const m = method.toUpperCase();
+  const isRead = m === 'GET' || m === 'HEAD';
+  if (pathname.startsWith('/api/v1/finance/tax-py')) {
+    return isRead
+      ? ['FIN.TAX_CLOSE.READ', 'FIN.TAX_CLOSE.EXPORT', 'FIN.LEDGER.READ']
+      : ['FIN.LEDGER.POST', 'FIN.TAX_CLOSE.EXPORT'];
+  }
+  if (
+    pathname.startsWith('/api/v1/finance/reports/') ||
+    pathname === '/api/v1/finance/journal-entries/simulate'
+  ) {
+    return ['FIN.LEDGER.READ', 'FIN.TAX_CLOSE.READ', 'RPT.STANDARD.READ'];
+  }
+  return isRead ? ['FIN.LEDGER.READ', 'FIN.TAX_CLOSE.READ'] : ['FIN.LEDGER.POST'];
+}
+
+export async function resolveMod02ContextFromRequest(
+  req: NextRequest,
+  options?: { requiredPermissions?: readonly ErpPermissionCode[] }
+): Promise<{
   ctx: Mod02Context;
   gateCompanyId: string;
   rlsStatements: string[];
 }> {
+  const enforceFinanceRbac = (ctx: Mod02Context): void => {
+    const perms =
+      options?.requiredPermissions ??
+      resolveDefaultMod02Permissions(req.method, req.nextUrl.pathname);
+    if (perms.length > 0 || options?.requiredPermissions !== undefined) {
+      assertErpPermissions(ctx, perms);
+    }
+  };
   const authHeader = req.headers.get('authorization');
   let gateCompanyId: string | null = null;
   let rlsStatements: string[] = [];
@@ -224,17 +260,19 @@ export async function resolveMod02ContextFromRequest(req: NextRequest): Promise<
   if (!authHeader?.startsWith('Bearer ') && !allowDirectPgBypass) {
     const cookieCtx = await resolveErpSessionContextFromCookie(req);
     if (cookieCtx) {
+      const ctx: Mod02Context = {
+        companyId: cookieCtx.companyId,
+        userId: cookieCtx.userId,
+        branchId: cookieCtx.branchId,
+        roleCode: cookieCtx.roleCode,
+        dataScope: cookieCtx.dataScope,
+        allowedBranchIds: cookieCtx.allowedBranchIds,
+        allowedPosRegisters: cookieCtx.allowedPosRegisters,
+        effectivePermissions: cookieCtx.effectivePermissions,
+      };
+      enforceFinanceRbac(ctx);
       return {
-        ctx: {
-          companyId: cookieCtx.companyId,
-          userId: cookieCtx.userId,
-          branchId: cookieCtx.branchId,
-          roleCode: cookieCtx.roleCode,
-          dataScope: cookieCtx.dataScope,
-          allowedBranchIds: cookieCtx.allowedBranchIds,
-          allowedPosRegisters: cookieCtx.allowedPosRegisters,
-          effectivePermissions: cookieCtx.effectivePermissions,
-        },
+        ctx,
         gateCompanyId: String(cookieCtx.companyId),
         rlsStatements: [`SET LOCAL app.current_company_id = '${cookieCtx.companyId}'`],
       };
@@ -274,24 +312,28 @@ export async function resolveMod02ContextFromRequest(req: NextRequest): Promise<
         'El tenant solicitado no coincide con el token autenticado.'
       );
     }
+    const ctx: Mod02Context = {
+      companyId: seeded.companyId,
+      userId: parsePositiveInt(verifiedUserIdRaw) ?? seeded.userId,
+      branchId: parsePositiveInt(verifiedBranchIdRaw) ?? seeded.branchId,
+    };
+    enforceFinanceRbac(ctx);
     return {
-      ctx: {
-        companyId: seeded.companyId,
-        userId: parsePositiveInt(verifiedUserIdRaw) ?? seeded.userId,
-        branchId: parsePositiveInt(verifiedBranchIdRaw) ?? seeded.branchId,
-      },
+      ctx,
       gateCompanyId,
       rlsStatements,
     };
   }
 
   if (explicitCompanyId) {
+    const ctx: Mod02Context = {
+      companyId: explicitCompanyId,
+      userId: explicitUserId ?? 1,
+      branchId: explicitBranchId,
+    };
+    enforceFinanceRbac(ctx);
     return {
-      ctx: {
-        companyId: explicitCompanyId,
-        userId: explicitUserId ?? 1,
-        branchId: explicitBranchId,
-      },
+      ctx,
       gateCompanyId: gateCompanyId ?? String(explicitCompanyId),
       rlsStatements: rlsStatements.length
         ? rlsStatements
@@ -304,12 +346,14 @@ export async function resolveMod02ContextFromRequest(req: NextRequest): Promise<
       gateCompanyId,
       `Empresa ${gateCompanyId}`
     );
+    const ctx: Mod02Context = {
+      companyId: seeded.companyId,
+      userId: explicitUserId ?? seeded.userId,
+      branchId: explicitBranchId ?? seeded.branchId,
+    };
+    enforceFinanceRbac(ctx);
     return {
-      ctx: {
-        companyId: seeded.companyId,
-        userId: explicitUserId ?? seeded.userId,
-        branchId: explicitBranchId ?? seeded.branchId,
-      },
+      ctx,
       gateCompanyId,
       rlsStatements,
     };
@@ -335,12 +379,14 @@ export async function resolveMod02ContextFromRequest(req: NextRequest): Promise<
       `SELECT user_id FROM adm_users WHERE company_id = $1 ORDER BY user_id ASC LIMIT 1`,
       [cid]
     );
+    const ctx: Mod02Context = {
+      companyId: cid,
+      userId: explicitUserId ?? (usr.rows.length ? Number(usr.rows[0].user_id) : 1),
+      branchId: explicitBranchId,
+    };
+    enforceFinanceRbac(ctx);
     return {
-      ctx: {
-        companyId: cid,
-        userId: explicitUserId ?? (usr.rows.length ? Number(usr.rows[0].user_id) : 1),
-        branchId: explicitBranchId,
-      },
+      ctx,
       gateCompanyId: String(cid),
       rlsStatements: [`SET LOCAL app.current_company_id = '${cid}'`],
     };
@@ -358,12 +404,14 @@ export async function resolveMod02ContextFromRequest(req: NextRequest): Promise<
     'SITTO-PY-01',
     'Sitto Tecnología Empresarial S.A.'
   );
+  const ctx: Mod02Context = {
+    companyId: seeded.companyId,
+    userId: explicitUserId ?? seeded.userId,
+    branchId: explicitBranchId ?? seeded.branchId,
+  };
+  enforceFinanceRbac(ctx);
   return {
-    ctx: {
-      companyId: seeded.companyId,
-      userId: explicitUserId ?? seeded.userId,
-      branchId: explicitBranchId ?? seeded.branchId,
-    },
+    ctx,
     gateCompanyId: String(seeded.companyId),
     rlsStatements: [`SET LOCAL app.current_company_id = '${seeded.companyId}'`],
   };

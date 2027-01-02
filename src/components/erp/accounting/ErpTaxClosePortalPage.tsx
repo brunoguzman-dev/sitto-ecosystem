@@ -18,6 +18,7 @@ import {
   canErpRolePerform,
   computeRg90PeriodSummary,
   evaluatePreMarangatuChecklist,
+  mapApiRg90RowToPortalInput,
   type PyErpPermission,
   type PyErpRole,
   type Rg90LedgerRowInput,
@@ -79,8 +80,8 @@ export function ErpTaxClosePortalPage() {
     const toDate = `${yearStr}-${monthStr}-${String(lastDay).padStart(2, '0')}`;
 
     try {
-      const [data, recon, timbRes, jeRes, purRes, gateRes] = await Promise.all([
-        sittoErpFetch<{ rows?: Rg90LedgerRowInput[] }>(
+      const [rawData, recon, timbRes, jeRes, purRes, gateRes] = await Promise.all([
+        sittoErpFetch<{ rows?: Array<Record<string, unknown>> }>(
           `/api/v1/finance/tax-py/rg90?year=${year}&month=${month}&bookType=ALL&format=JSON`,
           { method: 'GET' }
         ),
@@ -166,7 +167,11 @@ export function ErpTaxClosePortalPage() {
         return st === 'DRAFT' || inv.journal_entry_id == null;
       }).length;
 
-      setEntries(Array.isArray(data?.rows) ? data.rows : []);
+      const data = rawData as { rows?: Array<Record<string, unknown>> } | null;
+      const normalizedEntries = Array.isArray(data?.rows)
+        ? data.rows.map((row) => mapApiRg90RowToPortalInput(row))
+        : [];
+      setEntries(normalizedEntries);
       setFiscalRecon(recon);
       setTimbrados(mappedTimbrados);
       setJournalEntries(mappedJournals);
@@ -228,6 +233,26 @@ export function ErpTaxClosePortalPage() {
     }
     const [yearStr, monthStr] = period.split('-');
     const url = `/api/v1/finance/tax-py/rg90?year=${yearStr}&month=${monthStr}&bookType=${book}&format=CSV&download=1`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleDownloadMarangatuTxt = (book: 'ALL' | 'VENTAS' | 'COMPRAS' = 'ALL') => {
+    if (!canErpRolePerform(activeRole, 'erp:rg90:export')) {
+      setNotice({ kind: 'err', text: 'Tu rol actual no tiene permiso para exportar RG 90 Marangatú.' });
+      return;
+    }
+    const [yearStr, monthStr] = period.split('-');
+    const url = `/api/v1/finance/tax-py/rg90?year=${yearStr}&month=${monthStr}&bookType=${book}&format=MARANGATU_TXT&download=1`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleDownloadTesakaJson = () => {
+    if (!canErpRolePerform(activeRole, 'erp:rg90:export')) {
+      setNotice({ kind: 'err', text: 'Tu rol actual no tiene permiso para exportar retenciones Tesakã.' });
+      return;
+    }
+    const [yearStr, monthStr] = period.split('-');
+    const url = `/api/v1/finance/tax-py/wht?year=${yearStr}&month=${monthStr}&format=TESAKA_JSON&download=1`;
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
@@ -433,6 +458,22 @@ export function ErpTaxClosePortalPage() {
             >
               <Download className="w-4 h-4 text-[#6E8B14]" />
               Descargar Compras CSV
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDownloadMarangatuTxt('ALL')}
+              className="min-h-[40px] inline-flex items-center gap-2 px-3 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[12.5px] font-semibold text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] transition-colors"
+            >
+              <Download className="w-4 h-4 text-[#6E8B14]" />
+              Marangatú TXT (RG 90)
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadTesakaJson}
+              className="min-h-[40px] inline-flex items-center gap-2 px-3 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[12.5px] font-semibold text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] transition-colors"
+            >
+              <Download className="w-4 h-4 text-[#6E8B14]" />
+              Tesakã Retenciones JSON
             </button>
           </div>
         </div>

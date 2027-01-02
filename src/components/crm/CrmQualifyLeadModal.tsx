@@ -13,6 +13,7 @@ export function CrmQualifyLeadModal() {
   const { overview, qualifyLeadBp, setQualifyLeadBp, qualifyLead } = useCrmContext();
   const [fiscalMode, setFiscalMode] = useState<CrmLeadFiscalMode>('INNOMINADO');
   const [taxId, setTaxId] = useState('');
+  const [promoteToCustomer, setPromoteToCustomer] = useState(false);
   const [stageDefId, setStageDefId] = useState<number>(0);
   const [closingDate, setClosingDate] = useState(
     new Date(Date.now() + 21 * 86400000).toISOString().slice(0, 10)
@@ -28,8 +29,10 @@ export function CrmQualifyLeadModal() {
 
   useEffect(() => {
     if (!qualifyLeadBp) return;
-    setFiscalMode(qualifyLeadBp.taxId ? 'RUC' : 'INNOMINADO');
+    const initialMode: CrmLeadFiscalMode = qualifyLeadBp.taxId ? 'RUC' : 'INNOMINADO';
+    setFiscalMode(initialMode);
     setTaxId(qualifyLeadBp.taxId ?? '');
+    setPromoteToCustomer(initialMode !== 'INNOMINADO');
     const defaultStage = salesStages[1]?.stageDefId ?? salesStages[0]?.stageDefId ?? 0;
     setStageDefId(defaultStage);
     const linkedOpp = overview?.opportunities.find(
@@ -61,7 +64,7 @@ export function CrmQualifyLeadModal() {
       opportunityId: linkedOpp?.oppId ?? null,
       fiscalDocType: fiscalMode,
       taxId: fiscalMode === 'INNOMINADO' ? null : taxId,
-      promoteToCustomer: fiscalMode === 'RUC',
+      promoteToCustomer,
       stageDefId: stageDefId || null,
       predictedClosingDate: closingDate,
       estimatedAmount: amount,
@@ -137,7 +140,10 @@ export function CrmQualifyLeadModal() {
                 <button
                   key={opt.id}
                   type="button"
-                  onClick={() => setFiscalMode(opt.id)}
+                  onClick={() => {
+                    setFiscalMode(opt.id);
+                    setPromoteToCustomer(opt.id === 'RUC' || opt.id === 'CI');
+                  }}
                   className={`min-h-[38px] px-2.5 py-1.5 rounded-[9px] text-[12px] font-semibold border transition-colors cursor-pointer ${
                     fiscalMode === opt.id
                       ? 'bg-[#6E8B14] border-[#6E8B14] text-white'
@@ -158,6 +164,14 @@ export function CrmQualifyLeadModal() {
                 aria-label={fiscalMode === 'RUC' ? 'Número de RUC' : 'Número de Cédula'}
               />
             )}
+            <label className="inline-flex items-center gap-2 text-[12.5px] text-[var(--studio-body)] pt-1 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={promoteToCustomer}
+                onChange={(e) => setPromoteToCustomer(e.target.checked)}
+              />
+              <span>Promover a Cliente (habilita presupuestos y facturación)</span>
+            </label>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

@@ -25,6 +25,7 @@ import { isSittoErpRouteAccessible } from '@/lib/sitto-public-flags';
 import { InAppOnboardingCard } from '@/components/common/InAppOnboardingCard';
 import { CRM_ONBOARDING_STEPS } from '@/erp/navigation/erp-experience-mode';
 import { useCrmContext } from './CrmContextProvider';
+import { CrmNewOpportunityModal } from './CrmNewOpportunityModal';
 import { CrmOpportunitySidePeek } from './CrmOpportunitySidePeek';
 import { CrmQualifyLeadModal } from './CrmQualifyLeadModal';
 import { CrmQuickLeadDrawer } from './CrmQuickLeadDrawer';
@@ -299,6 +300,7 @@ export function CrmShellLayout({
       </div>
 
       <CrmQuickLeadDrawer />
+      <CrmNewOpportunityModal />
       <CrmQualifyLeadModal />
       <CrmOpportunitySidePeek />
     </StudioAppShell>

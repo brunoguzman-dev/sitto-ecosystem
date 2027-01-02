@@ -237,6 +237,153 @@ type ActiveModal =
   | 'REPRINT'
   | 'OPERATOR_PIN';
 
+function mapPosCatalogPayload(
+  payload: {
+    items: PosBootstrapPayload['items'];
+    itemPrices: PosBootstrapPayload['itemPrices'];
+    warehouseStock: PosBootstrapPayload['warehouseStock'];
+    batchStock: PosBootstrapPayload['batchStock'];
+  },
+  uomMap: Map<number, PosBootstrapPayload['uoms'][number]>,
+  uomGroupMap: Map<number, PosBootstrapPayload['uomGroups'][number]>
+): PosCatalogProduct[] {
+  const priceListMap = new Map<string, number>();
+  for (const ip of payload.itemPrices ?? []) {
+    const key = `${ip.itemId}::${ip.uomId}`;
+    if (!priceListMap.has(key) && Number(ip.price) > 0) {
+      priceListMap.set(key, Math.round(Number(ip.price)));
+    }
+  }
+
+  const whStockByItem = new Map<number, Record<number, number>>();
+  for (const ws of payload.warehouseStock ?? []) {
+    const curr = whStockByItem.get(ws.itemId) ?? {};
+    curr[ws.warehouseId] = (curr[ws.warehouseId] ?? 0) + Number(ws.inStockQty ?? 0);
+    whStockByItem.set(ws.itemId, curr);
+  }
+
+  const batchesByItemWh = new Map<number, Record<number, PosBatchOption[]>>();
+  const allBatchesByItem = new Map<number, PosBatchOption[]>();
+  for (const bs of payload.batchStock ?? []) {
+    const qty = Number(bs.onHandQty ?? 0);
+    if (qty <= 0 || bs.status !== 'RELEASED') continue;
+    const opt: PosBatchOption = {
+      batchId: bs.batchId,
+      batchNumber: bs.batchNumber,
+      expirationDate: bs.expirationDate,
+      status: bs.status,
+      onHandQty: qty,
+    };
+    const whMap = batchesByItemWh.get(bs.itemId) ?? {};
+    const list = whMap[bs.warehouseId] ?? [];
+    list.push(opt);
+    whMap[bs.warehouseId] = list;
+    batchesByItemWh.set(bs.itemId, whMap);
+
+    const gList = allBatchesByItem.get(bs.itemId) ?? [];
+    const existing = gList.find((x) => x.batchNumber === opt.batchNumber);
+    if (!existing) {
+      gList.push({ ...opt });
+    } else {
+      existing.onHandQty += opt.onHandQty;
+    }
+    allBatchesByItem.set(bs.itemId, gList);
+  }
+
+  return (payload.items ?? []).map((it) => {
+    const basePrice = Math.max(0, Math.round(Number(it.salesPriceLc ?? 0)));
+    const grp = uomGroupMap.get(it.uomGroupId);
+    const baseUomId = grp?.baseUomId ?? it.invUomId ?? null;
+    const baseUom = baseUomId ? uomMap.get(baseUomId) : undefined;
+    const baseFormat: PosUomFormatOption = {
+      uomId: baseUomId,
+      uomCode: baseUom?.uomCode ?? 'UN',
+      uomName: baseUom?.uomName ?? 'Unidad',
+      factor: 1,
+      unitPriceGrossPyg:
+        (baseUomId ? priceListMap.get(`${it.itemId}::${baseUomId}`) : undefined) ?? basePrice,
+    };
+
+    const formatsMap = new Map<string, PosUomFormatOption>();
+    formatsMap.set(baseFormat.uomCode, baseFormat);
+
+    for (const rawLine of grp?.lines ?? []) {
+      const altQty = Number(rawLine.altQty ?? 1);
+      const baseQty = Number(rawLine.baseQty ?? 1);
+      if (!rawLine.altUomId || altQty <= 0 || baseQty <= 0) continue;
+      const factor = baseQty / altQty;
+      const altUom = uomMap.get(rawLine.altUomId);
+      const code = altUom?.uomCode ?? `UOM-${rawLine.altUomId}`;
+      const explicitPrice = priceListMap.get(`${it.itemId}::${rawLine.altUomId}`);
+      formatsMap.set(code, {
+        uomId: rawLine.altUomId,
+        uomCode: code,
+        uomName: altUom?.uomName ?? code,
+        factor,
+        unitPriceGrossPyg: explicitPrice ?? Math.round(basePrice * factor),
+      });
+    }
+
+    if (it.salesUomId && it.salesUomId !== baseUomId) {
+      const sUom = uomMap.get(it.salesUomId);
+      if (sUom && !formatsMap.has(sUom.uomCode)) {
+        const explicitPrice = priceListMap.get(`${it.itemId}::${it.salesUomId}`);
+        formatsMap.set(sUom.uomCode, {
+          uomId: sUom.uomId,
+          uomCode: sUom.uomCode,
+          uomName: sUom.uomName,
+          factor: 1,
+          unitPriceGrossPyg: explicitPrice ?? basePrice,
+        });
+      }
+    }
+
+    const formats = Array.from(formatsMap.values());
+    const preferredSalesUom = it.salesUomId ? uomMap.get(it.salesUomId) : undefined;
+    const defaultFormat =
+      (preferredSalesUom
+        ? formats.find((f) => f.uomCode === preferredSalesUom.uomCode)
+        : undefined) ?? formats[0];
+
+    return {
+      itemId: String(it.itemId),
+      numericItemId: it.itemId,
+      code: String(it.itemCode),
+      barcode: String(it.defaultBarcode ?? it.itemCode),
+      name: String(it.itemName ?? it.itemCode),
+      brand: it.brand ?? null,
+      imageUrl: it.imageUrl ?? null,
+      category: String(it.groupName || 'General'),
+      basePriceGrossPyg: basePrice,
+      unitPriceGrossPyg: defaultFormat.unitPriceGrossPyg,
+      vatRate: it.taxRatePct === 5 ? 5 : it.taxRatePct === 0 ? 0 : 10,
+      trackingMethod: it.trackingMethod ?? 'NONE',
+      popularityScore30d: Number(it.popularityScore30d ?? 0),
+      stockByWarehouse: whStockByItem.get(it.itemId) ?? {},
+      totalStock: Number(it.totalInStockQty ?? 0),
+      formats,
+      defaultFormat,
+      batchesByWarehouse: batchesByItemWh.get(it.itemId) ?? {},
+      allBatches: allBatchesByItem.get(it.itemId) ?? [],
+    };
+  });
+}
+
+function mergeServerCatalogResults(
+  prev: PosCatalogProduct[],
+  incoming: PosCatalogProduct[]
+): PosCatalogProduct[] {
+  if (!incoming.length) return prev;
+  const merged = new Map<string, PosCatalogProduct>();
+  for (const p of prev) {
+    merged.set(p.itemId, p);
+  }
+  for (const p of incoming) {
+    merged.set(p.itemId, p);
+  }
+  return Array.from(merged.values());
+}
+
 export function ErpPosTerminalPage() {
   const temaVisual = useSittoOpsStore((s) => s.temaVisual);
   const setTemaVisual = useSittoOpsStore((s) => s.setTemaVisual);
@@ -305,6 +452,8 @@ export function ErpPosTerminalPage() {
   }>({ roleCode: 'OWNER_ADMIN', effectivePermissions: [], allowedPosRegisters: null });
 
   const [products, setProducts] = useState<PosCatalogProduct[]>([]);
+  const uomMapRef = useRef<Map<number, PosBootstrapPayload['uoms'][number]>>(new Map());
+  const uomGroupMapRef = useRef<Map<number, PosBootstrapPayload['uomGroups'][number]>>(new Map());
   const [warehouses, setWarehouses] = useState<PosBootstrapPayload['warehouses']>([]);
   const [activeWarehouseId, setActiveWarehouseId] = useState<number | null>(null);
 
@@ -509,126 +658,10 @@ export function ErpPosTerminalPage() {
 
       const uomMap = new Map((bootRes.uoms ?? []).map((u) => [u.uomId, u]));
       const uomGroupMap = new Map((bootRes.uomGroups ?? []).map((g) => [g.uomGroupId, g]));
-      const priceListMap = new Map<string, number>();
-      for (const ip of bootRes.itemPrices ?? []) {
-        const key = `${ip.itemId}::${ip.uomId}`;
-        if (!priceListMap.has(key) && Number(ip.price) > 0) {
-          priceListMap.set(key, Math.round(Number(ip.price)));
-        }
-      }
+      uomMapRef.current = uomMap;
+      uomGroupMapRef.current = uomGroupMap;
 
-      const whStockByItem = new Map<number, Record<number, number>>();
-      for (const ws of bootRes.warehouseStock ?? []) {
-        const curr = whStockByItem.get(ws.itemId) ?? {};
-        curr[ws.warehouseId] = (curr[ws.warehouseId] ?? 0) + Number(ws.inStockQty ?? 0);
-        whStockByItem.set(ws.itemId, curr);
-      }
-
-      const batchesByItemWh = new Map<number, Record<number, PosBatchOption[]>>();
-      const allBatchesByItem = new Map<number, PosBatchOption[]>();
-      for (const bs of bootRes.batchStock ?? []) {
-        const qty = Number(bs.onHandQty ?? 0);
-        if (qty <= 0 || bs.status !== 'RELEASED') continue;
-        const opt: PosBatchOption = {
-          batchId: bs.batchId,
-          batchNumber: bs.batchNumber,
-          expirationDate: bs.expirationDate,
-          status: bs.status,
-          onHandQty: qty,
-        };
-        const whMap = batchesByItemWh.get(bs.itemId) ?? {};
-        const list = whMap[bs.warehouseId] ?? [];
-        list.push(opt);
-        whMap[bs.warehouseId] = list;
-        batchesByItemWh.set(bs.itemId, whMap);
-
-        const gList = allBatchesByItem.get(bs.itemId) ?? [];
-        if (!gList.some((x) => x.batchNumber === opt.batchNumber)) {
-          gList.push({ ...opt });
-        } else {
-          const existing = gList.find((x) => x.batchNumber === opt.batchNumber);
-          if (existing) existing.onHandQty += opt.onHandQty;
-        }
-        allBatchesByItem.set(bs.itemId, gList);
-      }
-
-      const mappedProducts: PosCatalogProduct[] = (bootRes.items ?? []).map((it) => {
-        const basePrice = Math.max(0, Math.round(Number(it.salesPriceLc ?? 0)));
-        const grp = uomGroupMap.get(it.uomGroupId);
-        const baseUomId = grp?.baseUomId ?? it.invUomId ?? null;
-        const baseUom = baseUomId ? uomMap.get(baseUomId) : undefined;
-        const baseFormat: PosUomFormatOption = {
-          uomId: baseUomId,
-          uomCode: baseUom?.uomCode ?? 'UN',
-          uomName: baseUom?.uomName ?? 'Unidad',
-          factor: 1,
-          unitPriceGrossPyg:
-            (baseUomId ? priceListMap.get(`${it.itemId}::${baseUomId}`) : undefined) ?? basePrice,
-        };
-
-        const formatsMap = new Map<string, PosUomFormatOption>();
-        formatsMap.set(baseFormat.uomCode, baseFormat);
-
-        for (const rawLine of grp?.lines ?? []) {
-          const altQty = Number(rawLine.altQty ?? 1);
-          const baseQty = Number(rawLine.baseQty ?? 1);
-          if (!rawLine.altUomId || altQty <= 0 || baseQty <= 0) continue;
-          const factor = baseQty / altQty;
-          const altUom = uomMap.get(rawLine.altUomId);
-          const code = altUom?.uomCode ?? `UOM-${rawLine.altUomId}`;
-          const explicitPrice = priceListMap.get(`${it.itemId}::${rawLine.altUomId}`);
-          formatsMap.set(code, {
-            uomId: rawLine.altUomId,
-            uomCode: code,
-            uomName: altUom?.uomName ?? code,
-            factor,
-            unitPriceGrossPyg: explicitPrice ?? Math.round(basePrice * factor),
-          });
-        }
-
-        if (it.salesUomId && it.salesUomId !== baseUomId) {
-          const sUom = uomMap.get(it.salesUomId);
-          if (sUom && !formatsMap.has(sUom.uomCode)) {
-            const explicitPrice = priceListMap.get(`${it.itemId}::${it.salesUomId}`);
-            formatsMap.set(sUom.uomCode, {
-              uomId: sUom.uomId,
-              uomCode: sUom.uomCode,
-              uomName: sUom.uomName,
-              factor: 1,
-              unitPriceGrossPyg: explicitPrice ?? basePrice,
-            });
-          }
-        }
-
-        const formats = Array.from(formatsMap.values());
-        const preferredSalesUom = it.salesUomId ? uomMap.get(it.salesUomId) : undefined;
-        const defaultFormat =
-          (preferredSalesUom
-            ? formats.find((f) => f.uomCode === preferredSalesUom.uomCode)
-            : undefined) ?? formats[0];
-
-        return {
-          itemId: String(it.itemId),
-          numericItemId: it.itemId,
-          code: String(it.itemCode),
-          barcode: String(it.defaultBarcode ?? it.itemCode),
-          name: String(it.itemName ?? it.itemCode),
-          brand: it.brand ?? null,
-          imageUrl: it.imageUrl ?? null,
-          category: String(it.groupName || 'General'),
-          basePriceGrossPyg: basePrice,
-          unitPriceGrossPyg: defaultFormat.unitPriceGrossPyg,
-          vatRate: it.taxRatePct === 5 ? 5 : it.taxRatePct === 0 ? 0 : 10,
-          trackingMethod: it.trackingMethod ?? 'NONE',
-          popularityScore30d: Number(it.popularityScore30d ?? 0),
-          stockByWarehouse: whStockByItem.get(it.itemId) ?? {},
-          totalStock: Number(it.totalInStockQty ?? 0),
-          formats,
-          defaultFormat,
-          batchesByWarehouse: batchesByItemWh.get(it.itemId) ?? {},
-          allBatches: allBatchesByItem.get(it.itemId) ?? [],
-        };
-      });
+      const mappedProducts = mapPosCatalogPayload(bootRes, uomMap, uomGroupMap);
 
       setProducts(mappedProducts);
       if (!userPickedViewRef.current && mappedProducts.length > 12) {
@@ -1236,19 +1269,65 @@ export function ErpPosTerminalPage() {
     updateLineQty,
   ]);
 
-  const handleSearchKeyDown = (ev: React.KeyboardEvent<HTMLInputElement>) => {
+  const searchServerCatalog = useCallback(
+    async (query: string): Promise<PosCatalogProduct[]> => {
+      const qTrim = query.trim();
+      if (!qTrim) return [];
+      const whParam = activeWarehouseId ? `&warehouseId=${activeWarehouseId}` : '';
+      const res = await sittoErpFetch<{
+        items: PosBootstrapPayload['items'];
+        itemPrices: PosBootstrapPayload['itemPrices'];
+        warehouseStock: PosBootstrapPayload['warehouseStock'];
+        batchStock: PosBootstrapPayload['batchStock'];
+      }>(`/api/v1/sales/pos-catalog?q=${encodeURIComponent(qTrim)}&limit=15${whParam}`);
+      const mapped = mapPosCatalogPayload(res, uomMapRef.current, uomGroupMapRef.current);
+      if (mapped.length > 0) {
+        setProducts((prev) => mergeServerCatalogResults(prev, mapped));
+      }
+      return mapped;
+    },
+    [activeWarehouseId]
+  );
+
+  useEffect(() => {
+    const q = search.trim();
+    if (q.length < 2 || filteredProducts.length >= 5) return;
+    const timer = window.setTimeout(() => {
+      void searchServerCatalog(q).catch(() => undefined);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [filteredProducts.length, search, searchServerCatalog]);
+
+  const handleSearchKeyDown = async (ev: React.KeyboardEvent<HTMLInputElement>) => {
     if (ev.key !== 'Enter') return;
     ev.preventDefault();
     const q = search.trim().toLowerCase();
-    const exact = q
+    let exact: PosCatalogProduct | undefined = q
       ? products.find(
           (p) => p.barcode.toLowerCase() === q || p.code.toLowerCase() === q
         ) ?? pagedProducts[activeCatalogIdx] ?? filteredProducts[0]
       : pagedProducts[activeCatalogIdx];
+    if (!exact && q) {
+      try {
+        const remote = await searchServerCatalog(search.trim());
+        exact =
+          remote.find(
+            (p) => p.barcode.toLowerCase() === q || p.code.toLowerCase() === q
+          ) ?? remote[0];
+      } catch {
+        exact = undefined;
+      }
+    }
     if (exact) {
       addProductToCart(exact);
       if (q) setSearch('');
       emitSittoToast({ titulo: `Agregado: ${exact.name}`, nivel: 'success' });
+    } else if (q) {
+      emitSittoToast({
+        titulo: 'Código o artículo no encontrado',
+        mensaje: `No existe coincidencia activa para "${search.trim()}".`,
+        nivel: 'warning',
+      });
     }
   };
 
@@ -1382,6 +1461,7 @@ export function ErpPosTerminalPage() {
           buyerTaxId: buyerValidation.buyerTaxId,
           docType: 'ITEM',
           isPosInvoicePayment: true,
+          priceIncludesTax: true,
           pySaleCondition: 'CONTADO',
           posSessionId: session.sessionId,
           cashierUserId: activeCashier.userId,
@@ -1609,11 +1689,15 @@ export function ErpPosTerminalPage() {
   const handleOpenA4Reprint = (inv: PosReprintInvoiceSummaryDto, reprintNumber: number) => {
     const invLines: PosCartLine[] = (inv.lines ?? []).map((l) => {
       const tc = String(l.taxCode ?? 'IVA10').toUpperCase();
+      const qty = Math.max(1, Number(l.quantity || 1));
+      const lineGross =
+        Math.round(Number(l.lineTotalDoc || 0) + Number(l.taxAmountDoc || 0)) ||
+        Math.round(Number(l.unitPrice || 0) * qty);
       return {
         itemId: String(l.itemId ?? l.lineNum),
         code: l.itemCode ?? String(l.lineNum),
         name: l.description,
-        unitPriceGrossPyg: Math.round(Number(l.unitPrice || 0)),
+        unitPriceGrossPyg: Math.round(lineGross / qty),
         quantity: Number(l.quantity || 1),
         vatRate: tc === 'IVA5' ? 5 : tc === 'EXENTA' || tc === 'EXENTO' ? 0 : 10,
       };
@@ -1650,14 +1734,20 @@ export function ErpPosTerminalPage() {
         amountPyg: Math.round(Number(s.amountLc || s.amountDoc || 0)),
         reference: s.referenceText ?? null,
       })),
-      lines: inv.lines.map((l) => ({
-        code: l.itemCode,
-        description: l.description,
-        quantity: l.quantity,
-        unitPrice: l.unitPrice,
-        taxCode: l.taxCode,
-        lineTotal: l.lineTotalDoc,
-      })),
+      lines: inv.lines.map((l) => {
+        const qty = Math.max(1, Number(l.quantity || 1));
+        const lineGross =
+          Math.round(Number(l.lineTotalDoc || 0) + Number(l.taxAmountDoc || 0)) ||
+          Math.round(Number(l.unitPrice || 0) * qty);
+        return {
+          code: l.itemCode,
+          description: l.description,
+          quantity: l.quantity,
+          unitPrice: String(Math.round(lineGross / qty)),
+          taxCode: l.taxCode,
+          lineTotal: lineGross,
+        };
+      }),
       totals: {
         exentaLc: invTotals.totalExentaPyg,
         gravada5Lc: invTotals.totalGravada5Pyg,

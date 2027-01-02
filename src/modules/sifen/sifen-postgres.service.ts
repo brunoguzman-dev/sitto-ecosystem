@@ -33,7 +33,24 @@ import {
   validateSifenDeXmlV150,
 } from './sifen-xmlgen-v150';
 import {
+  buildSifenConsultaDeSoapXml,
+  buildSifenConsultaLoteSoapXml,
+  buildSifenConsultaRucSoapXml,
+  buildSifenEventoSoapXml,
+  hashSoapRequestSha256,
+  parseSifenBatchQueryResponseXml,
+  parseSifenBatchSendResponseXml,
+  parseSifenConsultaDeResponseXml,
+  parseSifenConsultaRucResponseXml,
+  parseSifenEventResponseXml,
+  resolveSifenWsEndpoints,
+  sendSifenSoapMtlsRequest,
+  type SifenSoapTransport,
+  type SifenWsEndpoints,
+} from './sifen-soap-client';
+import {
   assertSifenEnvironmentAllowed,
+  evaluateSifenHomologationReadiness,
   resolveConfiguredFiscalMode,
   SIFEN_ITIDE_MAP,
   SifenApiError,
@@ -41,15 +58,20 @@ import {
   type SifenCanonicalDeInput,
   type SifenCanonicalItemInput,
   type SifenConfigDto,
+  type SifenDeQueryResultDto,
   type SifenDocStatus,
   type SifenDocTypeCode,
   type SifenDocumentDto,
   type SifenEnvironment,
   type SifenEventDto,
   type SifenEventType,
+  type SifenHomologationReadinessDto,
   type SifenInboxDocumentDto,
   type SifenMonitorSummaryDto,
+  type SifenRucQueryResultDto,
+  type SifenSoapOperation,
   type SifenSourceModule,
+  type SifenTransmissionLogDto,
   type SifenValidationReport,
 } from './sifen-shared';
 
@@ -131,9 +153,11 @@ function readXmlTagValue(xml: string, tag: string): string | null {
 
 export class SifenPgService {
   private readonly pool: Pool;
+  private readonly soapTransport: SifenSoapTransport;
 
-  constructor(pool?: Pool) {
+  constructor(pool?: Pool, soapTransport?: SifenSoapTransport) {
     this.pool = pool ?? getMod02Pool();
+    this.soapTransport = soapTransport ?? sendSifenSoapMtlsRequest;
   }
 
   async ensureSifenSchemaInitialized(): Promise<void> {
@@ -284,6 +308,16 @@ export class SifenPgService {
       status: String(r.status) as SifenBatchDto['status'],
       dnitLoteId: r.dnit_lote_id ? String(r.dnit_lote_id) : null,
       createdAt: new Date(String(r.created_at)).toISOString(),
+      sentAt: r.sent_at ? new Date(String(r.sent_at)).toISOString() : null,
+      processedAt: r.processed_at ? new Date(String(r.processed_at)).toISOString() : null,
+      lastPolledAt: r.last_polled_at
+        ? new Date(String(r.last_polled_at)).toISOString()
+        : null,
+      pollAttempts: r.poll_attempts !== undefined && r.poll_attempts !== null
+        ? Number(r.poll_attempts)
+        : 0,
+      lastDnitCode: r.last_dnit_code ? String(r.last_dnit_code) : null,
+      lastDnitMsg: r.last_dnit_msg ? String(r.last_dnit_msg) : null,
       ...(includeSoap ? { soapEnvelopeXml: String(r.soap_envelope_xml ?? '') } : {}),
     };
   }
@@ -299,9 +333,211 @@ export class SifenPgService {
       reason: String(r.reason),
       status: String(r.status) as SifenEventDto['status'],
       dnitProtocolNum: r.dnit_protocol_num ? String(r.dnit_protocol_num) : null,
+      dnitResponseCode: r.dnit_response_code ? String(r.dnit_response_code) : null,
+      dnitResponseMsg: r.dnit_response_msg ? String(r.dnit_response_msg) : null,
+      sentAt: r.sent_at ? new Date(String(r.sent_at)).toISOString() : null,
       createdAt: new Date(String(r.created_at)).toISOString(),
       ...(includeXml ? { eventXmlSigned: String(r.event_xml_signed ?? '') } : {}),
     };
+  }
+
+  private mapTransmissionLogRow(r: Record<string, unknown>): SifenTransmissionLogDto {
+    return {
+      logId: Number(r.log_id),
+      companyId: Number(r.company_id),
+      operation: String(r.operation) as SifenSoapOperation,
+      environment: String(r.environment) as SifenEnvironment,
+      endpointUrl: String(r.endpoint_url),
+      targetRef: r.target_ref ? String(r.target_ref) : null,
+      httpStatus:
+        r.http_status !== null && r.http_status !== undefined ? Number(r.http_status) : null,
+      dnitCode: r.dnit_code ? String(r.dnit_code) : null,
+      dnitMessage: r.dnit_message ? String(r.dnit_message) : null,
+      durationMs: Number(r.duration_ms ?? 0),
+      success: Boolean(r.success),
+      createdAt: new Date(String(r.created_at)).toISOString(),
+    };
+  }
+
+  private async resolveOnlineMtlsContextInTx(
+    client: PoolClient,
+    ctx: Mod02Context
+  ): Promise<{
+    env: Extract<SifenEnvironment, 'TEST' | 'PRODUCTION'>;
+    certPem: string;
+    keyPem: string;
+    endpoints: SifenWsEndpoints;
+  }> {
+    if (!isOutboundTransmissionAllowed()) {
+      throw new SifenApiError(
+        403,
+        'SIFEN_OUTBOUND_DISABLED',
+        'Transmisión externa hacia DNIT e-Kuatia bloqueada por seguridad (modo OFFLINE_VALIDATED). Se requiere autorización explícita para habilitar SANDBOX.'
+      );
+    }
+
+    const res = await client.query(
+      `SELECT environment, cert_pem_encrypted, key_pem_encrypted,
+              cert_valid_to, cert_is_self_signed
+         FROM sifen_company_configs
+        WHERE company_id = $1
+        LIMIT 1`,
+      [ctx.companyId]
+    );
+    const cfg = res.rows[0];
+    const env: SifenEnvironment = cfg?.environment
+      ? (String(cfg.environment) as SifenEnvironment)
+      : 'OFFLINE_VALIDATED';
+
+    if (env === 'OFFLINE_VALIDATED') {
+      throw new SifenApiError(
+        403,
+        'SIFEN_OFFLINE_ONLY',
+        'La empresa está configurada en ambiente OFFLINE_VALIDATED. Cambiá el ambiente a TEST o PRODUCTION para transmitir a la DNIT.'
+      );
+    }
+
+    assertSifenEnvironmentAllowed(env);
+
+    if (!cfg?.cert_pem_encrypted || !cfg?.key_pem_encrypted) {
+      throw new SifenApiError(
+        422,
+        'SIFEN_CERT_NOT_CONFIGURED',
+        'Cargá el certificado digital (.p12 o PEM) antes de transmitir por mTLS a la DNIT.'
+      );
+    }
+
+    if (cfg.cert_valid_to) {
+      const validToMs = new Date(String(cfg.cert_valid_to)).getTime();
+      if (Number.isFinite(validToMs) && validToMs <= Date.now()) {
+        throw new SifenApiError(
+          422,
+          'SIFEN_CERT_EXPIRED',
+          'El certificado digital cargado en la bóveda SIFEN está vencido.'
+        );
+      }
+    }
+
+    if (env === 'PRODUCTION' && Boolean(cfg.cert_is_self_signed)) {
+      throw new SifenApiError(
+        422,
+        'SIFEN_PROD_REQUIRES_CA_CERT',
+        'El ambiente PRODUCTION de DNIT requiere un certificado emitido por un Prestador Autorizado (no autofirmado).'
+      );
+    }
+
+    const certPem = decryptVaultSecret(String(cfg.cert_pem_encrypted));
+    const keyPem = decryptVaultSecret(String(cfg.key_pem_encrypted));
+    return {
+      env,
+      certPem,
+      keyPem,
+      endpoints: resolveSifenWsEndpoints(env),
+    };
+  }
+
+  private async recordTransmissionLogInTx(
+    client: PoolClient,
+    ctx: Mod02Context,
+    entry: {
+      operation: SifenSoapOperation;
+      environment: SifenEnvironment;
+      endpointUrl: string;
+      targetRef?: string | null;
+      httpStatus?: number | null;
+      dnitCode?: string | null;
+      dnitMessage?: string | null;
+      durationMs: number;
+      success: boolean;
+      soapXml: string;
+      responseXml?: string | null;
+    }
+  ): Promise<void> {
+    const tblRes = await client.query<{ tbl: string | null }>(
+      `SELECT to_regclass('public.sifen_transmission_logs')::TEXT AS tbl`
+    );
+    if (!tblRes.rows[0]?.tbl) return;
+
+    const reqSha = hashSoapRequestSha256(entry.soapXml);
+    const excerpt = (entry.responseXml ?? '').slice(0, 2000) || null;
+    await client.query(
+      `INSERT INTO sifen_transmission_logs (
+         company_id, operation, environment, endpoint_url, target_ref,
+         http_status, dnit_code, dnit_message, duration_ms, success,
+         request_sha256, response_excerpt, created_by
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+      [
+        ctx.companyId,
+        entry.operation,
+        entry.environment,
+        entry.endpointUrl,
+        entry.targetRef ?? null,
+        entry.httpStatus ?? null,
+        entry.dnitCode ?? null,
+        entry.dnitMessage ?? null,
+        Math.max(0, Math.trunc(entry.durationMs)),
+        entry.success,
+        reqSha,
+        excerpt,
+        ctx.userId,
+      ]
+    );
+  }
+
+  private async mirrorDocumentStatusToSourceInTx(
+    client: PoolClient,
+    ctx: Mod02Context,
+    docRow: {
+      source_module: unknown;
+      source_obj_type: unknown;
+      source_doc_entry: unknown;
+      cdc_44: unknown;
+    },
+    nextStatus: 'APPROVED' | 'REJECTED' | 'CANCELLED'
+  ): Promise<void> {
+    const srcMod = String(docRow.source_module);
+    const srcObj = Number(docRow.source_obj_type);
+    const srcEntry = Number(docRow.source_doc_entry);
+    const cdc44 = String(docRow.cdc_44);
+
+    if (srcMod === 'MOD05' && srcObj === 13) {
+      await client.query(
+        `UPDATE sls_invoices SET edocument_status = $3
+          WHERE company_id = $1 AND doc_entry = $2`,
+        [ctx.companyId, srcEntry, nextStatus]
+      );
+    } else if (srcMod === 'MOD05' && srcObj === 14) {
+      await client.query(
+        `UPDATE sls_credit_memos SET edocument_status = $3
+          WHERE company_id = $1 AND doc_entry = $2`,
+        [ctx.companyId, srcEntry, nextStatus]
+      );
+    } else if (srcMod === 'MOD06' && srcObj === 18) {
+      await client.query(
+        `UPDATE pur_invoices SET edocument_status = $3
+          WHERE company_id = $1 AND doc_entry = $2`,
+        [ctx.companyId, srcEntry, nextStatus]
+      );
+    } else if (srcMod === 'MOD09' && srcObj === 67) {
+      await client.query(
+        `UPDATE inv_py_remision_notes SET edocument_status = $3
+          WHERE company_id = $1 AND remision_id = $2`,
+        [ctx.companyId, srcEntry, nextStatus]
+      );
+    }
+
+    if (nextStatus === 'CANCELLED') {
+      const rgTbl = await client.query<{ tbl: string | null }>(
+        `SELECT to_regclass('public.fin_py_rg90_ledger')::TEXT AS tbl`
+      );
+      if (rgTbl.rows[0]?.tbl) {
+        await client.query(
+          `UPDATE fin_py_rg90_ledger SET status = 'ANULADO'
+            WHERE company_id = $1 AND cdc_44 = $2`,
+          [ctx.companyId, cdc44]
+        );
+      }
+    }
   }
 
   async getConfig(ctx: Mod02Context): Promise<SifenConfigDto> {
@@ -575,6 +811,7 @@ export class SifenPgService {
           if (m1.legal_entity_type) entityType = String(m1.legal_entity_type);
 
           await m1Client.query('BEGIN');
+          await m1Client.query('SET LOCAL ROLE erp_app_user');
           await m1Client.query(
             `SELECT set_config('app.current_company_id', $1, true)`,
             [String(mod01Cid)]
@@ -2002,6 +2239,7 @@ export class SifenPgService {
           if (m1Comp.rows.length > 0) {
             const m1Cid = Number(m1Comp.rows[0].company_id);
             await m1Client.query('BEGIN');
+            await m1Client.query('SET LOCAL ROLE erp_app_user');
             await m1Client.query(`SELECT set_config('app.current_company_id', $1, true)`, [String(m1Cid)]);
             const tRes = input.timbradoId
               ? await m1Client.query(
@@ -2320,33 +2558,825 @@ export class SifenPgService {
     });
   }
 
-  async transmitBatchToDnit(_ctx: Mod02Context, _batchId: number): Promise<never> {
-    if (!isOutboundTransmissionAllowed()) {
-      throw new SifenApiError(
-        403,
-        'SIFEN_OUTBOUND_DISABLED',
-        'Transmisión externa hacia DNIT e-Kuatia bloqueada por seguridad (modo OFFLINE_VALIDATED). Se requiere autorización explícita para habilitar SANDBOX.'
+  async listTransmissionLogs(
+    ctx: Mod02Context,
+    limit = 50
+  ): Promise<SifenTransmissionLogDto[]> {
+    await this.ensureSifenSchemaInitialized();
+    const safeLimit = Math.min(Math.max(1, Math.trunc(limit)), 100);
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const tblRes = await client.query<{ tbl: string | null }>(
+        `SELECT to_regclass('public.sifen_transmission_logs')::TEXT AS tbl`
       );
-    }
-    throw new SifenApiError(
-      501,
-      'SIFEN_SANDBOX_CLIENT_NOT_ACTIVATED',
-      'Conectividad mTLS DNIT Sandbox pendiente de habilitación de credenciales mTLS autorizadas.'
-    );
+      if (!tblRes.rows[0]?.tbl) return [];
+      const res = await client.query(
+        `SELECT * FROM sifen_transmission_logs
+          WHERE company_id = $1
+          ORDER BY log_id DESC
+          LIMIT $2`,
+        [ctx.companyId, safeLimit]
+      );
+      return res.rows.map((r) => this.mapTransmissionLogRow(r));
+    });
   }
 
-  async queryDnitStatus(_ctx: Mod02Context, _cdc44: string): Promise<never> {
-    if (!isOutboundTransmissionAllowed()) {
+  async getHomologationReadiness(
+    ctx: Mod02Context
+  ): Promise<SifenHomologationReadinessDto> {
+    await this.ensureSifenSchemaInitialized();
+    const [config, recentLogs] = await Promise.all([
+      this.getConfig(ctx),
+      this.listTransmissionLogs(ctx, 25),
+    ]);
+    const vaultKeyRaw =
+      process.env.SIFEN_CERT_ENCRYPTION_KEY?.trim() ||
+      process.env.SIFEN_VAULT_MASTER_KEY?.trim() ||
+      '';
+    const base = evaluateSifenHomologationReadiness({
+      config,
+      fiscalMode: resolveConfiguredFiscalMode(),
+      outboundAllowed: isOutboundTransmissionAllowed(),
+      vaultKeyConfigured: vaultKeyRaw.length >= 32 || /^[0-9a-fA-F]{64}$/.test(vaultKeyRaw),
+    });
+    return {
+      ...base,
+      recentLogs,
+    };
+  }
+
+  async transmitBatchToDnit(
+    ctx: Mod02Context,
+    batchId: number
+  ): Promise<{
+    batch: SifenBatchDto;
+    dnitCode: string;
+    dnitMsg: string;
+    dnitLoteId: string | null;
+    accepted: boolean;
+  }> {
+    if (!Number.isInteger(batchId) || batchId <= 0) {
+      throw new SifenApiError(400, 'SIFEN_INVALID_BATCH_ID', 'Identificador de lote inválido.');
+    }
+    await this.ensureSifenSchemaInitialized();
+
+    const prep = await withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const mtls = await this.resolveOnlineMtlsContextInTx(client, ctx);
+      const bRes = await client.query(
+        `SELECT * FROM sifen_batches WHERE company_id = $1 AND batch_id = $2`,
+        [ctx.companyId, batchId]
+      );
+      if (!bRes.rows.length) {
+        throw new SifenApiError(404, 'SIFEN_BATCH_NOT_FOUND', `Lote #${batchId} no encontrado.`);
+      }
+      const batchRow = bRes.rows[0];
+      const curBatchStatus = String(batchRow.status);
+      if (curBatchStatus === 'PROCESSED') {
+        throw new SifenApiError(
+          409,
+          'SIFEN_BATCH_ALREADY_PROCESSED',
+          `El lote ${String(batchRow.batch_code)} ya fue procesado por la DNIT.`
+        );
+      }
+      if (
+        ['SENT_TEST', 'SENT_PROD', 'PROCESSING'].includes(curBatchStatus) ||
+        Boolean(batchRow.dnit_lote_id && String(batchRow.dnit_lote_id).trim())
+      ) {
+        throw new SifenApiError(
+          409,
+          'SIFEN_BATCH_ALREADY_SENT',
+          `El lote ${String(batchRow.batch_code)} ya fue enviado a la DNIT. Usá Consultar para verificar su estado.`
+        );
+      }
+      const soapXml = String(batchRow.soap_envelope_xml ?? '');
+      if (!soapXml) {
+        throw new SifenApiError(
+          422,
+          'SIFEN_BATCH_EMPTY_SOAP',
+          'El lote no contiene sobre SOAP generado.'
+        );
+      }
+      return {
+        mtls,
+        batchCode: String(batchRow.batch_code),
+        soapXml,
+      };
+    });
+
+    const endpointUrl = prep.mtls.endpoints.recibeLote;
+    let transportRes: { httpStatus: number; responseXml: string; durationMs: number };
+    try {
+      transportRes = await this.soapTransport({
+        url: endpointUrl,
+        soapXml: prep.soapXml,
+        certPem: prep.mtls.certPem,
+        keyPem: prep.mtls.keyPem,
+      });
+    } catch (err) {
+      await withMod02CompanyTx(this.pool, ctx, async (client) => {
+        await this.recordTransmissionLogInTx(client, ctx, {
+          operation: 'RECIBE_LOTE',
+          environment: prep.mtls.env,
+          endpointUrl,
+          targetRef: prep.batchCode,
+          httpStatus: 0,
+          dnitCode: 'NETWORK_ERROR',
+          dnitMessage: err instanceof Error ? err.message : 'Error de red mTLS.',
+          durationMs: 0,
+          success: false,
+          soapXml: prep.soapXml,
+        });
+      });
       throw new SifenApiError(
-        403,
-        'SIFEN_OUTBOUND_DISABLED',
-        'Consulta externa a Web Services de la DNIT bloqueada en modo OFFLINE_VALIDATED.'
+        502,
+        'SIFEN_DNIT_TRANSPORT_ERROR',
+        `Error conectando por mTLS a DNIT (${endpointUrl}): ${err instanceof Error ? err.message : 'fallo de transporte'}`
       );
     }
-    throw new SifenApiError(
-      501,
-      'SIFEN_SANDBOX_CLIENT_NOT_ACTIVATED',
-      'Consulta mTLS DNIT Sandbox pendiente de habilitación de credenciales mTLS autorizadas.'
+
+    const parsed = parseSifenBatchSendResponseXml(transportRes.responseXml);
+    const isTransientSendFailure =
+      transportRes.httpStatus === 0 ||
+      transportRes.httpStatus >= 500 ||
+      Boolean(parsed.isSoapFault) ||
+      !parsed.dCodRes;
+
+    if (isTransientSendFailure) {
+      await withMod02CompanyTx(this.pool, ctx, async (client) => {
+        await this.recordTransmissionLogInTx(client, ctx, {
+          operation: 'RECIBE_LOTE',
+          environment: prep.mtls.env,
+          endpointUrl,
+          targetRef: prep.batchCode,
+          httpStatus: transportRes.httpStatus,
+          dnitCode: parsed.dCodRes || `HTTP_${transportRes.httpStatus}`,
+          dnitMessage: parsed.dMsgRes || 'Error temporal o SOAP Fault desde DNIT.',
+          durationMs: transportRes.durationMs,
+          success: false,
+          soapXml: prep.soapXml,
+          responseXml: transportRes.responseXml,
+        });
+      });
+      throw new SifenApiError(
+        502,
+        'SIFEN_DNIT_UPSTREAM_ERROR',
+        `Error temporal de DNIT (${parsed.dCodRes || `HTTP ${transportRes.httpStatus}`}): ${parsed.dMsgRes || 'reintentá el envío'}`
+      );
+    }
+
+    const nextBatchStatus: SifenBatchDto['status'] = parsed.accepted
+      ? prep.mtls.env === 'PRODUCTION'
+        ? 'SENT_PROD'
+        : 'SENT_TEST'
+      : 'REJECTED';
+    const nextDocStatus: SifenDocStatus =
+      prep.mtls.env === 'PRODUCTION' ? 'SENT_PROD' : 'SENT_TEST';
+
+    const updatedBatch = await withMod02CompanyTx(this.pool, ctx, async (client) => {
+      await this.recordTransmissionLogInTx(client, ctx, {
+        operation: 'RECIBE_LOTE',
+        environment: prep.mtls.env,
+        endpointUrl,
+        targetRef: prep.batchCode,
+        httpStatus: transportRes.httpStatus,
+        dnitCode: parsed.dCodRes || null,
+        dnitMessage: parsed.dMsgRes || null,
+        durationMs: transportRes.durationMs,
+        success: parsed.accepted,
+        soapXml: prep.soapXml,
+        responseXml: transportRes.responseXml,
+      });
+
+      const upd = await client.query(
+        `UPDATE sifen_batches
+            SET status = $3,
+                environment = $4,
+                dnit_lote_id = COALESCE($5, dnit_lote_id),
+                sent_at = NOW(),
+                last_dnit_code = $6,
+                last_dnit_msg = $7,
+                response_json = $8::JSONB
+          WHERE company_id = $1 AND batch_id = $2
+          RETURNING *`,
+        [
+          ctx.companyId,
+          batchId,
+          nextBatchStatus,
+          prep.mtls.env,
+          parsed.dProtConsLote,
+          parsed.dCodRes || null,
+          parsed.dMsgRes || null,
+          JSON.stringify(parsed),
+        ]
+      );
+
+      if (parsed.accepted) {
+        await client.query(
+          `UPDATE sifen_documents
+              SET status = $3, updated_at = NOW()
+            WHERE company_id = $1 AND batch_id = $2 AND status IN ('QUEUED_BATCH', 'SIGNED_OFFLINE', 'CONTINGENCY_PENDING')`,
+          [ctx.companyId, batchId, nextDocStatus]
+        );
+      }
+
+      return this.mapBatchRow(upd.rows[0], false);
+    });
+
+    return {
+      batch: updatedBatch,
+      dnitCode: parsed.dCodRes,
+      dnitMsg: parsed.dMsgRes,
+      dnitLoteId: parsed.dProtConsLote,
+      accepted: parsed.accepted,
+    };
+  }
+
+  async pollBatchStatusFromDnit(
+    ctx: Mod02Context,
+    batchId: number
+  ): Promise<{
+    batch: SifenBatchDto;
+    dnitCode: string;
+    dnitMsg: string;
+    finished: boolean;
+    processing: boolean;
+    updatedDocs: Array<{
+      cdc44: string;
+      status: SifenDocStatus;
+      protocolNum: string | null;
+      dnitCode: string;
+      dnitMsg: string;
+    }>;
+  }> {
+    if (!Number.isInteger(batchId) || batchId <= 0) {
+      throw new SifenApiError(400, 'SIFEN_INVALID_BATCH_ID', 'Identificador de lote inválido.');
+    }
+    await this.ensureSifenSchemaInitialized();
+
+    const prep = await withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const mtls = await this.resolveOnlineMtlsContextInTx(client, ctx);
+      const bRes = await client.query(
+        `SELECT * FROM sifen_batches WHERE company_id = $1 AND batch_id = $2`,
+        [ctx.companyId, batchId]
+      );
+      if (!bRes.rows.length) {
+        throw new SifenApiError(404, 'SIFEN_BATCH_NOT_FOUND', `Lote #${batchId} no encontrado.`);
+      }
+      const batchRow = bRes.rows[0];
+      const dnitLoteId = batchRow.dnit_lote_id ? String(batchRow.dnit_lote_id).trim() : '';
+      if (!dnitLoteId) {
+        throw new SifenApiError(
+          422,
+          'SIFEN_BATCH_NOT_SENT',
+          'Este lote aún no tiene protocolo de recepción DNIT (dnit_lote_id). Envialo primero.'
+        );
+      }
+      const soapXml = buildSifenConsultaLoteSoapXml(batchId, dnitLoteId);
+      return {
+        mtls,
+        batchCode: String(batchRow.batch_code),
+        dnitLoteId,
+        soapXml,
+      };
+    });
+
+    const endpointUrl = prep.mtls.endpoints.consultaLote;
+    let transportRes: { httpStatus: number; responseXml: string; durationMs: number };
+    try {
+      transportRes = await this.soapTransport({
+        url: endpointUrl,
+        soapXml: prep.soapXml,
+        certPem: prep.mtls.certPem,
+        keyPem: prep.mtls.keyPem,
+      });
+    } catch (err) {
+      await withMod02CompanyTx(this.pool, ctx, async (client) => {
+        await this.recordTransmissionLogInTx(client, ctx, {
+          operation: 'CONSULTA_LOTE',
+          environment: prep.mtls.env,
+          endpointUrl,
+          targetRef: prep.dnitLoteId,
+          httpStatus: 0,
+          dnitCode: 'NETWORK_ERROR',
+          dnitMessage: err instanceof Error ? err.message : 'Error de red mTLS.',
+          durationMs: 0,
+          success: false,
+          soapXml: prep.soapXml,
+        });
+      });
+      throw new SifenApiError(
+        502,
+        'SIFEN_DNIT_TRANSPORT_ERROR',
+        `Error consultando lote en DNIT: ${err instanceof Error ? err.message : 'fallo mTLS'}`
+      );
+    }
+
+    const parsed = parseSifenBatchQueryResponseXml(transportRes.responseXml);
+    const isTransientPollFailure =
+      transportRes.httpStatus === 0 ||
+      transportRes.httpStatus >= 500 ||
+      Boolean(parsed.isSoapFault) ||
+      !parsed.dCodResLot;
+
+    if (isTransientPollFailure) {
+      await withMod02CompanyTx(this.pool, ctx, async (client) => {
+        await this.recordTransmissionLogInTx(client, ctx, {
+          operation: 'CONSULTA_LOTE',
+          environment: prep.mtls.env,
+          endpointUrl,
+          targetRef: prep.dnitLoteId,
+          httpStatus: transportRes.httpStatus,
+          dnitCode: parsed.dCodResLot || `HTTP_${transportRes.httpStatus}`,
+          dnitMessage: parsed.dMsgResLot || 'Error temporal consultando lote en DNIT.',
+          durationMs: transportRes.durationMs,
+          success: false,
+          soapXml: prep.soapXml,
+          responseXml: transportRes.responseXml,
+        });
+        await client.query(
+          `UPDATE sifen_batches
+              SET last_polled_at = NOW(),
+                  poll_attempts = poll_attempts + 1,
+                  last_dnit_code = COALESCE($3, last_dnit_code),
+                  last_dnit_msg = COALESCE($4, last_dnit_msg)
+            WHERE company_id = $1 AND batch_id = $2`,
+          [
+            ctx.companyId,
+            batchId,
+            parsed.dCodResLot || `HTTP_${transportRes.httpStatus}`,
+            parsed.dMsgResLot || 'Error temporal desde DNIT.',
+          ]
+        );
+      });
+      throw new SifenApiError(
+        502,
+        'SIFEN_DNIT_UPSTREAM_ERROR',
+        `Error temporal consultando lote en DNIT (${parsed.dCodResLot || `HTTP ${transportRes.httpStatus}`}): ${parsed.dMsgResLot || 'reintentá'}`
+      );
+    }
+
+    const updatedDocs: Array<{
+      cdc44: string;
+      status: SifenDocStatus;
+      protocolNum: string | null;
+      dnitCode: string;
+      dnitMsg: string;
+    }> = [];
+
+    const batch = await withMod02CompanyTx(this.pool, ctx, async (client) => {
+      await this.recordTransmissionLogInTx(client, ctx, {
+        operation: 'CONSULTA_LOTE',
+        environment: prep.mtls.env,
+        endpointUrl,
+        targetRef: prep.dnitLoteId,
+        httpStatus: transportRes.httpStatus,
+        dnitCode: parsed.dCodResLot || null,
+        dnitMessage: parsed.dMsgResLot || null,
+        durationMs: transportRes.durationMs,
+        success: parsed.isFinished || parsed.isProcessing,
+        soapXml: prep.soapXml,
+        responseXml: transportRes.responseXml,
+      });
+
+      if (parsed.isFinished) {
+        for (const item of parsed.items) {
+          const docStatus: SifenDocStatus = item.approved ? 'APPROVED' : 'REJECTED';
+          const docUpd = await client.query(
+            `UPDATE sifen_documents
+                SET status = $3,
+                    dnit_protocol_num = COALESCE($4, dnit_protocol_num),
+                    dnit_response_code = $5,
+                    dnit_response_msg = $6,
+                    updated_at = NOW()
+              WHERE company_id = $1 AND cdc_44 = $2
+              RETURNING source_module, source_obj_type, source_doc_entry, cdc_44`,
+            [
+              ctx.companyId,
+              item.cdc44,
+              docStatus,
+              item.protocolNum,
+              item.dnitCode || null,
+              item.dnitMsg || null,
+            ]
+          );
+          if (docUpd.rows.length > 0) {
+            await this.mirrorDocumentStatusToSourceInTx(
+              client,
+              ctx,
+              docUpd.rows[0],
+              item.approved ? 'APPROVED' : 'REJECTED'
+            );
+          }
+          updatedDocs.push({
+            cdc44: item.cdc44,
+            status: docStatus,
+            protocolNum: item.protocolNum,
+            dnitCode: item.dnitCode,
+            dnitMsg: item.dnitMsg,
+          });
+        }
+      }
+
+      const nextBatchStatus: SifenBatchDto['status'] = parsed.isFinished
+        ? 'PROCESSED'
+        : parsed.isProcessing
+          ? 'PROCESSING'
+          : 'REJECTED';
+
+      const upd = await client.query(
+        `UPDATE sifen_batches
+            SET status = $3,
+                last_polled_at = NOW(),
+                poll_attempts = poll_attempts + 1,
+                processed_at = CASE WHEN $4 THEN NOW() ELSE processed_at END,
+                last_dnit_code = $5,
+                last_dnit_msg = $6,
+                response_json = $7::JSONB
+          WHERE company_id = $1 AND batch_id = $2
+          RETURNING *`,
+        [
+          ctx.companyId,
+          batchId,
+          nextBatchStatus,
+          parsed.isFinished,
+          parsed.dCodResLot || null,
+          parsed.dMsgResLot || null,
+          JSON.stringify(parsed),
+        ]
+      );
+      return this.mapBatchRow(upd.rows[0], false);
+    });
+
+    return {
+      batch,
+      dnitCode: parsed.dCodResLot,
+      dnitMsg: parsed.dMsgResLot,
+      finished: parsed.isFinished,
+      processing: parsed.isProcessing,
+      updatedDocs,
+    };
+  }
+
+  async queryDnitStatus(
+    ctx: Mod02Context,
+    cdc44: string
+  ): Promise<SifenDeQueryResultDto> {
+    const cleanCdc = (cdc44 ?? '').trim().replace(/\D/g, '');
+    if (cleanCdc.length !== 44) {
+      throw new SifenApiError(
+        422,
+        'SIFEN_INVALID_CDC',
+        'El CDC debe contener exactamente 44 dígitos numéricos.'
+      );
+    }
+    await this.ensureSifenSchemaInitialized();
+
+    const mtls = await withMod02CompanyTx(this.pool, ctx, async (client) =>
+      this.resolveOnlineMtlsContextInTx(client, ctx)
     );
+
+    const soapXml = buildSifenConsultaDeSoapXml(Date.now() % 1_000_000, cleanCdc);
+    const endpointUrl = mtls.endpoints.consultaDe;
+    let transportRes: { httpStatus: number; responseXml: string; durationMs: number };
+    try {
+      transportRes = await this.soapTransport({
+        url: endpointUrl,
+        soapXml,
+        certPem: mtls.certPem,
+        keyPem: mtls.keyPem,
+      });
+    } catch (err) {
+      await withMod02CompanyTx(this.pool, ctx, async (client) => {
+        await this.recordTransmissionLogInTx(client, ctx, {
+          operation: 'CONSULTA_DE',
+          environment: mtls.env,
+          endpointUrl,
+          targetRef: cleanCdc,
+          httpStatus: 0,
+          dnitCode: 'NETWORK_ERROR',
+          dnitMessage: err instanceof Error ? err.message : 'Error de red mTLS.',
+          durationMs: 0,
+          success: false,
+          soapXml,
+        });
+      });
+      throw new SifenApiError(
+        502,
+        'SIFEN_DNIT_TRANSPORT_ERROR',
+        `Error consultando CDC en DNIT: ${err instanceof Error ? err.message : 'fallo mTLS'}`
+      );
+    }
+
+    const parsed = parseSifenConsultaDeResponseXml(transportRes.responseXml);
+    const localDocUpdated = await withMod02CompanyTx(this.pool, ctx, async (client) => {
+      await this.recordTransmissionLogInTx(client, ctx, {
+        operation: 'CONSULTA_DE',
+        environment: mtls.env,
+        endpointUrl,
+        targetRef: cleanCdc,
+        httpStatus: transportRes.httpStatus,
+        dnitCode: parsed.dCodRes || null,
+        dnitMessage: parsed.dMsgRes || null,
+        durationMs: transportRes.durationMs,
+        success: parsed.found,
+        soapXml,
+        responseXml: transportRes.responseXml,
+      });
+
+      if (!parsed.found) return false;
+      const upd = await client.query(
+        `UPDATE sifen_documents
+            SET status = CASE WHEN $3::VARCHAR IS NOT NULL THEN 'APPROVED' ELSE status END,
+                dnit_protocol_num = COALESCE($3, dnit_protocol_num),
+                dnit_response_code = $4,
+                dnit_response_msg = $5,
+                updated_at = NOW()
+          WHERE company_id = $1 AND cdc_44 = $2
+          RETURNING source_module, source_obj_type, source_doc_entry, cdc_44`,
+        [
+          ctx.companyId,
+          cleanCdc,
+          parsed.protocolNum,
+          parsed.dCodRes || null,
+          parsed.dMsgRes || null,
+        ]
+      );
+      if (upd.rows.length > 0 && parsed.protocolNum) {
+        await this.mirrorDocumentStatusToSourceInTx(client, ctx, upd.rows[0], 'APPROVED');
+      }
+      return upd.rows.length > 0;
+    });
+
+    return {
+      found: parsed.found,
+      cdc44: cleanCdc,
+      dnitCode: parsed.dCodRes,
+      dnitMsg: parsed.dMsgRes,
+      protocolNum: parsed.protocolNum,
+      docStatus: parsed.found && parsed.protocolNum ? 'APPROVED' : null,
+      localDocUpdated,
+      environment: mtls.env,
+    };
+  }
+
+  async queryRucFromDnit(
+    ctx: Mod02Context,
+    rawRuc: string
+  ): Promise<SifenRucQueryResultDto> {
+    const cleanBody = (rawRuc ?? '').trim().split('-')[0].replace(/\D/g, '');
+    if (cleanBody.length < 5 || cleanBody.length > 9) {
+      throw new SifenApiError(
+        422,
+        'SIFEN_INVALID_RUC',
+        'Ingresá un RUC válido (5 a 9 dígitos sin guión ni DV, o formato 80012345-0).'
+      );
+    }
+    await this.ensureSifenSchemaInitialized();
+
+    const mtls = await withMod02CompanyTx(this.pool, ctx, async (client) =>
+      this.resolveOnlineMtlsContextInTx(client, ctx)
+    );
+
+    const soapXml = buildSifenConsultaRucSoapXml(Date.now() % 1_000_000, cleanBody);
+    const endpointUrl = mtls.endpoints.consultaRuc;
+    let transportRes: { httpStatus: number; responseXml: string; durationMs: number };
+    try {
+      transportRes = await this.soapTransport({
+        url: endpointUrl,
+        soapXml,
+        certPem: mtls.certPem,
+        keyPem: mtls.keyPem,
+      });
+    } catch (err) {
+      await withMod02CompanyTx(this.pool, ctx, async (client) => {
+        await this.recordTransmissionLogInTx(client, ctx, {
+          operation: 'CONSULTA_RUC',
+          environment: mtls.env,
+          endpointUrl,
+          targetRef: cleanBody,
+          httpStatus: 0,
+          dnitCode: 'NETWORK_ERROR',
+          dnitMessage: err instanceof Error ? err.message : 'Error de red mTLS.',
+          durationMs: 0,
+          success: false,
+          soapXml,
+        });
+      });
+      throw new SifenApiError(
+        502,
+        'SIFEN_DNIT_TRANSPORT_ERROR',
+        `Error consultando RUC en DNIT: ${err instanceof Error ? err.message : 'fallo mTLS'}`
+      );
+    }
+
+    const parsed = parseSifenConsultaRucResponseXml(transportRes.responseXml);
+    await withMod02CompanyTx(this.pool, ctx, async (client) => {
+      await this.recordTransmissionLogInTx(client, ctx, {
+        operation: 'CONSULTA_RUC',
+        environment: mtls.env,
+        endpointUrl,
+        targetRef: cleanBody,
+        httpStatus: transportRes.httpStatus,
+        dnitCode: parsed.dCodRes || null,
+        dnitMessage: parsed.dMsgRes || null,
+        durationMs: transportRes.durationMs,
+        success: parsed.found,
+        soapXml,
+        responseXml: transportRes.responseXml,
+      });
+    });
+
+    return {
+      found: parsed.found,
+      ruc: parsed.ruc ?? cleanBody,
+      legalName: parsed.legalName,
+      statusCode: parsed.statusCode,
+      statusDesc: parsed.statusDesc,
+      isElectronicInvoicer: parsed.isElectronicInvoicer,
+      dnitCode: parsed.dCodRes,
+      dnitMsg: parsed.dMsgRes,
+      environment: mtls.env,
+    };
+  }
+
+  async transmitEventToDnit(
+    ctx: Mod02Context,
+    eventId: number
+  ): Promise<{
+    event: SifenEventDto;
+    dnitCode: string;
+    dnitMsg: string;
+    approved: boolean;
+  }> {
+    if (!Number.isInteger(eventId) || eventId <= 0) {
+      throw new SifenApiError(400, 'SIFEN_INVALID_EVENT_ID', 'Identificador de evento inválido.');
+    }
+    await this.ensureSifenSchemaInitialized();
+
+    const prep = await withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const mtls = await this.resolveOnlineMtlsContextInTx(client, ctx);
+      const evtRes = await client.query(
+        `SELECT * FROM sifen_events WHERE company_id = $1 AND event_id = $2`,
+        [ctx.companyId, eventId]
+      );
+      if (!evtRes.rows.length) {
+        throw new SifenApiError(404, 'SIFEN_EVENT_NOT_FOUND', `Evento #${eventId} no encontrado.`);
+      }
+      const evtRow = evtRes.rows[0];
+      if (String(evtRow.status) === 'APPROVED') {
+        throw new SifenApiError(
+          409,
+          'SIFEN_EVENT_ALREADY_APPROVED',
+          `El evento #${eventId} ya fue aprobado por la DNIT.`
+        );
+      }
+      const soapXml = buildSifenEventoSoapXml(
+        eventId,
+        String(evtRow.event_xml_signed ?? '')
+      );
+      return {
+        mtls,
+        eventType: String(evtRow.event_type) as SifenEventType,
+        sifenDocId:
+          evtRow.sifen_doc_id !== null && evtRow.sifen_doc_id !== undefined
+            ? Number(evtRow.sifen_doc_id)
+            : null,
+        cdc44: evtRow.cdc_44 ? String(evtRow.cdc_44).trim() : null,
+        soapXml,
+      };
+    });
+
+    const endpointUrl = prep.mtls.endpoints.evento;
+    let transportRes: { httpStatus: number; responseXml: string; durationMs: number };
+    try {
+      transportRes = await this.soapTransport({
+        url: endpointUrl,
+        soapXml: prep.soapXml,
+        certPem: prep.mtls.certPem,
+        keyPem: prep.mtls.keyPem,
+      });
+    } catch (err) {
+      await withMod02CompanyTx(this.pool, ctx, async (client) => {
+        await this.recordTransmissionLogInTx(client, ctx, {
+          operation: 'EVENTO',
+          environment: prep.mtls.env,
+          endpointUrl,
+          targetRef: prep.cdc44 ?? `EVT-${eventId}`,
+          httpStatus: 0,
+          dnitCode: 'NETWORK_ERROR',
+          dnitMessage: err instanceof Error ? err.message : 'Error de red mTLS.',
+          durationMs: 0,
+          success: false,
+          soapXml: prep.soapXml,
+        });
+      });
+      throw new SifenApiError(
+        502,
+        'SIFEN_DNIT_TRANSPORT_ERROR',
+        `Error transmitiendo evento a DNIT: ${err instanceof Error ? err.message : 'fallo mTLS'}`
+      );
+    }
+
+    const parsed = parseSifenEventResponseXml(transportRes.responseXml);
+    const isTransientEventFailure =
+      transportRes.httpStatus === 0 ||
+      transportRes.httpStatus >= 500 ||
+      Boolean(parsed.isSoapFault) ||
+      !parsed.dnitCode;
+
+    if (isTransientEventFailure) {
+      await withMod02CompanyTx(this.pool, ctx, async (client) => {
+        await this.recordTransmissionLogInTx(client, ctx, {
+          operation: 'EVENTO',
+          environment: prep.mtls.env,
+          endpointUrl,
+          targetRef: prep.cdc44 ?? `EVT-${eventId}`,
+          httpStatus: transportRes.httpStatus,
+          dnitCode: parsed.dnitCode || `HTTP_${transportRes.httpStatus}`,
+          dnitMessage: parsed.dnitMsg || 'Error temporal transmitiendo evento a DNIT.',
+          durationMs: transportRes.durationMs,
+          success: false,
+          soapXml: prep.soapXml,
+          responseXml: transportRes.responseXml,
+        });
+      });
+      throw new SifenApiError(
+        502,
+        'SIFEN_DNIT_UPSTREAM_ERROR',
+        `Error temporal transmitiendo evento a DNIT (${parsed.dnitCode || `HTTP ${transportRes.httpStatus}`}): ${parsed.dnitMsg || 'reintentá'}`
+      );
+    }
+
+    const nextStatus: SifenEventDto['status'] = parsed.approved ? 'APPROVED' : 'REJECTED';
+
+    const event = await withMod02CompanyTx(this.pool, ctx, async (client) => {
+      await this.recordTransmissionLogInTx(client, ctx, {
+        operation: 'EVENTO',
+        environment: prep.mtls.env,
+        endpointUrl,
+        targetRef: prep.cdc44 ?? `EVT-${eventId}`,
+        httpStatus: transportRes.httpStatus,
+        dnitCode: parsed.dnitCode || null,
+        dnitMessage: parsed.dnitMsg || null,
+        durationMs: transportRes.durationMs,
+        success: parsed.approved,
+        soapXml: prep.soapXml,
+        responseXml: transportRes.responseXml,
+      });
+
+      const upd = await client.query(
+        `UPDATE sifen_events
+            SET status = $3,
+                dnit_protocol_num = COALESCE($4, dnit_protocol_num),
+                dnit_response_code = $5,
+                dnit_response_msg = $6,
+                sent_at = NOW(),
+                response_json = $7::JSONB
+          WHERE company_id = $1 AND event_id = $2
+          RETURNING *`,
+        [
+          ctx.companyId,
+          eventId,
+          nextStatus,
+          parsed.protocolNum,
+          parsed.dnitCode || null,
+          parsed.dnitMsg || null,
+          JSON.stringify(parsed),
+        ]
+      );
+
+      if (parsed.approved && prep.eventType === 'CANCELACION' && prep.sifenDocId) {
+        const docUpd = await client.query(
+          `UPDATE sifen_documents
+              SET status = 'CANCELLED', updated_at = NOW()
+            WHERE company_id = $1 AND sifen_doc_id = $2
+            RETURNING source_module, source_obj_type, source_doc_entry, cdc_44`,
+          [ctx.companyId, prep.sifenDocId]
+        );
+        if (docUpd.rows.length > 0) {
+          await this.mirrorDocumentStatusToSourceInTx(
+            client,
+            ctx,
+            docUpd.rows[0],
+            'CANCELLED'
+          );
+        }
+      } else if (parsed.approved && prep.eventType === 'INUTILIZACION' && prep.sifenDocId) {
+        await client.query(
+          `UPDATE sifen_documents
+              SET status = 'INUTILIZED', updated_at = NOW()
+            WHERE company_id = $1 AND sifen_doc_id = $2`,
+          [ctx.companyId, prep.sifenDocId]
+        );
+      }
+
+      return this.mapEventRow(upd.rows[0], false);
+    });
+
+    return {
+      event,
+      dnitCode: parsed.dnitCode,
+      dnitMsg: parsed.dnitMsg,
+      approved: parsed.approved,
+    };
   }
 }

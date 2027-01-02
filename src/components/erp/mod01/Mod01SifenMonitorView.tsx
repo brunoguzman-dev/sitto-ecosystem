@@ -13,6 +13,8 @@ import {
   KeyRound,
   QrCode,
   RefreshCw,
+  Search,
+  Send,
   ShieldCheck,
   Sparkles,
   XCircle,
@@ -21,12 +23,16 @@ import {
   SIFEN_EVENT_CODES,
   type SifenBatchDto,
   type SifenConfigDto,
+  type SifenDeQueryResultDto,
   type SifenDocTypeCode,
   type SifenDocumentDto,
+  type SifenEnvironment,
   type SifenEventDto,
   type SifenEventType,
+  type SifenHomologationReadinessDto,
   type SifenInboxDocumentDto,
   type SifenMonitorSummaryDto,
+  type SifenRucQueryResultDto,
 } from '@/modules/sifen/sifen-shared';
 import { ErpFeedbackBanner, useErpFeedback } from '@/components/erp/ErpUiPrimitives';
 
@@ -61,6 +67,7 @@ export function Mod01SifenMonitorView() {
 
   const [loading, setLoading] = useState(true);
   const [config, setConfig] = useState<SifenConfigDto | null>(null);
+  const [readiness, setReadiness] = useState<SifenHomologationReadinessDto | null>(null);
   const [docs, setDocs] = useState<SifenDocumentDto[]>([]);
   const [summary, setSummary] = useState<SifenMonitorSummaryDto | null>(null);
   const [batches, setBatches] = useState<SifenBatchDto[]>([]);
@@ -73,7 +80,8 @@ export function Mod01SifenMonitorView() {
   const [inboxAlloc, setInboxAlloc] = useState<'DIRECT_TAXABLE' | 'DIRECT_EXEMPT' | 'PROPORTIONAL'>('DIRECT_TAXABLE');
   const [inboxReason, setInboxReason] = useState('Conformidad verificada en recepción');
 
-  // Formulario Bóveda & Contingencia
+  // Formulario Bóveda, Ambiente & Contingencia
+  const [environment, setEnvironment] = useState<SifenEnvironment>('OFFLINE_VALIDATED');
   const [idCsc, setIdCsc] = useState('0001');
   const [csc, setCsc] = useState('');
   const [p12Base64, setP12Base64] = useState('');
@@ -81,6 +89,12 @@ export function Mod01SifenMonitorView() {
   const [p12Passphrase, setP12Passphrase] = useState('');
   const [contingencyActive, setContingencyActive] = useState(false);
   const [contingencyReason, setContingencyReason] = useState('');
+
+  // Consultas DNIT Online (RUC / CDC)
+  const [rucQuery, setRucQuery] = useState('');
+  const [rucResult, setRucResult] = useState<SifenRucQueryResultDto | null>(null);
+  const [cdcQuery, setCdcQuery] = useState('');
+  const [deResult, setDeResult] = useState<SifenDeQueryResultDto | null>(null);
 
   // Emisión DE desde módulo ERP
   const [sourceChoice, setSourceChoice] = useState<'MOD05_13' | 'MOD05_14' | 'MOD06_18' | 'MOD09_67'>('MOD05_13');
@@ -99,7 +113,7 @@ export function Mod01SifenMonitorView() {
     try {
       setLoading(true);
       const q = filterDocType !== 'ALL' ? `?docTypeCode=${filterDocType}` : '';
-      const [cfgRes, docRes, batchRes, evtRes, inboxRes] = await Promise.all([
+      const [cfgRes, docRes, batchRes, evtRes, inboxRes, readyRes] = await Promise.all([
         sifenFetchJson<{ config: SifenConfigDto }>('/api/v1/sifen/config'),
         sifenFetchJson<{ items: SifenDocumentDto[]; summary: SifenMonitorSummaryDto }>(
           `/api/v1/sifen/documents${q}`
@@ -107,8 +121,11 @@ export function Mod01SifenMonitorView() {
         sifenFetchJson<{ batches: SifenBatchDto[] }>('/api/v1/sifen/batches'),
         sifenFetchJson<{ events: SifenEventDto[] }>('/api/v1/sifen/events'),
         sifenFetchJson<{ items: SifenInboxDocumentDto[] }>('/api/v1/sifen/inbox'),
+        sifenFetchJson<{ readiness: SifenHomologationReadinessDto }>('/api/v1/sifen/readiness'),
       ]);
       setConfig(cfgRes.config);
+      setReadiness(readyRes.readiness);
+      setEnvironment(cfgRes.config.environment);
       setIdCsc(cfgRes.config.idCsc || '0001');
       setContingencyActive(cfgRes.config.contingencyActive);
       setContingencyReason(cfgRes.config.contingencyReason ?? '');
@@ -168,6 +185,7 @@ export function Mod01SifenMonitorView() {
         await sifenFetchJson('/api/v1/sifen/config', {
           method: 'PUT',
           body: JSON.stringify({
+            environment,
             idCsc,
             ...(csc.trim() ? { csc: csc.trim() } : {}),
             ...(p12Base64 ? { p12Base64, p12Passphrase } : {}),
@@ -337,6 +355,100 @@ export function Mod01SifenMonitorView() {
     );
   };
 
+  const canTransmitOnline = Boolean(
+    readiness?.outboundAllowed && config && config.environment !== 'OFFLINE_VALIDATED'
+  );
+
+  const handleTransmitBatch = async (batchId: number) => {
+    await ejecutarConFeedback(
+      async () => {
+        const res = await sifenFetchJson<{
+          dnitCode: string;
+          dnitMsg: string;
+          dnitLoteId: string | null;
+          accepted: boolean;
+        }>(`/api/v1/sifen/batches/${batchId}/transmit`, { method: 'POST' });
+        if (!res.accepted) {
+          throw new Error(`DNIT (${res.dnitCode}): ${res.dnitMsg || 'Lote rechazado'}`);
+        }
+      },
+      'Lote transmitido a DNIT SIFEN por mTLS.',
+      loadAll
+    );
+  };
+
+  const handlePollBatch = async (batchId: number) => {
+    let feedbackMsg = 'Estado de lote consultado en DNIT SIFEN.';
+    await ejecutarConFeedback(
+      async () => {
+        const res = await sifenFetchJson<{
+          dnitCode: string;
+          dnitMsg: string;
+          finished: boolean;
+          processing: boolean;
+          updatedDocs: Array<{ cdc44: string; status: string }>;
+        }>(`/api/v1/sifen/batches/${batchId}/poll`, { method: 'POST' });
+        feedbackMsg = res.finished
+          ? `Lote concluido (${res.dnitCode}): ${res.updatedDocs.length} documento(s) actualizado(s).`
+          : res.processing
+            ? `Lote en procesamiento DNIT (${res.dnitCode}): ${res.dnitMsg || 'consultá nuevamente en unos segundos'}.`
+            : `DNIT (${res.dnitCode}): ${res.dnitMsg || 'Consulta procesada'}.`;
+      },
+      feedbackMsg,
+      async () => {
+        setMensaje({ tipo: 'ok', texto: feedbackMsg });
+        await loadAll();
+      }
+    );
+  };
+
+  const handleTransmitEvent = async (eventId: number) => {
+    await ejecutarConFeedback(
+      async () => {
+        const res = await sifenFetchJson<{
+          dnitCode: string;
+          dnitMsg: string;
+          approved: boolean;
+        }>(`/api/v1/sifen/events/${eventId}/transmit`, { method: 'POST' });
+        if (!res.approved) {
+          throw new Error(`DNIT (${res.dnitCode}): ${res.dnitMsg || 'Evento rechazado'}`);
+        }
+      },
+      'Evento transmitido y aprobado por DNIT SIFEN.',
+      loadAll
+    );
+  };
+
+  const handleQueryRuc = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rucQuery.trim()) return;
+    await ejecutarConFeedback(
+      async () => {
+        const res = await sifenFetchJson<SifenRucQueryResultDto>(
+          `/api/v1/sifen/query-ruc?ruc=${encodeURIComponent(rucQuery.trim())}`
+        );
+        setRucResult(res);
+      },
+      'Consulta de RUC ejecutada contra DNIT SIFEN.',
+      loadAll
+    );
+  };
+
+  const handleQueryDe = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cdcQuery.trim()) return;
+    await ejecutarConFeedback(
+      async () => {
+        const res = await sifenFetchJson<SifenDeQueryResultDto>(
+          `/api/v1/sifen/query-de?cdc=${encodeURIComponent(cdcQuery.trim())}`
+        );
+        setDeResult(res);
+      },
+      'Consulta de CDC ejecutada contra DNIT SIFEN.',
+      loadAll
+    );
+  };
+
   return (
     <div className="space-y-4">
       <ErpFeedbackBanner mensaje={mensaje} onClose={() => setMensaje(null)} />
@@ -354,7 +466,9 @@ export function Mod01SifenMonitorView() {
           </div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="px-2.5 py-1 rounded-full text-[11px] font-mono border border-[#6E8B14]/40 bg-[#6E8B14]/10 text-[#495F08] dark:text-[#CBE766]">
-                MODO PRUEBA OFFLINE ({config?.environment ?? 'OFFLINE_VALIDATED'}) · Sin transmisión a DNIT
+                {readiness?.outboundAllowed && config?.environment !== 'OFFLINE_VALIDATED'
+                  ? `SIFEN ONLINE (${config?.environment}) · mTLS DNIT activo`
+                  : `MODO PRUEBA OFFLINE (${config?.environment ?? 'OFFLINE_VALIDATED'}) · Sin transmisión a DNIT`}
               </span>
             {config?.contingencyActive && (
               <span className="px-2.5 py-1 rounded-full text-[11px] font-mono border border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300">
@@ -457,6 +571,33 @@ export function Mod01SifenMonitorView() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="sm:col-span-2">
+              <label htmlFor="sifen-env" className={STUDIO_LABEL}>
+                Ambiente SIFEN (Compuerta FISCAL_MODE: {readiness?.fiscalMode ?? 'OFFLINE_VALIDATED'})
+              </label>
+              <select
+                id="sifen-env"
+                value={environment}
+                onChange={(e) => setEnvironment(e.target.value as SifenEnvironment)}
+                className={STUDIO_INPUT}
+              >
+                <option value="OFFLINE_VALIDATED">
+                  OFFLINE_VALIDATED — Firma XMLDSig local sin transmisión
+                </option>
+                <option
+                  value="TEST"
+                  disabled={!readiness?.outboundAllowed || readiness?.fiscalMode === 'OFFLINE_VALIDATED'}
+                >
+                  TEST — Homologación DNIT (sifen-test.set.gov.py)
+                </option>
+                <option
+                  value="PRODUCTION"
+                  disabled={!readiness?.outboundAllowed || readiness?.fiscalMode !== 'PRODUCTION'}
+                >
+                  PRODUCTION — Emisión real DNIT (sifen.set.gov.py)
+                </option>
+              </select>
+            </div>
             <div>
               <label htmlFor="sifen-id-csc" className={STUDIO_LABEL}>
                 IdCSC DNIT (4 dígitos)
@@ -538,6 +679,38 @@ export function Mod01SifenMonitorView() {
               </div>
             )}
           </div>
+
+          {readiness && (
+            <div className={`${STUDIO_PANEL} space-y-2`}>
+              <div className="flex items-center justify-between gap-2 text-[12px] font-semibold text-[var(--studio-ink)]">
+                <span>Checklist de Homologación DNIT (mTLS)</span>
+                <span className="font-mono text-[11px] text-[var(--studio-muted)]">
+                  {readiness.productionReady
+                    ? 'PRODUCCIÓN LISTA'
+                    : readiness.sandboxReady
+                      ? 'SANDBOX LISTO'
+                      : readiness.offlineReady
+                        ? 'SOLO OFFLINE'
+                        : 'PENDIENTE'}
+                </span>
+              </div>
+              <ul className="space-y-1 text-[11.5px]">
+                {readiness.checks.map((chk) => (
+                  <li key={chk.id} className="flex items-start gap-2">
+                    {chk.ok ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 text-[#6E8B14] shrink-0 mt-0.5" />
+                    ) : (
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-300 shrink-0 mt-0.5" />
+                    )}
+                    <div className="min-w-0">
+                      <span className="font-medium text-[var(--studio-ink)]">{chk.label}: </span>
+                      <span className="text-[var(--studio-muted)]">{chk.detail}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           <button type="submit" className={`${STUDIO_PRIMARY_BTN} w-full`}>
             <ShieldCheck className="w-4 h-4" />
@@ -791,26 +964,68 @@ export function Mod01SifenMonitorView() {
                 <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
                   <th className="py-2 pr-2">Lote</th>
                   <th className="py-2 pr-2 text-right">DEs</th>
-                  <th className="py-2 pr-2">SHA-256 ZIP</th>
-                  <th className="py-2 pl-2">Estado</th>
+                  <th className="py-2 pr-2">Protocolo / DNIT</th>
+                  <th className="py-2 pr-2">Estado</th>
+                  <th className="py-2 pl-2 text-right">DNIT mTLS</th>
                 </tr>
               </thead>
               <tbody>
                 {batches.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="py-4 text-center text-[var(--studio-muted)]">
+                    <td colSpan={5} className="py-4 text-center text-[var(--studio-muted)]">
                       No hay lotes empaquetados todavía.
                     </td>
                   </tr>
                 ) : (
                   batches.map((b) => (
                     <tr key={b.batchId} className="border-b border-[var(--studio-border)]/60">
-                      <td className="py-2 pr-2 font-mono text-[var(--studio-ink)]">{b.batchCode}</td>
+                      <td className="py-2 pr-2 font-mono text-[var(--studio-ink)]">
+                        <div>{b.batchCode}</div>
+                        <div className="text-[10.5px] text-[var(--studio-muted)]">
+                          {b.zipSha256.slice(0, 14)}...
+                        </div>
+                      </td>
                       <td className="py-2 pr-2 text-right tabular-nums">{b.docCount}</td>
                       <td className="py-2 pr-2 font-mono text-[11px] text-[var(--studio-muted)]">
-                        {b.zipSha256.slice(0, 18)}...
+                        {b.dnitLoteId || '—'}
+                        {b.lastDnitCode ? ` (${b.lastDnitCode})` : ''}
                       </td>
-                      <td className="py-2 pl-2 font-mono text-[11px]">{b.status}</td>
+                      <td className="py-2 pr-2 font-mono text-[11px]">{b.status}</td>
+                      <td className="py-2 pl-2 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={
+                              !canTransmitOnline ||
+                              ['SENT_TEST', 'SENT_PROD', 'PROCESSING', 'PROCESSED'].includes(
+                                b.status
+                              ) ||
+                              Boolean(b.dnitLoteId)
+                            }
+                            onClick={() => void handleTransmitBatch(b.batchId)}
+                            title={
+                              canTransmitOnline
+                                ? b.dnitLoteId
+                                  ? 'Lote ya enviado; usá Consultar'
+                                  : 'Enviar lote rEnviLoteDe por mTLS'
+                                : 'Habilitá FISCAL_MODE=SANDBOX/PRODUCTION para transmitir'
+                            }
+                            className="px-2 py-1 rounded-[6px] border border-[var(--studio-border)] text-[11px] font-semibold disabled:opacity-45 cursor-pointer"
+                          >
+                            Enviar
+                          </button>
+                          {b.dnitLoteId && (
+                            <button
+                              type="button"
+                              disabled={!canTransmitOnline}
+                              onClick={() => void handlePollBatch(b.batchId)}
+                              className="px-2 py-1 rounded-[6px] border border-[#6E8B14]/40 text-[#495F08] dark:text-[#CBE766] text-[11px] font-semibold disabled:opacity-45 cursor-pointer"
+                            >
+                              Consultar
+                            </button>
+                          )}
+                        </div>
+                      </td>
                     </tr>
                   ))
                 )}
@@ -928,7 +1143,8 @@ export function Mod01SifenMonitorView() {
                   <th className="py-1.5 pr-2">Evento</th>
                   <th className="py-1.5 pr-2">CDC / Ref</th>
                   <th className="py-1.5 pr-2">Motivo</th>
-                  <th className="py-1.5 pl-2">Estado</th>
+                  <th className="py-1.5 pr-2">Estado</th>
+                  <th className="py-1.5 pl-2 text-right">DNIT</th>
                 </tr>
               </thead>
               <tbody>
@@ -940,10 +1156,26 @@ export function Mod01SifenMonitorView() {
                     <td className="py-1.5 pr-2 font-mono text-[11px] text-[var(--studio-muted)]">
                       {ev.cdc44 ? `${ev.cdc44.slice(0, 14)}...` : 'Rango'}
                     </td>
-                    <td className="py-1.5 pr-2 truncate max-w-[180px] text-[var(--studio-body)]">
+                    <td className="py-1.5 pr-2 truncate max-w-[160px] text-[var(--studio-body)]">
                       {ev.reason}
                     </td>
-                    <td className="py-1.5 pl-2 font-mono text-[11px]">{ev.status}</td>
+                    <td className="py-1.5 pr-2 font-mono text-[11px]">{ev.status}</td>
+                    <td className="py-1.5 pl-2 text-right">
+                      {ev.status === 'SIGNED_OFFLINE' ? (
+                        <button
+                          type="button"
+                          disabled={!canTransmitOnline}
+                          onClick={() => void handleTransmitEvent(ev.eventId)}
+                          className="px-2 py-1 rounded-[6px] border border-[var(--studio-border)] text-[11px] font-semibold disabled:opacity-45 cursor-pointer"
+                        >
+                          Transmitir
+                        </button>
+                      ) : (
+                        <span className="font-mono text-[10.5px] text-[var(--studio-muted)]">
+                          {ev.dnitProtocolNum ?? ev.dnitResponseCode ?? '—'}
+                        </span>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -1083,6 +1315,145 @@ export function Mod01SifenMonitorView() {
                           Disconforme (12)
                         </button>
                       </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      {/* Panel 6: Consultas DNIT (RUC / CDC) y Bitácora SOAP mTLS */}
+      <section className={`${STUDIO_CARD} space-y-4`}>
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--studio-border)]">
+          <div>
+            <h3 className="text-[14.5px] font-semibold text-[var(--studio-ink)] flex items-center gap-1.5">
+              <Send className="w-4 h-4 text-[#6E8B14]" />
+              <span>Consultas DNIT e-Kuatia y bitácora mTLS</span>
+            </h3>
+            <p className="text-[12px] text-[var(--studio-muted)]">
+              Verificá RUC o estado de CDC directamente contra los Web Services SOAP 1.2 oficiales cuando esté habilitado SANDBOX o PRODUCTION.
+            </p>
+          </div>
+          {!canTransmitOnline && (
+            <span className="font-mono text-[11px] text-amber-700 dark:text-amber-300">
+              Bloqueado en OFFLINE_VALIDATED
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <form onSubmit={(e) => void handleQueryRuc(e)} className={`${STUDIO_PANEL} space-y-2.5`}>
+            <label htmlFor="sifen-query-ruc" className={STUDIO_LABEL}>
+              Consultar RUC en DNIT (sin guión ni DV, o con guión)
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="sifen-query-ruc"
+                type="text"
+                value={rucQuery}
+                onChange={(e) => setRucQuery(e.target.value)}
+                placeholder="80012345-0"
+                className={`${STUDIO_INPUT} font-mono`}
+              />
+              <button
+                type="submit"
+                disabled={!canTransmitOnline}
+                className={STUDIO_SECONDARY_BTN}
+              >
+                <Search className="w-3.5 h-3.5" />
+                <span>Consultar RUC</span>
+              </button>
+            </div>
+            {rucResult && (
+              <div className="text-[12px] pt-1 space-y-0.5 text-[var(--studio-body)]">
+                <div className="font-semibold text-[var(--studio-ink)]">
+                  {rucResult.found
+                    ? `${rucResult.legalName ?? 'Sin razón social'} (${rucResult.statusDesc ?? rucResult.statusCode ?? 'OK'})`
+                    : `No encontrado (${rucResult.dnitCode}: ${rucResult.dnitMsg})`}
+                </div>
+                {rucResult.found && (
+                  <div className="font-mono text-[11px] text-[var(--studio-muted)]">
+                    RUC {rucResult.ruc} · Facturador Electrónico: {rucResult.isElectronicInvoicer ? 'Sí' : 'No'}
+                  </div>
+                )}
+              </div>
+            )}
+          </form>
+
+          <form onSubmit={(e) => void handleQueryDe(e)} className={`${STUDIO_PANEL} space-y-2.5`}>
+            <label htmlFor="sifen-query-cdc" className={STUDIO_LABEL}>
+              Consultar CDC en DNIT (44 dígitos)
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="sifen-query-cdc"
+                type="text"
+                value={cdcQuery}
+                onChange={(e) => setCdcQuery(e.target.value)}
+                placeholder="018001234500010010000001..."
+                className={`${STUDIO_INPUT} font-mono`}
+              />
+              <button
+                type="submit"
+                disabled={!canTransmitOnline}
+                className={STUDIO_SECONDARY_BTN}
+              >
+                <Search className="w-3.5 h-3.5" />
+                <span>Consultar CDC</span>
+              </button>
+            </div>
+            {deResult && (
+              <div className="text-[12px] pt-1 space-y-0.5 text-[var(--studio-body)]">
+                <div className="font-semibold text-[var(--studio-ink)]">
+                  {deResult.dnitCode} — {deResult.dnitMsg}
+                </div>
+                <div className="font-mono text-[11px] text-[var(--studio-muted)]">
+                  Protocolo: {deResult.protocolNum ?? '—'} · Sincronizado local: {deResult.localDocUpdated ? 'Sí' : 'No'}
+                </div>
+              </div>
+            )}
+          </form>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-[12px] text-left">
+            <thead>
+              <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                <th className="py-1.5 pr-2">Operación</th>
+                <th className="py-1.5 pr-2">Referencia</th>
+                <th className="py-1.5 pr-2">Código DNIT</th>
+                <th className="py-1.5 pr-2 text-right">HTTP</th>
+                <th className="py-1.5 pl-2 text-right">Duración</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(readiness?.recentLogs ?? []).length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-3 text-center text-[var(--studio-muted)]">
+                    Sin transmisiones mTLS registradas aún.
+                  </td>
+                </tr>
+              ) : (
+                (readiness?.recentLogs ?? []).slice(0, 10).map((log) => (
+                  <tr key={log.logId} className="border-b border-[var(--studio-border)]/60">
+                    <td className="py-1.5 pr-2 font-mono font-semibold text-[var(--studio-ink)]">
+                      {log.operation}
+                    </td>
+                    <td className="py-1.5 pr-2 font-mono text-[11px] text-[var(--studio-muted)]">
+                      {log.targetRef ?? '—'}
+                    </td>
+                    <td className="py-1.5 pr-2 text-[var(--studio-body)]">
+                      <span className="font-mono font-semibold">{log.dnitCode ?? '—'}</span>{' '}
+                      <span className="text-[11px] text-[var(--studio-muted)]">
+                        {log.dnitMessage ?? ''}
+                      </span>
+                    </td>
+                    <td className="py-1.5 pr-2 text-right font-mono tabular-nums">
+                      {log.httpStatus ?? '—'}
+                    </td>
+                    <td className="py-1.5 pl-2 text-right font-mono tabular-nums text-[var(--studio-muted)]">
+                      {log.durationMs} ms
                     </td>
                   </tr>
                 ))

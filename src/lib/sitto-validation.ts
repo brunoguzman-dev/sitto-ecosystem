@@ -104,6 +104,9 @@ export const createQuickLeadBodySchema = z
     notes: z.string().trim().max(500).nullable().optional(),
     opportunityName: z.string().trim().max(160).nullable().optional(),
     createOpportunity: z.boolean().optional(),
+    taxId: z.string().trim().max(40).nullable().optional(),
+    infoSourceId: z.number().int().positive().nullable().optional(),
+    allowDuplicate: z.boolean().optional(),
   })
   .passthrough()
   .refine(

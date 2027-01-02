@@ -112,6 +112,7 @@ ALTER TABLE IF EXISTS sls_pos_sessions
   ADD COLUMN IF NOT EXISTS blind_close_applied BOOLEAN NOT NULL DEFAULT FALSE;
 
 ALTER TABLE IF EXISTS sls_pos_cash_movements
+  ADD COLUMN IF NOT EXISTS journal_entry_id BIGINT,
   ADD COLUMN IF NOT EXISTS cashier_operator_id BIGINT,
   ADD COLUMN IF NOT EXISTS cashier_name VARCHAR(120),
   ADD COLUMN IF NOT EXISTS authorized_by_operator_id BIGINT,

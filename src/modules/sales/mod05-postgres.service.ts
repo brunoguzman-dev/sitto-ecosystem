@@ -29,6 +29,7 @@ import { Mod02FinancePgService } from '@/modules/finance/mod02-postgres.service'
 import { Mod09InventoryPgService } from '@/modules/inventory/mod09-postgres.service';
 import {
   mirrorStockDeltaToMod09InTx,
+  recordMod09AuditAndFifoInTx,
   syncMod09CatalogToOperationalInTx,
 } from '@/modules/inventory/mod09-operational-sync';
 import { Mod07BpPgService } from '@/modules/mdm/mod07-postgres.service';
@@ -36,6 +37,7 @@ import {
   computePosCashReport,
   computePosMultiChannelReconciliation,
   computePygDenominationsTotal,
+  computeSalesLineAmounts,
   normalizePosInvoiceBuyer,
   type PosCashMovementDto,
   type PosCashMovementType,
@@ -718,6 +720,24 @@ export class Mod05SalesPgService {
     };
   }
 
+  private async hasLineExtraColumnsInTx(
+    client: PoolClient,
+    tableName:
+      | 'sls_delivery_lines'
+      | 'sls_return_lines'
+      | 'sls_invoice_lines'
+      | 'sls_credit_memo_lines'
+  ): Promise<boolean> {
+    const res = await client.query<{ exists: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = $1 AND column_name = 'uom_factor'
+       ) AS exists`,
+      [tableName]
+    );
+    return Boolean(res.rows[0]?.exists);
+  }
+
   private async resolveLinesInTx(
     client: PoolClient,
     ctx: Mod02Context,
@@ -730,6 +750,7 @@ export class Mod05SalesPgService {
       decimals: number;
       blanketAgreementId?: number | null;
       expandBom: boolean;
+      priceIncludesTax?: boolean;
       rawLines: SalesLineInput[];
     }
   ): Promise<{
@@ -1013,11 +1034,14 @@ export class Mod05SalesPgService {
           [ctx.companyId, bomId]
         );
         nextLineNum += 1;
-        const grossDoc = qty.mul(unitPrice, 6);
-        const netDoc = grossDoc
-          .mul(ErpDecimal.from('1', 6).sub(baseDiscount.div('100', 8)), 6)
-          .round(params.decimals);
-        const taxDoc = netDoc.mul(taxPct.div('100', 8), 6).round(params.decimals);
+        const { netDoc, taxDoc } = computeSalesLineAmounts({
+          quantity: qty,
+          unitPrice,
+          discountPct: baseDiscount,
+          taxRatePct: taxPct,
+          decimals: params.decimals,
+          priceIncludesTax: Boolean(params.priceIncludesTax),
+        });
 
         let sumChildCostLc = ErpDecimal.zero(4);
         const childRows: ResolvedLineWork[] = [];
@@ -1133,11 +1157,14 @@ export class Mod05SalesPgService {
         }
       }
 
-      const grossDoc = qty.mul(unitPrice, 6);
-      const netDoc = grossDoc
-        .mul(ErpDecimal.from('1', 6).sub(baseDiscount.div('100', 8)), 6)
-        .round(params.decimals);
-      const taxDoc = netDoc.mul(taxPct.div('100', 8), 6).round(params.decimals);
+      const { netDoc, taxDoc } = computeSalesLineAmounts({
+        quantity: qty,
+        unitPrice,
+        discountPct: baseDiscount,
+        taxRatePct: taxPct,
+        decimals: params.decimals,
+        priceIncludesTax: Boolean(params.priceIncludesTax),
+      });
       const netLc = netDoc.mul(params.exchangeRate, 4).round(params.decimals);
       const baseStockQty = qty.mul(resolvedUomFactor, 6);
       const costTotalLc =
@@ -1322,6 +1349,7 @@ export class Mod05SalesPgService {
       batchNumber?: string | null;
       uomCode?: string | null;
       userId?: number;
+      isPosSale?: boolean;
       deltaOnHand: string; // negativo para salida, positivo para entrada
       deltaCommitted: string;
       postingDate: string;
@@ -1528,6 +1556,22 @@ export class Mod05SalesPgService {
               );
             }
 
+            await recordMod09AuditAndFifoInTx(client, {
+              companyId: params.companyId,
+              itemId: invItemId,
+              itemCode: params.itemCode,
+              warehouseId: invWhId,
+              warehouseCode: params.warehouseCode,
+              deltaQty: dOnHand.toFixed(6),
+              unitCostLc: unitCost.toFixed(6),
+              postingDate: params.postingDate,
+              objType: params.objType,
+              docEntry: params.docEntry,
+              docNum: params.docNum,
+              lineNum: params.lineNum,
+              jeId: params.jeId,
+            });
+
             const locTblChk = await client.query(
               `SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'inv_stock_moves' LIMIT 1`
             );
@@ -1551,6 +1595,22 @@ export class Mod05SalesPgService {
                 const moveEntries = consumedBatches.length
                   ? consumedBatches
                   : [{ batchNumber: params.batchNumber ?? null, qty: qtyMag }];
+                const moveMeta =
+                  params.objType === 15
+                    ? { reasonCode: 'SLS_DELIVERY', docRef: `ENT-${params.docNum}`, remarks: 'Entrega de venta' }
+                    : params.objType === 16
+                      ? { reasonCode: 'SLS_RETURN_CANCEL', docRef: `DEV-${params.docNum}`, remarks: 'Anulación devolución' }
+                      : params.objType === 14
+                        ? { reasonCode: 'SLS_CM_CANCEL', docRef: `NC-${params.docNum}`, remarks: 'Anulación nota de crédito' }
+                        : {
+                            reasonCode: params.isPosSale ? 'POS_SALE' : 'SLS_INVOICE',
+                            docRef: `FAC-${params.docNum}`,
+                            remarks: params.isPosSale
+                              ? params.uomCode
+                                ? `Venta PDV (${params.uomCode})`
+                                : 'Venta PDV'
+                              : `Factura venta #${params.docNum}`,
+                          };
                 for (const mv of moveEntries) {
                   const mvVal = mv.qty.mul(unitCost, 4);
                   await client.query(
@@ -1560,18 +1620,19 @@ export class Mod05SalesPgService {
                        quantity, uom_id, unit_cost_lc, total_value_lc, batch_number, journal_entry_id,
                        remarks, created_by
                      ) VALUES (
-                       $1, $2::DATE, 'DELIVERY', 'POS_SALE', $3, $4, $5,
-                       $6, $7, $8, $9, $10, $11,
-                       $12, $13, $14, $15, $16, $17,
-                       $18, $19
+                       $1, $2::DATE, 'DELIVERY', $3, $4, $5, $6,
+                       $7, $8, $9, $10, $11, $12,
+                       $13, $14, $15, $16, $17, $18,
+                       $19, $20
                      )`,
                     [
                       params.companyId,
                       params.postingDate,
+                      moveMeta.reasonCode,
                       params.objType,
                       params.docEntry,
                       params.docNum,
-                      `FAC-${params.docNum}`,
+                      moveMeta.docRef,
                       params.lineNum,
                       invItemId,
                       params.itemCode,
@@ -1583,7 +1644,7 @@ export class Mod05SalesPgService {
                       mvVal.toFixed(4),
                       mv.batchNumber,
                       params.jeId,
-                      params.uomCode ? `Venta PDV (${params.uomCode})` : 'Venta PDV',
+                      moveMeta.remarks,
                       params.userId ?? 0,
                     ]
                   );
@@ -1614,6 +1675,7 @@ export class Mod05SalesPgService {
         lineNum: params.lineNum,
         batchNumber: params.batchNumber ?? null,
         userId: params.userId ?? 0,
+        jeId: params.jeId ?? null,
         remarks:
           params.objType === 14
             ? `Reingreso Nota de Crédito #${params.docNum}`
@@ -1899,6 +1961,7 @@ export class Mod05SalesPgService {
       exchangeRate?: string;
       blanketAgreementId?: number | null;
       sourceOpportunityId?: number | null;
+      priceIncludesTax?: boolean;
       remarks?: string;
       lines: SalesLineInput[];
     }
@@ -1922,6 +1985,7 @@ export class Mod05SalesPgService {
         decimals: settings.decimalsAmounts,
         blanketAgreementId: input.blanketAgreementId,
         expandBom: true,
+        priceIncludesTax: input.priceIncludesTax,
         rawLines: input.lines,
       });
 
@@ -2054,6 +2118,7 @@ export class Mod05SalesPgService {
       blanketAgreementId?: number | null;
       sourceOpportunityId?: number | null;
       enforceCreditLimit?: boolean;
+      priceIncludesTax?: boolean;
       remarks?: string;
       lines: SalesLineInput[];
     }
@@ -2079,6 +2144,7 @@ export class Mod05SalesPgService {
         decimals: settings.decimalsAmounts,
         blanketAgreementId: input.blanketAgreementId,
         expandBom: true,
+        priceIncludesTax: input.priceIncludesTax,
         rawLines: input.lines,
       });
 
@@ -2460,6 +2526,7 @@ export class Mod05SalesPgService {
       carrierName?: string;
       trackingNumber?: string;
       blanketAgreementId?: number | null;
+      priceIncludesTax?: boolean;
       remarks?: string;
       packages?: Array<{
         packageTypeCode?: string;
@@ -2508,6 +2575,7 @@ export class Mod05SalesPgService {
         decimals: settings.decimalsAmounts,
         blanketAgreementId: input.blanketAgreementId,
         expandBom: true,
+        priceIncludesTax: input.priceIncludesTax,
         rawLines: input.lines,
       });
 
@@ -2603,12 +2671,14 @@ export class Mod05SalesPgService {
         );
       }
 
+      const hasDelivExtra = await this.hasLineExtraColumnsInTx(client, 'sls_delivery_lines');
       for (const l of resolved.lines) {
         if (l.movesInventory && l.itemId && l.itemCode) {
+          const baseStockQty = l.quantity.mul(l.uomFactor ?? ErpDecimal.from('1', 6), 6);
           // Si copia de Pedido (17) o Factura Reserva (13R) que reservó stock, liberar committed_qty
           const releaseCommitted =
             l.baseObjType === 17 || l.baseObjType === 13
-              ? `-${l.quantity.toFixed(6)}`
+              ? `-${baseStockQty.toFixed(6)}`
               : '0';
           await this.adjustItemStockInTx(client, {
             companyId: ctx.companyId,
@@ -2618,49 +2688,96 @@ export class Mod05SalesPgService {
             lineNum: l.lineNum,
             itemId: l.itemId,
             itemCode: l.itemCode,
+            warehouseId: l.warehouseId ?? null,
             warehouseCode: l.warehouseCode,
-            deltaOnHand: `-${l.quantity.toFixed(6)}`,
+            batchId: l.batchId ?? null,
+            batchNumber: l.batchNumber ?? null,
+            uomCode: l.uomCode ?? null,
+            userId: ctx.userId,
+            deltaOnHand: `-${baseStockQty.toFixed(6)}`,
             deltaCommitted: releaseCommitted,
             postingDate: input.postingDate,
             jeId: jeTransId,
           });
         }
 
-        await client.query(
-          `INSERT INTO sls_delivery_lines (
-             doc_entry, line_num, company_id, line_status, tree_type, item_id, item_code,
-             bp_catalog_no, description, warehouse_code, quantity, open_quantity,
-             unit_price, discount_pct, tax_code, tax_rate_pct, line_total_doc,
-             tax_amount_doc, unit_cost_lc, cogs_amount_lc, gsni_account_code,
-             base_obj_type, base_doc_entry, base_line_num
-           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)`,
-          [
-            docEntry,
-            l.lineNum,
-            ctx.companyId,
-            isFromReserve ? 'CLOSED' : 'OPEN',
-            l.treeType,
-            l.itemId,
-            l.itemCode,
-            l.bpCatalogNo,
-            l.description,
-            l.warehouseCode,
-            l.quantity.toFixed(6),
-            isFromReserve ? '0' : l.quantity.toFixed(6),
-            l.unitPrice.toFixed(6),
-            l.discountPct.toFixed(4),
-            l.taxCode,
-            l.taxRatePct.toFixed(2),
-            l.lineTotalDoc.toFixed(2),
-            l.taxAmountDoc.toFixed(2),
-            l.unitCostLc.toFixed(6),
-            l.cogsTotalLc.toFixed(2),
-            useGsni ? gsniAcct : null,
-            l.baseObjType,
-            l.baseDocEntry,
-            l.baseLineNum,
-          ]
-        );
+        if (hasDelivExtra) {
+          await client.query(
+            `INSERT INTO sls_delivery_lines (
+               doc_entry, line_num, company_id, line_status, tree_type, item_id, item_code,
+               bp_catalog_no, description, warehouse_code, quantity, open_quantity,
+               unit_price, discount_pct, tax_code, tax_rate_pct, line_total_doc,
+               tax_amount_doc, unit_cost_lc, cogs_amount_lc, gsni_account_code,
+               base_obj_type, base_doc_entry, base_line_num,
+               uom_factor, warehouse_id, batch_number
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)`,
+            [
+              docEntry,
+              l.lineNum,
+              ctx.companyId,
+              isFromReserve ? 'CLOSED' : 'OPEN',
+              l.treeType,
+              l.itemId,
+              l.itemCode,
+              l.bpCatalogNo,
+              l.description,
+              l.warehouseCode,
+              l.quantity.toFixed(6),
+              isFromReserve ? '0' : l.quantity.toFixed(6),
+              l.unitPrice.toFixed(6),
+              l.discountPct.toFixed(4),
+              l.taxCode,
+              l.taxRatePct.toFixed(2),
+              l.lineTotalDoc.toFixed(2),
+              l.taxAmountDoc.toFixed(2),
+              l.unitCostLc.toFixed(6),
+              l.cogsTotalLc.toFixed(2),
+              useGsni ? gsniAcct : null,
+              l.baseObjType,
+              l.baseDocEntry,
+              l.baseLineNum,
+              (l.uomFactor ?? ErpDecimal.from('1', 6)).toFixed(6),
+              l.warehouseId ?? null,
+              l.batchNumber ?? null,
+            ]
+          );
+        } else {
+          await client.query(
+            `INSERT INTO sls_delivery_lines (
+               doc_entry, line_num, company_id, line_status, tree_type, item_id, item_code,
+               bp_catalog_no, description, warehouse_code, quantity, open_quantity,
+               unit_price, discount_pct, tax_code, tax_rate_pct, line_total_doc,
+               tax_amount_doc, unit_cost_lc, cogs_amount_lc, gsni_account_code,
+               base_obj_type, base_doc_entry, base_line_num
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)`,
+            [
+              docEntry,
+              l.lineNum,
+              ctx.companyId,
+              isFromReserve ? 'CLOSED' : 'OPEN',
+              l.treeType,
+              l.itemId,
+              l.itemCode,
+              l.bpCatalogNo,
+              l.description,
+              l.warehouseCode,
+              l.quantity.toFixed(6),
+              isFromReserve ? '0' : l.quantity.toFixed(6),
+              l.unitPrice.toFixed(6),
+              l.discountPct.toFixed(4),
+              l.taxCode,
+              l.taxRatePct.toFixed(2),
+              l.lineTotalDoc.toFixed(2),
+              l.taxAmountDoc.toFixed(2),
+              l.unitCostLc.toFixed(6),
+              l.cogsTotalLc.toFixed(2),
+              useGsni ? gsniAcct : null,
+              l.baseObjType,
+              l.baseDocEntry,
+              l.baseLineNum,
+            ]
+          );
+        }
       }
 
       for (let pi = 0; pi < (input.packages ?? []).length; pi++) {
@@ -2947,6 +3064,7 @@ export class Mod05SalesPgService {
       exchangeRate?: string;
       reopenBaseOrder?: boolean;
       blanketAgreementId?: number | null;
+      priceIncludesTax?: boolean;
       remarks?: string;
       lines: SalesLineInput[];
     }
@@ -2980,6 +3098,7 @@ export class Mod05SalesPgService {
         decimals: settings.decimalsAmounts,
         blanketAgreementId: input.blanketAgreementId,
         expandBom: true,
+        priceIncludesTax: input.priceIncludesTax,
         rawLines: input.lines,
       });
 
@@ -3070,7 +3189,9 @@ export class Mod05SalesPgService {
         );
       }
 
+      const hasRetExtra = await this.hasLineExtraColumnsInTx(client, 'sls_return_lines');
       for (const l of resolved.lines) {
+        const baseStockQty = l.quantity.mul(l.uomFactor ?? ErpDecimal.from('1', 6), 6);
         if (l.movesInventory && l.itemId && l.itemCode) {
           await this.adjustItemStockInTx(client, {
             companyId: ctx.companyId,
@@ -3084,40 +3205,74 @@ export class Mod05SalesPgService {
             warehouseCode: l.warehouseCode,
             batchId: l.batchId ?? null,
             batchNumber: l.batchNumber ?? null,
+            uomCode: l.uomCode ?? null,
             userId: ctx.userId,
-            deltaOnHand: l.quantity.toFixed(6),
+            deltaOnHand: baseStockQty.toFixed(6),
             deltaCommitted: '0',
             postingDate: input.postingDate,
             jeId: jeTransId,
           });
         }
 
-        await client.query(
-          `INSERT INTO sls_return_lines (
-             doc_entry, line_num, company_id, item_id, item_code, description, warehouse_code,
-             quantity, open_quantity, unit_price, tax_code, tax_rate_pct, line_total_doc,
-             unit_cost_lc, line_cost_lc, base_obj_type, base_doc_entry, base_line_num
-           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
-          [
-            docEntry,
-            l.lineNum,
-            ctx.companyId,
-            l.itemId,
-            l.itemCode,
-            l.description,
-            l.warehouseCode,
-            l.quantity.toFixed(6),
-            l.unitPrice.toFixed(6),
-            l.taxCode,
-            l.taxRatePct.toFixed(2),
-            l.lineTotalDoc.toFixed(2),
-            l.unitCostLc.toFixed(6),
-            l.cogsTotalLc.toFixed(2),
-            l.baseObjType,
-            l.baseDocEntry,
-            l.baseLineNum,
-          ]
-        );
+        if (hasRetExtra) {
+          await client.query(
+            `INSERT INTO sls_return_lines (
+               doc_entry, line_num, company_id, item_id, item_code, description, warehouse_code,
+               quantity, open_quantity, unit_price, tax_code, tax_rate_pct, line_total_doc,
+               unit_cost_lc, line_cost_lc, base_obj_type, base_doc_entry, base_line_num,
+               uom_factor, warehouse_id, batch_number
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`,
+            [
+              docEntry,
+              l.lineNum,
+              ctx.companyId,
+              l.itemId,
+              l.itemCode,
+              l.description,
+              l.warehouseCode,
+              l.quantity.toFixed(6),
+              l.unitPrice.toFixed(6),
+              l.taxCode,
+              l.taxRatePct.toFixed(2),
+              l.lineTotalDoc.toFixed(2),
+              l.unitCostLc.toFixed(6),
+              l.cogsTotalLc.toFixed(2),
+              l.baseObjType,
+              l.baseDocEntry,
+              l.baseLineNum,
+              (l.uomFactor ?? ErpDecimal.from('1', 6)).toFixed(6),
+              l.warehouseId ?? null,
+              l.batchNumber ?? null,
+            ]
+          );
+        } else {
+          await client.query(
+            `INSERT INTO sls_return_lines (
+               doc_entry, line_num, company_id, item_id, item_code, description, warehouse_code,
+               quantity, open_quantity, unit_price, tax_code, tax_rate_pct, line_total_doc,
+               unit_cost_lc, line_cost_lc, base_obj_type, base_doc_entry, base_line_num
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
+            [
+              docEntry,
+              l.lineNum,
+              ctx.companyId,
+              l.itemId,
+              l.itemCode,
+              l.description,
+              l.warehouseCode,
+              l.quantity.toFixed(6),
+              l.unitPrice.toFixed(6),
+              l.taxCode,
+              l.taxRatePct.toFixed(2),
+              l.lineTotalDoc.toFixed(2),
+              l.unitCostLc.toFixed(6),
+              l.cogsTotalLc.toFixed(2),
+              l.baseObjType,
+              l.baseDocEntry,
+              l.baseLineNum,
+            ]
+          );
+        }
 
         // Reapertura de Pedido original si viene de Entrega vinculada a Pedido
         if (input.reopenBaseOrder && l.baseObjType === 15 && l.baseDocEntry && l.baseLineNum !== null) {
@@ -3179,14 +3334,115 @@ export class Mod05SalesPgService {
   async cancelReturn(ctx: Mod02Context, docEntry: number): Promise<SalesDocHeaderSummaryDto> {
     await this.ensureCompanySalesBootstrapped(ctx);
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const retRes = await client.query(
+        `SELECT * FROM sls_returns WHERE company_id = $1 AND doc_entry = $2 FOR UPDATE`,
+        [ctx.companyId, docEntry]
+      );
+      if (!retRes.rows.length) {
+        throw new Mod05ApiError(404, 'SLS_RETURN_NOT_FOUND', `Devolución #${docEntry} no encontrada.`);
+      }
+      const ret = retRes.rows[0];
+      if (String(ret.doc_status) === 'CANCELLED') {
+        throw new Mod05ApiError(409, 'SLS_ALREADY_CANCELLED', 'La devolución ya fue cancelada.');
+      }
+
+      const cmChk = await client.query(
+        `SELECT 1 FROM sls_credit_memo_lines cml
+         JOIN sls_credit_memos cm ON cm.company_id = cml.company_id AND cm.doc_entry = cml.doc_entry
+         WHERE cml.company_id = $1 AND cml.base_obj_type = 16 AND cml.base_doc_entry = $2
+           AND cm.doc_status <> 'CANCELLED'
+         LIMIT 1`,
+        [ctx.companyId, docEntry]
+      );
+      if (cmChk.rows.length > 0) {
+        throw new Mod05ApiError(
+          409,
+          'SLS_RETURN_HAS_CREDIT_MEMO',
+          'No se puede anular la devolución porque tiene una Nota de Crédito activa asociada.'
+        );
+      }
+
+      const retLinesRes = await client.query(
+        `SELECT * FROM sls_return_lines WHERE company_id = $1 AND doc_entry = $2 ORDER BY line_num ASC`,
+        [ctx.companyId, docEntry]
+      );
+
+      let revJeId: number | null = null;
+      if (ret.journal_entry_id) {
+        const origJe = await client.query(
+          `SELECT jel.*, coa.account_code
+           FROM fin_journal_entry_lines jel
+           JOIN fin_chart_of_accounts coa ON coa.account_id = jel.account_id
+           WHERE jel.company_id = $1 AND jel.trans_id = $2`,
+          [ctx.companyId, Number(ret.journal_entry_id)]
+        );
+        if (origJe.rows.length) {
+          const revJe = await this.finance.postJournalEntryInTx(
+            client,
+            ctx,
+            {
+              transType: 16,
+              postingDate: isoDate(ret.posting_date),
+              dueDate: isoDate(ret.posting_date),
+              taxDate: isoDate(ret.posting_date),
+              memo: `Anulación Devolución #${ret.doc_num}`,
+              lines: origJe.rows.map((r) => ({
+                accountCode: String(r.account_code),
+                bpId: r.bp_id !== null ? Number(r.bp_id) : null,
+                debitLC: String(r.credit_lc),
+                creditLC: String(r.debit_lc),
+              })),
+            },
+            { bypassBudgetCheck: true, sourceObjType: 16, sourceDocEntry: docEntry }
+          );
+          revJeId = revJe.transId;
+        }
+      }
+
+      for (const l of retLinesRes.rows) {
+        const lineQty = ErpDecimal.from(String(l.quantity ?? '0'), 6);
+        const lineFactor = ErpDecimal.from(String(l.uom_factor ?? '1'), 6);
+        const baseStockQty = lineQty.mul(lineFactor.gt(0) ? lineFactor : ErpDecimal.from('1', 6), 6);
+        if (l.item_id && String(l.tree_type ?? 'NONE') !== 'SALES_BOM_PARENT' && baseStockQty.gt(0)) {
+          await this.adjustItemStockInTx(client, {
+            companyId: ctx.companyId,
+            objType: 16,
+            docEntry,
+            docNum: Number(ret.doc_num),
+            lineNum: Number(l.line_num),
+            itemId: Number(l.item_id),
+            itemCode: String(l.item_code),
+            warehouseId: l.warehouse_id !== null && l.warehouse_id !== undefined ? Number(l.warehouse_id) : null,
+            warehouseCode: String(l.warehouse_code ?? 'WH-01'),
+            batchNumber: l.batch_number ? String(l.batch_number) : null,
+            userId: ctx.userId,
+            deltaOnHand: `-${baseStockQty.toFixed(6)}`,
+            deltaCommitted: '0',
+            postingDate: isoDate(ret.posting_date),
+            jeId: revJeId,
+            overrideUnitCostLc: l.unit_cost_lc !== undefined && l.unit_cost_lc !== null ? String(l.unit_cost_lc) : undefined,
+          });
+        }
+        if (Number(l.base_obj_type) === 15 && l.base_doc_entry && l.base_line_num !== null) {
+          await client.query(
+            `UPDATE sls_delivery_lines
+             SET open_quantity = open_quantity + $4::NUMERIC,
+                 line_status = 'OPEN'
+             WHERE company_id = $1 AND doc_entry = $2 AND line_num = $3`,
+            [ctx.companyId, Number(l.base_doc_entry), Number(l.base_line_num), lineQty.toFixed(6)]
+          );
+          await client.query(
+            `UPDATE sls_deliveries SET doc_status = 'OPEN' WHERE company_id = $1 AND doc_entry = $2`,
+            [ctx.companyId, Number(l.base_doc_entry)]
+          );
+        }
+      }
+
       const upd = await client.query(
         `UPDATE sls_returns SET doc_status = 'CANCELLED', cancel_status = 'CANCELLED_ORIG'
          WHERE company_id = $1 AND doc_entry = $2 RETURNING *`,
         [ctx.companyId, docEntry]
       );
-      if (!upd.rows.length) {
-        throw new Mod05ApiError(404, 'SLS_RETURN_NOT_FOUND', `Devolución #${docEntry} no encontrada.`);
-      }
       return this.mapHeaderDocInTx(client, 16, upd.rows[0], 'sls_return_lines');
     });
   }
@@ -3621,6 +3877,7 @@ export class Mod05SalesPgService {
       blanketAgreementId?: number | null;
       sourceOpportunityId?: number | null;
       enforceCreditLimit?: boolean;
+      priceIncludesTax?: boolean;
       remarks?: string;
       downPaymentsToDraw?: Array<{ dpDocEntry: number; drawnGrossDoc: string }>;
       lines: SalesLineInput[];
@@ -3714,6 +3971,7 @@ export class Mod05SalesPgService {
       decimals: settings.decimalsAmounts,
       blanketAgreementId: input.blanketAgreementId,
       expandBom: true,
+      priceIncludesTax: input.priceIncludesTax ?? Boolean(input.isPosInvoicePayment),
       rawLines: input.lines,
     });
 
@@ -4144,6 +4402,7 @@ export class Mod05SalesPgService {
     );
 
     // Insertar líneas de factura y descontar stock si NO es Reserva y NO viene de Entrega
+    const hasInvExtra = await this.hasLineExtraColumnsInTx(client, 'sls_invoice_lines');
     for (const l of resolved.lines) {
       const shouldMoveStockNow =
         !isReserve && l.baseObjType !== 15 && l.movesInventory && l.itemId && l.itemCode;
@@ -4163,6 +4422,7 @@ export class Mod05SalesPgService {
           batchNumber: l.batchNumber ?? null,
           uomCode: l.uomCode ?? null,
           userId: ctx.userId,
+          isPosSale: Boolean(input.isPosInvoicePayment),
           deltaOnHand: `-${baseStockQty.toFixed(6)}`,
           deltaCommitted: l.baseObjType === 17 ? `-${baseStockQty.toFixed(6)}` : '0',
           postingDate: input.postingDate,
@@ -4172,50 +4432,102 @@ export class Mod05SalesPgService {
 
       const lNetLc = l.lineTotalDoc.mul(exch, 4).round(settings.decimalsAmounts);
       const lTaxLc = l.taxAmountDoc.mul(exch, 4).round(settings.decimalsAmounts);
-      await client.query(
-        `INSERT INTO sls_invoice_lines (
-           doc_entry, line_num, company_id, line_status, tree_type, item_id, item_code,
-           bp_catalog_no, description, warehouse_code, account_code,
-           quantity, open_quantity, open_reserve_deliv_qty, uom_code, unit_price, discount_pct,
-           tax_code, tax_rate_pct, line_total_doc, line_total_lc, tax_amount_doc,
-           tax_amount_lc, base_cost_unit_lc, gross_profit_lc,
-           base_obj_type, base_doc_entry, base_line_num
-         ) VALUES (
-           $1, $2, $3, 'OPEN', $4, $5, $6,
-           $7, $8, $9, $10,
-           $11, $11, $12, $13, $14, $15,
-           $16, $17, $18, $19, $20,
-           $21, $22, $23, $24, $25, $26
-         )`,
-        [
-          docEntry,
-          l.lineNum,
-          ctx.companyId,
-          l.treeType,
-          l.itemId,
-          l.itemCode,
-          l.bpCatalogNo,
-          l.description,
-          l.warehouseCode,
-          l.accountCode,
-          l.quantity.toFixed(6),
-          isReserve && l.itemId ? l.quantity.toFixed(6) : '0',
-          l.uomCode ?? 'UN',
-          l.unitPrice.toFixed(6),
-          l.discountPct.toFixed(4),
-          l.taxCode,
-          l.taxRatePct.toFixed(2),
-          l.lineTotalDoc.toFixed(2),
-          lNetLc.toFixed(2),
-          l.taxAmountDoc.toFixed(2),
-          lTaxLc.toFixed(2),
-          l.unitCostLc.toFixed(6),
-          l.grossProfitLc.toFixed(2),
-          l.baseObjType,
-          l.baseDocEntry,
-          l.baseLineNum,
-        ]
-      );
+      if (hasInvExtra) {
+        await client.query(
+          `INSERT INTO sls_invoice_lines (
+             doc_entry, line_num, company_id, line_status, tree_type, item_id, item_code,
+             bp_catalog_no, description, warehouse_code, account_code,
+             quantity, open_quantity, open_reserve_deliv_qty, uom_code, unit_price, discount_pct,
+             tax_code, tax_rate_pct, line_total_doc, line_total_lc, tax_amount_doc,
+             tax_amount_lc, base_cost_unit_lc, gross_profit_lc,
+             base_obj_type, base_doc_entry, base_line_num,
+             uom_factor, warehouse_id, batch_number
+           ) VALUES (
+             $1, $2, $3, 'OPEN', $4, $5, $6,
+             $7, $8, $9, $10,
+             $11, $11, $12, $13, $14, $15,
+             $16, $17, $18, $19, $20,
+             $21, $22, $23, $24, $25, $26,
+             $27, $28, $29
+           )`,
+          [
+            docEntry,
+            l.lineNum,
+            ctx.companyId,
+            l.treeType,
+            l.itemId,
+            l.itemCode,
+            l.bpCatalogNo,
+            l.description,
+            l.warehouseCode,
+            l.accountCode,
+            l.quantity.toFixed(6),
+            isReserve && l.itemId ? l.quantity.toFixed(6) : '0',
+            l.uomCode ?? 'UN',
+            l.unitPrice.toFixed(6),
+            l.discountPct.toFixed(4),
+            l.taxCode,
+            l.taxRatePct.toFixed(2),
+            l.lineTotalDoc.toFixed(2),
+            lNetLc.toFixed(2),
+            l.taxAmountDoc.toFixed(2),
+            lTaxLc.toFixed(2),
+            l.unitCostLc.toFixed(6),
+            l.grossProfitLc.toFixed(2),
+            l.baseObjType,
+            l.baseDocEntry,
+            l.baseLineNum,
+            (l.uomFactor ?? ErpDecimal.from('1', 6)).toFixed(6),
+            l.warehouseId ?? null,
+            l.batchNumber ?? null,
+          ]
+        );
+      } else {
+        await client.query(
+          `INSERT INTO sls_invoice_lines (
+             doc_entry, line_num, company_id, line_status, tree_type, item_id, item_code,
+             bp_catalog_no, description, warehouse_code, account_code,
+             quantity, open_quantity, open_reserve_deliv_qty, uom_code, unit_price, discount_pct,
+             tax_code, tax_rate_pct, line_total_doc, line_total_lc, tax_amount_doc,
+             tax_amount_lc, base_cost_unit_lc, gross_profit_lc,
+             base_obj_type, base_doc_entry, base_line_num
+           ) VALUES (
+             $1, $2, $3, 'OPEN', $4, $5, $6,
+             $7, $8, $9, $10,
+             $11, $11, $12, $13, $14, $15,
+             $16, $17, $18, $19, $20,
+             $21, $22, $23, $24, $25, $26
+           )`,
+          [
+            docEntry,
+            l.lineNum,
+            ctx.companyId,
+            l.treeType,
+            l.itemId,
+            l.itemCode,
+            l.bpCatalogNo,
+            l.description,
+            l.warehouseCode,
+            l.accountCode,
+            l.quantity.toFixed(6),
+            isReserve && l.itemId ? l.quantity.toFixed(6) : '0',
+            l.uomCode ?? 'UN',
+            l.unitPrice.toFixed(6),
+            l.discountPct.toFixed(4),
+            l.taxCode,
+            l.taxRatePct.toFixed(2),
+            l.lineTotalDoc.toFixed(2),
+            lNetLc.toFixed(2),
+            l.taxAmountDoc.toFixed(2),
+            lTaxLc.toFixed(2),
+            l.unitCostLc.toFixed(6),
+            l.grossProfitLc.toFixed(2),
+            l.baseObjType,
+            l.baseDocEntry,
+            l.baseLineNum,
+          ]
+        );
+      }
     }
 
     // Generar Plan de Cuotas en sls_document_installments
@@ -4470,6 +4782,8 @@ export class Mod05SalesPgService {
 
       const invCreated = await this.createInvoiceInTx(client, ctx, {
         ...input.invoice,
+        priceIncludesTax:
+          input.invoice.priceIncludesTax ?? Boolean(input.invoice.isPosInvoicePayment),
         cashierUserId: resolvedCashierUserId,
         cashierName: resolvedCashierName,
         sellerUserId: resolvedSellerUserId,
@@ -5009,6 +5323,133 @@ export class Mod05SalesPgService {
         }
       }
 
+      // 0. Validar o revertir cobros asociados (si pertenece a turno PDV aún OPEN, revertir recibo + sesión)
+      const receiptTblChk = await client.query(
+        `SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'sls_official_receipts' LIMIT 1`
+      );
+      const receiptRes = receiptTblChk.rows.length
+        ? await client.query(
+            `SELECT * FROM sls_official_receipts
+             WHERE company_id = $1 AND invoice_doc_entry = $2 AND status = 'POSTED'
+             FOR UPDATE`,
+            [ctx.companyId, docEntry]
+          )
+        : { rows: [] as Array<Record<string, unknown>> };
+
+      const openAmt = ErpDecimal.from(String(inv.open_amount_lc ?? inv.doc_total_lc ?? '0'), 2);
+      const docTot = ErpDecimal.from(String(inv.doc_total_lc ?? '0'), 2);
+      const paidAmt = ErpDecimal.from(String(inv.paid_to_date_lc ?? '0'), 2);
+      const hasUncoveredPayments = paidAmt.gt(0) || openAmt.lt(docTot);
+
+      if (receiptRes.rows.length === 0 && hasUncoveredPayments) {
+        throw new Mod05ApiError(
+          409,
+          'SLS_INVOICE_HAS_PAYMENTS',
+          'La factura tiene cobros aplicados. Emití una Nota de Crédito o anulá primero el cobro.'
+        );
+      }
+
+      for (const rcp of receiptRes.rows) {
+        const sessId = rcp.pos_session_id ? Number(rcp.pos_session_id) : null;
+        if (!sessId) {
+          throw new Mod05ApiError(
+            409,
+            'SLS_INVOICE_HAS_PAYMENTS',
+            'La factura tiene cobros bancarios aplicados. Emití una Nota de Crédito o anulá primero el cobro.'
+          );
+        }
+        const sessRes = await client.query(
+          `SELECT session_id, status FROM sls_pos_sessions WHERE company_id = $1 AND session_id = $2 FOR UPDATE`,
+          [ctx.companyId, sessId]
+        );
+        if (!sessRes.rows.length || String(sessRes.rows[0].status) !== 'OPEN') {
+          throw new Mod05ApiError(
+            409,
+            'SLS_INVOICE_HAS_PAYMENTS',
+            'La factura pertenece a un turno de caja cerrado. Emití una Nota de Crédito para reversar.'
+          );
+        }
+
+        await client.query(
+          `UPDATE sls_official_receipts SET status = 'CANCELLED' WHERE company_id = $1 AND receipt_id = $2`,
+          [ctx.companyId, Number(rcp.receipt_id)]
+        );
+
+        if (rcp.recon_num) {
+          await client.query(
+            `UPDATE fin_internal_reconciliations SET is_cancelled = TRUE WHERE company_id = $1 AND recon_num = $2`,
+            [ctx.companyId, Number(rcp.recon_num)]
+          );
+        }
+
+        if (rcp.journal_entry_id) {
+          const pmtJeLines = await client.query(
+            `SELECT jel.*, coa.account_code
+             FROM fin_journal_entry_lines jel
+             JOIN fin_chart_of_accounts coa ON coa.account_id = jel.account_id
+             WHERE jel.company_id = $1 AND jel.trans_id = $2`,
+            [ctx.companyId, Number(rcp.journal_entry_id)]
+          );
+          if (pmtJeLines.rows.length) {
+            const revPmtJe = await this.finance.postJournalEntryInTx(
+              client,
+              ctx,
+              {
+                transType: 24,
+                postingDate: isoDate(inv.posting_date),
+                dueDate: isoDate(inv.posting_date),
+                taxDate: isoDate(inv.posting_date),
+                memo: `Anulación Cobro PDV Factura #${inv.doc_num}`,
+                lines: pmtJeLines.rows.map((r) => ({
+                  accountCode: String(r.account_code),
+                  bpId: r.bp_id !== null ? Number(r.bp_id) : null,
+                  debitLC: String(r.credit_lc),
+                  creditLC: String(r.debit_lc),
+                })),
+              },
+              { bypassBudgetCheck: true, sourceObjType: 24, sourceDocEntry: Number(rcp.receipt_id) }
+            );
+            await client.query(
+              `UPDATE fin_journal_entry_lines SET bal_due_debit_lc = 0, bal_due_credit_lc = 0
+               WHERE company_id = $1 AND trans_id IN ($2, $3)`,
+              [ctx.companyId, Number(rcp.journal_entry_id), revPmtJe.transId]
+            );
+          }
+        }
+
+        await client.query(
+          `UPDATE sls_pos_sessions SET
+             expected_cash_lc = GREATEST(0::NUMERIC, expected_cash_lc - $3::NUMERIC),
+             expected_card_lc = GREATEST(0::NUMERIC, expected_card_lc - $4::NUMERIC),
+             expected_transfer_lc = GREATEST(0::NUMERIC, expected_transfer_lc - $5::NUMERIC),
+             expected_check_lc = GREATEST(0::NUMERIC, expected_check_lc - $6::NUMERIC),
+             expected_wht_lc = GREATEST(0::NUMERIC, expected_wht_lc - $7::NUMERIC),
+             sales_count = GREATEST(0, sales_count - 1),
+             total_sales_lc = GREATEST(0::NUMERIC, total_sales_lc - $8::NUMERIC)
+           WHERE company_id = $1 AND session_id = $2`,
+          [
+            ctx.companyId,
+            sessId,
+            String(rcp.cash_amount_lc ?? '0'),
+            String(rcp.card_amount_lc ?? '0'),
+            String(rcp.transfer_amount_lc ?? '0'),
+            String(rcp.check_amount_lc ?? '0'),
+            String(rcp.wht_iva_amount_lc ?? '0'),
+            String(rcp.total_collected_lc ?? '0'),
+          ]
+        );
+      }
+
+      const splitTblChk = await client.query(
+        `SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'sls_pos_payment_splits' LIMIT 1`
+      );
+      if (splitTblChk.rows.length) {
+        await client.query(
+          `DELETE FROM sls_pos_payment_splits WHERE company_id = $1 AND invoice_doc_entry = $2`,
+          [ctx.companyId, docEntry]
+        );
+      }
+
       // 1. Restaurar anticipos aplicados (open_draw_amount_doc)
       const dpUsedRes = await client.query(
         `SELECT * FROM sls_invoice_down_payments WHERE company_id = $1 AND invoice_doc_entry = $2`,
@@ -5032,43 +5473,8 @@ export class Mod05SalesPgService {
         );
       }
 
-      // 2. Reabrir Entregas / Pedidos base y reingresar inventario si factura movió stock
-      const lRes = await client.query(
-        `SELECT * FROM sls_invoice_lines WHERE company_id = $1 AND doc_entry = $2`,
-        [ctx.companyId, docEntry]
-      );
-      for (const l of lRes.rows) {
-        const bObj = l.base_obj_type !== null ? Number(l.base_obj_type) : null;
-        if (bObj === 15 && l.base_doc_entry && l.base_line_num !== null) {
-          await client.query(
-            `UPDATE sls_delivery_lines SET open_quantity = open_quantity + $4::NUMERIC, line_status = 'OPEN'
-             WHERE company_id = $1 AND doc_entry = $2 AND line_num = $3`,
-            [ctx.companyId, Number(l.base_doc_entry), Number(l.base_line_num), String(l.quantity)]
-          );
-          await client.query(
-            `UPDATE sls_deliveries SET doc_status = 'OPEN' WHERE company_id = $1 AND doc_entry = $2`,
-            [ctx.companyId, Number(l.base_doc_entry)]
-          );
-        } else if (!Boolean(inv.is_reserve_invoice) && bObj !== 15 && l.item_id && String(l.tree_type) !== 'SALES_BOM_PARENT') {
-          await this.adjustItemStockInTx(client, {
-            companyId: ctx.companyId,
-            objType: 13,
-            docEntry,
-            docNum: Number(inv.doc_num),
-            lineNum: Number(l.line_num),
-            itemId: Number(l.item_id),
-            itemCode: String(l.item_code),
-            warehouseCode: String(l.warehouse_code),
-            deltaOnHand: String(l.quantity),
-            deltaCommitted: bObj === 17 ? String(l.quantity) : '0',
-            postingDate: isoDate(inv.posting_date),
-            jeId: null,
-            overrideUnitCostLc: String(l.base_cost_unit_lc),
-          });
-        }
-      }
-
-      // 3. Revertir asiento contable y reconciliar ambos para limpiar CxC abierta
+      // 2. Revertir asiento contable de la factura primero para enlazar je_id real al reingreso de stock
+      let revInvJeId: number | null = null;
       if (inv.journal_entry_id) {
         const origLines = await client.query(
           `SELECT jel.*, coa.account_code FROM fin_journal_entry_lines jel
@@ -5095,6 +5501,7 @@ export class Mod05SalesPgService {
             },
             { bypassBudgetCheck: true, sourceObjType: 13, sourceDocEntry: docEntry }
           );
+          revInvJeId = revJe.transId;
           await client.query(
             `UPDATE fin_journal_entry_lines SET bal_due_debit_lc = 0, bal_due_credit_lc = 0
              WHERE company_id = $1 AND trans_id IN ($2, $3)`,
@@ -5103,12 +5510,55 @@ export class Mod05SalesPgService {
         }
       }
 
+      // 3. Reabrir Entregas / Pedidos base y reingresar inventario si factura movió stock
+      const lRes = await client.query(
+        `SELECT * FROM sls_invoice_lines WHERE company_id = $1 AND doc_entry = $2`,
+        [ctx.companyId, docEntry]
+      );
+      for (const l of lRes.rows) {
+        const bObj = l.base_obj_type !== null ? Number(l.base_obj_type) : null;
+        if (bObj === 15 && l.base_doc_entry && l.base_line_num !== null) {
+          await client.query(
+            `UPDATE sls_delivery_lines SET open_quantity = open_quantity + $4::NUMERIC, line_status = 'OPEN'
+             WHERE company_id = $1 AND doc_entry = $2 AND line_num = $3`,
+            [ctx.companyId, Number(l.base_doc_entry), Number(l.base_line_num), String(l.quantity)]
+          );
+          await client.query(
+            `UPDATE sls_deliveries SET doc_status = 'OPEN' WHERE company_id = $1 AND doc_entry = $2`,
+            [ctx.companyId, Number(l.base_doc_entry)]
+          );
+        } else if (!Boolean(inv.is_reserve_invoice) && bObj !== 15 && l.item_id && String(l.tree_type) !== 'SALES_BOM_PARENT') {
+          const lineQty = ErpDecimal.from(String(l.quantity ?? '0'), 6);
+          const lineFactor = ErpDecimal.from(String(l.uom_factor ?? '1'), 6);
+          const baseStockQty = lineQty.mul(lineFactor.gt(0) ? lineFactor : ErpDecimal.from('1', 6), 6);
+          await this.adjustItemStockInTx(client, {
+            companyId: ctx.companyId,
+            objType: 13,
+            docEntry,
+            docNum: Number(inv.doc_num),
+            lineNum: Number(l.line_num),
+            itemId: Number(l.item_id),
+            itemCode: String(l.item_code),
+            warehouseId: l.warehouse_id !== null && l.warehouse_id !== undefined ? Number(l.warehouse_id) : null,
+            warehouseCode: String(l.warehouse_code),
+            batchNumber: l.batch_number ? String(l.batch_number) : null,
+            userId: ctx.userId,
+            deltaOnHand: baseStockQty.toFixed(6),
+            deltaCommitted: bObj === 17 ? baseStockQty.toFixed(6) : '0',
+            postingDate: isoDate(inv.posting_date),
+            jeId: revInvJeId,
+            overrideUnitCostLc: String(l.base_cost_unit_lc),
+          });
+        }
+      }
+
       const upd = await client.query(
         `UPDATE sls_invoices SET
            doc_status = 'CANCELLED', cancel_status = 'CANCELLED_ORIG',
+           paid_to_date_lc = CASE WHEN $3::BOOLEAN THEN 0 ELSE paid_to_date_lc END,
            open_amount_lc = 0, updated_at = NOW()
          WHERE company_id = $1 AND doc_entry = $2 RETURNING *`,
-        [ctx.companyId, docEntry]
+        [ctx.companyId, docEntry, receiptRes.rows.length > 0]
       );
       const rgTblChk = await client.query(
         `SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'fin_py_rg90_ledger' LIMIT 1`
@@ -5161,6 +5611,7 @@ export class Mod05SalesPgService {
       emissionPointCode?: string;
       requirePyTimbrado?: boolean;
       creditReason?: string | null;
+      priceIncludesTax?: boolean;
       remarks?: string;
       lines: SalesLineInput[];
     }
@@ -5194,6 +5645,7 @@ export class Mod05SalesPgService {
         decimals: settings.decimalsAmounts,
         blanketAgreementId: input.blanketAgreementId,
         expandBom: false,
+        priceIncludesTax: input.priceIncludesTax,
         rawLines: input.lines,
       });
 
@@ -5333,8 +5785,10 @@ export class Mod05SalesPgService {
         { bypassBudgetCheck: true, sourceObjType: 14, sourceDocEntry: docEntry }
       );
 
+      const hasCmExtra = await this.hasLineExtraColumnsInTx(client, 'sls_credit_memo_lines');
       for (const l of resolved.lines) {
         if (!l.withoutQtyPosting && l.baseObjType !== 16 && l.movesInventory && l.itemId && l.itemCode) {
+          const baseStockQty = l.quantity.mul(l.uomFactor ?? ErpDecimal.from('1', 6), 6);
           await this.adjustItemStockInTx(client, {
             companyId: ctx.companyId,
             objType: 14,
@@ -5347,40 +5801,75 @@ export class Mod05SalesPgService {
             warehouseCode: l.warehouseCode,
             batchId: l.batchId ?? null,
             batchNumber: l.batchNumber ?? null,
+            uomCode: l.uomCode ?? null,
             userId: ctx.userId,
-            deltaOnHand: l.quantity.toFixed(6),
+            deltaOnHand: baseStockQty.toFixed(6),
             deltaCommitted: '0',
             postingDate: input.postingDate,
             jeId: cmJe.transId,
           });
         }
-        await client.query(
-          `INSERT INTO sls_credit_memo_lines (
-             doc_entry, line_num, company_id, item_id, item_code, description, warehouse_code,
-             quantity, unit_price, tax_code, tax_rate_pct, line_total_doc, tax_amount_doc,
-             without_qty_posting, unit_cost_lc, base_obj_type, base_doc_entry, base_line_num
-           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
-          [
-            docEntry,
-            l.lineNum,
-            ctx.companyId,
-            l.itemId,
-            l.itemCode,
-            l.description,
-            l.warehouseCode,
-            l.quantity.toFixed(6),
-            l.unitPrice.toFixed(6),
-            l.taxCode,
-            l.taxRatePct.toFixed(2),
-            l.lineTotalDoc.toFixed(2),
-            l.taxAmountDoc.toFixed(2),
-            l.withoutQtyPosting,
-            l.unitCostLc.toFixed(6),
-            l.baseObjType,
-            l.baseDocEntry,
-            l.baseLineNum,
-          ]
-        );
+        if (hasCmExtra) {
+          await client.query(
+            `INSERT INTO sls_credit_memo_lines (
+               doc_entry, line_num, company_id, item_id, item_code, description, warehouse_code,
+               quantity, unit_price, tax_code, tax_rate_pct, line_total_doc, tax_amount_doc,
+               without_qty_posting, unit_cost_lc, base_obj_type, base_doc_entry, base_line_num,
+               uom_factor, warehouse_id, batch_number
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)`,
+            [
+              docEntry,
+              l.lineNum,
+              ctx.companyId,
+              l.itemId,
+              l.itemCode,
+              l.description,
+              l.warehouseCode,
+              l.quantity.toFixed(6),
+              l.unitPrice.toFixed(6),
+              l.taxCode,
+              l.taxRatePct.toFixed(2),
+              l.lineTotalDoc.toFixed(2),
+              l.taxAmountDoc.toFixed(2),
+              l.withoutQtyPosting,
+              l.unitCostLc.toFixed(6),
+              l.baseObjType,
+              l.baseDocEntry,
+              l.baseLineNum,
+              (l.uomFactor ?? ErpDecimal.from('1', 6)).toFixed(6),
+              l.warehouseId ?? null,
+              l.batchNumber ?? null,
+            ]
+          );
+        } else {
+          await client.query(
+            `INSERT INTO sls_credit_memo_lines (
+               doc_entry, line_num, company_id, item_id, item_code, description, warehouse_code,
+               quantity, unit_price, tax_code, tax_rate_pct, line_total_doc, tax_amount_doc,
+               without_qty_posting, unit_cost_lc, base_obj_type, base_doc_entry, base_line_num
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
+            [
+              docEntry,
+              l.lineNum,
+              ctx.companyId,
+              l.itemId,
+              l.itemCode,
+              l.description,
+              l.warehouseCode,
+              l.quantity.toFixed(6),
+              l.unitPrice.toFixed(6),
+              l.taxCode,
+              l.taxRatePct.toFixed(2),
+              l.lineTotalDoc.toFixed(2),
+              l.taxAmountDoc.toFixed(2),
+              l.withoutQtyPosting,
+              l.unitCostLc.toFixed(6),
+              l.baseObjType,
+              l.baseDocEntry,
+              l.baseLineNum,
+            ]
+          );
+        }
       }
 
       // Reconciliación interna automática contra Factura base si existe saldo abierto
@@ -5529,14 +6018,145 @@ export class Mod05SalesPgService {
   async cancelCreditMemo(ctx: Mod02Context, docEntry: number): Promise<SalesDocHeaderSummaryDto> {
     await this.ensureCompanySalesBootstrapped(ctx);
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const cmRes = await client.query(
+        `SELECT * FROM sls_credit_memos WHERE company_id = $1 AND doc_entry = $2 FOR UPDATE`,
+        [ctx.companyId, docEntry]
+      );
+      if (!cmRes.rows.length) {
+        throw new Mod05ApiError(404, 'SLS_CREDIT_MEMO_NOT_FOUND', `Nota de Crédito #${docEntry} no encontrada.`);
+      }
+      const cm = cmRes.rows[0];
+      if (String(cm.doc_status) === 'CANCELLED') {
+        throw new Mod05ApiError(409, 'SLS_ALREADY_CANCELLED', 'La Nota de Crédito ya fue cancelada.');
+      }
+
+      let revCmJeId: number | null = null;
+      if (cm.journal_entry_id) {
+        const cmTransId = Number(cm.journal_entry_id);
+        const reconLinksRes = await client.query(
+          `SELECT rl.recon_num
+           FROM fin_internal_reconciliation_lines rl
+           JOIN fin_internal_reconciliations r ON r.company_id = rl.company_id AND r.recon_num = rl.recon_num
+           WHERE rl.company_id = $1 AND rl.trans_id = $2 AND r.is_cancelled = FALSE`,
+          [ctx.companyId, cmTransId]
+        );
+        const reconNums = Array.from(
+          new Set(reconLinksRes.rows.map((r) => Number(r.recon_num)))
+        );
+        for (const rNum of reconNums) {
+          const peersRes = await client.query(
+            `SELECT trans_id, trans_line_id, is_credit, recon_sum_lc
+             FROM fin_internal_reconciliation_lines
+             WHERE company_id = $1 AND recon_num = $2 AND trans_id <> $3`,
+            [ctx.companyId, rNum, cmTransId]
+          );
+          for (const pr of peersRes.rows) {
+            const pTransId = Number(pr.trans_id);
+            const pLineId = Number(pr.trans_line_id);
+            const rSum = ErpDecimal.from(String(pr.recon_sum_lc ?? '0'), 2);
+            if (!Boolean(pr.is_credit) && rSum.gt(0)) {
+              await client.query(
+                `UPDATE fin_journal_entry_lines
+                 SET bal_due_debit_lc = bal_due_debit_lc + $4::NUMERIC
+                 WHERE company_id = $1 AND trans_id = $2 AND line_id = $3`,
+                [ctx.companyId, pTransId, pLineId, rSum.toFixed(2)]
+              );
+              await client.query(
+                `UPDATE sls_invoices
+                 SET paid_to_date_lc = GREATEST(0::NUMERIC, paid_to_date_lc - $3::NUMERIC),
+                     open_amount_lc = LEAST(doc_total_lc, open_amount_lc + $3::NUMERIC),
+                     doc_status = 'OPEN',
+                     updated_at = NOW()
+                 WHERE company_id = $1 AND journal_entry_id = $2`,
+                [ctx.companyId, pTransId, rSum.toFixed(2)]
+              );
+            }
+          }
+          await client.query(
+            `UPDATE fin_internal_reconciliations SET is_cancelled = TRUE WHERE company_id = $1 AND recon_num = $2`,
+            [ctx.companyId, rNum]
+          );
+        }
+
+        const origLines = await client.query(
+          `SELECT jel.*, coa.account_code
+           FROM fin_journal_entry_lines jel
+           JOIN fin_chart_of_accounts coa ON coa.account_id = jel.account_id
+           WHERE jel.company_id = $1 AND jel.trans_id = $2`,
+          [ctx.companyId, cmTransId]
+        );
+        if (origLines.rows.length) {
+          const revJe = await this.finance.postJournalEntryInTx(
+            client,
+            ctx,
+            {
+              transType: 14,
+              postingDate: isoDate(cm.posting_date),
+              dueDate: isoDate(cm.posting_date),
+              taxDate: isoDate(cm.posting_date),
+              memo: `Anulación Nota de Crédito #${cm.doc_num}`,
+              lines: origLines.rows.map((r) => ({
+                accountCode: String(r.account_code),
+                bpId: r.bp_id !== null ? Number(r.bp_id) : null,
+                debitLC: String(r.credit_lc),
+                creditLC: String(r.debit_lc),
+              })),
+            },
+            { bypassBudgetCheck: true, sourceObjType: 14, sourceDocEntry: docEntry }
+          );
+          revCmJeId = revJe.transId;
+          await client.query(
+            `UPDATE fin_journal_entry_lines SET bal_due_debit_lc = 0, bal_due_credit_lc = 0
+             WHERE company_id = $1 AND trans_id IN ($2, $3)`,
+            [ctx.companyId, cmTransId, revJe.transId]
+          );
+        }
+      }
+
+      const cmLinesRes = await client.query(
+        `SELECT * FROM sls_credit_memo_lines WHERE company_id = $1 AND doc_entry = $2 ORDER BY line_num ASC`,
+        [ctx.companyId, docEntry]
+      );
+      for (const l of cmLinesRes.rows) {
+        if (
+          !Boolean(l.without_qty_posting) &&
+          Number(l.base_obj_type) !== 16 &&
+          l.item_id &&
+          String(l.tree_type ?? 'NONE') !== 'SALES_BOM_PARENT'
+        ) {
+          const lineQty = ErpDecimal.from(String(l.quantity ?? '0'), 6);
+          const lineFactor = ErpDecimal.from(String(l.uom_factor ?? '1'), 6);
+          const baseStockQty = lineQty.mul(lineFactor.gt(0) ? lineFactor : ErpDecimal.from('1', 6), 6);
+          if (baseStockQty.gt(0)) {
+            await this.adjustItemStockInTx(client, {
+              companyId: ctx.companyId,
+              objType: 14,
+              docEntry,
+              docNum: Number(cm.doc_num),
+              lineNum: Number(l.line_num),
+              itemId: Number(l.item_id),
+              itemCode: String(l.item_code),
+              warehouseId: l.warehouse_id !== null && l.warehouse_id !== undefined ? Number(l.warehouse_id) : null,
+              warehouseCode: String(l.warehouse_code ?? 'WH-01'),
+              batchNumber: l.batch_number ? String(l.batch_number) : null,
+              userId: ctx.userId,
+              deltaOnHand: `-${baseStockQty.toFixed(6)}`,
+              deltaCommitted: '0',
+              postingDate: isoDate(cm.posting_date),
+              jeId: revCmJeId,
+              overrideUnitCostLc: l.unit_cost_lc !== undefined && l.unit_cost_lc !== null ? String(l.unit_cost_lc) : undefined,
+            });
+          }
+        }
+      }
+
       const upd = await client.query(
-        `UPDATE sls_credit_memos SET doc_status = 'CANCELLED', cancel_status = 'CANCELLED_ORIG'
+        `UPDATE sls_credit_memos
+         SET doc_status = 'CANCELLED', cancel_status = 'CANCELLED_ORIG',
+             open_credit_lc = 0, applied_to_inv_lc = 0
          WHERE company_id = $1 AND doc_entry = $2 RETURNING *`,
         [ctx.companyId, docEntry]
       );
-      if (!upd.rows.length) {
-        throw new Mod05ApiError(404, 'SLS_CREDIT_MEMO_NOT_FOUND', `Nota de Crédito #${docEntry} no encontrada.`);
-      }
       const rgTblChk = await client.query(
         `SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'fin_py_rg90_ledger' LIMIT 1`
       );
@@ -5548,6 +6168,11 @@ export class Mod05SalesPgService {
           [ctx.companyId, docEntry]
         );
       }
+      await client.query(
+        `UPDATE bp_master SET account_balance_lc = balance_lc, account_balance_sc = balance_sc
+         WHERE company_id = $1 AND bp_id = $2`,
+        [ctx.companyId, Number(cm.bp_id)]
+      );
       return this.mapHeaderDocInTx(client, 14, upd.rows[0], 'sls_credit_memo_lines');
     });
   }
@@ -8223,6 +8848,7 @@ export class Mod05SalesPgService {
             if (c1.rows.length) {
               const mod01Cid = Number(c1.rows[0].company_id);
               await m1.query('BEGIN');
+              await m1.query('SET LOCAL ROLE erp_app_user');
               await m1.query(`SELECT set_config('app.current_company_id', $1, true)`, [String(mod01Cid)]);
               const tRes = await m1.query(
                 `SELECT timbrado_id, timbrado_number, valid_from, valid_to
@@ -8566,6 +9192,171 @@ export class Mod05SalesPgService {
           onHandQty: String(r.on_hand_qty),
         })),
         items,
+      };
+    });
+  }
+
+  async searchPosCatalog(
+    ctx: Mod02Context,
+    opts?: { q?: string | null; limit?: number; warehouseId?: number | null }
+  ): Promise<{
+    items: PosBootstrapCatalogItemDto[];
+    itemPrices: PosBootstrapPayload['itemPrices'];
+    warehouseStock: PosBootstrapPayload['warehouseStock'];
+    batchStock: PosBootstrapPayload['batchStock'];
+  }> {
+    await this.ensureCompanySalesBootstrapped(ctx);
+    const q = String(opts?.q ?? '').trim();
+    const limit = Math.min(50, Math.max(1, Math.floor(opts?.limit ?? 30)));
+    const whIdFilter = opts?.warehouseId ?? null;
+
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const invTblChk = await client.query(
+        `SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'inv_items' LIMIT 1`
+      );
+      if (!invTblChk.rows.length) {
+        return { items: [], itemPrices: [], warehouseStock: [], batchStock: [] };
+      }
+
+      const likeQ = `%${q}%`;
+      const itemsRes = await client.query(
+        `WITH pop30 AS (
+           SELECT il.item_code,
+                  COUNT(DISTINCT il.doc_entry)::INT AS sale_hits
+           FROM sls_invoice_lines il
+           JOIN sls_invoices i ON i.company_id = il.company_id AND i.doc_entry = il.doc_entry
+           WHERE il.company_id = $1
+             AND i.cancel_status = 'NONE'
+             AND i.posting_date >= (CURRENT_DATE - INTERVAL '30 days')
+           GROUP BY il.item_code
+         )
+         SELECT i.item_id, i.item_code, i.item_name, i.default_barcode, i.brand, i.image_url,
+                g.name AS group_name, i.uom_group_id, i.inv_uom_id, i.sales_uom_id,
+                i.default_tax_code, i.tracking_method,
+                COALESCE(
+                  (SELECT ip.price
+                   FROM prc_item_prices ip
+                   JOIN prc_price_lists pl ON pl.company_id = ip.company_id AND pl.price_list_id = ip.price_list_id
+                   WHERE ip.company_id = i.company_id AND ip.item_id = i.item_id
+                   ORDER BY pl.list_num ASC, ip.price_list_id ASC LIMIT 1),
+                  0
+                ) AS sales_price_lc,
+                COALESCE(
+                  (SELECT SUM(s.in_stock_qty) FROM inv_item_warehouse_stock s
+                   WHERE s.company_id = i.company_id AND s.item_id = i.item_id
+                     AND ($4::BIGINT IS NULL OR s.warehouse_id = $4::BIGINT)),
+                  0
+                ) AS total_in_stock,
+                COALESCE(p.sale_hits, 0) AS popularity_score_30d
+         FROM inv_items i
+         LEFT JOIN inv_item_groups g ON g.company_id = i.company_id AND g.item_group_id = i.item_group_id
+         LEFT JOIN pop30 p ON p.item_code = i.item_code
+         WHERE i.company_id = $1
+           AND i.is_active = TRUE
+           AND i.is_frozen = FALSE
+           AND i.is_sales_item = TRUE
+           AND (
+             $2::TEXT = ''
+             OR LOWER(COALESCE(i.default_barcode, '')) = LOWER($2::TEXT)
+             OR LOWER(i.item_code) = LOWER($2::TEXT)
+             OR i.item_name ILIKE $3::TEXT
+             OR i.item_code ILIKE $3::TEXT
+             OR COALESCE(i.default_barcode, '') ILIKE $3::TEXT
+             OR COALESCE(i.brand, '') ILIKE $3::TEXT
+           )
+         ORDER BY
+           CASE
+             WHEN $2::TEXT <> '' AND (LOWER(COALESCE(i.default_barcode, '')) = LOWER($2::TEXT) OR LOWER(i.item_code) = LOWER($2::TEXT)) THEN 0
+             ELSE 1
+           END ASC,
+           COALESCE(p.sale_hits, 0) DESC,
+           i.item_name ASC
+         LIMIT $5`,
+        [ctx.companyId, q, likeQ, whIdFilter, limit]
+      );
+
+      if (!itemsRes.rows.length) {
+        return { items: [], itemPrices: [], warehouseStock: [], batchStock: [] };
+      }
+
+      const itemIds = itemsRes.rows.map((r) => Number(r.item_id));
+      const [ipRes, wsRes, bsRes] = await Promise.all([
+        client.query(
+          `SELECT ip.price_list_id, ip.item_id, ip.uom_id, ip.price
+           FROM prc_item_prices ip
+           JOIN prc_price_lists pl ON pl.company_id = ip.company_id AND pl.price_list_id = ip.price_list_id
+           WHERE ip.company_id = $1 AND ip.item_id = ANY($2::BIGINT[])
+           ORDER BY pl.list_num ASC, ip.price_list_id ASC LIMIT 200`,
+          [ctx.companyId, itemIds]
+        ),
+        client.query(
+          `SELECT item_id, warehouse_id, in_stock_qty
+           FROM inv_item_warehouse_stock
+           WHERE company_id = $1 AND item_id = ANY($2::BIGINT[])
+           LIMIT 200`,
+          [ctx.companyId, itemIds]
+        ),
+        client.query(
+          `SELECT bs.batch_id, bs.item_id, bs.warehouse_id, w.warehouse_code,
+                  b.batch_number, b.expiration_date, b.status,
+                  SUM(bs.on_hand_qty) AS on_hand_qty
+           FROM inv_batch_stock bs
+           JOIN inv_batches b ON b.company_id = bs.company_id AND b.batch_id = bs.batch_id
+           JOIN inv_warehouses w ON w.company_id = bs.company_id AND w.warehouse_id = bs.warehouse_id
+           WHERE bs.company_id = $1 AND bs.item_id = ANY($2::BIGINT[])
+             AND bs.on_hand_qty > 0 AND b.status = 'RELEASED'
+           GROUP BY bs.batch_id, bs.item_id, bs.warehouse_id, w.warehouse_code, b.batch_number, b.expiration_date, b.status
+           ORDER BY b.expiration_date ASC NULLS LAST, bs.batch_id ASC LIMIT 100`,
+          [ctx.companyId, itemIds]
+        ),
+      ]);
+
+      const items: PosBootstrapCatalogItemDto[] = itemsRes.rows.map((r) => {
+        const dTax = String(r.default_tax_code ?? 'IVA10').trim().toUpperCase();
+        const taxRatePct = dTax === 'IVA5' ? 5 : dTax === 'EXENTA' || dTax === 'EXENTO' ? 0 : 10;
+        return {
+          itemId: Number(r.item_id),
+          itemCode: String(r.item_code),
+          itemName: String(r.item_name),
+          defaultBarcode: r.default_barcode ? String(r.default_barcode) : null,
+          brand: r.brand ? String(r.brand) : null,
+          imageUrl: r.image_url ? String(r.image_url) : null,
+          groupName: r.group_name ? String(r.group_name) : null,
+          uomGroupId: Number(r.uom_group_id),
+          invUomId: Number(r.inv_uom_id),
+          salesUomId: Number(r.sales_uom_id),
+          defaultTaxCode: dTax || 'IVA10',
+          taxRatePct,
+          trackingMethod: (String(r.tracking_method ?? 'NONE') as 'NONE' | 'BATCH' | 'SERIAL'),
+          salesPriceLc: String(r.sales_price_lc ?? '0'),
+          totalInStockQty: String(r.total_in_stock ?? '0'),
+          popularityScore30d: Number(r.popularity_score_30d ?? 0),
+        };
+      });
+
+      return {
+        items,
+        itemPrices: ipRes.rows.map((r) => ({
+          priceListId: Number(r.price_list_id),
+          itemId: Number(r.item_id),
+          uomId: Number(r.uom_id),
+          price: String(r.price),
+        })),
+        warehouseStock: wsRes.rows.map((r) => ({
+          itemId: Number(r.item_id),
+          warehouseId: Number(r.warehouse_id),
+          inStockQty: String(r.in_stock_qty),
+        })),
+        batchStock: bsRes.rows.map((r) => ({
+          batchId: Number(r.batch_id),
+          itemId: Number(r.item_id),
+          warehouseId: Number(r.warehouse_id),
+          warehouseCode: String(r.warehouse_code),
+          batchNumber: String(r.batch_number),
+          expirationDate: r.expiration_date ? isoDate(r.expiration_date) : null,
+          status: String(r.status),
+          onHandQty: String(r.on_hand_qty),
+        })),
       };
     });
   }

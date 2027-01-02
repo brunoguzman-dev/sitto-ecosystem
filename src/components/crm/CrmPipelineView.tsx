@@ -40,6 +40,7 @@ export function CrmPipelineView() {
     reload,
     setSelectedOppId,
     setQuickLeadOpen,
+    openNewOpportunityModal,
     advanceStage,
   } = useCrmContext();
 
@@ -150,14 +151,34 @@ export function CrmPipelineView() {
   return (
     <div className="space-y-4">
       {/* Encabezado limpio sin eyebrow */}
-      <div className="space-y-1">
-        <h1 className="text-[22px] sm:text-[26px] font-bold tracking-[-0.03em] text-[var(--studio-ink)] leading-tight">
-          Pipeline comercial
-        </h1>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-[var(--studio-muted)] tabular-nums">
-          <span>{totals.count} oportunidades</span>
-          <span>Total: {formatCrmMoney(totals.potential, 'PYG')}</span>
-          <span>Ponderado: {formatCrmMoney(totals.weighted, 'PYG')}</span>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2.5">
+        <div className="space-y-1">
+          <h1 className="text-[22px] sm:text-[26px] font-bold tracking-[-0.03em] text-[var(--studio-ink)] leading-tight">
+            Pipeline comercial
+          </h1>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-[var(--studio-muted)] tabular-nums">
+            <span>{totals.count} oportunidades</span>
+            <span>Total: {formatCrmMoney(totals.potential, 'PYG')}</span>
+            <span>Ponderado: {formatCrmMoney(totals.weighted, 'PYG')}</span>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => openNewOpportunityModal(null)}
+            className={CRM_BTN_SECONDARY}
+          >
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            <span>Oportunidad</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setQuickLeadOpen(true)}
+            className={CRM_BTN_PRIMARY}
+          >
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            <span>Prospecto</span>
+          </button>
         </div>
       </div>
 
@@ -341,7 +362,7 @@ export function CrmPipelineView() {
           </div>
 
           {/* Desktop (>=768px): columnas Kanban paginadas (8 iniciales) */}
-          <div className="hidden md:grid grid-cols-2 xl:grid-cols-4 gap-3.5 items-start">
+          <div className="hidden md:grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 items-start">
             {columns.map((col) => (
               <section
                 key={col.stage.stageDefId}

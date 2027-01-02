@@ -20,6 +20,16 @@ export function getMod08Service(): Mod08BankingPgService {
   return globalThis.__sittoMod08Service;
 }
 
+export function resolveDefaultMod08Permissions(
+  method: string
+): readonly ErpPermissionCode[] {
+  const m = method.toUpperCase();
+  if (m === 'GET' || m === 'HEAD') {
+    return ['FIN.LEDGER.READ', 'FIN.TAX_CLOSE.READ'];
+  }
+  return ['FIN.LEDGER.POST'];
+}
+
 export async function resolveMod08RequestContext(
   req: NextRequest,
   options?: { requiredPermissions?: readonly ErpPermissionCode[] }
@@ -27,13 +37,8 @@ export async function resolveMod08RequestContext(
   ctx: Mod02Context;
 }> {
   const { ctx } = await resolveMod02ContextFromRequest(req);
-  const isWrite =
-    req.method === 'POST' ||
-    req.method === 'PUT' ||
-    req.method === 'PATCH' ||
-    req.method === 'DELETE';
   const perms =
-    options?.requiredPermissions ?? (isWrite ? (['FIN.LEDGER.POST'] as const) : []);
+    options?.requiredPermissions ?? resolveDefaultMod08Permissions(req.method);
   assertErpPermissions(ctx, perms);
   return { ctx };
 }

@@ -78,6 +78,30 @@ export function resolveReportingRightsFromRequest(
   };
 }
 
+export function resolveDefaultMod16Permissions(
+  method: string,
+  pathname: string
+): readonly ErpPermissionCode[] {
+  const m = method.toUpperCase();
+  if (/^\/api\/v1\/reporting\/documents\/[^/]+\/[^/]+\/render$/.test(pathname)) {
+    return ['RPT.STANDARD.READ', 'FIN.LEDGER.READ', 'SALES.DOCS.READ', 'POS.OPERATE'];
+  }
+  if (
+    m === 'GET' ||
+    m === 'HEAD' ||
+    pathname.startsWith('/api/v1/reporting/ai/ask') ||
+    pathname.startsWith('/api/v1/reporting/ai/anomaly-scan') ||
+    pathname.startsWith('/api/v1/reporting/search') ||
+    pathname.startsWith('/api/v1/reporting/queries/ad-hoc/execute') ||
+    /^\/api\/v1\/reporting\/queries\/[^/]+\/(execute|export)$/.test(pathname) ||
+    /^\/api\/v1\/reporting\/dashboards\/[^/]+\/render$/.test(pathname) ||
+    /^\/api\/v1\/reporting\/semantic-models\/[^/]+\/pivot$/.test(pathname)
+  ) {
+    return ['RPT.STANDARD.READ', 'FIN.LEDGER.READ'];
+  }
+  return ['ADM.COMPANY.MANAGE'];
+}
+
 export async function resolveMod16RequestContext(
   req: NextRequest,
   options?: { requiredPermissions?: readonly ErpPermissionCode[] }
@@ -86,7 +110,11 @@ export async function resolveMod16RequestContext(
   rights: ReportingAccessRights;
 }> {
   const { ctx } = await resolveMod02ContextFromRequest(req);
-  assertErpPermissions(ctx, options?.requiredPermissions ?? []);
+  assertErpPermissions(
+    ctx,
+    options?.requiredPermissions ??
+      resolveDefaultMod16Permissions(req.method, req.nextUrl.pathname)
+  );
   if (isDirectPgTestBypassAllowed() && process.env.VITEST === 'true') {
     return { ctx, rights: resolveReportingRightsFromRequest(req, true) };
   }

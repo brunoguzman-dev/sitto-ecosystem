@@ -20,6 +20,17 @@ export function getMod12MrpService(): Mod12MrpPgService {
   return globalThis.__sittoMod12MrpService;
 }
 
+export function resolveDefaultMod12Permissions(
+  method: string,
+  pathname = ''
+): readonly ErpPermissionCode[] {
+  const m = method.toUpperCase();
+  if (m === 'GET' || m === 'HEAD' || pathname.startsWith('/api/v1/mrp/reports/')) {
+    return ['INV.STOCK.READ', 'PURCH.DOCS.WRITE', 'ADM.COMPANY.MANAGE', 'RPT.STANDARD.READ'];
+  }
+  return ['INV.STOCK.WRITE', 'PURCH.DOCS.WRITE', 'ADM.COMPANY.MANAGE'];
+}
+
 export async function resolveMod12RequestContext(
   req: NextRequest,
   options?: { requiredPermissions?: readonly ErpPermissionCode[] }
@@ -27,7 +38,10 @@ export async function resolveMod12RequestContext(
   ctx: Mod02Context;
 }> {
   const { ctx } = await resolveMod02ContextFromRequest(req);
-  assertErpPermissions(ctx, options?.requiredPermissions ?? []);
+  const perms =
+    options?.requiredPermissions ??
+    resolveDefaultMod12Permissions(req.method, req.nextUrl.pathname);
+  assertErpPermissions(ctx, perms);
   return { ctx };
 }
 

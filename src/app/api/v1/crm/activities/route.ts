@@ -14,13 +14,22 @@ export async function GET(req: NextRequest) {
     const url = new URL(req.url);
     const assignedUserIdRaw = url.searchParams.get('assignedUserId');
     const onlyOpen = url.searchParams.get('onlyOpen') === 'true';
+    const search = url.searchParams.get('search') ?? undefined;
+    const limitRaw = url.searchParams.get('limit');
+    const offsetRaw = url.searchParams.get('offset');
 
     const activities = await getMod03CrmService().listActivities(ctx, {
       assignedUserId: assignedUserIdRaw ? Number(assignedUserIdRaw) : undefined,
       onlyOpen,
       viewerUserId,
+      search,
+      limit: limitRaw ? Number(limitRaw) : undefined,
+      offset: offsetRaw ? Number(offsetRaw) : undefined,
     });
-    return NextResponse.json({ activities }, { status: 200 });
+    return NextResponse.json(
+      { activities },
+      { status: 200, headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (err) {
     return mod03ErrorResponse(err);
   }

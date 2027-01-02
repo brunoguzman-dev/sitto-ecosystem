@@ -20,6 +20,38 @@ export function getSifenService(): SifenPgService {
   return globalThis.__sittoSifenService;
 }
 
+export function resolveDefaultSifenPermissions(
+  method: string,
+  pathname: string
+): readonly ErpPermissionCode[] {
+  if (
+    pathname.startsWith('/api/v1/sifen/config') ||
+    /^\/api\/v1\/sifen\/(batches|events)\/[^/]+\/transmit$/.test(pathname)
+  ) {
+    return ['ADM.TIMBRADOS.MANAGE', 'ADM.COMPANY.MANAGE'];
+  }
+  if (/^\/api\/v1\/sifen\/batches\/[^/]+\/poll$/.test(pathname)) {
+    return ['ADM.TIMBRADOS.MANAGE', 'ADM.COMPANY.MANAGE', 'FIN.TAX_CLOSE.READ'];
+  }
+  const m = method.toUpperCase();
+  if (
+    m === 'GET' ||
+    m === 'HEAD' ||
+    pathname === '/api/v1/sifen/validate' ||
+    pathname === '/api/v1/sifen/readiness' ||
+    pathname === '/api/v1/sifen/query-de' ||
+    pathname === '/api/v1/sifen/query-ruc'
+  ) {
+    return [
+      'ADM.TIMBRADOS.MANAGE',
+      'FIN.TAX_CLOSE.READ',
+      'FIN.LEDGER.READ',
+      'SALES.DOCS.READ',
+    ];
+  }
+  return ['ADM.TIMBRADOS.MANAGE', 'SALES.DOCS.WRITE'];
+}
+
 export async function resolveSifenRequestContext(
   req: NextRequest,
   options?: { requiredPermissions?: readonly ErpPermissionCode[] }
@@ -27,14 +59,9 @@ export async function resolveSifenRequestContext(
   ctx: Mod02Context;
 }> {
   const { ctx } = await resolveMod02ContextFromRequest(req);
-  const isWrite =
-    req.method === 'POST' ||
-    req.method === 'PUT' ||
-    req.method === 'PATCH' ||
-    req.method === 'DELETE';
   const perms =
     options?.requiredPermissions ??
-    (isWrite ? (['ADM.TIMBRADOS.MANAGE', 'SALES.DOCS.WRITE'] as const) : []);
+    resolveDefaultSifenPermissions(req.method, req.nextUrl.pathname);
   assertErpPermissions(ctx, perms);
   return { ctx };
 }

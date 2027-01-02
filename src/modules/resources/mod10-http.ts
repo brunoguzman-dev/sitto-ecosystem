@@ -20,6 +20,22 @@ export function getMod10ResourcesService(): Mod10ResourcesPgService {
   return globalThis.__sittoMod10ResourcesService;
 }
 
+export function resolveDefaultMod10Permissions(
+  method: string,
+  pathname = ''
+): readonly ErpPermissionCode[] {
+  const m = method.toUpperCase();
+  if (
+    m === 'GET' ||
+    m === 'HEAD' ||
+    pathname.startsWith('/api/v1/resources/reports/') ||
+    pathname === '/api/v1/resources/capacities/simulate-allocation'
+  ) {
+    return ['INV.STOCK.READ', 'ERP.DASHBOARD.VIEW', 'ADM.COMPANY.MANAGE', 'RPT.STANDARD.READ'];
+  }
+  return ['INV.STOCK.WRITE', 'ADM.COMPANY.MANAGE'];
+}
+
 export async function resolveMod10RequestContext(
   req: NextRequest,
   options?: { requiredPermissions?: readonly ErpPermissionCode[] }
@@ -27,7 +43,10 @@ export async function resolveMod10RequestContext(
   ctx: Mod02Context;
 }> {
   const { ctx } = await resolveMod02ContextFromRequest(req);
-  assertErpPermissions(ctx, options?.requiredPermissions ?? []);
+  const perms =
+    options?.requiredPermissions ??
+    resolveDefaultMod10Permissions(req.method, req.nextUrl.pathname);
+  assertErpPermissions(ctx, perms);
   return { ctx };
 }
 

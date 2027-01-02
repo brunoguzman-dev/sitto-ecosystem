@@ -17,7 +17,7 @@ export async function GET(req: NextRequest) {
     const operatorToken = req.headers.get('x-pos-operator-token');
     const [bootstrap, mod01Company] = await Promise.all([
       getMod05Service().getPosBootstrap(ctx, operatorToken),
-      resolveMod01ContextFromRequest(req)
+      resolveMod01ContextFromRequest(req, { requiredPermissions: ['POS.OPERATE'] })
         .then((m1Ctx) => getMod01Service().getCompanyWithSettings(m1Ctx))
         .catch(() => null),
     ]);

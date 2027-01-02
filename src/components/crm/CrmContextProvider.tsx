@@ -2,7 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { emitSittoToast } from '@/components/common/ToastNotificacion';
-import { sittoErpFetch } from '@/lib/sitto-http-client';
+import { sittoErpFetch, SittoHttpError } from '@/lib/sitto-http-client';
 import {
   buildCrmLeadPayloadFromConnectInquiry,
   findImportedOpportunityByAttribution,
@@ -12,6 +12,8 @@ import { buildLocalConnectBridgeInquiries } from '@/modules/crm/crm-local-demo';
 import {
   classifyActivityTrafficLight,
   type CrmBusinessPartnerSummaryDto,
+  type CrmDuplicateMatchDto,
+  type CrmLeadFiscalMode,
   type CrmOverviewPayload,
   type CrmQualifyLeadInput,
   type CrmQuickLeadInput,
@@ -28,6 +30,12 @@ interface CreateActivityInput {
   notes: string;
 }
 
+interface CreateQuickLeadResult {
+  ok: boolean;
+  duplicates?: CrmDuplicateMatchDto[];
+  error?: string;
+}
+
 interface CrmContextValue {
   overview: CrmOverviewPayload | null;
   loading: boolean;
@@ -41,12 +49,68 @@ interface CrmContextValue {
   setQuickLeadOpen: (open: boolean) => void;
   qualifyLeadBp: CrmBusinessPartnerSummaryDto | null;
   setQualifyLeadBp: (bp: CrmBusinessPartnerSummaryDto | null) => void;
+  newOppOpen: boolean;
+  newOppBpId: number | null;
+  openNewOpportunityModal: (bpId?: number | null) => void;
+  closeNewOpportunityModal: () => void;
   reload: () => Promise<void>;
-  createQuickLead: (input: CrmQuickLeadInput) => Promise<boolean>;
+  createQuickLead: (input: CrmQuickLeadInput) => Promise<CreateQuickLeadResult>;
   qualifyLead: (bpId: number, input: CrmQualifyLeadInput) => Promise<boolean>;
+  createOpportunity: (input: {
+    bpId: number;
+    name: string;
+    potentialAmtDoc: number | string;
+    currencyCode: 'PYG' | 'USD';
+    stageDefId?: number | null;
+    predictedClosingDate?: string;
+    infoSourceId?: number | null;
+    remarks?: string | null;
+  }) => Promise<boolean>;
+  updateOpportunity: (
+    oppId: number,
+    patch: {
+      name?: string;
+      predictedClosingDate?: string;
+      potentialAmtDoc?: number | string;
+      currencyCode?: 'PYG' | 'USD';
+      infoSourceId?: number | null;
+      remarks?: string | null;
+      expectedVersion?: number;
+    }
+  ) => Promise<boolean>;
   advanceStage: (oppId: number, stageDefId: number) => Promise<boolean>;
-  closeOpportunity: (oppId: number, status: 'WON' | 'LOST', reasonId?: number | null) => Promise<boolean>;
+  closeOpportunity: (
+    oppId: number,
+    status: 'WON' | 'LOST',
+    reasonId?: number | null,
+    remarks?: string | null
+  ) => Promise<boolean>;
+  reopenOpportunity: (oppId: number) => Promise<boolean>;
   convertToQuotation: (oppId: number) => Promise<boolean>;
+  updateContact: (
+    bpId: number,
+    patch: {
+      bpName?: string;
+      phone?: string | null;
+      email?: string | null;
+      city?: string | null;
+      taxDocType?: CrmLeadFiscalMode;
+      taxId?: string | null;
+      bpType?: 'LEAD' | 'CUSTOMER';
+      remarks?: string | null;
+    }
+  ) => Promise<boolean>;
+  importCsvLeads: (payload: {
+    csvText: string;
+    createOpportunity?: boolean;
+    skipDuplicates?: boolean;
+  }) => Promise<{
+    ok: boolean;
+    importedCount: number;
+    skippedDuplicates: number;
+    truncated?: boolean;
+    errors: Array<{ rowNumber: number; message: string }>;
+  }>;
   connectInquiries: ConnectInquiryBridgeItem[];
   loadingConnectInquiries: boolean;
   loadConnectInquiries: () => Promise<void>;
@@ -79,8 +143,20 @@ export function CrmContextProvider({ children }: { children: React.ReactNode }) 
   const [selectedOppId, setSelectedOppId] = useState<number | null>(null);
   const [quickLeadOpen, setQuickLeadOpen] = useState(false);
   const [qualifyLeadBp, setQualifyLeadBp] = useState<CrmBusinessPartnerSummaryDto | null>(null);
+  const [newOppOpen, setNewOppOpen] = useState(false);
+  const [newOppBpId, setNewOppBpId] = useState<number | null>(null);
   const [connectInquiries, setConnectInquiries] = useState<ConnectInquiryBridgeItem[]>([]);
   const [loadingConnectInquiries, setLoadingConnectInquiries] = useState(false);
+
+  const openNewOpportunityModal = useCallback((bpId?: number | null) => {
+    setNewOppBpId(bpId ?? null);
+    setNewOppOpen(true);
+  }, []);
+
+  const closeNewOpportunityModal = useCallback(() => {
+    setNewOppOpen(false);
+    setNewOppBpId(null);
+  }, []);
 
   const reload = useCallback(async () => {
     try {
@@ -106,7 +182,7 @@ export function CrmContextProvider({ children }: { children: React.ReactNode }) 
   }, [reload]);
 
   const createQuickLead = useCallback(
-    async (input: CrmQuickLeadInput): Promise<boolean> => {
+    async (input: CrmQuickLeadInput): Promise<CreateQuickLeadResult> => {
       try {
         if (isLocalFallback) {
           setOverview((prev) => {
@@ -124,7 +200,7 @@ export function CrmContextProvider({ children }: { children: React.ReactNode }) 
               bpCode,
               bpName: input.contactOrCompanyName.trim(),
               bpType: 'LEAD',
-              taxId: null,
+              taxId: input.taxId?.trim() || null,
               consentMarketing: true,
               email: input.email?.trim() || null,
               phone: input.phone?.trim() || null,
@@ -152,7 +228,7 @@ export function CrmContextProvider({ children }: { children: React.ReactNode }) 
               ownerEmployeeId: null,
               branchId: null,
               projectCode: null,
-              infoSourceId: null,
+              infoSourceId: input.infoSourceId ?? null,
               campaignId: null,
               techContactEmpId: null,
               startDate: today,
@@ -198,7 +274,7 @@ export function CrmContextProvider({ children }: { children: React.ReactNode }) 
             mensaje: `${input.contactOrCompanyName.trim()} ya está en tu bandeja comercial.`,
             nivel: 'success',
           });
-          return true;
+          return { ok: true };
         }
 
         await sittoErpFetch('/api/v1/crm/leads', {
@@ -211,14 +287,24 @@ export function CrmContextProvider({ children }: { children: React.ReactNode }) 
           mensaje: `${input.contactOrCompanyName.trim()} fue registrado correctamente.`,
           nivel: 'success',
         });
-        return true;
+        return { ok: true };
       } catch (err) {
+        if (err instanceof SittoHttpError && err.status === 409 && err.code === 'CRM_DUPLICATE_LEAD') {
+          const details = err.details as { duplicates?: CrmDuplicateMatchDto[] } | undefined;
+          return {
+            ok: false,
+            duplicates: details?.duplicates ?? [],
+            error: err.message,
+          };
+        }
+        const msg =
+          err instanceof Error ? err.message : 'Revisá los campos e intentá de nuevo.';
         emitSittoToast({
           titulo: 'No se pudo guardar el prospecto',
-          mensaje: err instanceof Error ? err.message : 'Revisá los campos e intentá de nuevo.',
+          mensaje: msg,
           nivel: 'error',
         });
-        return false;
+        return { ok: false, error: msg };
       }
     },
     [isLocalFallback, reload]
@@ -351,7 +437,12 @@ export function CrmContextProvider({ children }: { children: React.ReactNode }) 
   );
 
   const closeOpportunity = useCallback(
-    async (oppId: number, status: 'WON' | 'LOST', reasonId?: number | null): Promise<boolean> => {
+    async (
+      oppId: number,
+      status: 'WON' | 'LOST',
+      reasonId?: number | null,
+      remarks?: string | null
+    ): Promise<boolean> => {
       try {
         if (isLocalFallback) {
           setOverview((prev) => {
@@ -367,6 +458,7 @@ export function CrmContextProvider({ children }: { children: React.ReactNode }) 
                       actualClosingDate: today,
                       closingPct: status === 'WON' ? '100.00' : '0.00',
                       weightedAmtLc: status === 'WON' ? o.potentialAmtLc : '0',
+                      remarks: remarks?.trim() || o.remarks,
                     }
                   : o
               ),
@@ -384,6 +476,7 @@ export function CrmContextProvider({ children }: { children: React.ReactNode }) 
           body: JSON.stringify({
             status,
             ...(reasonId ? { reasonIds: [reasonId] } : {}),
+            ...(remarks?.trim() ? { remarks: remarks.trim() } : {}),
           }),
         });
         await reload();
@@ -399,6 +492,272 @@ export function CrmContextProvider({ children }: { children: React.ReactNode }) 
           nivel: 'error',
         });
         return false;
+      }
+    },
+    [isLocalFallback, reload]
+  );
+
+  const reopenOpportunity = useCallback(
+    async (oppId: number): Promise<boolean> => {
+      try {
+        if (isLocalFallback) {
+          setOverview((prev) => {
+            if (!prev) return prev;
+            return {
+              ...prev,
+              opportunities: prev.opportunities.map((o) =>
+                o.oppId === oppId
+                  ? {
+                      ...o,
+                      status: 'OPEN',
+                      actualClosingDate: null,
+                      closingPct: '25.00',
+                      weightedAmtLc: String((Number(o.potentialAmtLc) || 0) * 0.25),
+                    }
+                  : o
+              ),
+            };
+          });
+          emitSittoToast({ titulo: 'Oportunidad reabierta', nivel: 'success' });
+          return true;
+        }
+        await sittoErpFetch(`/api/v1/crm/opportunities/${oppId}/reopen`, {
+          method: 'POST',
+        });
+        await reload();
+        emitSittoToast({ titulo: 'Oportunidad reabierta', nivel: 'success' });
+        return true;
+      } catch (err) {
+        emitSittoToast({
+          titulo: 'No se pudo reabrir la oportunidad',
+          mensaje: err instanceof Error ? err.message : 'Intentá de nuevo.',
+          nivel: 'error',
+        });
+        return false;
+      }
+    },
+    [isLocalFallback, reload]
+  );
+
+  const createOpportunity = useCallback(
+    async (input: {
+      bpId: number;
+      name: string;
+      potentialAmtDoc: number | string;
+      currencyCode: 'PYG' | 'USD';
+      stageDefId?: number | null;
+      predictedClosingDate?: string;
+      infoSourceId?: number | null;
+      remarks?: string | null;
+    }): Promise<boolean> => {
+      try {
+        if (isLocalFallback) {
+          emitSittoToast({
+            titulo: 'Disponible con base de datos conectada',
+            nivel: 'info',
+          });
+          return false;
+        }
+        await sittoErpFetch('/api/v1/crm/opportunities', {
+          method: 'POST',
+          body: JSON.stringify({
+            oppType: 'SALES',
+            bpId: input.bpId,
+            name: input.name,
+            potentialAmtDoc: input.potentialAmtDoc,
+            currencyCode: input.currencyCode,
+            predictedClosingDate: input.predictedClosingDate,
+            infoSourceId: input.infoSourceId ?? null,
+            remarks: input.remarks ?? null,
+            ...(input.stageDefId ? { initialStage: { stageDefId: input.stageDefId } } : {}),
+          }),
+        });
+        await reload();
+        emitSittoToast({
+          titulo: 'Oportunidad creada',
+          mensaje: `${input.name} ya está en el Pipeline.`,
+          nivel: 'success',
+        });
+        return true;
+      } catch (err) {
+        emitSittoToast({
+          titulo: 'No se pudo crear la oportunidad',
+          mensaje: err instanceof Error ? err.message : 'Revisá los datos e intentá nuevamente.',
+          nivel: 'error',
+        });
+        return false;
+      }
+    },
+    [isLocalFallback, reload]
+  );
+
+  const updateOpportunity = useCallback(
+    async (
+      oppId: number,
+      patch: {
+        name?: string;
+        predictedClosingDate?: string;
+        potentialAmtDoc?: number | string;
+        currencyCode?: 'PYG' | 'USD';
+        infoSourceId?: number | null;
+        remarks?: string | null;
+        expectedVersion?: number;
+      }
+    ): Promise<boolean> => {
+      try {
+        if (isLocalFallback) {
+          setOverview((prev) => {
+            if (!prev) return prev;
+            return {
+              ...prev,
+              opportunities: prev.opportunities.map((o) =>
+                o.oppId === oppId
+                  ? {
+                      ...o,
+                      ...(patch.name ? { name: patch.name } : {}),
+                      ...(patch.predictedClosingDate
+                        ? { predictedClosingDate: patch.predictedClosingDate }
+                        : {}),
+                      ...(patch.currencyCode ? { currencyCode: patch.currencyCode } : {}),
+                      ...(patch.potentialAmtDoc !== undefined
+                        ? { potentialAmtDoc: String(patch.potentialAmtDoc) }
+                        : {}),
+                      ...(patch.remarks !== undefined ? { remarks: patch.remarks } : {}),
+                    }
+                  : o
+              ),
+            };
+          });
+          emitSittoToast({ titulo: 'Oportunidad actualizada', nivel: 'success' });
+          return true;
+        }
+        await sittoErpFetch(`/api/v1/crm/opportunities/${oppId}`, {
+          method: 'PATCH',
+          body: JSON.stringify(patch),
+        });
+        await reload();
+        emitSittoToast({ titulo: 'Oportunidad actualizada', nivel: 'success' });
+        return true;
+      } catch (err) {
+        emitSittoToast({
+          titulo: 'No se pudo actualizar la oportunidad',
+          mensaje: err instanceof Error ? err.message : 'Intentá de nuevo.',
+          nivel: 'error',
+        });
+        return false;
+      }
+    },
+    [isLocalFallback, reload]
+  );
+
+  const updateContact = useCallback(
+    async (
+      bpId: number,
+      patch: {
+        bpName?: string;
+        phone?: string | null;
+        email?: string | null;
+        city?: string | null;
+        taxDocType?: CrmLeadFiscalMode;
+        taxId?: string | null;
+        bpType?: 'LEAD' | 'CUSTOMER';
+        remarks?: string | null;
+      }
+    ): Promise<boolean> => {
+      try {
+        if (isLocalFallback) {
+          setOverview((prev) => {
+            if (!prev) return prev;
+            return {
+              ...prev,
+              businessPartners: prev.businessPartners.map((b) =>
+                b.bpId === bpId
+                  ? {
+                      ...b,
+                      ...(patch.bpName ? { bpName: patch.bpName } : {}),
+                      ...(patch.phone !== undefined ? { phone: patch.phone } : {}),
+                      ...(patch.email !== undefined ? { email: patch.email } : {}),
+                      ...(patch.city !== undefined ? { pyCityName: patch.city } : {}),
+                      ...(patch.taxId !== undefined ? { taxId: patch.taxId } : {}),
+                      ...(patch.bpType ? { bpType: patch.bpType } : {}),
+                      ...(patch.remarks !== undefined ? { remarks: patch.remarks } : {}),
+                    }
+                  : b
+              ),
+            };
+          });
+          emitSittoToast({ titulo: 'Contacto actualizado', nivel: 'success' });
+          return true;
+        }
+        await sittoErpFetch(`/api/v1/crm/contacts/${bpId}`, {
+          method: 'PATCH',
+          body: JSON.stringify(patch),
+        });
+        await reload();
+        emitSittoToast({ titulo: 'Contacto actualizado', nivel: 'success' });
+        return true;
+      } catch (err) {
+        emitSittoToast({
+          titulo: 'No se pudo actualizar el contacto',
+          mensaje: err instanceof Error ? err.message : 'Revisá los datos ingresados.',
+          nivel: 'error',
+        });
+        return false;
+      }
+    },
+    [isLocalFallback, reload]
+  );
+
+  const importCsvLeads = useCallback(
+    async (payload: {
+      csvText: string;
+      createOpportunity?: boolean;
+      skipDuplicates?: boolean;
+    }): Promise<{
+      ok: boolean;
+      importedCount: number;
+      skippedDuplicates: number;
+      truncated?: boolean;
+      errors: Array<{ rowNumber: number; message: string }>;
+    }> => {
+      try {
+        if (isLocalFallback) {
+          return {
+            ok: false,
+            importedCount: 0,
+            skippedDuplicates: 0,
+            errors: [{ rowNumber: 1, message: 'Importación masiva disponible con PostgreSQL conectado.' }],
+          };
+        }
+        const res = await sittoErpFetch<{
+          importedCount: number;
+          skippedDuplicates: number;
+          truncated?: boolean;
+          errors: Array<{ rowNumber: number; message: string }>;
+        }>('/api/v1/crm/leads/import-csv', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        await reload();
+        emitSittoToast({
+          titulo: 'Importación finalizada',
+          mensaje: `${res.importedCount} importado(s), ${res.skippedDuplicates} duplicado(s) omitido(s).`,
+          nivel: res.importedCount > 0 ? 'success' : 'info',
+        });
+        return { ok: true, ...res };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'No se pudo procesar el CSV.';
+        emitSittoToast({
+          titulo: 'Error al importar CSV',
+          mensaje: msg,
+          nivel: 'error',
+        });
+        return {
+          ok: false,
+          importedCount: 0,
+          skippedDuplicates: 0,
+          errors: [{ rowNumber: 1, message: msg }],
+        };
       }
     },
     [isLocalFallback, reload]
@@ -490,8 +849,8 @@ export function CrmContextProvider({ children }: { children: React.ReactNode }) 
             return true;
           }
           const payload = buildCrmLeadPayloadFromConnectInquiry(inquiry);
-          const ok = await createQuickLead(payload);
-          if (ok) {
+          const result = await createQuickLead(payload);
+          if (result.ok) {
             setConnectInquiries((prev) =>
               prev.map((it) =>
                 it.confirmationId === inquiry.confirmationId
@@ -500,7 +859,7 @@ export function CrmContextProvider({ children }: { children: React.ReactNode }) 
               )
             );
           }
-          return ok;
+          return result.ok;
         }
 
         const res = await sittoErpFetch<{
@@ -728,7 +1087,17 @@ export function CrmContextProvider({ children }: { children: React.ReactNode }) 
   const snoozeActivity = useCallback(
     async (activityId: number): Promise<boolean> => {
       try {
-        const nextIso = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+        const current = overview?.activities.find((a) => a.activityId === activityId);
+        const startMs = current ? new Date(current.startDatetime).getTime() : NaN;
+        const endMs = current ? new Date(current.endDatetime).getTime() : NaN;
+        const durationMs =
+          Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs
+            ? endMs - startMs
+            : 0;
+        const baseMs = Number.isFinite(startMs) ? Math.max(Date.now(), startMs) : Date.now();
+        const nextStartIso = new Date(baseMs + 24 * 60 * 60 * 1000).toISOString();
+        const nextEndIso = new Date(baseMs + 24 * 60 * 60 * 1000 + durationMs).toISOString();
+
         if (isLocalFallback) {
           setOverview((prev) => {
             if (!prev) return prev;
@@ -736,7 +1105,7 @@ export function CrmContextProvider({ children }: { children: React.ReactNode }) 
               ...prev,
               activities: prev.activities.map((a) =>
                 a.activityId === activityId
-                  ? { ...a, startDatetime: nextIso, endDatetime: nextIso }
+                  ? { ...a, startDatetime: nextStartIso, endDatetime: nextEndIso }
                   : a
               ),
             };
@@ -744,23 +1113,28 @@ export function CrmContextProvider({ children }: { children: React.ReactNode }) 
           emitSittoToast({ titulo: 'Reprogramada para mañana', nivel: 'info' });
           return true;
         }
-        await sittoErpFetch(`/api/v1/crm/activities/${activityId}/snooze`, {
-          method: 'POST',
-          body: JSON.stringify({ snoozeMinutes: 1440 }),
+        await sittoErpFetch('/api/v1/crm/activities', {
+          method: 'PATCH',
+          body: JSON.stringify({
+            activityId,
+            startDatetime: nextStartIso,
+            endDatetime: nextEndIso,
+            scope: 'THIS_ONLY',
+          }),
         });
         await reload();
         emitSittoToast({ titulo: 'Reprogramada para mañana', nivel: 'info' });
         return true;
       } catch (err) {
         emitSittoToast({
-          titulo: 'No se pudo posponer',
+          titulo: 'No se pudo reprogramar la actividad',
           mensaje: err instanceof Error ? err.message : 'Intentá de nuevo.',
           nivel: 'error',
         });
         return false;
       }
     },
-    [isLocalFallback, reload]
+    [isLocalFallback, overview?.activities, reload]
   );
 
   const createCatalogEntry = useCallback(
@@ -819,12 +1193,21 @@ export function CrmContextProvider({ children }: { children: React.ReactNode }) 
     setQuickLeadOpen,
     qualifyLeadBp,
     setQualifyLeadBp,
+    newOppOpen,
+    newOppBpId,
+    openNewOpportunityModal,
+    closeNewOpportunityModal,
     reload,
     createQuickLead,
     qualifyLead,
+    createOpportunity,
+    updateOpportunity,
     advanceStage,
     closeOpportunity,
+    reopenOpportunity,
     convertToQuotation,
+    updateContact,
+    importCsvLeads,
     connectInquiries,
     loadingConnectInquiries,
     loadConnectInquiries,

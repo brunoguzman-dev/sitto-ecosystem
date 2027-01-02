@@ -27,6 +27,7 @@ import { Mod02FinancePgService } from '@/modules/finance/mod02-postgres.service'
 import { Mod02FixedAssetsPgService } from '@/modules/finance/mod02-fixed-assets.service';
 import {
   mirrorStockDeltaToMod09InTx,
+  mirrorValueRevaluationToMod09InTx,
   syncMod09CatalogToOperationalInTx,
 } from '@/modules/inventory/mod09-operational-sync';
 import {
@@ -1237,6 +1238,20 @@ export class Mod06PurchasingPgService {
         expirationDate: input.expirationDate ?? null,
         remarks: input.remarks ?? null,
         userId: input.userId ?? 0,
+        jeId: input.jeId ?? null,
+      });
+    } else if (!valDelta.isZero()) {
+      await mirrorValueRevaluationToMod09InTx(client, {
+        companyId: input.companyId,
+        itemCode: String(row.item_code),
+        warehouseCode: input.warehouseCode ?? null,
+        valueDeltaLc: valDelta.toFixed(4),
+        postingDate: input.postingDate,
+        objType: input.objType,
+        docEntry: input.docEntry,
+        docNum: input.docNum,
+        lineNum: input.lineNum,
+        jeId: input.jeId ?? null,
       });
     }
 

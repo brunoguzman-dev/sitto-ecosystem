@@ -23,7 +23,6 @@ const SQL_FILES = [
   'prisma/sitto_workspaces_schema.sql',
   'prisma/sitto_connect_schema.sql',
   'prisma/sitto_erp_auth_gate.sql',
-  'prisma/erp_core_gate00.sql',
   'prisma/erp_mod01_administration.sql',
   'prisma/erp_single_db_compat.sql',
   'prisma/erp_mod02_finance.sql',
@@ -46,8 +45,12 @@ const SQL_FILES = [
   'prisma/erp_mod20_py_accounting_phase2.sql',
   'prisma/erp_mod21_pos_commercial_v2.sql',
   'prisma/erp_mod01_rbac_governance.sql',
-  'prisma/erp_security_hardening_2026.sql',
+  'prisma/erp_single_db_post_compat.sql',
   'prisma/erp_sprint_b_fiscal_infra_2026.sql',
+  'prisma/erp_sprint2_commercial_integrity_2026.sql',
+  'prisma/erp_sprint3_crm_commercial_2026.sql',
+  'prisma/erp_sprint4_sifen_online_2026.sql',
+  'prisma/erp_security_hardening_2026.sql',
 ];
 
 async function main() {
@@ -113,8 +116,8 @@ async function main() {
                 OR tablename LIKE 'sls\\_%' ESCAPE '\\'
                 OR tablename LIKE 'pur\\_%' ESCAPE '\\'
                 OR tablename LIKE 'inv\\_%' ESCAPE '\\'
-                OR tablename LIKE 'res\\_%' ESCAPE '\\'
-                OR tablename LIKE 'prd\\_%' ESCAPE '\\'
+                OR tablename LIKE 'rsc\\_%' ESCAPE '\\'
+                OR tablename LIKE 'prod\\_%' ESCAPE '\\'
                 OR tablename LIKE 'mrp\\_%' ESCAPE '\\'
                 OR tablename LIKE 'svc\\_%' ESCAPE '\\'
                 OR tablename LIKE 'srv\\_%' ESCAPE '\\'
@@ -125,6 +128,14 @@ async function main() {
                 OR tablename LIKE 'sifen\\_%' ESCAPE '\\'
                 OR tablename LIKE 'bnk\\_%' ESCAPE '\\'
                 OR tablename LIKE 'fa\\_%' ESCAPE '\\'
+                OR tablename LIKE 'apr\\_%' ESCAPE '\\'
+                OR tablename LIKE 'ext\\_%' ESCAPE '\\'
+                OR tablename LIKE 'sec\\_%' ESCAPE '\\'
+                OR tablename LIKE 'tax\\_%' ESCAPE '\\'
+                OR tablename LIKE 'prc\\_%' ESCAPE '\\'
+                OR tablename LIKE 'mkt\\_%' ESCAPE '\\'
+                OR tablename LIKE 'sys\\_%' ESCAPE '\\'
+                OR tablename LIKE 'demo\\_%' ESCAPE '\\'
               )
           LOOP
             EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.%I TO erp_app_user', t);

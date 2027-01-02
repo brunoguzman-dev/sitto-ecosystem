@@ -39,7 +39,8 @@ import {
   type PyTimbradoType,
 } from '@/lib/paraguay-catalog-2026';
 import { getSharedPgPool } from '@/lib/pg-pool-registry';
-import { getMod02Pool } from '@/modules/finance/mod02-db';
+import { getMod02Pool, withMod02CompanyTx } from '@/modules/finance/mod02-db';
+import { Mod02FinancePgService } from '@/modules/finance/mod02-postgres.service';
 import { hashErpCompanyPassword } from './erp-credentials';
 
 const DEFAULT_MOD01_DATABASE_URL =
@@ -472,6 +473,190 @@ export class Mod01AdministrationPgService {
           ]
         );
       }
+      // Sincronización operativa inicial (Mod 02/09): períodos contables, almacén DEP-01, UOM UNI y Plan de Cuentas PY
+      const mod02Ctx = {
+        companyId: mod02CompanyId,
+        userId: 1,
+        branchId: mod02BranchId,
+      };
+      const currentYear = new Date().getUTCFullYear();
+
+      const logSyncWarn = (step: string, err: unknown) => {
+        if (process.env.VITEST !== 'true') {
+          console.warn(
+            JSON.stringify({
+              level: 'warn',
+              scope: 'mod01-sync-provision',
+              step,
+              companyId: mod02CompanyId,
+              error: err instanceof Error ? err.message : String(err),
+            })
+          );
+        }
+      };
+
+      try {
+        await withMod02CompanyTx(mod02Pool, mod02Ctx, async (tx) => {
+          const perTbl = await tx.query<{ exists: boolean }>(
+            `SELECT to_regclass('public.adm_posting_periods') IS NOT NULL AS exists`
+          );
+          if (perTbl.rows[0]?.exists) {
+            const fullColRes = await tx.query<{ exists: boolean }>(
+              `SELECT EXISTS (
+                 SELECT 1 FROM information_schema.columns
+                 WHERE table_schema = 'public' AND table_name = 'adm_posting_periods' AND column_name = 'period_ind_id'
+               ) AS exists`
+            );
+            const hasFullPeriodCols = Boolean(fullColRes.rows[0]?.exists);
+            let indId: number | null = null;
+            if (hasFullPeriodCols) {
+              const indRes = await tx.query<{ period_ind_id: number }>(
+                `INSERT INTO adm_period_indicators (company_id, code, description)
+                 VALUES ($1, 'DEFAULT', 'Indicador Principal')
+                 ON CONFLICT (company_id, code) DO UPDATE SET description = EXCLUDED.description
+                 RETURNING period_ind_id`,
+                [mod02CompanyId]
+              );
+              indId = Number(indRes.rows[0].period_ind_id);
+            }
+            for (let month = 1; month <= 12; month += 1) {
+              const mm = String(month).padStart(2, '0');
+              const periodCode = `${currentYear}-${mm}`;
+              const fromDate = `${currentYear}-${mm}-01`;
+              const toDate = new Date(Date.UTC(currentYear, month, 0))
+                .toISOString()
+                .slice(0, 10);
+              if (hasFullPeriodCols && indId !== null) {
+                await tx.query(
+                  `INSERT INTO adm_posting_periods (
+                     company_id, period_code, period_name, fiscal_year, period_category,
+                     subperiod_type, subperiod_num, period_ind_id,
+                     posting_date_from, posting_date_to,
+                     due_date_from, due_date_to,
+                     tax_date_from, tax_date_to,
+                     period_status, created_by, updated_by
+                   ) VALUES (
+                     $1, $2, $3, $4, 'FISCAL_PY',
+                     'MONTH', $5, $6,
+                     $7::DATE, $8::DATE,
+                     $7::DATE, $8::DATE,
+                     $7::DATE, $8::DATE,
+                     'UNLOCKED', 0, 0
+                   )
+                   ON CONFLICT (company_id, period_code) DO NOTHING`,
+                  [mod02CompanyId, periodCode, periodCode, currentYear, month, indId, fromDate, toDate]
+                );
+              } else {
+                await tx.query(
+                  `INSERT INTO adm_posting_periods (
+                     company_id, period_code, fiscal_year, posting_date_from, posting_date_to, period_status
+                   ) VALUES ($1, $2, $3, $4::DATE, $5::DATE, 'UNLOCKED')
+                   ON CONFLICT (company_id, period_code) DO NOTHING`,
+                  [mod02CompanyId, periodCode, currentYear, fromDate, toDate]
+                );
+              }
+            }
+          }
+        });
+      } catch (err) {
+        logSyncWarn('periods', err);
+      }
+
+      try {
+        await withMod02CompanyTx(mod02Pool, mod02Ctx, async (tx) => {
+          const coaTbl = await tx.query<{ exists: boolean }>(
+            `SELECT to_regclass('public.fin_chart_of_accounts') IS NOT NULL AS exists`
+          );
+          if (coaTbl.rows[0]?.exists) {
+            const cntRes = await tx.query<{ cnt: number }>(
+              `SELECT COUNT(*)::INT AS cnt FROM fin_chart_of_accounts WHERE company_id = $1`,
+              [mod02CompanyId]
+            );
+            if (Number(cntRes.rows[0]?.cnt ?? 0) < 10) {
+              const finSvc = new Mod02FinancePgService(mod02Pool);
+              await finSvc.seedStandard8DrawerAccountsInTx(tx, mod02Ctx);
+            }
+          }
+        });
+      } catch (err) {
+        logSyncWarn('coa', err);
+      }
+
+      try {
+        await withMod02CompanyTx(mod02Pool, mod02Ctx, async (tx) => {
+          const whTbl = await tx.query<{ exists: boolean }>(
+            `SELECT to_regclass('public.inv_warehouses') IS NOT NULL AS exists`
+          );
+          if (whTbl.rows[0]?.exists) {
+            const whColsRes = await tx.query<{ column_name: string }>(
+              `SELECT column_name
+               FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'inv_warehouses'
+                 AND column_name IN ('inventory_account_id', 'is_nettable', 'is_active', 'created_by', 'updated_by')`
+            );
+            const whCols = new Set(whColsRes.rows.map((r) => r.column_name));
+            let invAccountId: number | null = null;
+            if (whCols.has('inventory_account_id')) {
+              const coaAcctRes = await tx.query<{ account_id: number }>(
+                `SELECT account_id
+                 FROM fin_chart_of_accounts
+                 WHERE company_id = $1
+                   AND (account_code IN ('1.1.04.001', '110400001') OR is_inventory_account = TRUE)
+                 ORDER BY (account_code = '1.1.04.001') DESC, account_id ASC
+                 LIMIT 1`,
+                [mod02CompanyId]
+              );
+              invAccountId = coaAcctRes.rows[0]?.account_id
+                ? Number(coaAcctRes.rows[0].account_id)
+                : null;
+            }
+
+            const cols = ['company_id', 'warehouse_code', 'name', 'branch_id'];
+            const vals: unknown[] = [mod02CompanyId, 'DEP-01', 'Depósito Principal', mod02BranchId];
+            if (whCols.has('inventory_account_id') && invAccountId !== null) {
+              cols.push('inventory_account_id');
+              vals.push(invAccountId);
+            }
+            if (whCols.has('is_nettable')) {
+              cols.push('is_nettable');
+              vals.push(true);
+            }
+            if (whCols.has('is_active')) {
+              cols.push('is_active');
+              vals.push(true);
+            }
+            if (whCols.has('created_by')) {
+              cols.push('created_by');
+              vals.push(0);
+            }
+            if (whCols.has('updated_by')) {
+              cols.push('updated_by');
+              vals.push(0);
+            }
+            const placeholders = vals.map((_, i) => `$${i + 1}`).join(', ');
+            await tx.query(
+              `INSERT INTO inv_warehouses (${cols.join(', ')})
+               VALUES (${placeholders})
+               ON CONFLICT (company_id, warehouse_code) DO NOTHING`,
+              vals
+            );
+          }
+          const uomTbl = await tx.query<{ exists: boolean }>(
+            `SELECT to_regclass('public.inv_uoms') IS NOT NULL AS exists`
+          );
+          if (uomTbl.rows[0]?.exists) {
+            await tx.query(
+              `INSERT INTO inv_uoms (company_id, uom_code, uom_name, is_active)
+               VALUES ($1, 'UNI', 'Unidad', TRUE)
+               ON CONFLICT (company_id, uom_code) DO NOTHING`,
+              [mod02CompanyId]
+            );
+          }
+        });
+      } catch (err) {
+        logSyncWarn('warehouse_uom', err);
+      }
     } catch {
       // Sincronización best-effort para mantener coherencia entre Mod 01 y Mod 02-16 en operación.
     }
@@ -525,6 +710,7 @@ export class Mod01AdministrationPgService {
     idempotencyKey?: string | null;
     decimalsAmounts?: number;
     syncToMod02?: boolean;
+    autoSeedCurrentYearPeriods?: boolean;
   }): Promise<{
     company: Mod01CompanyDto;
     settings: Mod01CompanySettingsDto;
@@ -722,6 +908,48 @@ export class Mod01AdministrationPgService {
         [companyId]
       );
       const defaultPeriodIndId = Number(indRes.rows[0].period_ind_id);
+
+      const currentYear = new Date().getUTCFullYear();
+      const shouldSeedCurrentYearPeriods =
+        input.autoSeedCurrentYearPeriods ?? process.env.VITEST !== 'true';
+      if (shouldSeedCurrentYearPeriods) {
+        for (let month = 1; month <= 12; month += 1) {
+          const mm = String(month).padStart(2, '0');
+          const periodCode = `${currentYear}-${mm}`;
+          const fromDate = `${currentYear}-${mm}-01`;
+          const toDate = new Date(Date.UTC(currentYear, month, 0))
+            .toISOString()
+            .slice(0, 10);
+          await client.query(
+            `INSERT INTO adm_posting_periods (
+               company_id, period_code, period_name, fiscal_year, period_category,
+               subperiod_type, subperiod_num, period_ind_id,
+               posting_date_from, posting_date_to,
+               due_date_from, due_date_to,
+               tax_date_from, tax_date_to,
+               period_status, created_by, updated_by
+             ) VALUES (
+               $1, $2, $3, $4, 'FISCAL_PY',
+               'MONTH', $5, $6,
+               $7::DATE, $8::DATE,
+               $7::DATE, $8::DATE,
+               $7::DATE, $8::DATE,
+               'UNLOCKED', 0, 0
+             )
+             ON CONFLICT (company_id, period_code) DO NOTHING`,
+            [
+              companyId,
+              periodCode,
+              periodCode,
+              currentYear,
+              month,
+              defaultPeriodIndId,
+              fromDate,
+              toDate,
+            ]
+          );
+        }
+      }
 
       const defaultCurrencies: Array<[string, string, string, number]> = [
         [localCur, localCur === 'PYG' ? 'Guaraní Paraguayo' : localCur, localCur === 'PYG' ? '₲' : localCur, localCur === 'PYG' ? 0 : 2],

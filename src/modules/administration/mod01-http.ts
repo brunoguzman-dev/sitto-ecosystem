@@ -11,6 +11,8 @@ import {
   resolveErpSessionContextFromCookie,
   type ErpCookieSessionContext,
 } from './erp-session-auth';
+import type { ErpPermissionCode } from './erp-rbac-domain';
+import { assertErpPermissions } from './erp-rbac-guard';
 import { Mod01AdministrationPgService, type Mod01Context } from './mod01-postgres.service';
 import { Mod01ApiError } from './mod01-shared';
 
@@ -167,8 +169,80 @@ export async function assertMod01Authenticated(
   return null;
 }
 
+export function resolveDefaultMod01Permissions(
+  method: string,
+  pathname: string
+): readonly ErpPermissionCode[] {
+  const m = method.toUpperCase();
+  const isRead = m === 'GET' || m === 'HEAD';
+
+  if (
+    pathname.startsWith('/api/v1/admin/auth-policy') ||
+    pathname.startsWith('/api/v1/admin/security')
+  ) {
+    return ['ADM.SECURITY.MANAGE'];
+  }
+  if (
+    pathname.startsWith('/api/v1/admin/members') ||
+    pathname.startsWith('/api/v1/admin/users') ||
+    pathname.startsWith('/api/v1/admin/invites') ||
+    pathname.startsWith('/api/v1/admin/authorizations')
+  ) {
+    return ['ADM.USERS.MANAGE', 'ADM.INVITES.MANAGE', 'ADM.COMPANY.MANAGE'];
+  }
+  if (isRead) {
+    if (
+      pathname.startsWith('/api/v1/admin/readiness') ||
+      pathname.startsWith('/api/v1/admin/company-settings') ||
+      pathname.startsWith('/api/v1/admin/company-branding') ||
+      pathname.startsWith('/api/v1/admin/branches') ||
+      pathname.startsWith('/api/v1/admin/currencies') ||
+      pathname.startsWith('/api/v1/admin/exchange-rates') ||
+      pathname.startsWith('/api/v1/admin/document-series') ||
+      pathname.startsWith('/api/v1/admin/timbrados') ||
+      pathname.startsWith('/api/v1/admin/posting-periods') ||
+      pathname.startsWith('/api/v1/admin/definitions') ||
+      pathname.startsWith('/api/v1/admin/alerts') ||
+      pathname.startsWith('/api/v1/admin/approvals') ||
+      pathname.startsWith('/api/v1/admin/gl-determination') ||
+      pathname.startsWith('/api/v1/admin/data-ownership') ||
+      pathname.startsWith('/api/v1/admin/extensibility')
+    ) {
+      return [
+        'ADM.COMPANY.MANAGE',
+        'ADM.TIMBRADOS.MANAGE',
+        'ERP.DASHBOARD.VIEW',
+        'FIN.LEDGER.READ',
+        'SALES.DOCS.READ',
+        'POS.OPERATE',
+        'INV.STOCK.READ',
+        'CRM.ACCESS',
+      ];
+    }
+    return ['ADM.COMPANY.MANAGE', 'ADM.USERS.MANAGE'];
+  }
+
+  if (pathname.startsWith('/api/v1/admin/timbrados')) {
+    return ['ADM.TIMBRADOS.MANAGE', 'ADM.COMPANY.MANAGE'];
+  }
+  if (
+    pathname.startsWith('/api/v1/admin/posting-periods') ||
+    pathname.startsWith('/api/v1/admin/opening-balances') ||
+    pathname.startsWith('/api/v1/admin/gl-determination') ||
+    pathname.startsWith('/api/v1/admin/exchange-rates') ||
+    pathname.startsWith('/api/v1/admin/currencies')
+  ) {
+    return ['ADM.COMPANY.MANAGE', 'FIN.LEDGER.POST'];
+  }
+  return ['ADM.COMPANY.MANAGE', 'ADM.USERS.MANAGE'];
+}
+
 export async function resolveMod01ContextFromRequest(
-  req: NextRequest
+  req: NextRequest,
+  options?: {
+    requiredPermissions?: readonly ErpPermissionCode[];
+    requireOwnerAdmin?: boolean;
+  }
 ): Promise<Mod01Context> {
   const verified = await assertMod01Authenticated(req);
 
@@ -181,6 +255,16 @@ export async function resolveMod01ContextFromRequest(
     parsePositiveInt(req.nextUrl.searchParams.get('userId')) ??
     1;
   const explicitBranchId = parsePositiveInt(req.headers.get('x-branch-id'));
+
+  const enforceMod01Rbac = (ctx: Mod01Context): Mod01Context => {
+    const perms =
+      options?.requiredPermissions ??
+      resolveDefaultMod01Permissions(req.method, req.nextUrl.pathname);
+    assertErpPermissions(ctx, perms, {
+      requireOwnerAdmin: options?.requireOwnerAdmin,
+    });
+    return ctx;
+  };
 
   if (verified !== null) {
     let resolvedCompanyId = parsePositiveInt(verified.companyIdRaw);
@@ -205,7 +289,7 @@ export async function resolveMod01ContextFromRequest(
       );
     }
 
-    return {
+    return enforceMod01Rbac({
       companyId: resolvedCompanyId,
       userId: parsePositiveInt(verified.userIdRaw) ?? 1,
       branchId: parsePositiveInt(verified.branchIdRaw) ?? undefined,
@@ -218,26 +302,26 @@ export async function resolveMod01ContextFromRequest(
             effectivePermissions: verified.cookieCtx.effectivePermissions,
           }
         : {}),
-    };
+    });
   }
 
   if (explicitCompanyId) {
-    return {
+    return enforceMod01Rbac({
       companyId: explicitCompanyId,
       userId: explicitUserId,
       branchId: explicitBranchId,
-    };
+    });
   }
 
   const existing = await service.listCompaniesUnscoped();
   if (existing.length > 0) {
     const preferred =
       existing.find((c) => c.companyCode === 'GRUPO-IND-SUR-PY') ?? existing[0];
-    return {
+    return enforceMod01Rbac({
       companyId: preferred.companyId,
       userId: explicitUserId || 1,
       branchId: explicitBranchId,
-    };
+    });
   }
 
   if (!isDemoSeedingAllowed()) {
@@ -249,11 +333,11 @@ export async function resolveMod01ContextFromRequest(
   }
 
   const seeded = await ensureDefaultSeedCompany(service);
-  return {
+  return enforceMod01Rbac({
     companyId: seeded.companyId,
     userId: explicitUserId || seeded.userId,
     branchId: explicitBranchId ?? seeded.branchId,
-  };
+  });
 }
 
 export function mod01ErrorResponse(err: unknown) {

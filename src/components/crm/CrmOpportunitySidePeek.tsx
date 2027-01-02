@@ -10,12 +10,16 @@ import {
   FileText,
   Mail,
   MapPin,
+  MessageCircle,
+  Pencil,
   Phone,
+  RotateCcw,
   X,
   XCircle,
 } from 'lucide-react';
 import { isSittoErpRouteAccessible } from '@/lib/sitto-public-flags';
 import {
+  buildWhatsAppCommercialUrl,
   classifyActivityTrafficLight,
   computeOpportunityNextActivity,
   formatCrmMoney,
@@ -38,7 +42,9 @@ export function CrmOpportunitySidePeek() {
     selectedOppId,
     setSelectedOppId,
     advanceStage,
+    updateOpportunity,
     closeOpportunity,
+    reopenOpportunity,
     convertToQuotation,
     createWorkspaceProjectFromOpp,
     createActivity,
@@ -56,24 +62,94 @@ export function CrmOpportunitySidePeek() {
   const [actNotes, setActNotes] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const [editMode, setEditMode] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editAmount, setEditAmount] = useState('');
+  const [editCurrency, setEditCurrency] = useState<'PYG' | 'USD'>('PYG');
+  const [editClosingDate, setEditClosingDate] = useState('');
+  const [editSourceId, setEditSourceId] = useState<string>('');
+  const [editNotes, setEditNotes] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  const [lostConfirmOpen, setLostConfirmOpen] = useState(false);
+  const [lostReasonId, setLostReasonId] = useState<string>('');
+  const [lostRemarks, setLostRemarks] = useState('');
+  const [closingOpp, setClosingOpp] = useState(false);
+
   const opp = overview?.opportunities.find((o) => o.oppId === selectedOppId) ?? null;
   const bp = overview?.businessPartners.find((b) => b.bpId === opp?.bpId) ?? null;
   const salesStages = (overview?.catalogs.stages ?? [])
     .filter((s) => s.isSalesStage && !s.isCancelled)
     .sort((a, b) => a.stageNum - b.stageNum);
+  const lossReasons = (overview?.catalogs.reasons ?? []).filter(
+    (r) => r.isActive && r.applicableStatus !== 'WON'
+  );
   const erpEnabled = isSittoErpRouteAccessible();
 
   useEffect(() => {
     if (!opp) return;
     setTab('resumen');
+    setEditMode(false);
+    setEditName(opp.name);
+    setEditAmount(String(opp.potentialAmtDoc ?? '0'));
+    setEditCurrency(opp.currencyCode === 'USD' ? 'USD' : 'PYG');
+    setEditClosingDate(opp.predictedClosingDate);
+    setEditSourceId(opp.infoSourceId ? String(opp.infoSourceId) : '');
+    setEditNotes(opp.remarks ?? '');
+    setLostConfirmOpen(false);
+    setLostRemarks('');
+    const firstLossReason = (overview?.catalogs.reasons ?? []).find(
+      (r) => r.isActive && r.applicableStatus !== 'WON'
+    );
+    setLostReasonId(firstLossReason ? String(firstLossReason.reasonId) : '');
+
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') setSelectedOppId(null);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [opp?.oppId, opp, setSelectedOppId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opp?.oppId]);
 
   if (!opp || !overview) return null;
+
+  const waUrl = buildWhatsAppCommercialUrl(bp?.phone);
+
+  const handleSaveEdit = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    if (!editName.trim()) return;
+    setSavingEdit(true);
+    const ok = await updateOpportunity(opp.oppId, {
+      name: editName.trim(),
+      potentialAmtDoc: editAmount || '0',
+      currencyCode: editCurrency,
+      predictedClosingDate: editClosingDate,
+      infoSourceId: editSourceId ? Number(editSourceId) : null,
+      remarks: editNotes.trim() || null,
+      expectedVersion: opp.version,
+    });
+    setSavingEdit(false);
+    if (ok) {
+      setEditMode(false);
+    }
+  };
+
+  const handleConfirmLost = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    const parsedReason = lostReasonId ? Number(lostReasonId) : null;
+    if (lossReasons.length > 0 && !parsedReason) return;
+    setClosingOpp(true);
+    const ok = await closeOpportunity(
+      opp.oppId,
+      'LOST',
+      parsedReason,
+      lostRemarks.trim() || null
+    );
+    setClosingOpp(false);
+    if (ok) {
+      setLostConfirmOpen(false);
+    }
+  };
 
   const linkedActivities = overview.activities
     .filter(
@@ -247,12 +323,26 @@ export function CrmOpportunitySidePeek() {
                         <Phone className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Teléfono</span>
                       </span>
-                      <a
-                        href={`tel:${bp.phone.replace(/\s+/g, '')}`}
-                        className="font-mono text-[12.5px] font-semibold text-[#495F08] dark:text-[#CBE766] hover:underline"
-                      >
-                        {bp.phone}
-                      </a>
+                      <div className="inline-flex items-center gap-2">
+                        <a
+                          href={`tel:${bp.phone.replace(/\s+/g, '')}`}
+                          className="font-mono text-[12.5px] font-semibold text-[#495F08] dark:text-[#CBE766] hover:underline"
+                        >
+                          {bp.phone}
+                        </a>
+                        {waUrl && (
+                          <a
+                            href={waUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Escribir por WhatsApp a ${bp.bpName}`}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[11.5px] font-semibold text-[#495F08] dark:text-[#CBE766]"
+                          >
+                            <MessageCircle className="w-3 h-3" aria-hidden="true" />
+                            <span>WhatsApp</span>
+                          </a>
+                        )}
+                      </div>
                     </div>
                   )}
                   {bp?.email && (
@@ -299,30 +389,243 @@ export function CrmOpportunitySidePeek() {
                 )}
               </section>
 
-              <section className="space-y-2 border-t border-[var(--studio-border)] pt-4">
-                <h3 className="text-[13px] font-bold text-[var(--studio-ink)]">Notas</h3>
-                <p className="text-[13px] text-[var(--studio-body)] leading-relaxed whitespace-pre-line">
-                  {opp.remarks || 'Sin notas registradas para esta oportunidad.'}
-                </p>
+              <section className="space-y-3 border-t border-[var(--studio-border)] pt-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-[13px] font-bold text-[var(--studio-ink)]">
+                    Detalles y notas
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setEditMode((v) => !v)}
+                    className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#495F08] dark:text-[#CBE766] hover:underline cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{editMode ? 'Cancelar edición' : 'Editar oportunidad'}</span>
+                  </button>
+                </div>
+
+                {editMode ? (
+                  <form
+                    onSubmit={handleSaveEdit}
+                    className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-elevated)]/40 p-4 space-y-3"
+                  >
+                    <div>
+                      <label htmlFor="crm-edit-opp-name" className={CRM_LABEL}>
+                        Nombre de oportunidad *
+                      </label>
+                      <input
+                        id="crm-edit-opp-name"
+                        type="text"
+                        required
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                        className={CRM_INPUT}
+                      />
+                    </div>
+                    <div className="grid grid-cols-3 gap-2.5">
+                      <div className="col-span-2">
+                        <label htmlFor="crm-edit-opp-amt" className={CRM_LABEL}>
+                          Monto estimado
+                        </label>
+                        <input
+                          id="crm-edit-opp-amt"
+                          type="number"
+                          min="0"
+                          step="any"
+                          inputMode="decimal"
+                          value={editAmount}
+                          onChange={(e) => setEditAmount(e.target.value)}
+                          className={`${CRM_INPUT} tabular-nums`}
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="crm-edit-opp-cur" className={CRM_LABEL}>
+                          Moneda
+                        </label>
+                        <select
+                          id="crm-edit-opp-cur"
+                          value={editCurrency}
+                          onChange={(e) =>
+                            setEditCurrency(e.target.value === 'USD' ? 'USD' : 'PYG')
+                          }
+                          className={CRM_INPUT}
+                        >
+                          <option value="PYG">Gs.</option>
+                          <option value="USD">USD</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label htmlFor="crm-edit-opp-close" className={CRM_LABEL}>
+                          Cierre estimado
+                        </label>
+                        <input
+                          id="crm-edit-opp-close"
+                          type="date"
+                          value={editClosingDate}
+                          onChange={(e) => setEditClosingDate(e.target.value)}
+                          className={`${CRM_INPUT} tabular-nums`}
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="crm-edit-opp-src" className={CRM_LABEL}>
+                          Canal de origen
+                        </label>
+                        <select
+                          id="crm-edit-opp-src"
+                          value={editSourceId}
+                          onChange={(e) => setEditSourceId(e.target.value)}
+                          className={CRM_INPUT}
+                        >
+                          <option value="">Sin especificar</option>
+                          {(overview.catalogs.infoSources ?? []).map((src) => (
+                            <option key={src.sourceId} value={src.sourceId}>
+                              {src.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                    <div>
+                      <label htmlFor="crm-edit-opp-notes" className={CRM_LABEL}>
+                        Notas
+                      </label>
+                      <textarea
+                        id="crm-edit-opp-notes"
+                        rows={3}
+                        value={editNotes}
+                        onChange={(e) => setEditNotes(e.target.value)}
+                        className={`${CRM_INPUT} min-h-[76px] resize-y`}
+                      />
+                    </div>
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEditMode(false)}
+                        className={CRM_BTN_SECONDARY}
+                      >
+                        Cancelar
+                      </button>
+                      <button type="submit" disabled={savingEdit} className={CRM_BTN_PRIMARY}>
+                        {savingEdit ? 'Guardando...' : 'Guardar cambios'}
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <p className="text-[13px] text-[var(--studio-body)] leading-relaxed whitespace-pre-line">
+                    {opp.remarks || 'Sin notas registradas para esta oportunidad.'}
+                  </p>
+                )}
               </section>
 
-              {opp.status === 'OPEN' && (
-                <section className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2.5 border-t border-[var(--studio-border)] pt-4">
+              {opp.status === 'OPEN' ? (
+                <section className="space-y-3 border-t border-[var(--studio-border)] pt-4">
+                  <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2.5">
+                    <button
+                      type="button"
+                      disabled={closingOpp}
+                      onClick={async () => {
+                        setClosingOpp(true);
+                        await closeOpportunity(opp.oppId, 'WON');
+                        setClosingOpp(false);
+                      }}
+                      className={CRM_BTN_PRIMARY}
+                    >
+                      <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                      <span>Marcar ganada</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={closingOpp}
+                      onClick={() => setLostConfirmOpen((v) => !v)}
+                      className={CRM_BTN_SECONDARY}
+                    >
+                      <XCircle className="w-4 h-4" aria-hidden="true" />
+                      <span>Marcar perdida</span>
+                    </button>
+                  </div>
+
+                  {lostConfirmOpen && (
+                    <form
+                      onSubmit={handleConfirmLost}
+                      className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-elevated)]/45 p-4 space-y-3"
+                    >
+                      <p className="text-[12.5px] font-semibold text-[var(--studio-ink)]">
+                        Indicá el motivo de pérdida
+                      </p>
+                      {lossReasons.length > 0 ? (
+                        <div>
+                          <label htmlFor="crm-lost-reason" className={CRM_LABEL}>
+                            Motivo *
+                          </label>
+                          <select
+                            id="crm-lost-reason"
+                            required
+                            value={lostReasonId}
+                            onChange={(e) => setLostReasonId(e.target.value)}
+                            className={CRM_INPUT}
+                          >
+                            {lossReasons.map((r) => (
+                              <option key={r.reasonId} value={r.reasonId}>
+                                {r.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      ) : (
+                        <p className="text-[12px] text-[var(--studio-muted)]">
+                          No hay motivos cargados en{' '}
+                          <Link href="/crm/settings" className="underline text-[#495F08] dark:text-[#CBE766]">
+                            Ajustes CRM
+                          </Link>
+                          . Cargá al menos un motivo para registrar cierres como perdida.
+                        </p>
+                      )}
+                      <div>
+                        <label htmlFor="crm-lost-remarks" className={CRM_LABEL}>
+                          Observación (opcional)
+                        </label>
+                        <input
+                          id="crm-lost-remarks"
+                          type="text"
+                          placeholder="Ej. Eligió pago en 6 cuotas sin interés"
+                          value={lostRemarks}
+                          onChange={(e) => setLostRemarks(e.target.value)}
+                          className={CRM_INPUT}
+                        />
+                      </div>
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setLostConfirmOpen(false)}
+                          className={CRM_BTN_SECONDARY}
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={closingOpp || (lossReasons.length > 0 && !lostReasonId)}
+                          className={CRM_BTN_PRIMARY}
+                        >
+                          {closingOpp ? 'Cerrando...' : 'Confirmar cierre'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                </section>
+              ) : (
+                <section className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[var(--studio-border)] pt-4">
+                  <span className="text-[12.5px] text-[var(--studio-muted)]">
+                    Cierre registrado el {opp.actualClosingDate ?? opp.predictedClosingDate}
+                  </span>
                   <button
                     type="button"
-                    onClick={() => void closeOpportunity(opp.oppId, 'WON')}
-                    className={CRM_BTN_PRIMARY}
-                  >
-                    <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-                    <span>Marcar ganada</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void closeOpportunity(opp.oppId, 'LOST')}
+                    onClick={() => void reopenOpportunity(opp.oppId)}
                     className={CRM_BTN_SECONDARY}
                   >
-                    <XCircle className="w-4 h-4" aria-hidden="true" />
-                    <span>Marcar perdida</span>
+                    <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Reabrir oportunidad</span>
                   </button>
                 </section>
               )}

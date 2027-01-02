@@ -20,6 +20,17 @@ export function getMod06PurchasingService(): Mod06PurchasingPgService {
   return globalThis.__sittoMod06PurchasingService;
 }
 
+export function resolveDefaultMod06Permissions(
+  method: string,
+  pathname = ''
+): readonly ErpPermissionCode[] {
+  const m = method.toUpperCase();
+  if (m === 'GET' || m === 'HEAD' || pathname.startsWith('/api/v1/purchasing/reports/')) {
+    return ['PURCH.DOCS.WRITE', 'INV.STOCK.READ', 'FIN.LEDGER.READ', 'RPT.STANDARD.READ'];
+  }
+  return ['PURCH.DOCS.WRITE'];
+}
+
 export async function resolveMod06RequestContext(
   req: NextRequest,
   options?: { requiredPermissions?: readonly ErpPermissionCode[] }
@@ -27,13 +38,9 @@ export async function resolveMod06RequestContext(
   ctx: Mod02Context;
 }> {
   const { ctx } = await resolveMod02ContextFromRequest(req);
-  const isWrite =
-    req.method === 'POST' ||
-    req.method === 'PUT' ||
-    req.method === 'PATCH' ||
-    req.method === 'DELETE';
   const perms =
-    options?.requiredPermissions ?? (isWrite ? (['PURCH.DOCS.WRITE'] as const) : []);
+    options?.requiredPermissions ??
+    resolveDefaultMod06Permissions(req.method, req.nextUrl.pathname);
   assertErpPermissions(ctx, perms);
   return { ctx };
 }

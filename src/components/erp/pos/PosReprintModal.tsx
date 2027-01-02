@@ -150,11 +150,15 @@ export function PosReprintModal({
       const cartLines: PosCartLine[] = (updated.lines ?? []).map((l) => {
         const tc = String(l.taxCode ?? 'IVA10').toUpperCase();
         const vatRate = tc === 'IVA5' ? 5 : tc === 'EXENTA' || tc === 'EXENTO' ? 0 : 10;
+        const qty = Math.max(1, Number(l.quantity || 1));
+        const lineGross =
+          Math.round(Number(l.lineTotalDoc || 0) + Number(l.taxAmountDoc || 0)) ||
+          Math.round(Number(l.unitPrice || 0) * qty);
         return {
           itemId: String(l.itemId ?? l.lineNum),
           code: l.itemCode ?? String(l.lineNum),
           name: l.description,
-          unitPriceGrossPyg: Math.round(Number(l.unitPrice || 0)),
+          unitPriceGrossPyg: Math.round(lineGross / qty),
           quantity: Number(l.quantity || 1),
           vatRate,
         };

@@ -15,6 +15,7 @@ export type SifenDocStatus =
   | 'CONTINGENCY_PENDING'
   | 'QUEUED_BATCH'
   | 'SENT_TEST'
+  | 'SENT_PROD'
   | 'APPROVED'
   | 'REJECTED'
   | 'CANCELLED'
@@ -297,9 +298,15 @@ export interface SifenBatchDto {
   environment: SifenEnvironment;
   docCount: number;
   zipSha256: string;
-  status: 'PACKAGED_OFFLINE' | 'SENT_TEST' | 'PROCESSED' | 'REJECTED';
+  status: 'PACKAGED_OFFLINE' | 'SENT_TEST' | 'SENT_PROD' | 'PROCESSING' | 'PROCESSED' | 'REJECTED';
   dnitLoteId: string | null;
   createdAt: string;
+  sentAt?: string | null;
+  processedAt?: string | null;
+  lastPolledAt?: string | null;
+  pollAttempts?: number;
+  lastDnitCode?: string | null;
+  lastDnitMsg?: string | null;
   soapEnvelopeXml?: string;
 }
 
@@ -310,10 +317,184 @@ export interface SifenEventDto {
   cdc44: string | null;
   eventType: SifenEventType;
   reason: string;
-  status: 'SIGNED_OFFLINE' | 'SENT_TEST' | 'APPROVED' | 'REJECTED';
+  status: 'SIGNED_OFFLINE' | 'SENT_TEST' | 'SENT_PROD' | 'APPROVED' | 'REJECTED';
   dnitProtocolNum: string | null;
+  dnitResponseCode?: string | null;
+  dnitResponseMsg?: string | null;
+  sentAt?: string | null;
   createdAt: string;
   eventXmlSigned?: string;
+}
+
+export type SifenSoapOperation =
+  | 'RECIBE_LOTE'
+  | 'CONSULTA_LOTE'
+  | 'CONSULTA_DE'
+  | 'CONSULTA_RUC'
+  | 'EVENTO'
+  | 'RECIBE_DE';
+
+export interface SifenTransmissionLogDto {
+  logId: number;
+  companyId: number;
+  operation: SifenSoapOperation;
+  environment: SifenEnvironment;
+  endpointUrl: string;
+  targetRef: string | null;
+  httpStatus: number | null;
+  dnitCode: string | null;
+  dnitMessage: string | null;
+  durationMs: number;
+  success: boolean;
+  createdAt: string;
+}
+
+export interface SifenReadinessCheckItem {
+  id: string;
+  label: string;
+  ok: boolean;
+  severity: 'REQUIRED_SANDBOX' | 'REQUIRED_PROD' | 'INFO';
+  detail: string;
+}
+
+export interface SifenHomologationReadinessDto {
+  fiscalMode: SifenFiscalMode;
+  outboundAllowed: boolean;
+  activeEnvironment: SifenEnvironment;
+  offlineReady: boolean;
+  sandboxReady: boolean;
+  productionReady: boolean;
+  checks: SifenReadinessCheckItem[];
+  endpoints: {
+    testBase: string;
+    prodBase: string;
+  };
+  recentLogs: SifenTransmissionLogDto[];
+}
+
+export interface SifenRucQueryResultDto {
+  found: boolean;
+  ruc: string;
+  legalName: string | null;
+  statusCode: string | null;
+  statusDesc: string | null;
+  isElectronicInvoicer: boolean;
+  dnitCode: string;
+  dnitMsg: string;
+  environment: SifenEnvironment;
+}
+
+export interface SifenDeQueryResultDto {
+  found: boolean;
+  cdc44: string;
+  dnitCode: string;
+  dnitMsg: string;
+  protocolNum: string | null;
+  docStatus: string | null;
+  localDocUpdated: boolean;
+  environment: SifenEnvironment;
+}
+
+export function evaluateSifenHomologationReadiness(params: {
+  config: SifenConfigDto;
+  fiscalMode: SifenFiscalMode;
+  outboundAllowed: boolean;
+  vaultKeyConfigured: boolean;
+  now?: Date;
+}): Omit<SifenHomologationReadinessDto, 'recentLogs'> {
+  const now = params.now ?? new Date();
+  const { config, fiscalMode, outboundAllowed, vaultKeyConfigured } = params;
+
+  const certValidToMs = config.certValidTo ? Date.parse(config.certValidTo) : NaN;
+  const certNotExpired =
+    config.hasCertificate && (!Number.isFinite(certValidToMs) || certValidToMs > now.getTime());
+
+  const checks: SifenReadinessCheckItem[] = [
+    {
+      id: 'certificate_loaded',
+      label: 'Certificado digital X.509 cargado',
+      ok: config.hasCertificate,
+      severity: 'REQUIRED_SANDBOX',
+      detail: config.hasCertificate
+        ? config.certSubject || 'Certificado cifrado en bóveda AES-256-GCM.'
+        : 'Subí tu certificado .p12/.pem o generá uno de prueba offline.',
+    },
+    {
+      id: 'certificate_valid_date',
+      label: 'Vigencia del certificado activa',
+      ok: certNotExpired,
+      severity: 'REQUIRED_SANDBOX',
+      detail: config.hasCertificate
+        ? certNotExpired
+          ? `Vigente hasta ${config.certValidTo?.slice(0, 10) ?? '—'}`
+          : `Certificado vencido (${config.certValidTo?.slice(0, 10) ?? 'fecha inválida'}).`
+        : 'Pendiente de carga de certificado.',
+    },
+    {
+      id: 'csc_loaded',
+      label: 'Código de Seguridad del Contribuyente (CSC)',
+      ok: config.hasCsc,
+      severity: 'REQUIRED_SANDBOX',
+      detail: config.hasCsc
+        ? `IdCSC ${config.idCsc} cifrado en bóveda.`
+        : 'Configurá IdCSC y CSC asignados en Marangatú.',
+    },
+    {
+      id: 'vault_key',
+      label: 'Llave maestra de bóveda (SIFEN_CERT_ENCRYPTION_KEY)',
+      ok: vaultKeyConfigured,
+      severity: 'REQUIRED_PROD',
+      detail: vaultKeyConfigured
+        ? 'Llave maestra AES-256 configurada.'
+        : 'Falta SIFEN_CERT_ENCRYPTION_KEY (>=32 chars) obligatoria para producción.',
+    },
+    {
+      id: 'ca_certificate',
+      label: 'Certificado emitido por Prestador Autorizado (sin autofirma)',
+      ok: config.hasCertificate && !config.certIsSelfSigned,
+      severity: 'REQUIRED_PROD',
+      detail: !config.hasCertificate
+        ? 'Sin certificado cargado.'
+        : config.certIsSelfSigned
+          ? 'El certificado actual es autofirmado (solo válido en OFFLINE/Homologación local).'
+          : `Emitido por ${config.certIssuer || 'AC autorizada'}.`,
+    },
+    {
+      id: 'fiscal_mode_gate',
+      label: 'FISCAL_MODE y compuerta de transmisión externa',
+      ok: outboundAllowed && (fiscalMode === 'SANDBOX' || fiscalMode === 'PRODUCTION'),
+      severity: 'REQUIRED_SANDBOX',
+      detail: outboundAllowed
+        ? `FISCAL_MODE=${fiscalMode} con SIFEN_ALLOW_EXTERNAL_TRANSMISSION=true.`
+        : `Bloqueado por seguridad (FISCAL_MODE=${fiscalMode}). Requiere autorización explícita para activar SANDBOX/PRODUCTION.`,
+    },
+  ];
+
+  const offlineReady = config.hasCertificate && config.hasCsc;
+  const sandboxReady =
+    offlineReady &&
+    certNotExpired &&
+    outboundAllowed &&
+    (fiscalMode === 'SANDBOX' || fiscalMode === 'PRODUCTION');
+  const productionReady =
+    sandboxReady &&
+    fiscalMode === 'PRODUCTION' &&
+    !config.certIsSelfSigned &&
+    vaultKeyConfigured;
+
+  return {
+    fiscalMode,
+    outboundAllowed,
+    activeEnvironment: config.environment,
+    offlineReady,
+    sandboxReady,
+    productionReady,
+    checks,
+    endpoints: {
+      testBase: 'https://sifen-test.set.gov.py',
+      prodBase: 'https://sifen.set.gov.py',
+    },
+  };
 }
 
 export interface SifenMonitorSummaryDto {

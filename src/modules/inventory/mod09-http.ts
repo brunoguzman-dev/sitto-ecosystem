@@ -32,8 +32,11 @@ export async function resolveMod09RequestContext(
     req.method === 'PUT' ||
     req.method === 'PATCH' ||
     req.method === 'DELETE';
-  const perms =
-    options?.requiredPermissions ?? (isWrite ? (['INV.STOCK.WRITE'] as const) : []);
+  const perms: readonly ErpPermissionCode[] =
+    options?.requiredPermissions ??
+    (isWrite
+      ? ['INV.STOCK.WRITE', 'PURCH.DOCS.WRITE', 'POS.SESSION.MANAGE']
+      : ['INV.STOCK.READ', 'SALES.DOCS.READ', 'POS.OPERATE', 'PURCH.DOCS.WRITE', 'FIN.LEDGER.READ']);
   assertErpPermissions(ctx, perms);
   return { ctx };
 }

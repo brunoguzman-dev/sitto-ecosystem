@@ -9,13 +9,17 @@ DECLARE
   sensitive_tables TEXT[] := ARRAY[
     'adm_users',
     'adm_erp_sessions',
-    'adm_erp_invites',
+    'adm_company_access_invites',
+    'adm_company_invite_redemptions',
     'adm_company_auth_policies',
-    'sifen_company_config',
-    'pos_operators',
+    'adm_pii_access_log',
+    'sifen_company_configs',
+    'sls_pos_operators',
     'hr_employees',
     'hr_payroll_batches',
-    'hr_payroll_batch_lines'
+    'hr_payroll_batch_lines',
+    'hr_py_payroll_slips',
+    'hr_py_final_settlements'
   ];
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_readonly_role') THEN

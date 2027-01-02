@@ -506,3 +506,81 @@ export function buildRg90MarangatuCsv(
 
   return [header, ...lines].join('\n');
 }
+
+export function mapApiRg90RowToPortalInput(
+  raw: Record<string, unknown>
+): Rg90LedgerRowInput {
+  const idTypeCode = String(raw.idTypeCode ?? '').trim();
+  const docTypeFromCode: PyTaxDocType =
+    idTypeCode === '12'
+      ? 'CI'
+      : idTypeCode === '13'
+        ? 'PASSPORT'
+        : idTypeCode === '14'
+          ? 'CARNET_RESIDENCIA'
+          : idTypeCode === '15' || idTypeCode === '16'
+            ? 'INNOMINADO'
+            : 'RUC';
+  const rawDocType = String(raw.docType ?? '').trim().toUpperCase();
+  const docType: PyTaxDocType =
+    rawDocType === 'RUC' ||
+    rawDocType === 'CI' ||
+    rawDocType === 'PASSPORT' ||
+    rawDocType === 'CARNET_RESIDENCIA' ||
+    rawDocType === 'INNOMINADO'
+      ? (rawDocType as PyTaxDocType)
+      : rawDocType === 'PASAPORTE'
+        ? 'PASSPORT'
+        : docTypeFromCode;
+
+  const voucherTypeCode = String(raw.voucherTypeCode ?? '').trim();
+  const voucherFromCode: Rg90LedgerRowInput['voucherType'] =
+    voucherTypeCode === '110'
+      ? 'NOTA_CREDITO'
+      : voucherTypeCode === '111'
+        ? 'NOTA_DEBITO'
+        : voucherTypeCode === '101'
+          ? 'AUTOFACTURA'
+          : voucherTypeCode === '207'
+            ? 'EXTERIOR'
+            : 'FACTURA';
+  const rawVoucherType = String(raw.voucherType ?? '').trim().toUpperCase();
+  const voucherType: Rg90LedgerRowInput['voucherType'] =
+    rawVoucherType === 'FACTURA' ||
+    rawVoucherType === 'NOTA_CREDITO' ||
+    rawVoucherType === 'NOTA_DEBITO' ||
+    rawVoucherType === 'AUTOFACTURA' ||
+    rawVoucherType === 'EXTERIOR'
+      ? (rawVoucherType as Rg90LedgerRowInput['voucherType'])
+      : voucherFromCode;
+
+  const rawBook = String(raw.bookType ?? 'VENTAS').trim().toUpperCase();
+  const bookType: 'VENTAS' | 'COMPRAS' =
+    rawBook === 'COMPRAS' || rawBook === 'EGRESOS' ? 'COMPRAS' : 'VENTAS';
+
+  const rawCond = String(raw.condition ?? raw.saleCondition ?? 'CONTADO')
+    .trim()
+    .toUpperCase();
+  const condition: 'CONTADO' | 'CREDITO' =
+    rawCond === 'CREDITO' || rawCond === '2' ? 'CREDITO' : 'CONTADO';
+
+  return {
+    id: String(raw.id ?? raw.rg90Id ?? ''),
+    bookType,
+    docType,
+    taxId: String(raw.taxId ?? raw.counterpartyTaxId ?? ''),
+    partnerName: String(raw.partnerName ?? raw.counterpartyName ?? ''),
+    voucherType,
+    issueDate: String(raw.issueDate ?? ''),
+    timbradoNumber: String(raw.timbradoNumber ?? ''),
+    voucherNumber: String(raw.voucherNumber ?? ''),
+    exemptAmount: (raw.exemptAmount ?? raw.exentoLc ?? 0) as string | number,
+    taxable5Amount: (raw.taxable5Amount ?? raw.gravado5Lc ?? 0) as string | number,
+    iva5Amount: (raw.iva5Amount ?? raw.iva5Lc ?? 0) as string | number,
+    taxable10Amount: (raw.taxable10Amount ?? raw.gravado10Lc ?? 0) as string | number,
+    iva10Amount: (raw.iva10Amount ?? raw.iva10Lc ?? 0) as string | number,
+    condition,
+    cdc44: raw.cdc44 ? String(raw.cdc44) : null,
+    currencyCode: raw.currencyCode ? String(raw.currencyCode) : undefined,
+  };
+}

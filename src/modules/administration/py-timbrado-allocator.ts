@@ -173,6 +173,7 @@ export async function allocatePyTimbradoInTx(
 
     const mod01Cid = Number(cRes.rows[0].company_id);
     await mod01Client.query('BEGIN');
+    await mod01Client.query('SET LOCAL ROLE erp_app_user');
     await mod01Client.query(
       `SELECT set_config('app.current_company_id', $1, true)`,
       [String(mod01Cid)]

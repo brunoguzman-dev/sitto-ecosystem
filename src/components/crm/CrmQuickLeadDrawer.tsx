@@ -1,26 +1,36 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import { AlertTriangle, X } from 'lucide-react';
 import {
   PY_QUICK_CITIES,
   validateQuickLeadInput,
+  type CrmDuplicateMatchDto,
 } from '@/modules/crm/crm-standalone-domain';
 import { useCrmContext } from './CrmContextProvider';
 import { CRM_BTN_PRIMARY, CRM_BTN_SECONDARY, CRM_INPUT, CRM_LABEL } from './crm-ui-styles';
 
+const OTHER_CITY_VALUE = '__OTHER__';
+
 export function CrmQuickLeadDrawer() {
-  const { quickLeadOpen, setQuickLeadOpen, createQuickLead } = useCrmContext();
+  const { overview, quickLeadOpen, setQuickLeadOpen, createQuickLead, setSelectedOppId } =
+    useCrmContext();
   const [name, setName] = useState('');
-  const [contact, setContact] = useState('');
-  const [city, setCity] = useState('Asunción');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [cityPreset, setCityPreset] = useState('Asunción');
+  const [customCity, setCustomCity] = useState('');
+  const [infoSourceId, setInfoSourceId] = useState('');
   const [amount, setAmount] = useState('');
   const [currency, setCurrency] = useState<'PYG' | 'USD'>('PYG');
   const [notes, setNotes] = useState('');
   const [err, setErr] = useState<string | null>(null);
+  const [duplicates, setDuplicates] = useState<CrmDuplicateMatchDto[]>([]);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    setErr(null);
+    setDuplicates([]);
     if (!quickLeadOpen) return;
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') setQuickLeadOpen(false);
@@ -31,18 +41,21 @@ export function CrmQuickLeadDrawer() {
 
   if (!quickLeadOpen) return null;
 
-  const handleSubmit = async (ev: React.FormEvent) => {
-    ev.preventDefault();
-    const looksLikeEmail = contact.includes('@');
+  const resolvedCity =
+    cityPreset === OTHER_CITY_VALUE ? customCity.trim() || null : cityPreset;
+
+  const submitPayload = async (allowDuplicate: boolean) => {
     const payload = {
       contactOrCompanyName: name,
-      phone: looksLikeEmail ? null : contact,
-      email: looksLikeEmail ? contact : null,
-      city,
+      phone: phone.trim() || null,
+      email: email.trim() || null,
+      city: resolvedCity,
+      infoSourceId: infoSourceId ? Number(infoSourceId) : null,
       estimatedAmount: amount,
       currencyCode: currency,
       notes,
       createOpportunity: true,
+      allowDuplicate,
     };
     const check = validateQuickLeadInput(payload);
     if (!check.ok) {
@@ -51,18 +64,39 @@ export function CrmQuickLeadDrawer() {
     }
 
     setErr(null);
+    setDuplicates([]);
     setSaving(true);
-    const ok = await createQuickLead(payload);
+    const result = await createQuickLead(payload);
     setSaving(false);
-    if (ok) {
+
+    if (result.ok) {
       setName('');
-      setContact('');
-      setCity('Asunción');
+      setPhone('');
+      setEmail('');
+      setCityPreset('Asunción');
+      setCustomCity('');
+      setInfoSourceId('');
       setAmount('');
       setCurrency('PYG');
       setNotes('');
+      setDuplicates([]);
       setQuickLeadOpen(false);
+      return;
     }
+
+    if (result.duplicates && result.duplicates.length > 0) {
+      setDuplicates(result.duplicates);
+      return;
+    }
+
+    if (result.error) {
+      setErr(result.error);
+    }
+  };
+
+  const handleSubmit = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    await submitPayload(false);
   };
 
   return (
@@ -104,6 +138,64 @@ export function CrmQuickLeadDrawer() {
             </div>
           )}
 
+          {duplicates.length > 0 && (
+            <div
+              role="alert"
+              className="rounded-[12px] p-3.5 border border-[#FEC84B]/80 dark:border-amber-500/40 bg-[#FFFAEB] dark:bg-amber-950/40 space-y-2.5"
+            >
+              <div className="flex items-start gap-2 text-[12.5px] font-semibold text-[#B54708] dark:text-amber-200">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>Ya existe un contacto con datos similares:</span>
+              </div>
+              <ul className="space-y-1 text-[12px] text-[var(--studio-ink)]">
+                {duplicates.map((d) => {
+                  const existingOpp = overview?.opportunities.find(
+                    (o) => o.bpId === d.bpId && o.status === 'OPEN'
+                  );
+                  return (
+                    <li key={`${d.bpId}-${d.matchField}`} className="flex items-center justify-between gap-2">
+                      <span className="font-semibold truncate">{d.bpName}</span>
+                      <div className="inline-flex items-center gap-2 shrink-0">
+                        <span className="font-mono text-[11px] text-[var(--studio-muted)]">
+                          {d.matchedValue}
+                        </span>
+                        {existingOpp && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setQuickLeadOpen(false);
+                              setSelectedOppId(existingOpp.oppId);
+                            }}
+                            className="text-[11.5px] font-semibold text-[#495F08] dark:text-[#CBE766] hover:underline cursor-pointer"
+                          >
+                            Abrir ficha
+                          </button>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void submitPayload(true)}
+                  className={CRM_BTN_PRIMARY}
+                >
+                  Crear igualmente
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDuplicates([])}
+                  className={CRM_BTN_SECONDARY}
+                >
+                  Revisar datos
+                </button>
+              </div>
+            </div>
+          )}
+
           <div>
             <label htmlFor="crm-ql-name" className={CRM_LABEL}>
               Nombre o comercio *
@@ -122,27 +214,42 @@ export function CrmQuickLeadDrawer() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label htmlFor="crm-ql-contact" className={CRM_LABEL}>
-                Teléfono o correo *
+              <label htmlFor="crm-ql-phone" className={CRM_LABEL}>
+                Teléfono / WhatsApp
               </label>
               <input
-                id="crm-ql-contact"
-                type="text"
-                required
+                id="crm-ql-phone"
+                type="tel"
                 placeholder="0981 555 010"
-                value={contact}
-                onChange={(e) => setContact(e.target.value)}
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
                 className={CRM_INPUT}
               />
             </div>
+            <div>
+              <label htmlFor="crm-ql-email" className={CRM_LABEL}>
+                Correo electrónico
+              </label>
+              <input
+                id="crm-ql-email"
+                type="email"
+                placeholder="compras@comercio.com.py"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className={CRM_INPUT}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="crm-ql-city" className={CRM_LABEL}>
                 Ciudad (PY)
               </label>
               <select
                 id="crm-ql-city"
-                value={city}
-                onChange={(e) => setCity(e.target.value)}
+                value={cityPreset}
+                onChange={(e) => setCityPreset(e.target.value)}
                 className={CRM_INPUT}
               >
                 {PY_QUICK_CITIES.map((c) => (
@@ -150,9 +257,44 @@ export function CrmQuickLeadDrawer() {
                     {c}
                   </option>
                 ))}
+                <option value={OTHER_CITY_VALUE}>Otra ciudad...</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="crm-ql-source" className={CRM_LABEL}>
+                Canal de origen
+              </label>
+              <select
+                id="crm-ql-source"
+                value={infoSourceId}
+                onChange={(e) => setInfoSourceId(e.target.value)}
+                className={CRM_INPUT}
+              >
+                <option value="">Sin especificar</option>
+                {(overview?.catalogs.infoSources ?? []).map((src) => (
+                  <option key={src.sourceId} value={src.sourceId}>
+                    {src.name}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
+
+          {cityPreset === OTHER_CITY_VALUE && (
+            <div>
+              <label htmlFor="crm-ql-custom-city" className={CRM_LABEL}>
+                Escribí la ciudad o localidad
+              </label>
+              <input
+                id="crm-ql-custom-city"
+                type="text"
+                placeholder="Ej. Minga Guazú"
+                value={customCity}
+                onChange={(e) => setCustomCity(e.target.value)}
+                className={CRM_INPUT}
+              />
+            </div>
+          )}
 
           <div className="grid grid-cols-3 gap-3">
             <div className="col-span-2">
@@ -202,7 +344,7 @@ export function CrmQuickLeadDrawer() {
           </div>
 
           <p className="text-[12px] text-[var(--studio-muted)] leading-relaxed">
-            No necesitás RUC para registrar un prospecto. Podrás completarlo recién al calificar o facturar.
+            Ingresá al menos teléfono o correo. No necesitás RUC para registrar un prospecto.
           </p>
 
           <div className="grid grid-cols-2 sm:flex items-center sm:justify-end gap-2 pt-3 border-t border-[var(--studio-border)]">

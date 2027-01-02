@@ -37,7 +37,7 @@ export function CrmSettingsView() {
     ev.preventDefault();
     if (!reasonName.trim()) return;
     setSaving(true);
-    const ok = await createCatalogEntry('opportunity-reasons', {
+    const ok = await createCatalogEntry('reasons', {
       name: reasonName.trim(),
       applicableStatus: reasonStatus,
     });

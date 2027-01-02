@@ -36,6 +36,17 @@ export function resolveSimulatedHrPermissions(req: NextRequest): string[] | unde
   return parsed.length ? parsed : undefined;
 }
 
+export function resolveDefaultMod14Permissions(
+  method: string,
+  pathname = ''
+): readonly ErpPermissionCode[] {
+  const m = method.toUpperCase();
+  if (m === 'GET' || m === 'HEAD' || pathname.startsWith('/api/v1/hr/reports/')) {
+    return ['RPT.HR_SALARY.READ', 'ADM.USERS.MANAGE', 'ADM.COMPANY.MANAGE'];
+  }
+  return ['ADM.USERS.MANAGE', 'ADM.COMPANY.MANAGE'];
+}
+
 export async function resolveMod14RequestContext(
   req: NextRequest,
   options?: { requiredPermissions?: readonly ErpPermissionCode[] }
@@ -44,7 +55,11 @@ export async function resolveMod14RequestContext(
   actorOpts: HrRequestActorOptions;
 }> {
   const { ctx } = await resolveMod02ContextFromRequest(req);
-  assertErpPermissions(ctx, options?.requiredPermissions ?? []);
+  assertErpPermissions(
+    ctx,
+    options?.requiredPermissions ??
+      resolveDefaultMod14Permissions(req.method, req.nextUrl.pathname)
+  );
   const simulatePermissions = resolveSimulatedHrPermissions(req);
   const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null;
   return {

@@ -1,22 +1,43 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  MessageCircle,
+  Pencil,
+  Plus,
+  Search,
+} from 'lucide-react';
 import {
   CRM_DEFAULT_PAGE_SIZE,
+  buildCrmContactsCsv,
+  buildWhatsAppCommercialUrl,
   formatCrmMoney,
   paginateCrmItems,
 } from '@/modules/crm/crm-standalone-domain';
+import { CrmContactDetailDrawer } from './CrmContactDetailDrawer';
 import { useCrmContext } from './CrmContextProvider';
 import { CRM_BTN_SECONDARY, CRM_CARD, CRM_INPUT } from './crm-ui-styles';
 
 type ContactTab = 'ALL' | 'CUSTOMER' | 'LEAD';
 
 export function CrmContactsView() {
-  const { overview, loading, setQualifyLeadBp, setSelectedOppId } = useCrmContext();
+  const { overview, loading, setQualifyLeadBp, setSelectedOppId, openNewOpportunityModal } =
+    useCrmContext();
   const [tab, setTab] = useState<ContactTab>('ALL');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const [detailBpId, setDetailBpId] = useState<number | null>(null);
+
+  const detailBp = useMemo(
+    () =>
+      detailBpId !== null
+        ? overview?.businessPartners.find((b) => b.bpId === detailBpId) ?? null
+        : null,
+    [overview?.businessPartners, detailBpId]
+  );
 
   const filtered = useMemo(() => {
     const raw = overview?.businessPartners ?? [];
@@ -35,19 +56,42 @@ export function CrmContactsView() {
     [filtered, page]
   );
 
+  const handleExportCsv = () => {
+    const csv = buildCrmContactsCsv(filtered);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `sitto-crm-contactos-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   if (loading && !overview) {
     return <div className={`${CRM_CARD} h-48 animate-pulse`} aria-busy="true" />;
   }
 
   return (
     <div className="space-y-4">
-      <div className="space-y-1">
-        <h1 className="text-[22px] sm:text-[26px] font-bold tracking-[-0.03em] text-[var(--studio-ink)]">
-          Contactos y empresas
-        </h1>
-        <p className="text-[13px] text-[var(--studio-muted)] tabular-nums">
-          Directorio compartido de clientes y prospectos ({filtered.length})
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2.5">
+        <div className="space-y-1">
+          <h1 className="text-[22px] sm:text-[26px] font-bold tracking-[-0.03em] text-[var(--studio-ink)]">
+            Contactos y empresas
+          </h1>
+          <p className="text-[13px] text-[var(--studio-muted)] tabular-nums">
+            Directorio compartido de clientes y prospectos ({filtered.length})
+          </p>
+        </div>
+        {filtered.length > 0 && (
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className={`${CRM_BTN_SECONDARY} self-start sm:self-auto`}
+          >
+            <Download className="w-4 h-4" aria-hidden="true" />
+            <span>Exportar CSV</span>
+          </button>
+        )}
       </div>
 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -105,6 +149,7 @@ export function CrmContactsView() {
         ) : (
           paged.items.map((bp) => {
             const opps = (overview?.opportunities ?? []).filter((o) => o.bpId === bp.bpId);
+            const waUrl = buildWhatsAppCommercialUrl(bp.phone);
             return (
               <article key={bp.bpId} className={`${CRM_CARD} p-4 space-y-2.5`}>
                 <div className="flex items-start justify-between gap-2">
@@ -130,6 +175,18 @@ export function CrmContactsView() {
                       {bp.phone}
                     </a>
                   )}
+                  {waUrl && (
+                    <a
+                      href={waUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Escribir por WhatsApp a ${bp.bpName}`}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[11px] font-semibold text-[#495F08] dark:text-[#CBE766]"
+                    >
+                      <MessageCircle className="w-3 h-3" aria-hidden="true" />
+                      <span>WhatsApp</span>
+                    </a>
+                  )}
                   {!bp.phone && bp.email && (
                     <a href={`mailto:${bp.email}`} className="truncate hover:underline">
                       {bp.email}
@@ -139,12 +196,28 @@ export function CrmContactsView() {
                     <span className="text-[var(--studio-muted)]">Sin datos de contacto</span>
                   )}
                 </div>
-                <div className="flex flex-wrap items-center gap-2 pt-1">
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setDetailBpId(bp.bpId)}
+                    className={`${CRM_BTN_SECONDARY} min-h-[40px] text-[12px]`}
+                  >
+                    <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Gestionar</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openNewOpportunityModal(bp.bpId)}
+                    className={`${CRM_BTN_SECONDARY} min-h-[40px] text-[12px]`}
+                  >
+                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Oportunidad</span>
+                  </button>
                   {bp.bpType === 'LEAD' && (
                     <button
                       type="button"
                       onClick={() => setQualifyLeadBp(bp)}
-                      className={`${CRM_BTN_SECONDARY} min-h-[40px] text-[12px] flex-1`}
+                      className={`${CRM_BTN_SECONDARY} min-h-[40px] text-[12px]`}
                     >
                       Calificar
                     </button>
@@ -153,9 +226,9 @@ export function CrmContactsView() {
                     <button
                       type="button"
                       onClick={() => setSelectedOppId(opps[0].oppId)}
-                      className={`${CRM_BTN_SECONDARY} min-h-[40px] text-[12px] flex-1`}
+                      className={`${CRM_BTN_SECONDARY} min-h-[40px] text-[12px]`}
                     >
-                      Ver oportunidad ({opps.length})
+                      Ver negocio ({opps.length})
                     </button>
                   )}
                 </div>
@@ -176,12 +249,13 @@ export function CrmContactsView() {
               <th className="py-3 px-4 font-semibold">Ciudad</th>
               <th className="py-3 px-4 font-semibold">Contacto</th>
               <th className="py-3 px-4 font-semibold text-right">Negocios</th>
+              <th className="py-3 px-4 font-semibold text-right">Acciones</th>
             </tr>
           </thead>
           <tbody>
             {paged.items.length === 0 ? (
               <tr>
-                <td colSpan={6} className="py-10 text-center text-[var(--studio-muted)]">
+                <td colSpan={7} className="py-10 text-center text-[var(--studio-muted)]">
                   No se encontraron contactos.
                 </td>
               </tr>
@@ -189,6 +263,7 @@ export function CrmContactsView() {
               paged.items.map((bp) => {
                 const opps = (overview?.opportunities ?? []).filter((o) => o.bpId === bp.bpId);
                 const totalLc = opps.reduce((s, o) => s + (Number(o.potentialAmtLc) || 0), 0);
+                const waUrl = buildWhatsAppCommercialUrl(bp.phone);
                 return (
                   <tr
                     key={bp.bpId}
@@ -205,7 +280,21 @@ export function CrmContactsView() {
                       {bp.pyCityName ?? '—'}
                     </td>
                     <td className="py-3 px-4 text-[var(--studio-body)]">
-                      {bp.phone || bp.email || '—'}
+                      <div className="flex items-center gap-2">
+                        <span className="truncate max-w-[180px]">{bp.phone || bp.email || '—'}</span>
+                        {waUrl && (
+                          <a
+                            href={waUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Escribir por WhatsApp a ${bp.bpName}`}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14] text-[11px] font-semibold text-[#495F08] dark:text-[#CBE766] shrink-0"
+                          >
+                            <MessageCircle className="w-3 h-3" aria-hidden="true" />
+                            <span>WA</span>
+                          </a>
+                        )}
+                      </div>
                     </td>
                     <td className="py-3 px-4 text-right tabular-nums text-[var(--studio-ink)] whitespace-nowrap">
                       {opps.length > 0 ? (
@@ -227,6 +316,25 @@ export function CrmContactsView() {
                       ) : (
                         '0'
                       )}
+                    </td>
+                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setDetailBpId(bp.bpId)}
+                          className="px-2.5 py-1 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14] text-[11.5px] font-semibold text-[var(--studio-ink)] cursor-pointer"
+                        >
+                          Gestionar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openNewOpportunityModal(bp.bpId)}
+                          aria-label={`Nueva oportunidad para ${bp.bpName}`}
+                          className="px-2.5 py-1 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[11.5px] font-semibold text-[#495F08] dark:text-[#CBE766] cursor-pointer"
+                        >
+                          + Oportunidad
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );
@@ -263,6 +371,8 @@ export function CrmContactsView() {
           </div>
         </div>
       )}
+
+      <CrmContactDetailDrawer bp={detailBp} onClose={() => setDetailBpId(null)} />
     </div>
   );
 }

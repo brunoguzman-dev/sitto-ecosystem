@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { CalendarClock, CheckCircle2, Clock, Plus } from 'lucide-react';
+import { CalendarClock, CheckCircle2, Clock, MessageCircle, Plus } from 'lucide-react';
 import {
+  buildWhatsAppCommercialUrl,
   classifyActivityTrafficLight,
   formatShortDateEsPy,
 } from '@/modules/crm/crm-standalone-domain';
@@ -122,7 +123,9 @@ export function CrmActivitiesView() {
         </div>
       ) : (
         <div className="space-y-2">
-          {items.map((act) => (
+          {items.map((act) => {
+            const waUrl = buildWhatsAppCommercialUrl(act.phone);
+            return (
             <article
               key={act.activityId}
               className={`${CRM_CARD} p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3`}
@@ -152,6 +155,18 @@ export function CrmActivitiesView() {
               </div>
 
               <div className="grid grid-cols-2 sm:flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto">
+                {waUrl && (
+                  <a
+                    href={waUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Escribir por WhatsApp a ${act.bpName || 'contacto'}`}
+                    className={`${CRM_BTN_SECONDARY} min-h-[40px] sm:min-h-[34px] text-[12px]`}
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>WhatsApp</span>
+                  </a>
+                )}
                 {act.linkedDocEntry && (
                   <button
                     type="button"
@@ -184,7 +199,8 @@ export function CrmActivitiesView() {
                 )}
               </div>
             </article>
-          ))}
+            );
+          })}
         </div>
       )}
     </section>

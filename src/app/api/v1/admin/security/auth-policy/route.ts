@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { rejectLegacyRouteOutsideTest } from '@/lib/legacy-route-guard';
 import { erpGateErrorResponse, extractGateRequestMeta } from '@/erp/auth-gate/http';
 import { getErpAuthGateRuntime } from '@/erp/auth-gate/runtime';
 import type { ErpAuthMethod } from '@/erp/auth-gate/types';
@@ -6,6 +7,8 @@ import type { ErpAuthMethod } from '@/erp/auth-gate/types';
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
+  const retired = rejectLegacyRouteOutsideTest();
+  if (retired) return retired;
   try {
     const meta = extractGateRequestMeta(req);
     const gate = getErpAuthGateRuntime();
@@ -21,6 +24,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
+  const retired = rejectLegacyRouteOutsideTest();
+  if (retired) return retired;
   try {
     const meta = extractGateRequestMeta(req);
     const gate = getErpAuthGateRuntime();

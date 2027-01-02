@@ -12,9 +12,14 @@ import {
 import { Mod05SalesPgService } from '@/modules/sales/mod05-postgres.service';
 import type { SalesDocHeaderSummaryDto, SalesLineInput } from '@/modules/sales/mod05-shared';
 import {
+  normalizeLeadDuplicateKeys,
   validateLeadQualificationInput,
   validateQuickLeadInput,
+  type CrmBulkImportLeadRow,
   type CrmBusinessPartnerSummaryDto,
+  type CrmContactPersonDto,
+  type CrmDuplicateMatchDto,
+  type CrmLeadFiscalMode,
   type CrmQualifyLeadInput,
   type CrmQuickLeadInput,
 } from './crm-standalone-domain';
@@ -117,6 +122,138 @@ export class Mod03CrmPgService {
     if (cur === 'USD' && lc === 'PYG') return '7550.00000000';
     if (cur === 'EUR' && lc === 'PYG') return '8200.00000000';
     return '1.00000000';
+  }
+
+  private isOppVisibleInScope(
+    ctx: Mod02Context,
+    row: {
+      created_by?: unknown;
+      salesperson_id?: unknown;
+      owner_employee_id?: unknown;
+      branch_id?: unknown;
+    }
+  ): boolean {
+    const scope = ctx.dataScope ?? 'COMPANY';
+    if (scope === 'COMPANY') return true;
+    if (scope === 'OWN') {
+      return (
+        Number(row.created_by) === ctx.userId ||
+        Number(row.salesperson_id) === ctx.userId ||
+        Number(row.owner_employee_id) === ctx.userId
+      );
+    }
+    if (scope === 'BRANCH') {
+      const allowed = ctx.allowedBranchIds ?? [];
+      if (allowed.length === 0) return false;
+      const bid =
+        row.branch_id !== null && row.branch_id !== undefined
+          ? Number(row.branch_id)
+          : null;
+      if (bid !== null) return allowed.includes(bid);
+      return Number(row.created_by) === ctx.userId;
+    }
+    return false;
+  }
+
+  private assertOppInScope(
+    ctx: Mod02Context,
+    row: {
+      created_by?: unknown;
+      salesperson_id?: unknown;
+      owner_employee_id?: unknown;
+      branch_id?: unknown;
+    }
+  ): void {
+    if (!this.isOppVisibleInScope(ctx, row)) {
+      throw new Mod03ApiError(
+        403,
+        'CRM_SCOPE_FORBIDDEN',
+        'No tenés permiso para operar esta oportunidad fuera de tu alcance asignado.'
+      );
+    }
+  }
+
+  private isActivityVisibleInScope(
+    ctx: Mod02Context,
+    row: { assigned_user_id?: unknown; created_by?: unknown }
+  ): boolean {
+    const scope = ctx.dataScope ?? 'COMPANY';
+    if (scope === 'COMPANY') return true;
+    if (scope === 'OWN') {
+      return (
+        Number(row.assigned_user_id) === ctx.userId ||
+        Number(row.created_by) === ctx.userId
+      );
+    }
+    if (scope === 'BRANCH') {
+      const allowed = ctx.allowedBranchIds ?? [];
+      if (allowed.length === 0) return false;
+      return (
+        Number(row.assigned_user_id) === ctx.userId ||
+        Number(row.created_by) === ctx.userId
+      );
+    }
+    return false;
+  }
+
+  private assertActivityInScope(
+    ctx: Mod02Context,
+    row: { assigned_user_id?: unknown; created_by?: unknown }
+  ): void {
+    if (!this.isActivityVisibleInScope(ctx, row)) {
+      throw new Mod03ApiError(
+        403,
+        'CRM_SCOPE_FORBIDDEN',
+        'No tenés permiso para operar esta actividad fuera de tu alcance asignado.'
+      );
+    }
+  }
+
+  private async assertActivityInScopeInTx(
+    client: PoolClient,
+    ctx: Mod02Context,
+    row: {
+      assigned_user_id?: unknown;
+      created_by?: unknown;
+      linked_obj_type?: unknown;
+      linked_doc_entry?: unknown;
+    }
+  ): Promise<void> {
+    const scope = ctx.dataScope ?? 'COMPANY';
+    if (scope === 'COMPANY') return;
+    if (scope === 'BRANCH') {
+      const allowed = ctx.allowedBranchIds ?? [];
+      if (allowed.length === 0) {
+        throw new Mod03ApiError(
+          403,
+          'CRM_SCOPE_FORBIDDEN',
+          'No tenés sucursales asignadas para operar esta actividad.'
+        );
+      }
+      if (
+        Number(row.assigned_user_id) === ctx.userId ||
+        Number(row.created_by) === ctx.userId
+      ) {
+        return;
+      }
+      if (Number(row.linked_obj_type) === 97 && row.linked_doc_entry) {
+        const oppRes = await client.query(
+          `SELECT branch_id FROM crm_opportunities WHERE company_id = $1 AND opp_id = $2`,
+          [ctx.companyId, Number(row.linked_doc_entry)]
+        );
+        const oppBranch =
+          oppRes.rows[0]?.branch_id !== null && oppRes.rows[0]?.branch_id !== undefined
+            ? Number(oppRes.rows[0].branch_id)
+            : null;
+        if (oppBranch !== null && allowed.includes(oppBranch)) return;
+      }
+      throw new Mod03ApiError(
+        403,
+        'CRM_SCOPE_FORBIDDEN',
+        'No tenés permiso para operar esta actividad fuera de tus sucursales asignadas.'
+      );
+    }
+    this.assertActivityInScope(ctx, row);
   }
 
   async ensureCompanyCrmBootstrapped(ctx: Mod02Context): Promise<void> {
@@ -575,7 +712,8 @@ export class Mod03CrmPgService {
           );
           return r.rows[0];
         }
-        case 'reasons': {
+        case 'reasons':
+        case 'opportunity-reasons': {
           const r = await client.query(
             `INSERT INTO crm_opportunity_reasons (company_id, name, applicable_status)
              VALUES ($1,$2,$3) RETURNING *`,
@@ -962,8 +1100,8 @@ export class Mod03CrmPgService {
            AND ($3::VARCHAR IS NULL OR status = $3)
            AND (
              $4::VARCHAR = 'COMPANY'
-             OR ($4::VARCHAR = 'OWN' AND created_by = $5)
-             OR ($4::VARCHAR = 'BRANCH' AND (cardinality($6::BIGINT[]) = 0 OR branch_id IS NULL OR branch_id = ANY($6::BIGINT[])))
+             OR ($4::VARCHAR = 'OWN' AND (created_by = $5 OR salesperson_id = $5 OR owner_employee_id = $5))
+             OR ($4::VARCHAR = 'BRANCH' AND cardinality($6::BIGINT[]) > 0 AND (branch_id = ANY($6::BIGINT[]) OR (branch_id IS NULL AND created_by = $5)))
            )
          ORDER BY opp_id DESC
          LIMIT 100`,
@@ -990,6 +1128,7 @@ export class Mod03CrmPgService {
       if (!res.rows.length) {
         throw new Mod03ApiError(404, 'CRM_OPP_NOT_FOUND', `Oportunidad #${oppId} no encontrada.`);
       }
+      this.assertOppInScope(ctx, res.rows[0]);
       return this.hydrateOpportunity(client, res.rows[0]);
     });
   }
@@ -1036,9 +1175,9 @@ export class Mod03CrmPgService {
     const oppId = await withMod02CompanyTx(this.pool, ctx, async (client) => {
       const cfg = await this.getCompanyCfg(client, ctx.companyId);
 
-      // Resolver socio de negocio y validar tipo (SALES vs PURCHASING)
+      // Resolver socio de negocio y validar tipo (SALES vs PURCHASING) + alcance
       const bpRes = await client.query(
-        `SELECT bp_id, bp_code, bp_name, bp_type FROM bp_master
+        `SELECT bp_id, bp_code, bp_name, bp_type, created_by FROM bp_master
          WHERE company_id = $1 AND (($2::BIGINT IS NOT NULL AND bp_id = $2) OR ($3::VARCHAR IS NOT NULL AND bp_code = $3))
          LIMIT 1`,
         [ctx.companyId, input.bpId ?? null, input.bpCode ?? null]
@@ -1047,6 +1186,7 @@ export class Mod03CrmPgService {
         throw new Mod03ApiError(404, 'CRM_BP_NOT_FOUND', 'Socio de negocio no encontrado.');
       }
       const bp = bpRes.rows[0];
+      await this.assertBpVisibleInScopeInTx(client, ctx, Number(bp.bp_id), bp.created_by);
       const bpType = String(bp.bp_type).toUpperCase();
 
       if (oppType === 'SALES' && !['CUSTOMER', 'LEAD'].includes(bpType)) {
@@ -1147,6 +1287,28 @@ export class Mod03CrmPgService {
         decimalsAmounts: cfg.decimalsAmounts,
       });
 
+      const scope = ctx.dataScope ?? 'COMPANY';
+      const allowedBranches = ctx.allowedBranchIds ?? [];
+      let resolvedBranchId: number | null = input.branchId ?? ctx.branchId ?? null;
+      if (scope === 'BRANCH') {
+        if (allowedBranches.length === 0) {
+          throw new Mod03ApiError(
+            403,
+            'CRM_SCOPE_FORBIDDEN',
+            'No tenés sucursales asignadas para crear oportunidades.'
+          );
+        }
+        if (resolvedBranchId === null) {
+          resolvedBranchId = allowedBranches[0];
+        } else if (!allowedBranches.includes(resolvedBranchId)) {
+          throw new Mod03ApiError(
+            403,
+            'CRM_SCOPE_FORBIDDEN',
+            'La sucursal indicada no pertenece a tu alcance asignado.'
+          );
+        }
+      }
+
       const nextNumRes = await client.query(
         `SELECT COALESCE(MAX(opp_num), 0)::BIGINT + 1 AS next_num FROM crm_opportunities WHERE company_id = $1`,
         [ctx.companyId]
@@ -1189,7 +1351,7 @@ export class Mod03CrmPgService {
           input.territoryId ?? null,
           input.salespersonId ?? ctx.userId,
           input.ownerEmployeeId ?? ctx.userId,
-          input.branchId ?? ctx.branchId ?? null,
+          resolvedBranchId,
           input.projectCode ?? null,
           input.infoSourceId ?? null,
           input.campaignId ?? null,
@@ -1297,11 +1459,14 @@ export class Mod03CrmPgService {
       predictedClosingDate?: string;
       predictedClosingDays?: number;
       potentialAmtDoc?: string | number;
+      currencyCode?: string;
+      exchangeRate?: string;
       closingPct?: string | number;
       grossProfitPct?: string | number;
       interestLevelId?: number | null;
       infoSourceId?: number | null;
       channelBpId?: number | null;
+      salespersonId?: number | null;
       projectCode?: string | null;
       campaignId?: number | null;
       interestRangeIds?: number[];
@@ -1319,6 +1484,7 @@ export class Mod03CrmPgService {
         throw new Mod03ApiError(404, 'CRM_OPP_NOT_FOUND', `Oportunidad #${oppId} no encontrada.`);
       }
       const cur = res.rows[0];
+      this.assertOppInScope(ctx, cur);
       if (input.expectedVersion !== undefined && Number(cur.version) !== input.expectedVersion) {
         throw new Mod03ApiError(409, 'CRM_VERSION_CONFLICT', 'Versión de oportunidad desactualizada.');
       }
@@ -1348,6 +1514,23 @@ export class Mod03CrmPgService {
         nextDays = computeDaysDiff(startDate, input.predictedClosingDate);
       }
 
+      const curCurrency = String(cur.currency_code ?? cfg.localCurrency).trim().toUpperCase();
+      const nextCurrency = input.currencyCode
+        ? input.currencyCode.trim().toUpperCase()
+        : curCurrency;
+      let nextExchangeRate = String(cur.exchange_rate ?? '1');
+      if (input.exchangeRate !== undefined && String(input.exchangeRate).trim() !== '') {
+        nextExchangeRate = String(input.exchangeRate).trim();
+      } else if (nextCurrency !== curCurrency) {
+        nextExchangeRate = await this.resolveRate(
+          client,
+          ctx.companyId,
+          nextCurrency,
+          cfg.localCurrency,
+          startDate
+        );
+      }
+
       const sysRate = await this.resolveRate(
         client,
         ctx.companyId,
@@ -1362,10 +1545,10 @@ export class Mod03CrmPgService {
         potentialAmtDoc: potDoc,
         closingPct: String(closingPct),
         grossProfitPct: String(gpPct),
-        currencyCode: String(cur.currency_code),
+        currencyCode: nextCurrency,
         localCurrency: cfg.localCurrency,
         systemCurrency: cfg.systemCurrency,
-        exchangeRate: String(cur.exchange_rate),
+        exchangeRate: nextExchangeRate,
         sysExchangeRate: sysRate,
         rateDisplayMode: cfg.rateDisplayMode,
         decimalsAmounts: cfg.decimalsAmounts,
@@ -1394,6 +1577,9 @@ export class Mod03CrmPgService {
              remarks = COALESCE($26, remarks),
              updated_at = NOW(),
              updated_by = $27,
+             currency_code = $28,
+             exchange_rate = $29,
+             salesperson_id = CASE WHEN $30::BOOLEAN THEN $31 ELSE salesperson_id END,
              version = version + 1
          WHERE company_id = $1 AND opp_id = $2`,
         [
@@ -1424,6 +1610,10 @@ export class Mod03CrmPgService {
           input.campaignId ?? null,
           input.remarks ?? null,
           ctx.userId,
+          nextCurrency,
+          nextExchangeRate,
+          input.salespersonId !== undefined,
+          input.salespersonId ?? null,
         ]
       );
 
@@ -1468,6 +1658,7 @@ export class Mod03CrmPgService {
         throw new Mod03ApiError(404, 'CRM_OPP_NOT_FOUND', `Oportunidad #${oppId} no encontrada.`);
       }
       const cur = oppRes.rows[0];
+      this.assertOppInScope(ctx, cur);
       if (String(cur.status) !== 'OPEN') {
         throw new Mod03ApiError(
           422,
@@ -1632,6 +1823,7 @@ export class Mod03CrmPgService {
         throw new Mod03ApiError(404, 'CRM_OPP_NOT_FOUND', `Oportunidad #${oppId} no encontrada.`);
       }
       const cur = oppRes.rows[0];
+      this.assertOppInScope(ctx, cur);
       const allowedDocs =
         cur.opp_type === 'SALES' ? [23, 17, 15, 13] : [540000006, 22, 20, 18];
       if (!allowedDocs.includes(input.objType)) {
@@ -1744,6 +1936,7 @@ export class Mod03CrmPgService {
         throw new Mod03ApiError(404, 'CRM_OPP_NOT_FOUND', `Oportunidad #${oppId} no encontrada.`);
       }
       const cur = res.rows[0];
+      this.assertOppInScope(ctx, cur);
       const cfg = await this.getCompanyCfg(client, ctx.companyId);
 
       if (input.status === 'LOST' && cfg.requireLostOppReason && (!input.reasonIds || input.reasonIds.length === 0)) {
@@ -1857,6 +2050,7 @@ export class Mod03CrmPgService {
         throw new Mod03ApiError(404, 'CRM_OPP_NOT_FOUND', `Oportunidad #${oppId} no encontrada.`);
       }
       const cur = res.rows[0];
+      this.assertOppInScope(ctx, cur);
       if (String(cur.status) === 'OPEN') {
         return;
       }
@@ -1930,12 +2124,14 @@ export class Mod03CrmPgService {
     await this.ensureCompanyCrmBootstrapped(ctx);
     const meta = await withMod02CompanyTx(this.pool, ctx, async (client) => {
       const oppRes = await client.query(
-        `SELECT bp_id FROM crm_opportunities WHERE company_id = $1 AND opp_id = $2`,
+        `SELECT bp_id, created_by, salesperson_id, owner_employee_id, branch_id
+         FROM crm_opportunities WHERE company_id = $1 AND opp_id = $2`,
         [ctx.companyId, oppId]
       );
       if (!oppRes.rows.length) {
         throw new Mod03ApiError(404, 'CRM_OPP_NOT_FOUND', `Oportunidad #${oppId} no encontrada.`);
       }
+      this.assertOppInScope(ctx, oppRes.rows[0]);
       const bpId = Number(oppRes.rows[0].bp_id);
       const bpRes = await client.query(
         `SELECT bp_id, bp_type, tax_id, control_account_id FROM bp_master WHERE company_id = $1 AND bp_id = $2 FOR UPDATE`,
@@ -1987,7 +2183,8 @@ export class Mod03CrmPgService {
 
     const oppMeta = await withMod02CompanyTx(this.pool, ctx, async (client) => {
       const oppRes = await client.query(
-        `SELECT opp_id, opp_type, name, bp_id, bp_code, currency_code, potential_amt_doc
+        `SELECT opp_id, opp_type, name, bp_id, bp_code, currency_code, exchange_rate,
+                potential_amt_doc, created_by, salesperson_id, owner_employee_id, branch_id
          FROM crm_opportunities
          WHERE company_id = $1 AND opp_id = $2`,
         [ctx.companyId, oppId]
@@ -1996,6 +2193,7 @@ export class Mod03CrmPgService {
         throw new Mod03ApiError(404, 'CRM_OPP_NOT_FOUND', `Oportunidad #${oppId} no encontrada.`);
       }
       const opp = oppRes.rows[0];
+      this.assertOppInScope(ctx, opp);
       if (String(opp.opp_type) !== 'SALES') {
         throw new Mod03ApiError(
           422,
@@ -2003,6 +2201,34 @@ export class Mod03CrmPgService {
           'Solo oportunidades comerciales (SALES) pueden convertirse en Oferta de Venta.'
         );
       }
+      const cfg = await this.getCompanyCfg(client, ctx.companyId);
+      const oppCurrency = opp.currency_code
+        ? String(opp.currency_code).trim().toUpperCase()
+        : cfg.localCurrency;
+      const targetCurrency = (input.currencyCode ?? oppCurrency).trim().toUpperCase();
+      const storedRate = opp.exchange_rate !== null && opp.exchange_rate !== undefined
+        ? String(opp.exchange_rate)
+        : null;
+      let resolvedExchangeRate = input.exchangeRate?.trim();
+      if (!resolvedExchangeRate) {
+        if (
+          targetCurrency === oppCurrency &&
+          storedRate &&
+          Number(storedRate) > 0 &&
+          (targetCurrency === cfg.localCurrency || Number(storedRate) !== 1)
+        ) {
+          resolvedExchangeRate = storedRate;
+        } else {
+          resolvedExchangeRate = await this.resolveRate(
+            client,
+            ctx.companyId,
+            targetCurrency,
+            cfg.localCurrency,
+            input.postingDate
+          );
+        }
+      }
+
       const bpId = Number(opp.bp_id);
       const bpRes = await client.query(
         `SELECT bp_id, bp_type, tax_id
@@ -2016,7 +2242,8 @@ export class Mod03CrmPgService {
         bpType: bp ? String(bp.bp_type) : 'CUSTOMER',
         existingTaxId: bp?.tax_id ? String(bp.tax_id) : null,
         oppName: String(opp.name),
-        currencyCode: opp.currency_code ? String(opp.currency_code) : undefined,
+        currencyCode: targetCurrency,
+        exchangeRate: resolvedExchangeRate,
         potentialAmtDoc: String(opp.potential_amt_doc ?? '0'),
       };
     });
@@ -2066,8 +2293,8 @@ export class Mod03CrmPgService {
       docType: resolvedDocType,
       postingDate: input.postingDate,
       validUntilDate: input.validUntilDate,
-      currencyCode: input.currencyCode ?? oppMeta.currencyCode,
-      exchangeRate: input.exchangeRate,
+      currencyCode: oppMeta.currencyCode,
+      exchangeRate: oppMeta.exchangeRate,
       sourceOpportunityId: oppId,
       remarks,
       lines,
@@ -2110,12 +2337,14 @@ export class Mod03CrmPgService {
     }
     await withMod02CompanyTx(this.pool, ctx, async (client) => {
       const exists = await client.query(
-        `SELECT opp_id FROM crm_opportunities WHERE company_id = $1 AND opp_id = $2 FOR UPDATE`,
+        `SELECT opp_id, created_by, salesperson_id, owner_employee_id, branch_id
+         FROM crm_opportunities WHERE company_id = $1 AND opp_id = $2 FOR UPDATE`,
         [ctx.companyId, oppId]
       );
       if (!exists.rows.length) {
         throw new Mod03ApiError(404, 'CRM_OPP_NOT_FOUND', `Oportunidad #${oppId} no encontrada.`);
       }
+      this.assertOppInScope(ctx, exists.rows[0]);
       const nextLine = await client.query(
         `SELECT COALESCE(MAX(line_num), -1)::INT + 1 AS nxt
          FROM crm_opportunity_partners WHERE company_id = $1 AND opp_id = $2`,
@@ -2157,12 +2386,14 @@ export class Mod03CrmPgService {
     await this.ensureCompanyCrmBootstrapped(ctx);
     await withMod02CompanyTx(this.pool, ctx, async (client) => {
       const oppRes = await client.query(
-        `SELECT opp_id, status FROM crm_opportunities WHERE company_id = $1 AND opp_id = $2 FOR UPDATE`,
+        `SELECT opp_id, status, created_by, salesperson_id, owner_employee_id, branch_id
+         FROM crm_opportunities WHERE company_id = $1 AND opp_id = $2 FOR UPDATE`,
         [ctx.companyId, oppId]
       );
       if (!oppRes.rows.length) {
         throw new Mod03ApiError(404, 'CRM_OPP_NOT_FOUND', `Oportunidad #${oppId} no encontrada.`);
       }
+      this.assertOppInScope(ctx, oppRes.rows[0]);
       if (input.isWinner && String(oppRes.rows[0].status) !== 'LOST') {
         throw new Mod03ApiError(
           422,
@@ -2205,6 +2436,16 @@ export class Mod03CrmPgService {
   ): Promise<CrmOpportunityDto> {
     await this.ensureCompanyCrmBootstrapped(ctx);
     await withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const oppRes = await client.query(
+        `SELECT opp_id, created_by, salesperson_id, owner_employee_id, branch_id
+         FROM crm_opportunities WHERE company_id = $1 AND opp_id = $2 FOR UPDATE`,
+        [ctx.companyId, oppId]
+      );
+      if (!oppRes.rows.length) {
+        throw new Mod03ApiError(404, 'CRM_OPP_NOT_FOUND', `Oportunidad #${oppId} no encontrada.`);
+      }
+      this.assertOppInScope(ctx, oppRes.rows[0]);
+
       await client.query(
         `DELETE FROM crm_opportunity_interests WHERE company_id = $1 AND opp_id = $2`,
         [ctx.companyId, oppId]
@@ -2292,10 +2533,18 @@ export class Mod03CrmPgService {
       onlyOpen?: boolean;
       viewerUserId?: number;
       recurrenceId?: number;
+      search?: string;
+      limit?: number;
+      offset?: number;
     }
   ): Promise<CrmActivityDto[]> {
     await this.ensureCompanyCrmBootstrapped(ctx);
     const viewer = filters?.viewerUserId ?? ctx.userId;
+    const scope = ctx.dataScope ?? 'COMPANY';
+    const allowedBranches = ctx.allowedBranchIds ?? [];
+    const limit = Math.min(Math.max(1, Math.trunc(filters?.limit ?? 100)), 100);
+    const offset = Math.max(0, Math.trunc(filters?.offset ?? 0));
+    const searchTerm = filters?.search?.trim() ? `%${filters.search.trim()}%` : null;
 
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
       const res = await client.query(
@@ -2306,13 +2555,36 @@ export class Mod03CrmPgService {
            AND ($2::BIGINT IS NULL OR a.assigned_user_id = $2)
            AND ($3::BOOLEAN = FALSE OR a.is_closed = FALSE)
            AND ($4::BIGINT IS NULL OR a.recurrence_id = $4)
-         ORDER BY a.start_datetime ASC, a.activity_id ASC
-         LIMIT 100`,
+           AND (
+             $5::VARCHAR = 'COMPANY'
+             OR ($5::VARCHAR = 'OWN' AND (a.assigned_user_id = $6 OR a.created_by = $6))
+             OR ($5::VARCHAR = 'BRANCH' AND cardinality($10::BIGINT[]) > 0 AND (
+               a.assigned_user_id = $6
+               OR a.created_by = $6
+               OR (a.linked_obj_type = 97 AND a.linked_doc_entry IS NOT NULL AND EXISTS (
+                 SELECT 1 FROM crm_opportunities o
+                  WHERE o.company_id = a.company_id AND o.opp_id = a.linked_doc_entry
+                    AND o.branch_id = ANY($10::BIGINT[])
+               ))
+             ))
+           )
+           AND ($7::TEXT IS NULL OR COALESCE(a.notes, '') ILIKE $7 OR COALESCE(bp.bp_name, '') ILIKE $7 OR COALESCE(bp.bp_code, '') ILIKE $7)
+         ORDER BY a.is_closed ASC,
+                  CASE WHEN a.is_closed THEN NULL ELSE a.start_datetime END ASC NULLS LAST,
+                  a.start_datetime DESC,
+                  a.activity_id DESC
+         LIMIT $8 OFFSET $9`,
         [
           ctx.companyId,
           filters?.assignedUserId ?? null,
           Boolean(filters?.onlyOpen),
           filters?.recurrenceId ?? null,
+          scope,
+          ctx.userId,
+          searchTerm,
+          limit,
+          offset,
+          allowedBranches,
         ]
       );
       return res.rows.map((r) => this.mapActivityRow(r, viewer));
@@ -2562,6 +2834,7 @@ export class Mod03CrmPgService {
         throw new Mod03ApiError(404, 'CRM_ACT_NOT_FOUND', `Actividad #${activityId} no encontrada.`);
       }
       const target = targetRes.rows[0];
+      await this.assertActivityInScopeInTx(client, ctx, target);
       const recId = target.recurrence_id ? Number(target.recurrence_id) : null;
 
       if (!recId || scope === 'THIS_ONLY') {
@@ -2636,6 +2909,14 @@ export class Mod03CrmPgService {
   async closeActivity(ctx: Mod02Context, activityId: number): Promise<CrmActivityDto> {
     await this.ensureCompanyCrmBootstrapped(ctx);
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const existing = await client.query(
+        `SELECT * FROM crm_activities WHERE company_id = $1 AND activity_id = $2 FOR UPDATE`,
+        [ctx.companyId, activityId]
+      );
+      if (!existing.rows.length) {
+        throw new Mod03ApiError(404, 'CRM_ACT_NOT_FOUND', `Actividad #${activityId} no encontrada.`);
+      }
+      await this.assertActivityInScopeInTx(client, ctx, existing.rows[0]);
       const closedStatus = await client.query(
         `SELECT status_id FROM crm_activity_statuses WHERE company_id = $1 AND is_closed_state = TRUE LIMIT 1`,
         [ctx.companyId]
@@ -2652,9 +2933,6 @@ export class Mod03CrmPgService {
          RETURNING *`,
         [ctx.companyId, activityId, closedStatus.rows[0]?.status_id ?? null, ctx.userId]
       );
-      if (!upd.rows.length) {
-        throw new Mod03ApiError(404, 'CRM_ACT_NOT_FOUND', `Actividad #${activityId} no encontrada.`);
-      }
       return this.mapActivityRow(upd.rows[0], ctx.userId);
     });
   }
@@ -2669,11 +2947,18 @@ export class Mod03CrmPgService {
       notes?: string;
     }
   ): Promise<CrmActivityDto> {
-    const parentList = await this.listActivities(ctx, { viewerUserId: ctx.userId });
-    const parent = parentList.find((a) => a.activityId === parentActivityId);
-    if (!parent) {
-      throw new Mod03ApiError(404, 'CRM_ACT_NOT_FOUND', 'Actividad origen no encontrada.');
-    }
+    await this.ensureCompanyCrmBootstrapped(ctx);
+    const parent = await withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const res = await client.query(
+        `SELECT * FROM crm_activities WHERE company_id = $1 AND activity_id = $2`,
+        [ctx.companyId, parentActivityId]
+      );
+      if (!res.rows.length) {
+        throw new Mod03ApiError(404, 'CRM_ACT_NOT_FOUND', 'Actividad origen no encontrada.');
+      }
+      await this.assertActivityInScopeInTx(client, ctx, res.rows[0]);
+      return this.mapActivityRow(res.rows[0], ctx.userId);
+    });
     const created = await this.createActivity(ctx, {
       actionType: input.actionType ?? parent.actionType,
       assignedUserId: parent.assignedUserId,
@@ -2750,6 +3035,15 @@ export class Mod03CrmPgService {
     const snoozeIso = new Date(baseMs + Math.max(1, minutes) * 60000).toISOString();
 
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const existing = await client.query(
+        `SELECT * FROM crm_activities WHERE company_id = $1 AND activity_id = $2 FOR UPDATE`,
+        [ctx.companyId, activityId]
+      );
+      if (!existing.rows.length) {
+        throw new Mod03ApiError(404, 'CRM_ACT_NOT_FOUND', `Actividad #${activityId} no encontrada.`);
+      }
+      await this.assertActivityInScopeInTx(client, ctx, existing.rows[0]);
+
       const upd = await client.query(
         `UPDATE crm_activities
          SET reminder_enabled = TRUE,
@@ -2761,9 +3055,6 @@ export class Mod03CrmPgService {
          RETURNING *`,
         [ctx.companyId, activityId, snoozeIso, ctx.userId]
       );
-      if (!upd.rows.length) {
-        throw new Mod03ApiError(404, 'CRM_ACT_NOT_FOUND', `Actividad #${activityId} no encontrada.`);
-      }
       return this.mapActivityRow(upd.rows[0], ctx.userId);
     });
   }
@@ -2796,6 +3087,8 @@ export class Mod03CrmPgService {
   }> {
     await this.ensureCompanyCrmBootstrapped(ctx);
     const viewer = input.viewerUserId ?? ctx.userId;
+    const scope = ctx.dataScope ?? 'COMPANY';
+    const allowedBranches = ctx.allowedBranchIds ?? [];
 
     const events = await withMod02CompanyTx(this.pool, ctx, async (client) => {
       const res = await client.query(
@@ -2807,12 +3100,29 @@ export class Mod03CrmPgService {
            AND ($2::BIGINT IS NULL OR a.assigned_user_id = $2)
            AND ($3::TIMESTAMPTZ IS NULL OR a.end_datetime >= $3::TIMESTAMPTZ)
            AND ($4::TIMESTAMPTZ IS NULL OR a.start_datetime <= $4::TIMESTAMPTZ)
-         ORDER BY a.start_datetime ASC`,
+           AND (
+             $5::VARCHAR = 'COMPANY'
+             OR ($5::VARCHAR = 'OWN' AND (a.assigned_user_id = $6 OR a.created_by = $6))
+             OR ($5::VARCHAR = 'BRANCH' AND cardinality($7::BIGINT[]) > 0 AND (
+               a.assigned_user_id = $6
+               OR a.created_by = $6
+               OR (a.linked_obj_type = 97 AND a.linked_doc_entry IS NOT NULL AND EXISTS (
+                 SELECT 1 FROM crm_opportunities o
+                  WHERE o.company_id = a.company_id AND o.opp_id = a.linked_doc_entry
+                    AND o.branch_id = ANY($7::BIGINT[])
+               ))
+             ))
+           )
+         ORDER BY a.start_datetime ASC
+         LIMIT 200`,
         [
           ctx.companyId,
           input.assignedUserId ?? null,
           input.fromDate ? `${input.fromDate.slice(0, 10)}T00:00:00Z` : null,
           input.toDate ? `${input.toDate.slice(0, 10)}T23:59:59Z` : null,
+          scope,
+          ctx.userId,
+          allowedBranches,
         ]
       );
 
@@ -3441,10 +3751,18 @@ export class Mod03CrmPgService {
             : '0.00';
 
           // Sumar oportunidades atribuídas y deduplicar ingresos ganados (Edge Case #7)
+          const rptScope = ctx.dataScope ?? 'COMPANY';
+          const rptBranches = ctx.allowedBranchIds ?? [];
           const opps = await client.query(
             `SELECT opp_id, status, potential_amt_lc, linked_final_obj_type, linked_final_doc_entry
-             FROM crm_opportunities WHERE company_id = $1 AND campaign_id = $2`,
-            [ctx.companyId, cid]
+             FROM crm_opportunities
+             WHERE company_id = $1 AND campaign_id = $2
+               AND (
+                 $3::VARCHAR = 'COMPANY'
+                 OR ($3::VARCHAR = 'OWN' AND (created_by = $4 OR salesperson_id = $4 OR owner_employee_id = $4))
+                 OR ($3::VARCHAR = 'BRANCH' AND cardinality($5::BIGINT[]) > 0 AND (branch_id = ANY($5::BIGINT[]) OR (branch_id IS NULL AND created_by = $4)))
+               )`,
+            [ctx.companyId, cid, rptScope, ctx.userId, rptBranches]
           );
 
           let oppValueDec = ErpDecimal.zero(4);
@@ -3473,8 +3791,14 @@ export class Mod03CrmPgService {
             const gEntry = Number(b.generated_doc_entry);
             if (gType === 97 && !countedOpps.has(gEntry)) {
               const extraOpp = await client.query(
-                `SELECT status, potential_amt_lc FROM crm_opportunities WHERE company_id = $1 AND opp_id = $2`,
-                [ctx.companyId, gEntry]
+                `SELECT status, potential_amt_lc FROM crm_opportunities
+                  WHERE company_id = $1 AND opp_id = $2
+                    AND (
+                      $3::VARCHAR = 'COMPANY'
+                      OR ($3::VARCHAR = 'OWN' AND (created_by = $4 OR salesperson_id = $4 OR owner_employee_id = $4))
+                      OR ($3::VARCHAR = 'BRANCH' AND cardinality($5::BIGINT[]) > 0 AND (branch_id = ANY($5::BIGINT[]) OR (branch_id IS NULL AND created_by = $4)))
+                    )`,
+                [ctx.companyId, gEntry, rptScope, ctx.userId, rptBranches]
               );
               if (extraOpp.rows[0]?.status === 'WON') {
                 wonRevDec = wonRevDec.add(ErpDecimal.from(String(extraOpp.rows[0].potential_amt_lc), 4));
@@ -3553,6 +3877,8 @@ export class Mod03CrmPgService {
       const todayIso = isoDate(new Date());
       const useCurrentRate = input.rateMode === 'CURRENT';
 
+      const rptScope = ctx.dataScope ?? 'COMPANY';
+      const rptBranches = ctx.allowedBranchIds ?? [];
       const oppsRes = await client.query(
         `SELECT o.*, sd.name AS stage_name, sd.stage_num, inf.name AS info_source_name,
                 (SELECT string_agg(rr.name, ', ')
@@ -3568,8 +3894,13 @@ export class Mod03CrmPgService {
          LEFT JOIN crm_stage_definitions sd ON sd.stage_def_id = o.current_stage_def_id
          LEFT JOIN crm_info_sources inf ON inf.source_id = o.info_source_id
          WHERE o.company_id = $1
+           AND (
+             $2::VARCHAR = 'COMPANY'
+             OR ($2::VARCHAR = 'OWN' AND (o.created_by = $3 OR o.salesperson_id = $3 OR o.owner_employee_id = $3))
+             OR ($2::VARCHAR = 'BRANCH' AND cardinality($4::BIGINT[]) > 0 AND (o.branch_id = ANY($4::BIGINT[]) OR (o.branch_id IS NULL AND o.created_by = $3)))
+           )
          ORDER BY o.predicted_closing_date ASC, o.opp_id ASC`,
-        [ctx.companyId]
+        [ctx.companyId, rptScope, ctx.userId, rptBranches]
       );
 
       let totalPotentialLc = ErpDecimal.zero(4);
@@ -3794,38 +4125,184 @@ export class Mod03CrmPgService {
     const [leads, opportunities] = await Promise.all([
       withMod02CompanyTx(this.pool, ctx, async (client) => {
         const scope = ctx.dataScope ?? 'COMPANY';
+        const allowedBranches = ctx.allowedBranchIds ?? [];
         const res = await client.query(
-          `SELECT bp_id, bp_code, bp_name, bp_type, tax_id, consent_marketing,
-                  email, phone, py_city_name, py_department_code, remarks
-             FROM bp_master
-            WHERE company_id = $1
-              AND UPPER(bp_type) = 'LEAD'
-              AND ($2::VARCHAR <> 'OWN' OR created_by = $3)
-            ORDER BY bp_id DESC
+          `SELECT bp.bp_id, bp.bp_code, bp.bp_name, bp.bp_type, bp.tax_id, bp.consent_marketing,
+                  bp.email, bp.phone, bp.py_city_name, bp.py_department_code, bp.remarks
+             FROM bp_master bp
+            WHERE bp.company_id = $1
+              AND UPPER(bp.bp_type) = 'LEAD'
+              AND (
+                $2::VARCHAR = 'COMPANY'
+                OR ($2::VARCHAR = 'OWN' AND (
+                  bp.created_by = $3
+                  OR EXISTS (
+                    SELECT 1 FROM crm_opportunities o
+                     WHERE o.company_id = bp.company_id AND o.bp_id = bp.bp_id
+                       AND (o.salesperson_id = $3 OR o.owner_employee_id = $3 OR o.created_by = $3)
+                  )
+                ))
+                OR ($2::VARCHAR = 'BRANCH' AND cardinality($4::BIGINT[]) > 0 AND (
+                  EXISTS (
+                    SELECT 1 FROM crm_opportunities o
+                     WHERE o.company_id = bp.company_id AND o.bp_id = bp.bp_id
+                       AND (o.branch_id = ANY($4::BIGINT[]) OR (o.branch_id IS NULL AND o.created_by = $3))
+                  )
+                  OR (
+                    bp.created_by = $3 AND NOT EXISTS (
+                      SELECT 1 FROM crm_opportunities o
+                       WHERE o.company_id = bp.company_id AND o.bp_id = bp.bp_id
+                    )
+                  )
+                ))
+              )
+            ORDER BY bp.bp_id DESC
             LIMIT 100`,
-          [ctx.companyId, scope, ctx.userId]
+          [ctx.companyId, scope, ctx.userId, allowedBranches]
         );
-        return res.rows.map((b) => ({
-          bpId: Number(b.bp_id),
-          bpCode: String(b.bp_code),
-          bpName: String(b.bp_name),
-          bpType: String(b.bp_type),
-          taxId: b.tax_id ? String(b.tax_id) : null,
-          consentMarketing: b.consent_marketing !== false,
-          email: b.email ? String(b.email) : null,
-          phone: b.phone ? String(b.phone) : null,
-          pyCityName: b.py_city_name ? String(b.py_city_name) : null,
-          pyDepartmentCode:
-            b.py_department_code !== null && b.py_department_code !== undefined
-              ? Number(b.py_department_code)
-              : null,
-          remarks: b.remarks ? String(b.remarks) : null,
-        }));
+        return res.rows.map((b) => this.mapBpSummaryRow(b));
       }),
       this.listOpportunities(ctx, { oppType: 'SALES' }),
     ]);
 
     return { leads, opportunities };
+  }
+
+  async listScopedBusinessPartners(
+    ctx: Mod02Context,
+    options?: { limit?: number }
+  ): Promise<CrmBusinessPartnerSummaryDto[]> {
+    await this.ensureCompanyCrmBootstrapped(ctx);
+    const limit = Math.min(Math.max(1, Math.trunc(options?.limit ?? 100)), 100);
+    const scope = ctx.dataScope ?? 'COMPANY';
+    const allowedBranches = ctx.allowedBranchIds ?? [];
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const r = await client.query(
+        `SELECT bp.bp_id, bp.bp_code, bp.bp_name, bp.bp_type, bp.tax_id, bp.consent_marketing,
+                bp.email, bp.phone, bp.py_city_name, bp.py_department_code, bp.remarks
+           FROM bp_master bp
+          WHERE bp.company_id = $1
+            AND (
+              $2::VARCHAR = 'COMPANY'
+              OR ($2::VARCHAR = 'OWN' AND (
+                bp.created_by = $3
+                OR EXISTS (
+                  SELECT 1 FROM crm_opportunities o
+                   WHERE o.company_id = bp.company_id AND o.bp_id = bp.bp_id
+                     AND (o.salesperson_id = $3 OR o.owner_employee_id = $3 OR o.created_by = $3)
+                )
+              ))
+              OR ($2::VARCHAR = 'BRANCH' AND cardinality($4::BIGINT[]) > 0 AND (
+                EXISTS (
+                  SELECT 1 FROM crm_opportunities o
+                   WHERE o.company_id = bp.company_id AND o.bp_id = bp.bp_id
+                     AND (o.branch_id = ANY($4::BIGINT[]) OR (o.branch_id IS NULL AND o.created_by = $3))
+                )
+                OR (
+                  bp.created_by = $3 AND NOT EXISTS (
+                    SELECT 1 FROM crm_opportunities o
+                     WHERE o.company_id = bp.company_id AND o.bp_id = bp.bp_id
+                  )
+                )
+              ))
+            )
+          ORDER BY bp.bp_id DESC
+          LIMIT $5`,
+        [ctx.companyId, scope, ctx.userId, allowedBranches, limit]
+      );
+      return r.rows.map((b) => this.mapBpSummaryRow(b));
+    });
+  }
+
+  private async findDuplicatePartnersInTx(
+    client: PoolClient,
+    companyId: number,
+    input: {
+      taxId?: string | null;
+      phone?: string | null;
+      email?: string | null;
+      excludeBpId?: number | null;
+    }
+  ): Promise<CrmDuplicateMatchDto[]> {
+    const keys = normalizeLeadDuplicateKeys(input);
+    if (!keys.normalizedTaxId && !keys.normalizedPhoneTail && !keys.normalizedEmail) {
+      return [];
+    }
+    const bpCols = await this.getBpMasterColumnsInTx(client);
+    const phoneExpr = bpCols.has('phone1')
+      ? `COALESCE(NULLIF(phone, ''), phone1, '')`
+      : `COALESCE(phone, '')`;
+
+    const res = await client.query<{
+      bp_id: number | string;
+      bp_code: string;
+      bp_name: string;
+      bp_type: string;
+      tax_id: string | null;
+      email: string | null;
+      phone_val: string | null;
+    }>(
+      `SELECT bp_id, bp_code, bp_name, bp_type, tax_id, email, ${phoneExpr} AS phone_val
+         FROM bp_master
+        WHERE company_id = $1
+          AND ($5::BIGINT IS NULL OR bp_id <> $5)
+          AND (
+            ($2::TEXT IS NOT NULL AND UPPER(REGEXP_REPLACE(COALESCE(tax_id, ''), '[\\s.]', '', 'g')) = $2)
+            OR ($3::TEXT IS NOT NULL AND LOWER(TRIM(COALESCE(email, ''))) = $3)
+            OR ($4::TEXT IS NOT NULL AND LENGTH(REGEXP_REPLACE(${phoneExpr}, '[^0-9]', '', 'g')) >= 8
+                AND RIGHT(REGEXP_REPLACE(${phoneExpr}, '[^0-9]', '', 'g'), 8) = $4)
+          )
+        ORDER BY bp_id DESC
+        LIMIT 5`,
+      [
+        companyId,
+        keys.normalizedTaxId,
+        keys.normalizedEmail,
+        keys.normalizedPhoneTail,
+        input.excludeBpId ?? null,
+      ]
+    );
+
+    const matches: CrmDuplicateMatchDto[] = [];
+    for (const r of res.rows) {
+      const rowKeys = normalizeLeadDuplicateKeys({
+        taxId: r.tax_id,
+        phone: r.phone_val,
+        email: r.email,
+      });
+      if (keys.normalizedTaxId && rowKeys.normalizedTaxId === keys.normalizedTaxId) {
+        matches.push({
+          bpId: Number(r.bp_id),
+          bpCode: String(r.bp_code),
+          bpName: String(r.bp_name),
+          bpType: String(r.bp_type),
+          matchField: 'taxId',
+          matchedValue: String(r.tax_id ?? keys.normalizedTaxId),
+        });
+      } else if (keys.normalizedEmail && rowKeys.normalizedEmail === keys.normalizedEmail) {
+        matches.push({
+          bpId: Number(r.bp_id),
+          bpCode: String(r.bp_code),
+          bpName: String(r.bp_name),
+          bpType: String(r.bp_type),
+          matchField: 'email',
+          matchedValue: String(r.email ?? keys.normalizedEmail),
+        });
+      } else if (
+        keys.normalizedPhoneTail &&
+        rowKeys.normalizedPhoneTail === keys.normalizedPhoneTail
+      ) {
+        matches.push({
+          bpId: Number(r.bp_id),
+          bpCode: String(r.bp_code),
+          bpName: String(r.bp_name),
+          bpType: String(r.bp_type),
+          matchField: 'phone',
+          matchedValue: String(r.phone_val ?? keys.normalizedPhoneTail),
+        });
+      }
+    }
+    return matches;
   }
 
   private async getBpMasterColumnsInTx(client: PoolClient): Promise<Set<string>> {
@@ -3911,6 +4388,22 @@ export class Mod03CrmPgService {
     const data = validated.data;
 
     const leadBp = await withMod02CompanyTx(this.pool, ctx, async (client) => {
+      if (!input.allowDuplicate) {
+        const duplicates = await this.findDuplicatePartnersInTx(client, ctx.companyId, {
+          taxId: input.taxId,
+          phone: data.phone,
+          email: data.email,
+        });
+        if (duplicates.length > 0) {
+          throw new Mod03ApiError(
+            409,
+            'CRM_DUPLICATE_LEAD',
+            `Ya existe un contacto registrado (${duplicates[0].bpName}).`,
+            { duplicates }
+          );
+        }
+      }
+
       const suffix = `${Date.now().toString(36).toUpperCase().slice(-5)}${Math.floor(
         Math.random() * 90 + 10
       )}`;
@@ -3936,7 +4429,7 @@ export class Mod03CrmPgService {
       }
       if (bpCols.has('tax_id')) {
         cols.push('tax_id');
-        vals.push('');
+        vals.push((input.taxId ?? '').trim());
       }
       if (bpCols.has('phone')) {
         cols.push('phone');
@@ -3993,11 +4486,72 @@ export class Mod03CrmPgService {
         bpId: leadBp.bpId,
         currencyCode: data.currencyCode,
         potentialAmtDoc: data.estimatedAmount,
+        infoSourceId: input.infoSourceId ?? null,
         remarks: data.notes,
       });
     }
 
     return { leadBp, opportunity };
+  }
+
+  async bulkImportLeads(
+    ctx: Mod02Context,
+    rows: readonly CrmBulkImportLeadRow[],
+    options?: { createOpportunity?: boolean; skipDuplicates?: boolean }
+  ): Promise<{
+    importedCount: number;
+    skippedDuplicates: number;
+    errors: Array<{ rowNumber: number; message: string }>;
+  }> {
+    if (!Array.isArray(rows) || rows.length === 0) {
+      throw new Mod03ApiError(
+        422,
+        'CRM_IMPORT_EMPTY',
+        'No se encontraron filas válidas para importar.'
+      );
+    }
+    if (rows.length > 100) {
+      throw new Mod03ApiError(
+        422,
+        'CRM_IMPORT_LIMIT_EXCEEDED',
+        'El límite por lote es de 100 prospectos.'
+      );
+    }
+
+    const skipDuplicates = options?.skipDuplicates !== false;
+    const createOpportunity = options?.createOpportunity !== false;
+    let importedCount = 0;
+    let skippedDuplicates = 0;
+    const errors: Array<{ rowNumber: number; message: string }> = [];
+
+    for (const row of rows) {
+      try {
+        await this.createQuickLead(ctx, {
+          contactOrCompanyName: row.contactOrCompanyName,
+          phone: row.phone,
+          email: row.email,
+          city: row.city,
+          taxId: row.taxId,
+          estimatedAmount: row.estimatedAmount,
+          currencyCode: row.currencyCode,
+          notes: row.notes,
+          createOpportunity,
+          allowDuplicate: !skipDuplicates,
+        });
+        importedCount += 1;
+      } catch (err) {
+        if (err instanceof Mod03ApiError && err.code === 'CRM_DUPLICATE_LEAD') {
+          skippedDuplicates += 1;
+          continue;
+        }
+        errors.push({
+          rowNumber: row.rowNumber,
+          message: err instanceof Error ? err.message : 'Error al importar fila.',
+        });
+      }
+    }
+
+    return { importedCount, skippedDuplicates, errors };
   }
 
   async qualifyLead(
@@ -4037,6 +4591,7 @@ export class Mod03CrmPgService {
       }
 
       const current = bpRes.rows[0];
+      await this.assertBpVisibleInScopeInTx(client, ctx, bpId, current.created_by);
       const bpCols = await this.getBpMasterColumnsInTx(client);
       const nextBpType = data.promoteToCustomer ? 'CUSTOMER' : String(current.bp_type);
       const nextTaxId = data.normalizedTaxId ?? (current.tax_id ? String(current.tax_id) : '');
@@ -4088,6 +4643,7 @@ export class Mod03CrmPgService {
       opportunity = await this.updateOpportunity(ctx, updatedMeta.existingOppId, {
         ...(data.opportunityName ? { name: data.opportunityName } : {}),
         predictedClosingDate: data.predictedClosingDate,
+        currencyCode: data.currencyCode,
         ...(data.estimatedAmount !== null ? { potentialAmtDoc: data.estimatedAmount } : {}),
         ...(data.notes ? { remarks: data.notes } : {}),
       });
@@ -4112,5 +4668,362 @@ export class Mod03CrmPgService {
     }
 
     return { bp: updatedMeta.bp, opportunity };
+  }
+
+  private async assertBpVisibleInScopeInTx(
+    client: PoolClient,
+    ctx: Mod02Context,
+    bpId: number,
+    bpCreatedBy: unknown
+  ): Promise<void> {
+    const scope = ctx.dataScope ?? 'COMPANY';
+    if (scope === 'COMPANY') return;
+
+    const allowedBranches = ctx.allowedBranchIds ?? [];
+    if (scope === 'BRANCH' && allowedBranches.length === 0) {
+      throw new Mod03ApiError(
+        403,
+        'CRM_SCOPE_FORBIDDEN',
+        'No tenés sucursales asignadas para acceder a este contacto.'
+      );
+    }
+
+    if (scope === 'OWN') {
+      if (Number(bpCreatedBy) === ctx.userId) return;
+      const oppRes = await client.query(
+        `SELECT 1 FROM crm_opportunities
+          WHERE company_id = $1 AND bp_id = $2
+            AND (salesperson_id = $3 OR owner_employee_id = $3 OR created_by = $3)
+          LIMIT 1`,
+        [ctx.companyId, bpId, ctx.userId]
+      );
+      if (oppRes.rows.length > 0) return;
+      throw new Mod03ApiError(
+        403,
+        'CRM_SCOPE_FORBIDDEN',
+        'No tenés permiso para operar este contacto fuera de tu alcance asignado.'
+      );
+    }
+
+    if (scope === 'BRANCH') {
+      const oppRes = await client.query(
+        `SELECT branch_id, created_by FROM crm_opportunities
+          WHERE company_id = $1 AND bp_id = $2
+          LIMIT 25`,
+        [ctx.companyId, bpId]
+      );
+      if (oppRes.rows.length === 0 && Number(bpCreatedBy) === ctx.userId) {
+        return;
+      }
+      const allowed = oppRes.rows.some(
+        (r) =>
+          (r.branch_id !== null && allowedBranches.includes(Number(r.branch_id))) ||
+          (r.branch_id === null && Number(r.created_by) === ctx.userId)
+      );
+      if (!allowed) {
+        throw new Mod03ApiError(
+          403,
+          'CRM_SCOPE_FORBIDDEN',
+          'No tenés permiso para operar este contacto fuera de tus sucursales asignadas.'
+        );
+      }
+    }
+  }
+
+  async updateBusinessPartner(
+    ctx: Mod02Context,
+    bpId: number,
+    input: {
+      bpName?: string;
+      phone?: string | null;
+      email?: string | null;
+      city?: string | null;
+      taxDocType?: CrmLeadFiscalMode;
+      taxId?: string | null;
+      bpType?: 'LEAD' | 'CUSTOMER';
+      remarks?: string | null;
+    }
+  ): Promise<CrmBusinessPartnerSummaryDto> {
+    if (!Number.isInteger(bpId) || bpId <= 0) {
+      throw new Mod03ApiError(400, 'CRM_INVALID_BP_ID', 'Identificador de contacto inválido.');
+    }
+    await this.ensureCompanyCrmBootstrapped(ctx);
+
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const curRes = await client.query(
+        `SELECT * FROM bp_master WHERE company_id = $1 AND bp_id = $2 FOR UPDATE`,
+        [ctx.companyId, bpId]
+      );
+      if (!curRes.rows.length) {
+        throw new Mod03ApiError(404, 'CRM_BP_NOT_FOUND', 'Contacto no encontrado.');
+      }
+      const current = curRes.rows[0];
+      await this.assertBpVisibleInScopeInTx(client, ctx, bpId, current.created_by);
+
+      const bpCols = await this.getBpMasterColumnsInTx(client);
+      const setClauses: string[] = [];
+      const vals: unknown[] = [ctx.companyId, bpId];
+
+      if (input.bpName !== undefined) {
+        const cleanName = input.bpName.trim();
+        if (cleanName.length < 2) {
+          throw new Mod03ApiError(422, 'CRM_BP_NAME_INVALID', 'El nombre debe tener al menos 2 caracteres.');
+        }
+        vals.push(cleanName);
+        setClauses.push(`bp_name = $${vals.length}`);
+      }
+
+      if (input.bpType !== undefined) {
+        const nextType = input.bpType === 'CUSTOMER' ? 'CUSTOMER' : 'LEAD';
+        vals.push(nextType);
+        setClauses.push(`bp_type = $${vals.length}`);
+      }
+
+      if (input.phone !== undefined) {
+        const cleanPhone = (input.phone ?? '').trim();
+        if (bpCols.has('phone')) {
+          vals.push(cleanPhone);
+          setClauses.push(`phone = $${vals.length}`);
+        }
+        if (bpCols.has('phone1')) {
+          vals.push(cleanPhone);
+          setClauses.push(`phone1 = $${vals.length}`);
+        }
+      }
+
+      if (input.email !== undefined) {
+        const cleanEmail = (input.email ?? '').trim();
+        if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+          throw new Mod03ApiError(422, 'CRM_BP_EMAIL_INVALID', 'El formato de correo electrónico no es válido.');
+        }
+        if (bpCols.has('email')) {
+          vals.push(cleanEmail);
+          setClauses.push(`email = $${vals.length}`);
+        }
+      }
+
+      if (input.city !== undefined && bpCols.has('py_city_name')) {
+        vals.push((input.city ?? '').trim() || null);
+        setClauses.push(`py_city_name = $${vals.length}`);
+      }
+
+      if (input.remarks !== undefined && bpCols.has('remarks')) {
+        vals.push((input.remarks ?? '').trim() || null);
+        setClauses.push(`remarks = $${vals.length}`);
+      }
+
+      if (input.taxId !== undefined || input.taxDocType !== undefined) {
+        const mode: CrmLeadFiscalMode = input.taxDocType ?? 'INNOMINADO';
+        const rawTax = (input.taxId ?? '').trim();
+        let nextTax = rawTax;
+        if ((mode === 'RUC' || mode === 'CI') && !rawTax) {
+          throw new Mod03ApiError(
+            422,
+            'CRM_INVALID_PY_TAX_ID',
+            'Ingresá el número de documento o seleccioná "Sin documento".'
+          );
+        }
+        if (mode === 'RUC' && rawTax) {
+          const check = validateParaguayPartnerIdentity('RUC', rawTax);
+          if (!check.valid) {
+            throw new Mod03ApiError(422, 'CRM_INVALID_PY_TAX_ID', check.error ?? 'RUC inválido.');
+          }
+          nextTax = check.formatted;
+        } else if (mode === 'CI' && rawTax) {
+          const check = validateParaguayPartnerIdentity('CI', rawTax);
+          if (!check.valid) {
+            throw new Mod03ApiError(422, 'CRM_INVALID_PY_TAX_ID', check.error ?? 'Cédula inválida.');
+          }
+          nextTax = check.formatted;
+        } else if (mode === 'INNOMINADO') {
+          nextTax = '';
+        }
+        if (bpCols.has('tax_id')) {
+          vals.push(nextTax);
+          setClauses.push(`tax_id = $${vals.length}`);
+        }
+        if (bpCols.has('tax_doc_type') && input.taxDocType) {
+          vals.push(input.taxDocType);
+          setClauses.push(`tax_doc_type = $${vals.length}`);
+        }
+      }
+
+      if (setClauses.length === 0) {
+        return this.mapBpSummaryRow(current);
+      }
+
+      if (bpCols.has('updated_by')) {
+        vals.push(ctx.userId);
+        setClauses.push(`updated_by = $${vals.length}`);
+      }
+      if (bpCols.has('updated_at')) {
+        setClauses.push('updated_at = NOW()');
+      }
+
+      const upd = await client.query(
+        `UPDATE bp_master
+            SET ${setClauses.join(', ')}
+          WHERE company_id = $1 AND bp_id = $2
+          RETURNING *`,
+        vals
+      );
+      return this.mapBpSummaryRow(upd.rows[0]);
+    });
+  }
+
+  private mapContactPersonRow(r: Record<string, unknown>): CrmContactPersonDto {
+    const first = r.first_name ? String(r.first_name).trim() : '';
+    const last = r.last_name ? String(r.last_name).trim() : null;
+    const fullName = [first, last].filter(Boolean).join(' ').trim() || String(r.contact_code);
+    return {
+      contactId: Number(r.contact_id),
+      bpId: Number(r.bp_id),
+      contactCode: String(r.contact_code),
+      fullName,
+      firstName: first || fullName,
+      lastName: last,
+      position: r.position ? String(r.position) : null,
+      phone: r.phone1 ? String(r.phone1) : null,
+      mobilePhone: r.mobile_phone ? String(r.mobile_phone) : null,
+      email: r.email ? String(r.email) : null,
+      isDefault: Boolean(r.is_default),
+      remarks: r.remarks ? String(r.remarks) : null,
+    };
+  }
+
+  async listContactPersons(ctx: Mod02Context, bpId: number): Promise<CrmContactPersonDto[]> {
+    if (!Number.isInteger(bpId) || bpId <= 0) {
+      throw new Mod03ApiError(400, 'CRM_INVALID_BP_ID', 'Identificador de contacto inválido.');
+    }
+    await this.ensureCompanyCrmBootstrapped(ctx);
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const bpRes = await client.query(
+        `SELECT bp_id, created_by FROM bp_master WHERE company_id = $1 AND bp_id = $2`,
+        [ctx.companyId, bpId]
+      );
+      if (!bpRes.rows.length) {
+        throw new Mod03ApiError(404, 'CRM_BP_NOT_FOUND', 'Contacto no encontrado.');
+      }
+      await this.assertBpVisibleInScopeInTx(client, ctx, bpId, bpRes.rows[0].created_by);
+
+      const res = await client.query(
+        `SELECT contact_id, bp_id, contact_code, first_name, last_name, position,
+                phone1, mobile_phone, email, is_default, remarks
+           FROM bp_contacts
+          WHERE company_id = $1 AND bp_id = $2 AND is_active = TRUE
+          ORDER BY is_default DESC, contact_id ASC
+          LIMIT 100`,
+        [ctx.companyId, bpId]
+      );
+      return res.rows.map((r) => this.mapContactPersonRow(r));
+    });
+  }
+
+  async createContactPerson(
+    ctx: Mod02Context,
+    bpId: number,
+    input: {
+      fullName: string;
+      position?: string | null;
+      phone?: string | null;
+      email?: string | null;
+      isDefault?: boolean;
+      remarks?: string | null;
+    }
+  ): Promise<CrmContactPersonDto> {
+    if (!Number.isInteger(bpId) || bpId <= 0) {
+      throw new Mod03ApiError(400, 'CRM_INVALID_BP_ID', 'Identificador de contacto inválido.');
+    }
+    const cleanName = (input.fullName ?? '').trim();
+    if (cleanName.length < 2) {
+      throw new Mod03ApiError(422, 'CRM_CONTACT_NAME_REQUIRED', 'Ingresá el nombre de la persona de contacto.');
+    }
+    const cleanEmail = (input.email ?? '').trim() || null;
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      throw new Mod03ApiError(422, 'CRM_BP_EMAIL_INVALID', 'El formato del correo no es válido.');
+    }
+
+    await this.ensureCompanyCrmBootstrapped(ctx);
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const bpRes = await client.query(
+        `SELECT bp_id, created_by FROM bp_master WHERE company_id = $1 AND bp_id = $2 FOR UPDATE`,
+        [ctx.companyId, bpId]
+      );
+      if (!bpRes.rows.length) {
+        throw new Mod03ApiError(404, 'CRM_BP_NOT_FOUND', 'Empresa/contacto no encontrado.');
+      }
+      await this.assertBpVisibleInScopeInTx(client, ctx, bpId, bpRes.rows[0].created_by);
+
+      if (input.isDefault) {
+        await client.query(
+          `UPDATE bp_contacts SET is_default = FALSE WHERE company_id = $1 AND bp_id = $2`,
+          [ctx.companyId, bpId]
+        );
+      }
+
+      const parts = cleanName.split(/\s+/);
+      const firstName = parts[0].slice(0, 80);
+      const lastName = parts.length > 1 ? parts.slice(1).join(' ').slice(0, 80) : null;
+      const contactCode = `CP-${Date.now().toString(36).toUpperCase().slice(-6)}${Math.floor(
+        Math.random() * 90 + 10
+      )}`;
+      const cleanPhone = (input.phone ?? '').trim() || null;
+
+      const ins = await client.query(
+        `INSERT INTO bp_contacts
+           (company_id, bp_id, contact_code, first_name, last_name, position,
+            phone1, mobile_phone, email, is_default, is_active, remarks)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,TRUE,$11)
+         RETURNING contact_id, bp_id, contact_code, first_name, last_name, position,
+                   phone1, mobile_phone, email, is_default, remarks`,
+        [
+          ctx.companyId,
+          bpId,
+          contactCode,
+          firstName,
+          lastName,
+          (input.position ?? '').trim() || null,
+          cleanPhone,
+          cleanPhone,
+          cleanEmail,
+          Boolean(input.isDefault),
+          (input.remarks ?? '').trim() || null,
+        ]
+      );
+      return this.mapContactPersonRow(ins.rows[0]);
+    });
+  }
+
+  async deleteContactPerson(
+    ctx: Mod02Context,
+    bpId: number,
+    contactId: number
+  ): Promise<{ deleted: boolean }> {
+    if (!Number.isInteger(bpId) || bpId <= 0 || !Number.isInteger(contactId) || contactId <= 0) {
+      throw new Mod03ApiError(400, 'CRM_INVALID_CONTACT_ID', 'Identificador inválido.');
+    }
+    await this.ensureCompanyCrmBootstrapped(ctx);
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const bpRes = await client.query(
+        `SELECT bp_id, created_by FROM bp_master WHERE company_id = $1 AND bp_id = $2`,
+        [ctx.companyId, bpId]
+      );
+      if (!bpRes.rows.length) {
+        throw new Mod03ApiError(404, 'CRM_BP_NOT_FOUND', 'Contacto no encontrado.');
+      }
+      await this.assertBpVisibleInScopeInTx(client, ctx, bpId, bpRes.rows[0].created_by);
+
+      const upd = await client.query(
+        `UPDATE bp_contacts
+            SET is_active = FALSE, is_default = FALSE
+          WHERE company_id = $1 AND bp_id = $2 AND contact_id = $3 AND is_active = TRUE
+          RETURNING contact_id`,
+        [ctx.companyId, bpId, contactId]
+      );
+      if (!upd.rows.length) {
+        throw new Mod03ApiError(404, 'CRM_CONTACT_PERSON_NOT_FOUND', 'Persona de contacto no encontrada.');
+      }
+      return { deleted: true };
+    });
   }
 }

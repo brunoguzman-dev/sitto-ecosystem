@@ -20,6 +20,17 @@ export function getMod13Service(): Mod13ServicePgService {
   return globalThis.__sittoMod13Service;
 }
 
+export function resolveDefaultMod13Permissions(
+  method: string,
+  pathname = ''
+): readonly ErpPermissionCode[] {
+  const m = method.toUpperCase();
+  if (m === 'GET' || m === 'HEAD' || pathname.startsWith('/api/v1/service/reports/')) {
+    return ['SALES.DOCS.READ', 'CRM.ACCESS', 'ERP.DASHBOARD.VIEW', 'RPT.STANDARD.READ'];
+  }
+  return ['SALES.DOCS.WRITE', 'ADM.COMPANY.MANAGE'];
+}
+
 export async function resolveMod13RequestContext(
   req: NextRequest,
   options?: { requiredPermissions?: readonly ErpPermissionCode[] }
@@ -27,7 +38,10 @@ export async function resolveMod13RequestContext(
   ctx: Mod02Context;
 }> {
   const { ctx } = await resolveMod02ContextFromRequest(req);
-  assertErpPermissions(ctx, options?.requiredPermissions ?? []);
+  const perms =
+    options?.requiredPermissions ??
+    resolveDefaultMod13Permissions(req.method, req.nextUrl.pathname);
+  assertErpPermissions(ctx, perms);
   return { ctx };
 }
 

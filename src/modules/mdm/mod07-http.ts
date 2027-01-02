@@ -20,6 +20,35 @@ export function getMod07Service(): Mod07BpPgService {
   return globalThis.__sittoMod07Service;
 }
 
+export function resolveDefaultMod07Permissions(
+  method: string,
+  pathname = ''
+): readonly ErpPermissionCode[] {
+  const m = method.toUpperCase();
+  if (
+    m === 'GET' ||
+    m === 'HEAD' ||
+    pathname.startsWith('/api/v1/business-partners/reports/')
+  ) {
+    return [
+      'SALES.DOCS.READ',
+      'CRM.ACCESS',
+      'PURCH.DOCS.WRITE',
+      'FIN.LEDGER.READ',
+      'POS.OPERATE',
+      'INV.STOCK.READ',
+      'RPT.STANDARD.READ',
+    ];
+  }
+  return [
+    'SALES.DOCS.WRITE',
+    'CRM.LEADS.WRITE',
+    'PURCH.DOCS.WRITE',
+    'FIN.LEDGER.POST',
+    'ADM.COMPANY.MANAGE',
+  ];
+}
+
 export async function resolveMod07RequestContext(
   req: NextRequest,
   options?: { requiredPermissions?: readonly ErpPermissionCode[] }
@@ -27,7 +56,10 @@ export async function resolveMod07RequestContext(
   ctx: Mod02Context;
 }> {
   const { ctx } = await resolveMod02ContextFromRequest(req);
-  assertErpPermissions(ctx, options?.requiredPermissions ?? []);
+  const perms =
+    options?.requiredPermissions ??
+    resolveDefaultMod07Permissions(req.method, req.nextUrl.pathname);
+  assertErpPermissions(ctx, perms);
   return { ctx };
 }
 

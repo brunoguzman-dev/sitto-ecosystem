@@ -210,6 +210,48 @@ function toSafePygDecimal(value: number | string | null | undefined): ErpDecimal
 }
 
 /**
+ * Calcula neto gravado, IVA y total bruto de una línea comercial con aritmética exacta.
+ * - `priceIncludesTax = true` (PDV / minorista PY): `unitPrice` ya contiene IVA (10% -> /11, 5% -> /21).
+ *   Garantiza invariante exacto `netDoc + taxDoc === grossDoc`.
+ * - `priceIncludesTax = false` (B2B estándar): `unitPrice` es neto y el IVA se agrega encima.
+ */
+export function computeSalesLineAmounts(input: {
+  quantity: ErpDecimal;
+  unitPrice: ErpDecimal;
+  discountPct: ErpDecimal;
+  taxRatePct: ErpDecimal;
+  decimals: number;
+  priceIncludesTax: boolean;
+}): { netDoc: ErpDecimal; taxDoc: ErpDecimal; grossDoc: ErpDecimal } {
+  const discountFactor = ErpDecimal.from('1', 6).sub(input.discountPct.div('100', 8));
+  const rawAmt = input.quantity
+    .mul(input.unitPrice, 6)
+    .mul(discountFactor.lt(0) ? ErpDecimal.zero(6) : discountFactor, 6);
+
+  if (input.priceIncludesTax) {
+    const grossDoc = rawAmt.round(input.decimals);
+    let taxDoc: ErpDecimal;
+    if (input.taxRatePct.eq(10)) {
+      taxDoc = grossDoc.div('11', 6).round(input.decimals);
+    } else if (input.taxRatePct.eq(5)) {
+      taxDoc = grossDoc.div('21', 6).round(input.decimals);
+    } else if (input.taxRatePct.gt(0)) {
+      const denom = ErpDecimal.from('100', 6).add(input.taxRatePct);
+      taxDoc = grossDoc.mul(input.taxRatePct, 6).div(denom, 6).round(input.decimals);
+    } else {
+      taxDoc = ErpDecimal.zero(input.decimals);
+    }
+    const netDoc = grossDoc.sub(taxDoc);
+    return { netDoc, taxDoc, grossDoc };
+  }
+
+  const netDoc = rawAmt.round(input.decimals);
+  const taxDoc = netDoc.mul(input.taxRatePct.div('100', 8), 6).round(input.decimals);
+  const grossDoc = netDoc.add(taxDoc);
+  return { netDoc, taxDoc, grossDoc };
+}
+
+/**
  * Calcula totales de carrito PDV con precios IVA incluido (estándar minorista Paraguay).
  * - IVA 10%: bruto / 11
  * - IVA 5%: bruto / 21

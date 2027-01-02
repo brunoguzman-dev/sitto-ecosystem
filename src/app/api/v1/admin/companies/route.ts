@@ -21,13 +21,15 @@ export async function GET(req: NextRequest) {
   try {
     const ctx = await resolveMod01ContextFromRequest(req);
     const service = getMod01Service();
-    const [allCompanies, overview] = await Promise.all([
-      service.listCompaniesUnscoped(),
-      service.getOverviewSnapshot(ctx),
-    ]);
-    const companies = isUnauthenticatedAccessAllowed()
-      ? allCompanies
-      : allCompanies.filter((c) => c.companyId === ctx.companyId);
+    if (isUnauthenticatedAccessAllowed()) {
+      const [companies, overview] = await Promise.all([
+        service.listCompaniesUnscoped(),
+        service.getOverviewSnapshot(ctx),
+      ]);
+      return NextResponse.json({ activeContext: ctx, companies, overview }, { status: 200 });
+    }
+    const overview = await service.getOverviewSnapshot(ctx);
+    const companies = overview.company ? [overview.company] : [];
     return NextResponse.json({ activeContext: ctx, companies, overview }, { status: 200 });
   } catch (err) {
     if (err instanceof Mod01ApiError && err.code === 'COMPANY_NOT_PROVISIONED') {

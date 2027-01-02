@@ -30,11 +30,15 @@ export async function GET(req: NextRequest) {
         headers: {
           'Content-Type': 'text/calendar; charset=utf-8',
           'Content-Disposition': 'attachment; filename="sitto-crm-calendar.ics"',
+          'Cache-Control': 'no-store',
         },
       });
     }
 
-    return NextResponse.json(data, { status: 200 });
+    return NextResponse.json(data, {
+      status: 200,
+      headers: { 'Cache-Control': 'no-store' },
+    });
   } catch (err) {
     return mod03ErrorResponse(err);
   }

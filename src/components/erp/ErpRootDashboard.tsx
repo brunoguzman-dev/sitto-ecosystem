@@ -1,24 +1,32 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowRight,
   BookOpen,
   Boxes,
   Calculator,
+  CheckCircle2,
+  Circle,
   FolderTree,
   LayoutGrid,
   List,
   Plus,
   ShoppingBag,
 } from 'lucide-react';
+import { useErpShellContext } from '@/components/erp/ErpShellLayout';
 import { PlaneToolbarHeader } from '@/components/studio/PlaneOperatePrimitives';
-import { getErpModuleDocHref } from '@/erp/navigation/erp-experience-mode';
+import {
+  filterErpModulesByMode,
+  getErpModuleDocHref,
+} from '@/erp/navigation/erp-experience-mode';
 import {
   ERP_16_MODULES_TREE,
   type ErpSidebarNode,
 } from '@/erp/navigation/erp-sidebar-tree';
+import { sittoErpFetch } from '@/lib/sitto-http-client';
+import type { Mod01ReadinessReport } from '@/modules/administration/mod01-readiness.service';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
 
 function flattenChildrenLeaves(
@@ -39,14 +47,36 @@ export function ErpRootDashboard() {
   const [catalogViewMode, setCatalogViewMode] = useState<'CARDS' | 'LIST'>(
     'CARDS'
   );
+  const [readiness, setReadiness] = useState<Mod01ReadinessReport | null>(null);
   const empresas = useSittoOpsStore((s) => s.empresas);
   const empresaActivaId = useSittoOpsStore((s) => s.empresaActivaId);
   const activeCompany = empresas.find((e) => e.id === empresaActivaId);
+  const { experienceMode, setExperienceMode, activeSession } = useErpShellContext();
 
-  const totalScreens = ERP_16_MODULES_TREE.reduce(
+  useEffect(() => {
+    let active = true;
+    void sittoErpFetch<Mod01ReadinessReport>('/api/v1/admin/readiness')
+      .then((res) => {
+        if (active) setReadiness(res);
+      })
+      .catch(() => {
+        // Si la sesión aún no está activa o está en SSR, omitir sin bloquear el dashboard
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeSession?.companyId]);
+
+  const visibleModules = filterErpModulesByMode(
+    ERP_16_MODULES_TREE,
+    experienceMode
+  );
+  const totalScreens = visibleModules.reduce(
     (acc, mod) => acc + flattenChildrenLeaves(mod.children).length,
     0
   );
+  const companyDisplayName =
+    activeSession?.legalName || activeCompany?.nombre || 'tu empresa';
 
   return (
     <div className="space-y-5">
@@ -54,9 +84,11 @@ export function ErpRootDashboard() {
         headingLevel="h1"
         icon={FolderTree}
         title="Sitto ERP"
-        subtitle={`16 módulos integrados para ${
-          activeCompany?.nombre ?? 'tu empresa'
-        }.`}
+        subtitle={
+          experienceMode === 'CORE_MIPYME'
+            ? `7 módulos esenciales para ${companyDisplayName}.`
+            : `16 módulos integrados para ${companyDisplayName}.`
+        }
         count={totalScreens}
         countLabel="pantallas"
         viewModes={[
@@ -66,24 +98,106 @@ export function ErpRootDashboard() {
         activeViewMode={catalogViewMode}
         onViewModeChange={setCatalogViewMode}
         extraActions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {experienceMode === 'CORE_MIPYME' && (
+              <button
+                type="button"
+                onClick={() => setExperienceMode('AVANZADO')}
+                className="min-h-[34px] px-3 py-1.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-body)] hover:text-[var(--studio-ink)] cursor-pointer transition-colors"
+              >
+                Ver los 16 módulos
+              </button>
+            )}
             <Link
               href="/docs/guides/sitto-erp"
               className="min-h-[34px] px-3 py-1.5 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 transition-colors"
             >
               <BookOpen className="w-3.5 h-3.5 text-[#495F08] dark:text-[#B4D927]" aria-hidden="true" />
-              <span>Manual 16 Módulos</span>
+              <span>Manual</span>
             </Link>
             <Link
               href="/erp/sales/invoices"
               className="min-h-[34px] px-3 py-1.5 rounded-[8px] bg-[#6E8B14] hover:bg-[#5B7410] text-white text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Nueva factura</span>
             </Link>
           </div>
         }
       />
+
+      {readiness && readiness.progressPct < 100 && (
+        <section
+          aria-label="Puesta en marcha de tu empresa"
+          className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 sm:p-5 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-[14px] font-semibold text-[var(--studio-ink)]">
+                Puesta en marcha de tu empresa
+              </h2>
+              <p className="text-[12px] text-[var(--studio-muted)]">
+                Completá los pasos pendientes para facturar y controlar stock sin errores.
+              </p>
+            </div>
+            <span className="px-2.5 py-1 rounded-[7px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[12px] font-semibold text-[#495F08] dark:text-[#B4D927] tabular-nums">
+              {readiness.completedSteps}/{readiness.totalSteps} ({readiness.progressPct}%)
+            </span>
+          </div>
+
+          <div className="h-1.5 w-full rounded-full bg-[var(--studio-elevated)] overflow-hidden">
+            <div
+              className="h-full rounded-full bg-[#6E8B14] dark:bg-[#B4D927] transition-all"
+              style={{ width: `${readiness.progressPct}%` }}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+            {readiness.steps.map((step) => (
+              <Link
+                key={step.key}
+                href={step.href}
+                className="rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] hover:border-[#6E8B14] p-3 flex flex-col justify-between gap-1.5 transition-colors"
+              >
+                <div className="flex items-start gap-2">
+                  {step.completed ? (
+                    <CheckCircle2
+                      className="w-4 h-4 text-[#6E8B14] dark:text-[#B4D927] shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Circle
+                      className="w-4 h-4 text-[var(--studio-muted)] shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="text-[12px] font-semibold text-[var(--studio-ink)] leading-snug">
+                    {step.label}
+                  </span>
+                </div>
+                <span className="text-[11px] font-medium text-[var(--studio-muted)] tabular-nums">
+                  {step.metricLabel}
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {readiness && readiness.progressPct === 100 && (
+        <div className="rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-4 py-2.5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-[12.5px] font-semibold text-[var(--studio-ink)]">
+            <CheckCircle2
+              className="w-4 h-4 text-[#6E8B14] dark:text-[#B4D927] shrink-0"
+              aria-hidden="true"
+            />
+            <span>Empresa lista para operar</span>
+          </div>
+          <span className="text-[11.5px] text-[var(--studio-muted)] tabular-nums">
+            {readiness.completedSteps}/{readiness.totalSteps} configurados
+          </span>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         <Link
@@ -155,10 +269,10 @@ export function ErpRootDashboard() {
 
       {catalogViewMode === 'CARDS' ? (
         <section
-          aria-label="Catálogo completo de 16 módulos ERP"
+          aria-label="Catálogo de módulos ERP"
           className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3"
         >
-          {ERP_16_MODULES_TREE.map((mod) => {
+          {visibleModules.map((mod) => {
             const leaves = flattenChildrenLeaves(mod.children);
             const firstLeaf = leaves[0]?.path ?? mod.path;
             return (
@@ -212,10 +326,10 @@ export function ErpRootDashboard() {
         </section>
       ) : (
         <section
-          aria-label="Lista compacta de 16 módulos ERP"
+          aria-label="Lista compacta de módulos ERP"
           className="rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] overflow-hidden divide-y divide-[var(--studio-border)]/70"
         >
-          {ERP_16_MODULES_TREE.map((mod) => {
+          {visibleModules.map((mod) => {
             const leaves = flattenChildrenLeaves(mod.children);
             const firstLeaf = leaves[0]?.path ?? mod.path;
             return (

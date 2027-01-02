@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import type { ErpPermissionCode } from '@/modules/administration/erp-rbac-domain';
 import { assertErpPermissions } from '@/modules/administration/erp-rbac-guard';
 import { type Mod02Context } from '@/modules/finance/mod02-db';
 import {
@@ -19,6 +20,21 @@ export function getMod05Service(): Mod05SalesPgService {
   return globalThis.__sittoMod05Service;
 }
 
+export function resolveDefaultMod05Permissions(
+  method: string,
+  requirePermission?: 'POS.OPERATE' | 'POS.SESSION.MANAGE' | 'SALES.DOCS.WRITE',
+  pathname = ''
+): readonly ErpPermissionCode[] {
+  if (requirePermission) {
+    return [requirePermission];
+  }
+  const m = method.toUpperCase();
+  if (m === 'GET' || m === 'HEAD' || pathname.startsWith('/api/v1/sales/reports/')) {
+    return ['SALES.DOCS.READ', 'POS.OPERATE', 'FIN.LEDGER.READ', 'RPT.STANDARD.READ'];
+  }
+  return ['SALES.DOCS.WRITE', 'POS.OPERATE'];
+}
+
 export async function resolveMod05RequestContext(
   req: NextRequest,
   options?: { requirePermission?: 'POS.OPERATE' | 'POS.SESSION.MANAGE' | 'SALES.DOCS.WRITE' }
@@ -28,7 +44,11 @@ export async function resolveMod05RequestContext(
   const { ctx } = await resolveMod02ContextFromRequest(req);
   assertErpPermissions(
     ctx,
-    options?.requirePermission ? [options.requirePermission] : []
+    resolveDefaultMod05Permissions(
+      req.method,
+      options?.requirePermission,
+      req.nextUrl.pathname
+    )
   );
   return { ctx };
 }
