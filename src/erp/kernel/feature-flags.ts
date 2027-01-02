@@ -41,21 +41,19 @@ export const ERP_MODULE_CATALOG: Record<ErpModuleKey, ErpModuleDescriptor> = {
   },
   SITTO_WORKSPACES: {
     key: 'SITTO_WORKSPACES',
-    title: 'Sitto Workspaces · Red en Central y Beneficios',
+    title: 'Espacio Colaborativo Externo (Desacoplado)',
     category: 'CORE_SITTO',
-    enabledByDefaultOnSignup: true,
+    enabledByDefaultOnSignup: false,
     dependencies: ['CORE_ORG', 'PROJECTS_TASKS'],
-    summary:
-      'Catálogo en Central (Cafeterías check-in/out sin Wallet, Coworkings y Oficinas con reserva Wallet), asientos por plantilla y comisiones 5%–18%.',
+    summary: 'Puente opcional hacia espacios colaborativos desacoplados del núcleo ERP.',
   },
   SITTO_WALLET_INTERNAL: {
     key: 'SITTO_WALLET_INTERNAL',
-    title: 'Sitto Wallet · Créditos de Equipo (Opcional)',
+    title: 'Presupuesto Interno Desacoplado (Inactivo en ERP)',
     category: 'CORE_SITTO',
-    enabledByDefaultOnSignup: true,
+    enabledByDefaultOnSignup: false,
     dependencies: ['CORE_ORG'],
-    summary:
-      'Billetera de créditos desacoplada para presupuestos de equipo y reservas Workspaces (su no-uso no afecta el ERP ni la contabilidad).',
+    summary: 'Control heredado deshabilitado por defecto tras la separación de módulos ERP.',
   },
   INVENTORY_LOGISTICS: {
     key: 'INVENTORY_LOGISTICS',

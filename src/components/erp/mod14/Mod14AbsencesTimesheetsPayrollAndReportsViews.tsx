@@ -46,8 +46,8 @@ export function Mod14AbsencesView() {
     availableDays: string;
   } | null>(null);
   const [absenceTypeCode, setAbsenceTypeCode] = useState('VACATION');
-  const [fromDate, setFromDate] = useState('2026-11-23');
-  const [toDate, setToDate] = useState('2026-11-27');
+  const [fromDate, setFromDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [toDate, setToDate] = useState(() => new Date(Date.now() + 4 * 86400000).toISOString().slice(0, 10));
   const [halfDay, setHalfDay] = useState(false);
   const [reason, setReason] = useState('Vacaciones anuales programadas');
   const [error, setError] = useState<string | null>(null);
@@ -148,11 +148,11 @@ export function Mod14AbsencesView() {
               </div>
               <div>
                 <p className="text-[11px] text-[var(--studio-muted)]">Tomados</p>
-                <p className="text-[14px] font-bold text-[var(--studio-ink)]">{balance.approvedUsedDays} d</p>
+                <p className="text-[14px] font-bold text-[var(--studio-ink)] tabular-nums">{balance.approvedUsedDays} d</p>
               </div>
               <div>
                 <p className="text-[11px] text-[var(--studio-muted)]">Disponibles</p>
-                <p className="text-[14px] font-bold text-[#556D10]">{balance.availableDays} d</p>
+                <p className="text-[14px] font-bold text-[#495F08] dark:text-[#B4D927] tabular-nums">{balance.availableDays} d</p>
               </div>
             </div>
           )}
@@ -308,14 +308,14 @@ export function Mod14TimesheetsView() {
   const [employees, setEmployees] = useState<SimpleEmp[]>([]);
   const [timesheets, setTimesheets] = useState<Array<Record<string, unknown>>>([]);
   const [employeeId, setEmployeeId] = useState('');
-  const [workDate, setWorkDate] = useState('2026-11-19');
+  const [workDate, setWorkDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [startTime, setStartTime] = useState('08:00:00');
   const [endTime, setEndTime] = useState('12:00:00');
   const [billableMinutes, setBillableMinutes] = useState('180');
   const [nonBillableMinutes, setNonBillableMinutes] = useState('60');
   const [actCode, setActCode] = useState('FIELD_REPAIR');
   const [bpCode, setBpCode] = useState('');
-  const [projectCode, setProjectCode] = useState('PRJ-ERP-2026');
+  const [projectCode, setProjectCode] = useState(() => `PRJ-ERP-${new Date().getFullYear()}`);
   const [notes, setNotes] = useState('Soporte técnico en sitio y configuración de sistema');
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
@@ -617,12 +617,19 @@ export function Mod14TimesheetsView() {
 export function Mod14PayrollBridgeView() {
   const [employees, setEmployees] = useState<SimpleEmp[]>([]);
   const [batches, setBatches] = useState<Array<Record<string, unknown>>>([]);
-  const [periodYear, setPeriodYear] = useState(2026);
-  const [periodMonth, setPeriodMonth] = useState(11);
+  const [periodYear, setPeriodYear] = useState(() => new Date().getFullYear());
+  const [periodMonth, setPeriodMonth] = useState(() => new Date().getMonth() + 1);
   const [payrollType, setPayrollType] = useState<'REGULAR' | 'BONUS_AGUINALDO'>('REGULAR');
   const [includeAguinaldoProvision, setIncludeAguinaldoProvision] = useState(true);
-  const [batchCode, setBatchCode] = useState('NOM-PY-2026-11');
-  const [postingDate, setPostingDate] = useState('2026-11-30');
+  const [batchCode, setBatchCode] = useState(() => {
+    const now = new Date();
+    return `NOM-PY-${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  });
+  const [postingDate, setPostingDate] = useState(() => {
+    const now = new Date();
+    const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+    return `${lastDay.getFullYear()}-${String(lastDay.getMonth() + 1).padStart(2, '0')}-${String(lastDay.getDate()).padStart(2, '0')}`;
+  });
   const [activeSlips, setActiveSlips] = useState<PyPayrollSlipDto[]>([]);
   const [lastTotals, setLastTotals] = useState<Record<string, number> | null>(null);
   const [regulatoryPreview, setRegulatoryPreview] = useState<{
@@ -632,7 +639,7 @@ export function Mod14PayrollBridgeView() {
   const [xmlPreview, setXmlPreview] = useState<string | null>(null);
   const [showSettlement, setShowSettlement] = useState(false);
   const [settleEmpId, setSettleEmpId] = useState('');
-  const [settleDate, setSettleDate] = useState('2026-11-30');
+  const [settleDate, setSettleDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [settleType, setSettleType] = useState<
     'RESIGNATION' | 'DISMISSAL_UNJUSTIFIED' | 'DISMISSAL_JUSTIFIED' | 'MUTUAL_AGREEMENT'
   >('DISMISSAL_UNJUSTIFIED');
@@ -909,7 +916,7 @@ export function Mod14PayrollBridgeView() {
             </div>
             <div className="p-2.5 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)]">
               <div className="text-[11px] text-[var(--studio-muted)]">Neto a Pagar</div>
-              <div className="text-[13.5px] font-bold text-[#6E8B14] tabular-nums">
+              <div className="text-[13.5px] font-bold text-[#6E8B14] dark:text-[#B4D927] tabular-nums">
                 {fmtMod14Pyg(lastTotals.totalNetPayablePyg)} Gs.
               </div>
             </div>
@@ -952,7 +959,7 @@ export function Mod14PayrollBridgeView() {
                     </td>
                     <td className="px-3 py-2 text-[12px] tabular-nums">
                       {st}
-                      {b.journal_trans_id ? ` (JE #${String(b.journal_trans_id)})` : ''}
+                      {b.journal_trans_id ? ` (Asiento #${String(b.journal_trans_id)})` : ''}
                     </td>
                     <td className="px-3 py-2">
                       <div className="flex flex-wrap gap-1.5">
@@ -1183,7 +1190,7 @@ export function Mod14PayrollBridgeView() {
                 </div>
                 <div className="p-2.5 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)]">
                   <div className="text-[var(--studio-muted)]">Neto Finiquito (-IPS 9%)</div>
-                  <div className="font-mono font-bold text-[#6E8B14]">{fmtMod14Pyg(settleResult.netSettlementPyg as number)} Gs.</div>
+                  <div className="font-mono font-bold text-[#6E8B14] dark:text-[#B4D927]">{fmtMod14Pyg(settleResult.netSettlementPyg as number)} Gs.</div>
                 </div>
               </div>
             )}

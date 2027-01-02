@@ -17,6 +17,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { sittoErpFetch } from '@/lib/sitto-http-client';
 import { isSittoErpRouteAccessible } from '@/lib/sitto-public-flags';
 import {
   buildWhatsAppCommercialUrl,
@@ -25,6 +26,7 @@ import {
   formatCrmMoney,
   formatShortDateEsPy,
 } from '@/modules/crm/crm-standalone-domain';
+import type { CrmOpportunityDto } from '@/modules/crm/mod03-shared';
 import { useCrmContext } from './CrmContextProvider';
 import {
   CRM_BTN_PRIMARY,
@@ -39,6 +41,7 @@ type PeekTab = 'resumen' | 'seguimiento' | 'documentos';
 export function CrmOpportunitySidePeek() {
   const {
     overview,
+    isLocalFallback,
     selectedOppId,
     setSelectedOppId,
     advanceStage,
@@ -68,15 +71,40 @@ export function CrmOpportunitySidePeek() {
   const [editCurrency, setEditCurrency] = useState<'PYG' | 'USD'>('PYG');
   const [editClosingDate, setEditClosingDate] = useState('');
   const [editSourceId, setEditSourceId] = useState<string>('');
+  const [editSalespersonId, setEditSalespersonId] = useState<string>('');
   const [editNotes, setEditNotes] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
+  const [converting, setConverting] = useState(false);
 
   const [lostConfirmOpen, setLostConfirmOpen] = useState(false);
   const [lostReasonId, setLostReasonId] = useState<string>('');
   const [lostRemarks, setLostRemarks] = useState('');
   const [closingOpp, setClosingOpp] = useState(false);
+  const [fetchedOpp, setFetchedOpp] = useState<CrmOpportunityDto | null>(null);
 
-  const opp = overview?.opportunities.find((o) => o.oppId === selectedOppId) ?? null;
+  const overviewOpp = overview?.opportunities.find((o) => o.oppId === selectedOppId) ?? null;
+  const opp =
+    overviewOpp ?? (fetchedOpp && fetchedOpp.oppId === selectedOppId ? fetchedOpp : null);
+
+  useEffect(() => {
+    let active = true;
+    if (!selectedOppId || overviewOpp || isLocalFallback) {
+      return;
+    }
+    void sittoErpFetch<{ opportunity: CrmOpportunityDto }>(
+      `/api/v1/crm/opportunities/${selectedOppId}`
+    )
+      .then((res) => {
+        if (active && res.opportunity) {
+          setFetchedOpp(res.opportunity);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isLocalFallback, overviewOpp, selectedOppId]);
+
   const bp = overview?.businessPartners.find((b) => b.bpId === opp?.bpId) ?? null;
   const salesStages = (overview?.catalogs.stages ?? [])
     .filter((s) => s.isSalesStage && !s.isCancelled)
@@ -95,6 +123,7 @@ export function CrmOpportunitySidePeek() {
     setEditCurrency(opp.currencyCode === 'USD' ? 'USD' : 'PYG');
     setEditClosingDate(opp.predictedClosingDate);
     setEditSourceId(opp.infoSourceId ? String(opp.infoSourceId) : '');
+    setEditSalespersonId(opp.salespersonId ? String(opp.salespersonId) : '');
     setEditNotes(opp.remarks ?? '');
     setLostConfirmOpen(false);
     setLostRemarks('');
@@ -125,6 +154,7 @@ export function CrmOpportunitySidePeek() {
       currencyCode: editCurrency,
       predictedClosingDate: editClosingDate,
       infoSourceId: editSourceId ? Number(editSourceId) : null,
+      salespersonId: editSalespersonId ? Number(editSalespersonId) : null,
       remarks: editNotes.trim() || null,
       expectedVersion: opp.version,
     });
@@ -374,6 +404,14 @@ export function CrmOpportunitySidePeek() {
                       {bp?.taxId ?? 'Pendiente'}
                     </span>
                   </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[var(--studio-muted)]">Vendedor</span>
+                    <span className="font-semibold text-[var(--studio-ink)]">
+                      {(overview.teamMembers ?? []).find((t) => t.userId === opp.salespersonId)
+                        ?.fullName ??
+                        (opp.salespersonId ? `Usuario #${opp.salespersonId}` : 'Sin asignar')}
+                    </span>
+                  </div>
                 </div>
                 {bp?.bpType === 'LEAD' && (
                   <button
@@ -487,6 +525,26 @@ export function CrmOpportunitySidePeek() {
                         </select>
                       </div>
                     </div>
+                    {(overview.teamMembers ?? []).length > 0 && (
+                      <div>
+                        <label htmlFor="crm-edit-opp-sp" className={CRM_LABEL}>
+                          Vendedor asignado
+                        </label>
+                        <select
+                          id="crm-edit-opp-sp"
+                          value={editSalespersonId}
+                          onChange={(e) => setEditSalespersonId(e.target.value)}
+                          className={CRM_INPUT}
+                        >
+                          <option value="">Sin asignar</option>
+                          {(overview.teamMembers ?? []).map((tm) => (
+                            <option key={tm.userId} value={tm.userId}>
+                              {tm.fullName}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
                     <div>
                       <label htmlFor="crm-edit-opp-notes" className={CRM_LABEL}>
                         Notas
@@ -759,13 +817,39 @@ export function CrmOpportunitySidePeek() {
                     </p>
                   </div>
                 </div>
-                {erpEnabled ? (
+                {opp.linkedFinalDocEntry ? (
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] border border-[#6E8B14]/35 bg-[#6E8B14]/10 text-[12px] font-semibold text-[#495F08] dark:text-[#CBE766]">
+                      Presupuesto #{opp.linkedFinalDocEntry} ya generado
+                    </span>
+                    {erpEnabled && (
+                      <Link
+                        href="/erp/sales/quotations"
+                        className={CRM_BTN_PRIMARY}
+                      >
+                        <span>Ver Presupuesto</span>
+                        <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                      </Link>
+                    )}
+                  </div>
+                ) : erpEnabled ? (
                   <button
                     type="button"
-                    onClick={() => void convertToQuotation(opp.oppId)}
+                    disabled={converting}
+                    onClick={async () => {
+                      if (converting) return;
+                      setConverting(true);
+                      try {
+                        await convertToQuotation(opp.oppId);
+                      } finally {
+                        setConverting(false);
+                      }
+                    }}
                     className={CRM_BTN_PRIMARY}
                   >
-                    <span>Crear presupuesto en ERP</span>
+                    <span>
+                      {converting ? 'Generando presupuesto...' : 'Crear presupuesto en ERP'}
+                    </span>
                     <ArrowRight className="w-4 h-4" aria-hidden="true" />
                   </button>
                 ) : (

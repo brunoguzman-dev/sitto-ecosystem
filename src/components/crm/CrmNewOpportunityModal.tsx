@@ -2,12 +2,14 @@
 
 import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
+import { sittoErpFetch } from '@/lib/sitto-http-client';
 import { useCrmContext } from './CrmContextProvider';
 import { CRM_BTN_PRIMARY, CRM_BTN_SECONDARY, CRM_INPUT, CRM_LABEL } from './crm-ui-styles';
 
 export function CrmNewOpportunityModal() {
   const {
     overview,
+    isLocalFallback,
     newOppOpen,
     newOppBpId,
     closeNewOpportunityModal,
@@ -23,6 +25,7 @@ export function CrmNewOpportunityModal() {
     new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)
   );
   const [infoSourceId, setInfoSourceId] = useState('');
+  const [salespersonId, setSalespersonId] = useState('');
   const [remarks, setRemarks] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -30,7 +33,40 @@ export function CrmNewOpportunityModal() {
   const salesStages = (overview?.catalogs.stages ?? [])
     .filter((s) => s.isSalesStage && !s.isCancelled)
     .sort((a, b) => a.stageNum - b.stageNum);
-  const partners = overview?.businessPartners ?? [];
+  const partners = (overview?.businessPartners ?? []).filter(
+    (p) => p.bpType.toUpperCase() !== 'VENDOR'
+  );
+  const teamMembers = overview?.teamMembers ?? [];
+  const [fallbackPartner, setFallbackPartner] = useState<{
+    bpId: number;
+    bpName: string;
+    bpType: string;
+  } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    if (!newOppOpen || !newOppBpId) {
+      setFallbackPartner(null);
+      return;
+    }
+    if (partners.some((p) => p.bpId === newOppBpId)) {
+      setFallbackPartner(null);
+      return;
+    }
+    if (isLocalFallback) return;
+    void sittoErpFetch<{
+      contacts: Array<{ bpId: number; bpName: string; bpType: string }>;
+    }>(`/api/v1/crm/contacts?page=1&pageSize=100`)
+      .then((res) => {
+        if (!active) return;
+        const found = (res.contacts ?? []).find((c) => c.bpId === newOppBpId);
+        if (found) setFallbackPartner(found);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isLocalFallback, newOppBpId, newOppOpen, partners]);
 
   useEffect(() => {
     if (!newOppOpen) return;
@@ -41,6 +77,7 @@ export function CrmNewOpportunityModal() {
     setStageDefId(salesStages[0] ? String(salesStages[0].stageDefId) : '');
     setClosingDate(new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10));
     setInfoSourceId('');
+    setSalespersonId('');
     setRemarks('');
     setErr(null);
 
@@ -76,6 +113,7 @@ export function CrmNewOpportunityModal() {
       stageDefId: stageDefId ? Number(stageDefId) : null,
       predictedClosingDate: closingDate,
       infoSourceId: infoSourceId ? Number(infoSourceId) : null,
+      salespersonId: salespersonId ? Number(salespersonId) : null,
       remarks: remarks.trim() || null,
     });
     setSaving(false);
@@ -140,6 +178,12 @@ export function CrmNewOpportunityModal() {
                   {p.bpName} ({p.bpType === 'LEAD' ? 'Prospecto' : 'Cliente'})
                 </option>
               ))}
+              {fallbackPartner && (
+                <option value={fallbackPartner.bpId}>
+                  {fallbackPartner.bpName} (
+                  {fallbackPartner.bpType.toUpperCase() === 'LEAD' ? 'Prospecto' : 'Cliente'})
+                </option>
+              )}
             </select>
           </div>
 
@@ -223,23 +267,43 @@ export function CrmNewOpportunityModal() {
             </div>
           </div>
 
-          <div>
-            <label htmlFor="crm-no-src" className={CRM_LABEL}>
-              Canal de origen
-            </label>
-            <select
-              id="crm-no-src"
-              value={infoSourceId}
-              onChange={(e) => setInfoSourceId(e.target.value)}
-              className={CRM_INPUT}
-            >
-              <option value="">Sin especificar</option>
-              {(overview.catalogs.infoSources ?? []).map((src) => (
-                <option key={src.sourceId} value={src.sourceId}>
-                  {src.name}
-                </option>
-              ))}
-            </select>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="crm-no-src" className={CRM_LABEL}>
+                Canal de origen
+              </label>
+              <select
+                id="crm-no-src"
+                value={infoSourceId}
+                onChange={(e) => setInfoSourceId(e.target.value)}
+                className={CRM_INPUT}
+              >
+                <option value="">Sin especificar</option>
+                {(overview.catalogs.infoSources ?? []).map((src) => (
+                  <option key={src.sourceId} value={src.sourceId}>
+                    {src.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="crm-no-salesperson" className={CRM_LABEL}>
+                Vendedor asignado
+              </label>
+              <select
+                id="crm-no-salesperson"
+                value={salespersonId}
+                onChange={(e) => setSalespersonId(e.target.value)}
+                className={CRM_INPUT}
+              >
+                <option value="">Asignarme a mí</option>
+                {teamMembers.map((tm) => (
+                  <option key={tm.userId} value={tm.userId}>
+                    {tm.fullName}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <div>

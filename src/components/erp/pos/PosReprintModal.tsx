@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { emitSittoToast } from '@/components/common/ToastNotificacion';
+import { ERP_INPUT } from '@/components/erp/ErpUiPrimitives';
 import { sittoErpFetch } from '@/lib/sitto-http-client';
 import type { Mod01CompanyDto } from '@/modules/administration/mod01-shared';
 import type { PosReprintInvoiceSummaryDto } from '@/modules/sales/mod05-shared';
@@ -28,8 +29,7 @@ const BTN_SECONDARY =
   'inline-flex items-center justify-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14]/60 text-[var(--studio-ink)] text-[12px] font-semibold transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed';
 const BTN_PRIMARY =
   'inline-flex items-center justify-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-[9px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12px] font-semibold transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed';
-const INPUT_CLS =
-  'w-full min-h-[40px] px-3 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[13px] text-[var(--studio-ink)] placeholder:text-[var(--studio-muted)] focus:outline-none focus:border-[#6E8B14]';
+const INPUT_CLS = ERP_INPUT;
 
 function fmtGs(val: number | string | null | undefined): string {
   const n = Number(val ?? 0);
@@ -58,6 +58,8 @@ export function PosReprintModal({
 }) {
   const [mode, setMode] = useState<'RECENT' | 'BY_NUMBER'>('RECENT');
   const [invoiceQuery, setInvoiceQuery] = useState('');
+  const invoiceQueryRef = useRef('');
+  invoiceQueryRef.current = invoiceQuery;
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
@@ -101,7 +103,7 @@ export function PosReprintModal({
 
   useEffect(() => {
     if (!open) return;
-    void loadInvoices(1, mode === 'BY_NUMBER' ? invoiceQuery : '');
+    void loadInvoices(1, mode === 'BY_NUMBER' ? invoiceQueryRef.current : '');
   }, [open, mode, loadInvoices]);
 
   if (!open) return null;
@@ -150,16 +152,25 @@ export function PosReprintModal({
       const cartLines: PosCartLine[] = (updated.lines ?? []).map((l) => {
         const tc = String(l.taxCode ?? 'IVA10').toUpperCase();
         const vatRate = tc === 'IVA5' ? 5 : tc === 'EXENTA' || tc === 'EXENTO' ? 0 : 10;
-        const qty = Math.max(1, Number(l.quantity || 1));
-        const lineGross =
-          Math.round(Number(l.lineTotalDoc || 0) + Number(l.taxAmountDoc || 0)) ||
-          Math.round(Number(l.unitPrice || 0) * qty);
+        const qty = Number(l.quantity) > 0 ? Number(l.quantity) : 1;
+        const persistedGross = Number(l.lineTotalDoc) + Number(l.taxAmountDoc);
+        const lineGross = Number.isFinite(persistedGross)
+          ? Math.round(persistedGross)
+          : Math.round(Number(l.unitPrice || 0) * qty);
+        const discountPct = Number(l.discountPct ?? 0);
+        const unitPriceGross =
+          persistedGross === 0 && discountPct === 0
+            ? 0
+            : Number(l.unitPrice || 0) > 0
+              ? Math.round(Number(l.unitPrice))
+              : Math.round(lineGross / qty);
         return {
           itemId: String(l.itemId ?? l.lineNum),
           code: l.itemCode ?? String(l.lineNum),
           name: l.description,
-          unitPriceGrossPyg: Math.round(lineGross / qty),
-          quantity: Number(l.quantity || 1),
+          unitPriceGrossPyg: unitPriceGross,
+          quantity: qty,
+          discountPct,
           vatRate,
         };
       });
@@ -182,8 +193,13 @@ export function PosReprintModal({
       const chk = splits
         .filter((s) => s.method === 'CHECK')
         .reduce((a, b) => a + b.amountPyg, 0);
+      const hasPersistedSplits = splits.length > 0;
       const settlement = computeMixedPaymentSettlement(totals.totalGrossPyg, {
-        cashTenderedPyg: cashTendered > 0 ? cashTendered : totals.totalGrossPyg,
+        cashTenderedPyg: hasPersistedSplits
+          ? cashTendered
+          : updated.pySaleCondition === 'CREDITO'
+            ? 0
+            : totals.totalGrossPyg,
         sipapQrPyg: sipapQr,
         cardPyg: card,
         deferredCheckPyg: chk,
@@ -194,6 +210,15 @@ export function PosReprintModal({
       const issuerAddress = [company?.addressStreet, company?.pyCityName ?? company?.addressCity]
         .filter(Boolean)
         .join(' · ');
+
+      const createdAtDate = updated.createdAt ? new Date(updated.createdAt) : null;
+      const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(updated.postingDate || '').slice(0, 10));
+      const localIssuedAt =
+        createdAtDate && !Number.isNaN(createdAtDate.getTime())
+          ? createdAtDate
+          : dateMatch
+            ? new Date(Number(dateMatch[1]), Number(dateMatch[2]) - 1, Number(dateMatch[3]), 12, 0, 0)
+            : new Date(updated.postingDate);
 
       const txt = buildPosThermalTicket80mmText({
         companyName: issuerName,
@@ -207,14 +232,14 @@ export function PosReprintModal({
         receiptNumber: updated.receiptNumber,
         registerCode,
         voucherNumber: voucher,
-        issuedAt: new Date(updated.postingDate),
+        issuedAt: localIssuedAt,
         customerLabel: updated.bpName,
         customerDoc: updated.bpTaxId,
         cashierName: updated.cashierName ?? activeCashierName,
         sellerName: updated.sellerName ?? null,
         cdc44: updated.sifenCdc44 ?? null,
         fiscalMode: 'OFFLINE_VALIDATED',
-        reprintNumber,
+        reprintNumber: null,
         lines: cartLines,
         totals,
         settlement,

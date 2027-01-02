@@ -69,7 +69,12 @@ export interface Mod11OverviewData {
     total_std_cost_lc: string;
     issue_method: string;
   }>;
+  warehouses?: Array<{ warehouseCode: string; name: string }>;
   recentTransactions: Array<Record<string, unknown>>;
+}
+
+export function mod11TodayIso(): string {
+  return new Date().toISOString().slice(0, 10);
 }
 
 export function fmtMod11Num(val: string | number | null | undefined, dec = 2): string {

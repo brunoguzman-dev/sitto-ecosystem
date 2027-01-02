@@ -257,6 +257,10 @@ describe('Sprint 2 — Cuadre comercial diario: IVA incluido PDV, Inventario Mod
       path.join(root, 'scripts/_db-cli-utils.mjs'),
       'utf8'
     );
+    const sqlManifest = fs.readFileSync(
+      path.join(root, 'scripts/sql-manifest.mjs'),
+      'utf8'
+    );
     const mod09Sync = fs.readFileSync(
       path.join(root, 'src/modules/inventory/mod09-operational-sync.ts'),
       'utf8'
@@ -280,8 +284,9 @@ describe('Sprint 2 — Cuadre comercial diario: IVA incluido PDV, Inventario Mod
 
     expect(sqlSprint2).toContain('idx_inv_items_company_barcode_lower');
     expect(sqlSprint2).toContain('ALTER TABLE IF EXISTS sls_invoice_lines');
-    expect(supabaseInit).toContain('prisma/erp_sprint2_commercial_integrity_2026.sql');
-    expect(cliUtils).toContain('prisma/erp_sprint2_commercial_integrity_2026.sql');
+    expect(supabaseInit).toContain('./sql-manifest.mjs');
+    expect(cliUtils).toContain('./sql-manifest.mjs');
+    expect(sqlManifest).toContain('prisma/erp_sprint2_commercial_integrity_2026.sql');
 
     expect(mod09Sync).toContain('i.item_id > $2');
     expect(mod09Sync).toContain('export async function recordMod09AuditAndFifoInTx');
@@ -352,7 +357,7 @@ describe('Sprint 2 — Cuadre comercial diario: IVA incluido PDV, Inventario Mod
       'priceIncludesTax:\n          input.invoice.priceIncludesTax ?? Boolean(input.invoice.isPosInvoicePayment),'
     );
 
-    expect(posReprintModal).toContain('Number(l.lineTotalDoc || 0) + Number(l.taxAmountDoc || 0)');
+    expect(posReprintModal).toContain('Number(l.lineTotalDoc) + Number(l.taxAmountDoc)');
 
     expect(mod09Sync).toContain("params.reasonCode.startsWith('PUR_')");
     expect(mod09Sync).toContain("? 'SUPPLIER'");

@@ -294,11 +294,12 @@ export function Mod09BulkItemsPanel({
             Pegá filas desde Excel o CSV en orden: <span className="font-mono">SKU | NOMBRE | CATEGORIA | CONTROL (NONE/BATCH/SERIAL) | VALUACION | COSTO_GS | PRECIO_GS | STOCK_MIN | IVA | BARCODE</span>
           </p>
           <textarea
+            aria-label="Pegar filas desde Excel o CSV"
             rows={4}
             value={pasteText}
             onChange={(e) => setPasteText(e.target.value)}
             placeholder={'MED-001\tAmoxicilina 500mg\tGENERAL\tBATCH\tFIFO\t18000\t32000\t10\tIVA5'}
-            className={`${MOD09_INPUT} font-mono text-[12px]`}
+            className={`${MOD09_INPUT} font-mono sm:text-[12px]`}
           />
           <div className="flex justify-end gap-2">
             <button
@@ -350,7 +351,7 @@ export function Mod09BulkItemsPanel({
                       value={r.itemCode}
                       onChange={(e) => updateRow(r.rowKey, { itemCode: e.target.value })}
                       placeholder="SKU-001"
-                      className={`${MOD09_INPUT} font-mono text-[12px] py-1.5`}
+                      className={`${MOD09_INPUT} font-mono sm:text-[12px] py-1.5`}
                     />
                   </td>
                   <td className="py-1.5 px-1.5">
@@ -359,7 +360,7 @@ export function Mod09BulkItemsPanel({
                       value={r.itemName}
                       onChange={(e) => updateRow(r.rowKey, { itemName: e.target.value })}
                       placeholder="Descripción del producto"
-                      className={`${MOD09_INPUT} text-[12px] py-1.5`}
+                      className={`${MOD09_INPUT} sm:text-[12px] py-1.5`}
                     />
                   </td>
                   <td className="py-1.5 px-1.5">
@@ -367,7 +368,7 @@ export function Mod09BulkItemsPanel({
                       aria-label={`Categoría fila ${idx + 1}`}
                       value={r.itemGroupId}
                       onChange={(e) => updateRow(r.rowKey, { itemGroupId: e.target.value })}
-                      className={`${MOD09_INPUT} text-[12px] py-1.5`}
+                      className={`${MOD09_INPUT} sm:text-[12px] py-1.5`}
                     >
                       {itemGroups.map((g) => (
                         <option key={g.itemGroupId} value={String(g.itemGroupId)}>
@@ -385,7 +386,7 @@ export function Mod09BulkItemsPanel({
                           trackingMethod: e.target.value as InvTrackingMethod,
                         })
                       }
-                      className={`${MOD09_INPUT} text-[12px] py-1.5`}
+                      className={`${MOD09_INPUT} sm:text-[12px] py-1.5`}
                     >
                       <option value="NONE">Estándar</option>
                       <option value="BATCH">Con Lote</option>
@@ -401,7 +402,7 @@ export function Mod09BulkItemsPanel({
                           valuationMethod: e.target.value as InvValuationMethod,
                         })
                       }
-                      className={`${MOD09_INPUT} text-[12px] py-1.5`}
+                      className={`${MOD09_INPUT} sm:text-[12px] py-1.5`}
                     >
                       <option value="MOVING_AVERAGE">Promedio</option>
                       <option value="FIFO">FIFO</option>
@@ -417,7 +418,7 @@ export function Mod09BulkItemsPanel({
                       value={r.standardCostLc}
                       onChange={(e) => updateRow(r.rowKey, { standardCostLc: e.target.value })}
                       placeholder="0"
-                      className={`${MOD09_INPUT} text-right tabular-nums text-[12px] py-1.5`}
+                      className={`${MOD09_INPUT} text-right tabular-nums sm:text-[12px] py-1.5`}
                     />
                   </td>
                   <td className="py-1.5 px-1.5">
@@ -429,7 +430,7 @@ export function Mod09BulkItemsPanel({
                       value={r.salesPriceLc}
                       onChange={(e) => updateRow(r.rowKey, { salesPriceLc: e.target.value })}
                       placeholder="0"
-                      className={`${MOD09_INPUT} text-right tabular-nums text-[12px] py-1.5`}
+                      className={`${MOD09_INPUT} text-right tabular-nums sm:text-[12px] py-1.5`}
                     />
                   </td>
                   <td className="py-1.5 px-1.5">
@@ -440,7 +441,7 @@ export function Mod09BulkItemsPanel({
                       aria-label={`Stock mínimo fila ${idx + 1}`}
                       value={r.minStockQty}
                       onChange={(e) => updateRow(r.rowKey, { minStockQty: e.target.value })}
-                      className={`${MOD09_INPUT} text-right tabular-nums text-[12px] py-1.5`}
+                      className={`${MOD09_INPUT} text-right tabular-nums sm:text-[12px] py-1.5`}
                     />
                   </td>
                   <td className="py-1.5 px-1.5">
@@ -448,7 +449,7 @@ export function Mod09BulkItemsPanel({
                       aria-label={`IVA fila ${idx + 1}`}
                       value={r.defaultTaxCode}
                       onChange={(e) => updateRow(r.rowKey, { defaultTaxCode: e.target.value })}
-                      className={`${MOD09_INPUT} text-[12px] py-1.5`}
+                      className={`${MOD09_INPUT} sm:text-[12px] py-1.5`}
                     >
                       <option value="IVA10">10%</option>
                       <option value="IVA5">5%</option>
@@ -461,7 +462,7 @@ export function Mod09BulkItemsPanel({
                       value={r.defaultBarcode}
                       onChange={(e) => updateRow(r.rowKey, { defaultBarcode: e.target.value })}
                       placeholder="Opcional"
-                      className={`${MOD09_INPUT} font-mono text-[12px] py-1.5`}
+                      className={`${MOD09_INPUT} font-mono sm:text-[12px] py-1.5`}
                     />
                   </td>
                   <td className="py-1.5 px-2 text-right">

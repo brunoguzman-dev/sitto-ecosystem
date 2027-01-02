@@ -1,7 +1,6 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import type { Pool, PoolClient } from 'pg';
 import { ErpDecimal } from '@/erp/kernel/core-engines/decimal';
+import { readBootstrapSqlOrThrow } from '@/modules/shared/runtime-schema-guard';
 import { isDemoSeedingAllowed } from '@/lib/demo-mode';
 import { nextAtomicDocNumInTx } from '@/modules/shared/erp-doc-sequence';
 import {
@@ -11,6 +10,8 @@ import {
   withMod02CompanyTx,
   type Mod02Context,
 } from '@/modules/finance/mod02-db';
+import { resolveDefaultWarehouseCodeInTx } from '@/modules/inventory/mod09-operational-sync';
+import { allocatePyTimbradoInTx } from '@/modules/administration/py-timbrado-allocator';
 import { Mod02FixedAssetsPgService } from '@/modules/finance/mod02-fixed-assets.service';
 import { Mod02FinancePgService } from '@/modules/finance/mod02-postgres.service';
 import type { JournalEntryLineInput } from '@/modules/finance/mod02-shared';
@@ -207,8 +208,10 @@ export class Mod15ProjectsPgService {
             return;
           }
 
-          const sqlPath = path.join(process.cwd(), 'prisma', 'erp_mod15_projects.sql');
-          const sql = fs.readFileSync(sqlPath, 'utf8');
+          const sql = readBootstrapSqlOrThrow(
+            'prisma/erp_mod15_projects.sql',
+            'tablas Proyectos (Mod 15)'
+          );
           await client.query(sql);
           await client.query('COMMIT');
         } catch (err) {
@@ -2288,16 +2291,96 @@ export class Mod15ProjectsPgService {
       const bp = bpRes.rows[0];
 
       const setRes = await client.query(
-        `SELECT local_currency, decimals_amounts FROM adm_company_settings WHERE company_id = $1`,
+        `SELECT local_currency, system_currency, decimals_amounts FROM adm_company_settings WHERE company_id = $1`,
         [ctx.companyId]
       );
       const localCurrency = String(setRes.rows[0]?.local_currency ?? 'PYG').trim();
+      const systemCurrency = String(setRes.rows[0]?.system_currency ?? 'USD').trim();
       const dec = Number(setRes.rows[0]?.decimals_amounts ?? 2);
       const postDate = input.postingDate ?? new Date().toISOString().slice(0, 10);
       const targetObjType = input.targetObjType ?? 13;
 
-      const billingLines: Array<Record<string, unknown>> = [];
+      const tblChk = await client.query<{
+        has_sls: boolean;
+        has_inv: boolean;
+        has_prc: boolean;
+        has_demo_items: boolean;
+        has_rg90: boolean;
+      }>(
+        `SELECT
+           to_regclass('public.sls_invoices') IS NOT NULL AS has_sls,
+           to_regclass('public.inv_items') IS NOT NULL AS has_inv,
+           to_regclass('public.prc_item_prices') IS NOT NULL AS has_prc,
+           to_regclass('public.demo_items') IS NOT NULL AS has_demo_items,
+           to_regclass('public.fin_py_rg90_ledger') IS NOT NULL AS has_rg90`
+      );
+      const hasSls = Boolean(tblChk.rows[0]?.has_sls);
+      const hasInv = Boolean(tblChk.rows[0]?.has_inv);
+      const hasPrc = Boolean(tblChk.rows[0]?.has_prc);
+      const hasDemoItems = Boolean(tblChk.rows[0]?.has_demo_items);
+      const hasRg90 = Boolean(tblChk.rows[0]?.has_rg90);
+      if (!hasSls) {
+        throw new Mod15ApiError(
+          503,
+          'PRJ_SALES_SCHEMA_REQUIRED',
+          'El esquema de Ventas (sls_invoices) debe estar inicializado para facturar proyectos.'
+        );
+      }
+
+      const warehouseCode = await resolveDefaultWarehouseCodeInTx(client, ctx.companyId);
+
+      const normalizeTax = (
+        rawCode?: unknown,
+        rawPct?: unknown
+      ): { taxCode: 'IVA10' | 'IVA5' | 'EXENTA'; taxPct: number } => {
+        const codeUpper = String(rawCode ?? '').trim().toUpperCase();
+        const pctNum = Number(rawPct ?? NaN);
+        if (codeUpper === 'EXENTA' || pctNum === 0) return { taxCode: 'EXENTA', taxPct: 0 };
+        if (codeUpper === 'IVA5' || pctNum === 5) return { taxCode: 'IVA5', taxPct: 5 };
+        return { taxCode: 'IVA10', taxPct: 10 };
+      };
+
+      const billingLines: Array<{
+        kind: string;
+        description: string;
+        quantity: string;
+        unitPriceLc: string;
+        lineSubtotalLc: string;
+        taxCode: 'IVA10' | 'IVA5' | 'EXENTA';
+        taxRatePct: number;
+        lineTaxLc: string;
+        [key: string]: unknown;
+      }> = [];
       let subtotalLc = ErpDecimal.zero(dec);
+      let taxLc = ErpDecimal.zero(dec);
+      let gravado10Lc = ErpDecimal.zero(dec);
+      let iva10Lc = ErpDecimal.zero(dec);
+      let gravado5Lc = ErpDecimal.zero(dec);
+      let iva5Lc = ErpDecimal.zero(dec);
+      let exentoLc = ErpDecimal.zero(dec);
+
+      const appendTaxTotals = (
+        lineSub: ErpDecimal,
+        taxCode: 'IVA10' | 'IVA5' | 'EXENTA',
+        taxPct: number
+      ): ErpDecimal => {
+        if (taxCode === 'EXENTA' || taxPct === 0) {
+          exentoLc = exentoLc.add(lineSub);
+          return ErpDecimal.zero(dec);
+        }
+        const rateDec = ErpDecimal.from(String(taxPct), 4).div(ErpDecimal.from('100', 4), 6, 'HALF_UP');
+        const lineTax = lineSub.mul(rateDec, dec, 'HALF_UP');
+        if (taxCode === 'IVA5') {
+          gravado5Lc = gravado5Lc.add(lineSub);
+          iva5Lc = iva5Lc.add(lineTax);
+        } else {
+          gravado10Lc = gravado10Lc.add(lineSub);
+          iva10Lc = iva10Lc.add(lineTax);
+        }
+        taxLc = taxLc.add(lineTax);
+        return lineTax;
+      };
+
       const billedStageIds: number[] = [];
       const billedDocIds: number[] = [];
       const billedTsKeys: Array<{ tsEntry: number; lineNum: number }> = [];
@@ -2320,6 +2403,7 @@ export class Mod15ProjectsPgService {
           );
         }
         const amt = ErpDecimal.from(String(st.planned_revenue_lc), dec);
+        const lineTax = appendTaxTotals(amt, 'IVA10', 10);
         subtotalLc = subtotalLc.add(amt);
         billedStageIds.push(sid);
         billingLines.push({
@@ -2329,6 +2413,9 @@ export class Mod15ProjectsPgService {
           quantity: '1.0000',
           unitPriceLc: amt.toFixed(dec),
           lineSubtotalLc: amt.toFixed(dec),
+          taxCode: 'IVA10',
+          taxRatePct: 10,
+          lineTaxLc: lineTax.toFixed(dec),
         });
       }
 
@@ -2356,17 +2443,22 @@ export class Mod15ProjectsPgService {
         );
         const factor = ErpDecimal.from('1', 6).add(mkPct.div(ErpDecimal.from('100', 6), 6, 'HALF_UP'));
         const billAmt = baseAmt.mul(factor, dec, 'HALF_UP');
+        const lineTax = appendTaxTotals(billAmt, 'IVA10', 10);
         subtotalLc = subtotalLc.add(billAmt);
         billedDocIds.push(linkId);
         billingLines.push({
           kind: 'TM_EXPENSE',
           linkId,
+          description: `Gasto T&M Ref #${doc.doc_num ?? doc.doc_entry}`,
           docObjType: Number(doc.doc_obj_type),
           docEntry: Number(doc.doc_entry),
           markupPct: mkPct.toFixed(2),
           quantity: '1.0000',
           unitPriceLc: billAmt.toFixed(dec),
           lineSubtotalLc: billAmt.toFixed(dec),
+          taxCode: 'IVA10',
+          taxRatePct: 10,
+          lineTaxLc: lineTax.toFixed(dec),
         });
       }
 
@@ -2403,31 +2495,72 @@ export class Mod15ProjectsPgService {
           4,
           'HALF_UP'
         );
-        let rateDec: ErpDecimal | null = null;
-        if (input.defaultHourlyBillingRateLc !== undefined) {
-          rateDec = ErpDecimal.from(String(input.defaultHourlyBillingRateLc), dec);
-        } else if (tl.labor_item_code) {
-          const iRes = await client.query(
-            `SELECT unit_price_pyg FROM demo_items WHERE company_id = $1 AND item_code = $2 LIMIT 1`,
-            [ctx.companyId, String(tl.labor_item_code)]
-          );
-          if (iRes.rows.length && Number(iRes.rows[0].unit_price_pyg) > 0) {
-            rateDec = ErpDecimal.from(String(iRes.rows[0].unit_price_pyg), dec);
+        let rateDec: ErpDecimal | null =
+          input.defaultHourlyBillingRateLc !== undefined
+            ? ErpDecimal.from(String(input.defaultHourlyBillingRateLc), dec)
+            : null;
+        let resolvedTax = normalizeTax('IVA10', 10);
+
+        if (tl.labor_item_code) {
+          const itemCode = String(tl.labor_item_code).trim();
+          let foundInv = false;
+          if (hasInv) {
+            const invRes = await client.query(
+              `SELECT i.default_tax_code, i.is_tax_liable,
+                      ${
+                        hasPrc
+                          ? `COALESCE((SELECT p.price_amount FROM prc_item_prices p WHERE p.company_id = i.company_id AND p.item_id = i.item_id ORDER BY p.price_list_id ASC LIMIT 1), 0)`
+                          : '0'
+                      } AS price_amount
+               FROM inv_items i
+               WHERE i.company_id = $1 AND i.item_code = $2
+               LIMIT 1`,
+              [ctx.companyId, itemCode]
+            );
+            if (invRes.rows.length) {
+              foundInv = true;
+              const ir = invRes.rows[0];
+              resolvedTax = Boolean(ir.is_tax_liable ?? true)
+                ? normalizeTax(ir.default_tax_code, undefined)
+                : normalizeTax('EXENTA', 0);
+              if (!rateDec && Number(ir.price_amount) > 0) {
+                rateDec = ErpDecimal.from(String(ir.price_amount), dec);
+              }
+            }
+          }
+          if ((!foundInv || !rateDec) && hasDemoItems) {
+            const iRes = await client.query(
+              `SELECT unit_price_pyg, tax_rate_pct FROM demo_items WHERE company_id = $1 AND item_code = $2 LIMIT 1`,
+              [ctx.companyId, itemCode]
+            );
+            if (iRes.rows.length) {
+              if (!foundInv) {
+                resolvedTax = normalizeTax(undefined, iRes.rows[0].tax_rate_pct);
+              }
+              if (!rateDec && Number(iRes.rows[0].unit_price_pyg) > 0) {
+                rateDec = ErpDecimal.from(String(iRes.rows[0].unit_price_pyg), dec);
+              }
+            }
           }
         }
         if (!rateDec) {
           rateDec = ErpDecimal.from(String(tl.hourly_cost_rate_lc ?? '0'), dec);
         }
         const lineSub = qtyHrs.mul(rateDec, dec, 'HALF_UP');
+        const lineTax = appendTaxTotals(lineSub, resolvedTax.taxCode, resolvedTax.taxPct);
         subtotalLc = subtotalLc.add(lineSub);
         billedTsKeys.push(key);
         billingLines.push({
           kind: 'TIMESHEET_HOURS',
+          description: `Horas facturables TS #${key.tsEntry}:${key.lineNum}${tl.labor_item_code ? ` (${tl.labor_item_code})` : ''}`,
           tsEntry: key.tsEntry,
           lineNum: key.lineNum,
           quantity: qtyHrs.toFixed(4),
           unitPriceLc: rateDec.toFixed(dec),
           lineSubtotalLc: lineSub.toFixed(dec),
+          taxCode: resolvedTax.taxCode,
+          taxRatePct: resolvedTax.taxPct,
+          lineTaxLc: lineTax.toFixed(dec),
         });
       }
 
@@ -2435,39 +2568,125 @@ export class Mod15ProjectsPgService {
         throw new Mod15ApiError(400, 'PRJ_NO_ITEMS_SELECTED', 'Seleccione al menos un ítem para facturar.');
       }
 
-      const taxRate = ErpDecimal.from('0.10', 4);
-      const taxLc = subtotalLc.mul(taxRate, dec, 'HALF_UP');
       const totalLc = subtotalLc.add(taxLc);
-      const scRate = ErpDecimal.from('7550', 8);
+      let scRate = ErpDecimal.from('7550', 8);
+      try {
+        scRate = await lookupExchangeRateInTx(client, ctx.companyId, systemCurrency, postDate, localCurrency);
+      } catch {
+        // fallback 7550 si aún no existe tipo de cambio en la fecha
+      }
       const totalSc = totalLc.div(scRate, 2, 'HALF_UP');
-      const invNum = `PRJ-FAC-${Date.now().toString(36).toUpperCase()}`;
 
-      const invIns = await client.query(
-        `INSERT INTO demo_sales_invoices (
-           company_id, invoice_number, posting_date, due_date, bp_id, bp_code, bp_name,
-           currency_code, exchange_rate, subtotal_fc, tax_fc, total_fc,
-           subtotal_lc, tax_lc, total_lc, total_sc, status, remarks, lines_json
+      let timbradoId: number | null = null;
+      let timbradoNumber: string | null = null;
+      let pyVoucherNumber: string | null = null;
+      await client.query(`SAVEPOINT sp_mod15_timbrado`);
+      try {
+        const alloc = await allocatePyTimbradoInTx(
+          client,
+          { companyId: ctx.companyId },
+          {
+            docTypeCode: 'FAC',
+            asOfDate: postDate,
+            establishmentCode: '001',
+            emissionPointCode: '001',
+          }
+        );
+        if (alloc) {
+          timbradoId = alloc.timbradoId;
+          timbradoNumber = alloc.timbradoNumber;
+          pyVoucherNumber = alloc.voucherNumber;
+        }
+        await client.query(`RELEASE SAVEPOINT sp_mod15_timbrado`);
+      } catch {
+        await client.query(`ROLLBACK TO SAVEPOINT sp_mod15_timbrado`);
+        await client.query(`RELEASE SAVEPOINT sp_mod15_timbrado`);
+      }
+
+      const slsInvoiceDocNum = await nextAtomicDocNumInTx(client, {
+        companyId: ctx.companyId,
+        scopeKey: 'sls_invoices',
+        fallbackTable: 'sls_invoices',
+      });
+      const invNum = pyVoucherNumber ?? `PRJ-${String(slsInvoiceDocNum).padStart(6, '0')}`;
+
+      const slsIns = await client.query(
+        `INSERT INTO sls_invoices (
+           company_id, series_id, doc_num, doc_type, is_reserve_invoice, is_pos_invoice_payment,
+           py_doc_type_code, timbrado_id, timbrado_number, py_voucher_number, py_sale_condition,
+           doc_status, cancel_status,
+           bp_id, bp_code, bp_name, bp_tax_id,
+           posting_date, due_date, tax_date, currency_code, exchange_rate,
+           subtotal_doc, tax_total_doc, doc_total_before_dp,
+           dp_drawn_net_doc, dp_drawn_tax_doc, dp_drawn_gross_doc,
+           doc_total_doc, doc_total_lc, doc_total_sc, open_amount_lc,
+           gross_profit_total_lc, num_installments, journal_entry_id, remarks, created_by
          ) VALUES (
-           $1, $2, $3::DATE, $3::DATE, $4, $5, $6,
-           $7, 1, $8, $9, $10, $8, $9, $10, $11, 'POSTED', $12, $13::JSONB
-         ) RETURNING invoice_id`,
+           $1, 13, $2, 'SERVICE', FALSE, FALSE,
+           'FAC', $3, $4, $5, 'CREDITO',
+           'OPEN', 'NONE',
+           $6, $7, $8, $9,
+           $10::DATE, $10::DATE, $10::DATE, $11, 1,
+           $12, $13, $14,
+           0, 0, 0,
+           $14, $14, $15, $14,
+           0, 1, NULL, $16, $17
+         ) RETURNING doc_entry`,
         [
           ctx.companyId,
-          invNum,
-          postDate,
+          slsInvoiceDocNum,
+          timbradoId,
+          timbradoNumber,
+          pyVoucherNumber,
           Number(bp.bp_id),
           String(bp.bp_code),
           String(bp.bp_name),
+          bp.tax_id ? String(bp.tax_id) : null,
+          postDate,
           localCurrency,
           subtotalLc.toFixed(dec),
           taxLc.toFixed(dec),
           totalLc.toFixed(dec),
           totalSc.toFixed(2),
           `Facturación Proyecto ${proj.name} (${proj.financial_project_code ?? proj.project_id})`,
-          JSON.stringify(billingLines),
+          ctx.userId,
         ]
       );
-      const invoiceId = Number(invIns.rows[0].invoice_id);
+      const slsInvoiceDocEntry = Number(slsIns.rows[0].doc_entry);
+      const invoiceId = slsInvoiceDocEntry;
+
+      let lineIdx = 1;
+      for (const bLine of billingLines) {
+        await client.query(
+          `INSERT INTO sls_invoice_lines (
+             doc_entry, line_num, company_id, line_status, tree_type,
+             item_id, item_code, bp_catalog_no, description, warehouse_code, account_code,
+             quantity, open_quantity, open_reserve_deliv_qty, uom_code, unit_price, discount_pct,
+             tax_code, tax_rate_pct, line_total_doc, line_total_lc, tax_amount_doc, tax_amount_lc,
+             base_cost_unit_lc, gross_profit_lc, base_obj_type, base_doc_entry, base_line_num
+           ) VALUES (
+             $1, $2, $3, 'OPEN', 'NONE',
+             NULL, NULL, NULL, $4, $5, NULL,
+             $6, $6, 0, 'SRV', $7, 0,
+             $8, $9, $10, $10, $11, $11,
+             0, 0, NULL, NULL, NULL
+           )`,
+          [
+            slsInvoiceDocEntry,
+            lineIdx,
+            ctx.companyId,
+            bLine.description,
+            warehouseCode,
+            bLine.quantity,
+            bLine.unitPriceLc,
+            bLine.taxCode,
+            bLine.taxRatePct,
+            bLine.lineSubtotalLc,
+            bLine.lineTaxLc,
+          ]
+        );
+        lineIdx += 1;
+      }
 
       for (const sid of billedStageIds) {
         await client.query(
@@ -2507,11 +2726,11 @@ export class Mod15ProjectsPgService {
            posting_date, financial_direction, amount_lc, effective_amount_lc,
            is_auto_linked, is_chargeable, is_billed_to_customer, linked_by
          ) VALUES (
-           $1, $2, 'SALES_DOC', $3, $4, $4,
-           $5::DATE, 'REVENUE', $6, $6,
-           TRUE, FALSE, TRUE, $7
+           $1, $2, 'SALES_DOC', $3, $4, $5,
+           $6::DATE, 'REVENUE', $7, $7,
+           TRUE, FALSE, TRUE, $8
          )`,
-        [ctx.companyId, projectId, targetObjType, invoiceId, postDate, subtotalLc.toFixed(dec), ctx.userId]
+        [ctx.companyId, projectId, targetObjType, invoiceId, slsInvoiceDocNum, postDate, subtotalLc.toFixed(dec), ctx.userId]
       );
 
       let journalTransId: number | null = null;
@@ -2524,13 +2743,18 @@ export class Mod15ProjectsPgService {
         );
         const coaChk = await client.query(
           `SELECT account_code FROM fin_chart_of_accounts
-           WHERE company_id = $1 AND account_code IN ('1.1.02.001', '4.1.01.001', '2.1.04.001')`,
+           WHERE company_id = $1 AND account_code IN ('1.1.02.001', '4.1.01.001', '2.1.05.001', '2.1.05.002')`,
           [ctx.companyId]
         );
         const accts = new Set(coaChk.rows.map((a) => String(a.account_code)));
         if (perChk.rows.length > 0 && accts.has('1.1.02.001') && accts.has('4.1.01.001')) {
-          const subSc = subtotalLc.div(scRate, 2, 'HALF_UP');
-          const taxSc = totalSc.sub(subSc);
+          const postedIva10Lc = accts.has('2.1.05.001') && iva10Lc.gt(0) ? iva10Lc : ErpDecimal.zero(dec);
+          const postedIva5Lc = accts.has('2.1.05.002') && iva5Lc.gt(0) ? iva5Lc : ErpDecimal.zero(dec);
+          const postedIva10Sc = postedIva10Lc.gt(0) ? postedIva10Lc.div(scRate, 2, 'HALF_UP') : ErpDecimal.zero(2);
+          const postedIva5Sc = postedIva5Lc.gt(0) ? postedIva5Lc.div(scRate, 2, 'HALF_UP') : ErpDecimal.zero(2);
+          const revLc = totalLc.sub(postedIva10Lc).sub(postedIva5Lc);
+          const revSc = totalSc.sub(postedIva10Sc).sub(postedIva5Sc);
+
           const jeLines: JournalEntryLineInput[] = [
             {
               accountCode: '1.1.02.001',
@@ -2545,21 +2769,31 @@ export class Mod15ProjectsPgService {
             {
               accountCode: '4.1.01.001',
               debitLC: '0',
-              creditLC: (accts.has('2.1.04.001') ? subtotalLc : totalLc).toFixed(dec),
+              creditLC: revLc.toFixed(dec),
               debitSC: '0',
-              creditSC: (accts.has('2.1.04.001') ? subSc : totalSc).toFixed(2),
+              creditSC: revSc.toFixed(2),
               projectCode: proj.financial_project_code ? String(proj.financial_project_code) : null,
               lineMemo: 'Ingresos por facturación de proyecto',
             },
           ];
-          if (accts.has('2.1.04.001') && taxLc.gt(0)) {
+          if (postedIva10Lc.gt(0)) {
             jeLines.push({
-              accountCode: '2.1.04.001',
+              accountCode: '2.1.05.001',
               debitLC: '0',
-              creditLC: taxLc.toFixed(dec),
+              creditLC: postedIva10Lc.toFixed(dec),
               debitSC: '0',
-              creditSC: taxSc.toFixed(2),
-              lineMemo: 'IVA Débito Factura Proyecto',
+              creditSC: postedIva10Sc.toFixed(2),
+              lineMemo: 'IVA Débito 10% Factura Proyecto',
+            });
+          }
+          if (postedIva5Lc.gt(0)) {
+            jeLines.push({
+              accountCode: '2.1.05.002',
+              debitLC: '0',
+              creditLC: postedIva5Lc.toFixed(dec),
+              debitSC: '0',
+              creditSC: postedIva5Sc.toFixed(2),
+              lineMemo: 'IVA Débito 5% Factura Proyecto',
             });
           }
           const je = await this.finance.postJournalEntryInTx(
@@ -2579,151 +2813,53 @@ export class Mod15ProjectsPgService {
           );
           journalTransId = je.transId;
           await client.query(
-            `UPDATE demo_sales_invoices SET journal_trans_id = $3 WHERE company_id = $1 AND invoice_id = $2`,
-            [ctx.companyId, invoiceId, journalTransId]
+            `UPDATE sls_invoices SET journal_entry_id = $3 WHERE company_id = $1 AND doc_entry = $2`,
+            [ctx.companyId, slsInvoiceDocEntry, journalTransId]
           );
         }
       }
 
-      let slsInvoiceDocEntry: number | null = null;
-      let slsInvoiceDocNum: number | null = null;
-      if (targetObjType === 13) {
-        const slsCheck = await client.query(
-          `SELECT to_regclass('public.sls_invoices') AS tbl`
+      const realTaxId = bp.tax_id ? String(bp.tax_id).trim() : '';
+      if (hasRg90 && timbradoNumber && pyVoucherNumber && realTaxId.length > 0) {
+        const idTypeCode = realTaxId.includes('-') ? '11' : '12';
+        await client.query(
+          `INSERT INTO fin_py_rg90_ledger (
+             company_id, period_year, period_month, book_type, source_type, source_doc_entry,
+             id_type_code, counterparty_tax_id, counterparty_name, voucher_type_code,
+             issue_date, timbrado_number, voucher_number,
+             gravado_10_lc, iva_10_lc, gravado_5_lc, iva_5_lc, exento_lc, total_lc,
+             sale_condition, imputa_iva, imputa_ire, imputa_irp, status
+           ) VALUES (
+             $1, $2, $3, 'VENTAS', 'SALES_INVOICE', $4,
+             $5, $6, $7, '109',
+             $8::DATE, $9, $10,
+             $11, $12, $13, $14, $15, $16,
+             'CREDITO', TRUE, TRUE, FALSE, 'VALIDATED'
+           )
+           ON CONFLICT (company_id, book_type, timbrado_number, voucher_number, counterparty_tax_id)
+           DO UPDATE SET
+             source_doc_entry = EXCLUDED.source_doc_entry,
+             total_lc = EXCLUDED.total_lc,
+             status = 'VALIDATED'`,
+          [
+            ctx.companyId,
+            Number(postDate.slice(0, 4)),
+            Number(postDate.slice(5, 7)),
+            slsInvoiceDocEntry,
+            idTypeCode,
+            realTaxId,
+            String(bp.bp_name),
+            postDate,
+            timbradoNumber,
+            pyVoucherNumber,
+            gravado10Lc.toFixed(dec),
+            iva10Lc.toFixed(dec),
+            gravado5Lc.toFixed(dec),
+            iva5Lc.toFixed(dec),
+            exentoLc.toFixed(dec),
+            totalLc.toFixed(dec),
+          ]
         );
-        if (slsCheck.rows[0]?.tbl) {
-          await client.query(`SAVEPOINT sp_mod15_sls_inv`);
-          try {
-            slsInvoiceDocNum = await nextAtomicDocNumInTx(client, {
-              companyId: ctx.companyId,
-              scopeKey: 'sls_invoices',
-              fallbackTable: 'sls_invoices',
-            });
-            const projectMarker = `[PRJ-INV-${invoiceId}]`;
-            const slsIns = await client.query(
-              `INSERT INTO sls_invoices (
-                 company_id, series_id, doc_num, doc_type, is_reserve_invoice, is_pos_invoice_payment,
-                 py_doc_type_code, py_sale_condition, doc_status,
-                 bp_id, bp_code, bp_name, bp_tax_id,
-                 posting_date, due_date, tax_date, currency_code, exchange_rate,
-                 subtotal_doc, tax_total_doc, doc_total_before_dp,
-                 dp_drawn_net_doc, dp_drawn_tax_doc, dp_drawn_gross_doc,
-                 doc_total_doc, doc_total_lc, doc_total_sc, open_amount_lc,
-                 gross_profit_total_lc, num_installments, journal_entry_id, remarks, created_by
-               ) VALUES (
-                 $1, 13, $2, 'SERVICE', FALSE, FALSE,
-                 'FAC', 'CREDITO', 'OPEN',
-                 $3, $4, $5, $6,
-                 $7::DATE, $7::DATE, $7::DATE, $8, 1,
-                 $9, $10, $11,
-                 0, 0, 0,
-                 $11, $11, $12, $11,
-                 0, 1, $13, $14, $15
-               ) RETURNING doc_entry`,
-              [
-                ctx.companyId,
-                slsInvoiceDocNum,
-                Number(bp.bp_id),
-                String(bp.bp_code),
-                String(bp.bp_name),
-                bp.tax_id ? String(bp.tax_id) : null,
-                postDate,
-                localCurrency,
-                subtotalLc.toFixed(dec),
-                taxLc.toFixed(dec),
-                totalLc.toFixed(dec),
-                totalSc.toFixed(2),
-                journalTransId,
-                `Facturación Proyecto ${proj.name} (${proj.financial_project_code ?? proj.project_id}) ${projectMarker}`,
-                ctx.userId,
-              ]
-            );
-            slsInvoiceDocEntry = Number(slsIns.rows[0].doc_entry);
-
-            let lineIdx = 1;
-            for (const bLine of billingLines) {
-              const lineSub = ErpDecimal.from(String(bLine.lineSubtotalLc ?? '0'), dec);
-              const lineTax = lineSub.mul(taxRate, dec, 'HALF_UP');
-              const desc = String(
-                bLine.description ?? `Concepto proyecto #${projectId} (${String(bLine.kind ?? 'ITEM')})`
-              );
-              await client.query(
-                `INSERT INTO sls_invoice_lines (
-                   doc_entry, line_num, company_id, line_status, tree_type,
-                   item_id, item_code, bp_catalog_no, description, warehouse_code, account_code,
-                   quantity, open_quantity, open_reserve_deliv_qty, uom_code, unit_price, discount_pct,
-                   tax_code, tax_rate_pct, line_total_doc, line_total_lc, tax_amount_doc, tax_amount_lc,
-                   base_cost_unit_lc, gross_profit_lc, base_obj_type, base_doc_entry, base_line_num
-                 ) VALUES (
-                   $1, $2, $3, 'OPEN', 'NONE',
-                   NULL, NULL, NULL, $4, 'WH-01', NULL,
-                   $5, $5, 0, 'SRV', $6, 0,
-                   'IVA10', 10, $7, $7, $8, $8,
-                   0, 0, NULL, NULL, NULL
-                 )`,
-                [
-                  slsInvoiceDocEntry,
-                  lineIdx,
-                  ctx.companyId,
-                  desc,
-                  String(bLine.quantity ?? '1.0000'),
-                  String(bLine.unitPriceLc ?? lineSub.toFixed(dec)),
-                  lineSub.toFixed(dec),
-                  lineTax.toFixed(dec),
-                ]
-              );
-              lineIdx += 1;
-            }
-
-            const rgChk = await client.query(
-              `SELECT to_regclass('public.fin_py_rg90_ledger') AS tbl`
-            );
-            if (rgChk.rows[0]?.tbl) {
-              const taxId = bp.tax_id ? String(bp.tax_id).trim() : '44444401-7';
-              const idTypeCode = taxId.includes('-') ? '11' : '12';
-              const voucherNumber = `001-001-${String(slsInvoiceDocNum).padStart(7, '0')}`;
-              await client.query(
-                `INSERT INTO fin_py_rg90_ledger (
-                   company_id, period_year, period_month, book_type, source_type, source_doc_entry,
-                   id_type_code, counterparty_tax_id, counterparty_name, voucher_type_code,
-                   issue_date, timbrado_number, voucher_number,
-                   gravado_10_lc, iva_10_lc, gravado_5_lc, iva_5_lc, exento_lc, total_lc,
-                   sale_condition, imputa_iva, imputa_ire, imputa_irp, status
-                 ) VALUES (
-                   $1, $2, $3, 'VENTAS', 'SALES_INVOICE', $4,
-                   $5, $6, $7, '109',
-                   $8::DATE, '00000000', $9,
-                   $10, $11, 0, 0, 0, $12,
-                   'CREDITO', TRUE, TRUE, FALSE, 'VALIDATED'
-                 )
-                 ON CONFLICT (company_id, book_type, timbrado_number, voucher_number, counterparty_tax_id)
-                 DO UPDATE SET
-                   source_doc_entry = EXCLUDED.source_doc_entry,
-                   total_lc = EXCLUDED.total_lc,
-                   status = 'VALIDATED'`,
-                [
-                  ctx.companyId,
-                  Number(postDate.slice(0, 4)),
-                  Number(postDate.slice(5, 7)),
-                  slsInvoiceDocEntry,
-                  idTypeCode,
-                  taxId,
-                  String(bp.bp_name),
-                  postDate,
-                  voucherNumber,
-                  subtotalLc.toFixed(dec),
-                  taxLc.toFixed(dec),
-                  totalLc.toFixed(dec),
-                ]
-              );
-            }
-            await client.query(`RELEASE SAVEPOINT sp_mod15_sls_inv`);
-          } catch {
-            await client.query(`ROLLBACK TO SAVEPOINT sp_mod15_sls_inv`);
-            slsInvoiceDocEntry = null;
-            slsInvoiceDocNum = null;
-          }
-        }
       }
 
       await this.recalculateProjectRollupInTx(client, ctx.companyId, projectId);
@@ -2746,38 +2882,27 @@ export class Mod15ProjectsPgService {
   async cancelProjectBillingInvoice(ctx: Mod02Context, projectId: number, invoiceId: number) {
     await this.ensureCompanyProjectsBootstrapped(ctx);
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
-      await client.query(
-        `UPDATE demo_sales_invoices SET status = 'CANCELLED' WHERE company_id = $1 AND invoice_id = $2`,
-        [ctx.companyId, invoiceId]
-      );
       const slsChk = await client.query(`SELECT to_regclass('public.sls_invoices') AS tbl`);
       if (slsChk.rows[0]?.tbl) {
-        await client.query(`SAVEPOINT sp_mod15_cancel_sls`);
-        try {
-          const cancelledSls = await client.query(
-            `UPDATE sls_invoices
-             SET doc_status = 'CANCELLED', cancel_status = 'CANCELLED', open_amount_lc = 0
-             WHERE company_id = $1 AND remarks LIKE $2
-             RETURNING doc_entry`,
-            [ctx.companyId, `%[PRJ-INV-${invoiceId}]%`]
+        const cancelledSls = await client.query(
+          `UPDATE sls_invoices
+           SET doc_status = 'CANCELLED', cancel_status = 'CANCELLED_ORIG', open_amount_lc = 0
+           WHERE company_id = $1 AND doc_entry = $2
+           RETURNING doc_entry`,
+          [ctx.companyId, invoiceId]
+        );
+        if (cancelledSls.rows.length) {
+          const rgChk = await client.query(
+            `SELECT to_regclass('public.fin_py_rg90_ledger') AS tbl`
           );
-          if (cancelledSls.rows.length) {
-            const slsDocEntry = Number(cancelledSls.rows[0].doc_entry);
-            const rgChk = await client.query(
-              `SELECT to_regclass('public.fin_py_rg90_ledger') AS tbl`
+          if (rgChk.rows[0]?.tbl) {
+            await client.query(
+              `UPDATE fin_py_rg90_ledger SET status = 'ANULADO'
+               WHERE company_id = $1 AND book_type = 'VENTAS'
+                 AND source_type = 'SALES_INVOICE' AND source_doc_entry = $2`,
+              [ctx.companyId, invoiceId]
             );
-            if (rgChk.rows[0]?.tbl) {
-              await client.query(
-                `UPDATE fin_py_rg90_ledger SET status = 'ANULADO'
-                 WHERE company_id = $1 AND book_type = 'VENTAS'
-                   AND source_type = 'SALES_INVOICE' AND source_doc_entry = $2`,
-                [ctx.companyId, slsDocEntry]
-              );
-            }
           }
-          await client.query(`RELEASE SAVEPOINT sp_mod15_cancel_sls`);
-        } catch {
-          await client.query(`ROLLBACK TO SAVEPOINT sp_mod15_cancel_sls`);
         }
       }
       await client.query(

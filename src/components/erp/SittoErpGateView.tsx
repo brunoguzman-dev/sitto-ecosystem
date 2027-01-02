@@ -20,10 +20,16 @@ import {
 } from 'lucide-react';
 import { AuthOnboardingModal } from '@/components/auth/AuthOnboardingModal';
 import { SittoLogo } from '@/components/brand/SittoLogo';
+import { ERP_INPUT } from '@/components/erp/ErpUiPrimitives';
 import { ConfirmLogoutModal } from '@/components/common/ConfirmLogoutModal';
 import { ErpAccessRequestView } from '@/components/erp/ErpAccessRequestView';
 import type { ErpAccessRequestDto } from '@/iam/erp-access-requests-pg.service';
 import type { SittoProductEntitlementsDto } from '@/iam/sitto-id-domain';
+import {
+  PY_LEGAL_ENTITY_LABELS,
+  validateEntityTypeAndRegime,
+  type PyLegalEntityType,
+} from '@/lib/paraguay-catalog-2026';
 import {
   clearActiveErpCompanyId,
   setActiveErpCompanyId,
@@ -103,8 +109,7 @@ const ROLE_LABELS: Record<string, string> = {
   EXTERNAL_ACCOUNTANT: 'Contador Externo',
 };
 
-const INPUT_CLS =
-  'w-full min-h-[42px] px-3.5 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[13px] text-[var(--studio-ink)] placeholder:text-[var(--studio-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6E8B14]';
+const INPUT_CLS = ERP_INPUT;
 
 export function SittoErpGateView({
   onEnteredErp,
@@ -143,8 +148,10 @@ export function SittoErpGateView({
   // Creación atómica de sociedad (únicamente datos societarios)
   const [newLegalName, setNewLegalName] = useState('');
   const [newCompanyCode, setNewCompanyCode] = useState('');
+  const [codeEditedManually, setCodeEditedManually] = useState(false);
   const [newTaxId, setNewTaxId] = useState('');
-  const [newTaxRegime, setNewTaxRegime] = useState<'IRE_GENERAL' | 'IRE_SIMPLE' | 'RESIMPLE'>(
+  const [newLegalEntityType, setNewLegalEntityType] = useState<PyLegalEntityType>('SA');
+  const [newTaxRegime, setNewTaxRegime] = useState<'IRE_GENERAL' | 'IRE_SIMPLE' | 'IRE_RESIMPLE'>(
     'IRE_GENERAL'
   );
 
@@ -394,6 +401,12 @@ export function SittoErpGateView({
     setGateError(null);
     setGateNotice(null);
     try {
+      const regimeCheck = validateEntityTypeAndRegime(newLegalEntityType, newTaxRegime);
+      if (!regimeCheck.valid) {
+        setGateError(regimeCheck.error ?? 'Régimen tributario incompatible con el tipo societario.');
+        setBusy(false);
+        return;
+      }
       const res = await sittoErpFetch<{
         company: { companyId: number; companyCode: string };
         requiresFirstLoginSetup?: boolean;
@@ -405,6 +418,7 @@ export function SittoErpGateView({
           companyCode: cleanCode,
           legalName: newLegalName.trim(),
           taxId: newTaxId.trim() || null,
+          legalEntityType: newLegalEntityType,
           taxRegime: newTaxRegime,
           countryCode: 'PY',
           localCurrency: 'PYG',
@@ -414,6 +428,7 @@ export function SittoErpGateView({
       const createdCode = (res.companyCode ?? res.company?.companyCode ?? cleanCode).toUpperCase();
       setNewLegalName('');
       setNewCompanyCode('');
+      setCodeEditedManually(false);
       setNewTaxId('');
       setPortalCompanyCode(createdCode);
       setPortalPassword('');
@@ -678,10 +693,6 @@ export function SittoErpGateView({
             <div className="rounded-[16px] border border-[#6E8B14]/50 bg-[var(--studio-surface)] p-6 space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                 <div className="space-y-1">
-                  <div className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[#495F08] dark:text-[#CBE766]">
-                    <span className="h-2 w-2 rounded-full bg-[#6E8B14]" aria-hidden="true" />
-                    Sesión empresarial 1 a 1 activa
-                  </div>
                   <h2 className="text-[20px] font-bold text-[var(--studio-ink)]">
                     {activeSession.legalName || activeSession.companyCode}
                   </h2>
@@ -690,9 +701,15 @@ export function SittoErpGateView({
                     {ROLE_LABELS[activeSession.roleCode] ?? activeSession.roleCode}
                   </p>
                 </div>
-                <span className="px-2.5 py-1 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] font-mono text-[11.5px] font-semibold text-[var(--studio-ink)] shrink-0">
-                  {activeSession.dataScope}
-                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[8px] border border-[#6E8B14]/40 bg-[#6E8B14]/10 text-[11.5px] font-semibold text-[#495F08] dark:text-[#CBE766]">
+                    <span className="h-2 w-2 rounded-full bg-[#6E8B14]" aria-hidden="true" />
+                    Sesión 1 a 1 activa
+                  </span>
+                  <span className="px-2.5 py-1 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] font-mono text-[11.5px] font-semibold text-[var(--studio-ink)]">
+                    {activeSession.dataScope}
+                  </span>
+                </div>
               </div>
 
               <p className="text-[13px] text-[var(--studio-body)] leading-relaxed border-t border-[var(--studio-border)] pt-4">
@@ -741,13 +758,13 @@ export function SittoErpGateView({
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="space-y-1">
+                  <h2 className="text-[18px] font-bold text-[var(--studio-ink)]">
+                    Registrá tu Credencial ERP
+                  </h2>
                   <div className="inline-flex items-center gap-1.5 text-[11.5px] font-mono text-[#495F08] dark:text-[#CBE766]">
                     <Building2 className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>{setupPending.companyCode}</span>
                   </div>
-                  <h2 className="text-[18px] font-bold text-[var(--studio-ink)]">
-                    Registrá tu Credencial ERP
-                  </h2>
                   <p className="text-[12.5px] text-[var(--studio-body)] leading-relaxed">
                     {setupPending.setupMode === 'CREATOR_FIRST_LOGIN'
                       ? `Identidad verificada para ${setupPending.legalName}. Definí ahora la Credencial ERP dedicada que usarás en tus próximos ingresos.`
@@ -943,10 +960,11 @@ export function SittoErpGateView({
                   required
                   value={newLegalName}
                   onChange={(e) => {
-                    setNewLegalName(e.target.value);
-                    if (!newCompanyCode) {
+                    const nextName = e.target.value;
+                    setNewLegalName(nextName);
+                    if (!codeEditedManually) {
                       setNewCompanyCode(
-                        slugifyErpCompanyCode(e.target.value).toUpperCase().slice(0, 30)
+                        slugifyErpCompanyCode(nextName).toUpperCase().slice(0, 30)
                       );
                     }
                   }}
@@ -961,13 +979,60 @@ export function SittoErpGateView({
                   type="text"
                   required
                   value={newCompanyCode}
-                  onChange={(e) => setNewCompanyCode(e.target.value.toUpperCase())}
+                  onChange={(e) => {
+                    const val = e.target.value.toUpperCase();
+                    setNewCompanyCode(val);
+                    setCodeEditedManually(val.trim().length > 0);
+                  }}
                   placeholder="SITTO-GRAN-ASUNCION"
                   className={`${INPUT_CLS} font-mono`}
                 />
               </label>
 
               <label className="space-y-1.5 text-[12.5px] font-semibold text-[var(--studio-ink)]">
+                <span>Tipo societario PY</span>
+                <select
+                  value={newLegalEntityType}
+                  onChange={(e) => {
+                    const nextEntity = e.target.value as PyLegalEntityType;
+                    setNewLegalEntityType(nextEntity);
+                    if (!validateEntityTypeAndRegime(nextEntity, newTaxRegime).valid) {
+                      setNewTaxRegime('IRE_GENERAL');
+                    }
+                  }}
+                  className={INPUT_CLS}
+                >
+                  {(Object.keys(PY_LEGAL_ENTITY_LABELS) as PyLegalEntityType[]).map((code) => (
+                    <option key={code} value={code}>
+                      {PY_LEGAL_ENTITY_LABELS[code]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="space-y-1.5 text-[12.5px] font-semibold text-[var(--studio-ink)]">
+                <span>Régimen tributario PY</span>
+                <select
+                  value={newTaxRegime}
+                  onChange={(e) => {
+                    const nextRegime = e.target.value as
+                      | 'IRE_GENERAL'
+                      | 'IRE_SIMPLE'
+                      | 'IRE_RESIMPLE';
+                    setNewTaxRegime(nextRegime);
+                    if (!validateEntityTypeAndRegime(newLegalEntityType, nextRegime).valid) {
+                      setNewLegalEntityType('UNIPERSONAL');
+                    }
+                  }}
+                  className={INPUT_CLS}
+                >
+                  <option value="IRE_GENERAL">IRE General</option>
+                  <option value="IRE_SIMPLE">IRE Simple (Unipersonal)</option>
+                  <option value="IRE_RESIMPLE">IRE Resimple (Unipersonal)</option>
+                </select>
+              </label>
+
+              <label className="sm:col-span-2 space-y-1.5 text-[12.5px] font-semibold text-[var(--studio-ink)]">
                 <span>RUC paraguayo (opcional en borrador)</span>
                 <input
                   type="text"
@@ -976,23 +1041,6 @@ export function SittoErpGateView({
                   placeholder="Ej. 80012345-7 (obligatorio al timbrar)"
                   className={`${INPUT_CLS} font-mono`}
                 />
-              </label>
-
-              <label className="space-y-1.5 text-[12.5px] font-semibold text-[var(--studio-ink)]">
-                <span>Régimen tributario PY</span>
-                <select
-                  value={newTaxRegime}
-                  onChange={(e) =>
-                    setNewTaxRegime(
-                      e.target.value as 'IRE_GENERAL' | 'IRE_SIMPLE' | 'RESIMPLE'
-                    )
-                  }
-                  className={INPUT_CLS}
-                >
-                  <option value="IRE_GENERAL">IRE General</option>
-                  <option value="IRE_SIMPLE">IRE Simple</option>
-                  <option value="RESIMPLE">RESIMPLE</option>
-                </select>
               </label>
             </div>
 

@@ -678,6 +678,8 @@ export class Mod01AdministrationPgService {
     website?: string;
     legalEntityType?: PyLegalEntityType;
     taxRegime?: PyTaxRegime;
+    pyLegalEntityType?: PyLegalEntityType;
+    pyTaxRegime?: PyTaxRegime | string;
     economicActivityCode?: string;
     economicActivityDesc?: string;
     secondaryActivityCode?: string;
@@ -739,8 +741,20 @@ export class Mod01AdministrationPgService {
       isTaxReady = true;
     }
 
-    const legalEntityType: PyLegalEntityType = input.legalEntityType ?? 'SA';
-    const taxRegime: PyTaxRegime = input.taxRegime ?? 'IRE_GENERAL';
+    const rawTaxRegime = String(
+      input.taxRegime ?? input.pyTaxRegime ?? 'IRE_GENERAL'
+    )
+      .trim()
+      .toUpperCase();
+    const taxRegime: PyTaxRegime = (
+      rawTaxRegime === 'RESIMPLE' ? 'IRE_RESIMPLE' : rawTaxRegime
+    ) as PyTaxRegime;
+    const defaultEntityForRegime: PyLegalEntityType =
+      taxRegime === 'IRE_SIMPLE' || taxRegime === 'IRE_RESIMPLE'
+        ? 'UNIPERSONAL'
+        : 'SA';
+    const legalEntityType: PyLegalEntityType =
+      input.legalEntityType ?? input.pyLegalEntityType ?? defaultEntityForRegime;
     const adminCredDigest = input.adminErpPassword?.trim()
       ? await hashErpCompanyPassword(input.adminErpPassword)
       : null;

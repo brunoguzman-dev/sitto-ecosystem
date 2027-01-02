@@ -24,16 +24,19 @@ export function resolveDefaultSifenPermissions(
   method: string,
   pathname: string
 ): readonly ErpPermissionCode[] {
-  if (
-    pathname.startsWith('/api/v1/sifen/config') ||
-    /^\/api\/v1\/sifen\/(batches|events)\/[^/]+\/transmit$/.test(pathname)
-  ) {
+  const m = method.toUpperCase();
+  if (pathname.startsWith('/api/v1/sifen/config')) {
+    if (m === 'GET' || m === 'HEAD') {
+      return ['ADM.TIMBRADOS.MANAGE', 'ADM.COMPANY.MANAGE', 'FIN.TAX_CLOSE.READ'];
+    }
+    return ['ADM.TIMBRADOS.MANAGE', 'ADM.COMPANY.MANAGE', 'ADM.SECURITY.MANAGE'];
+  }
+  if (/^\/api\/v1\/sifen\/(batches|events)\/[^/]+\/transmit$/.test(pathname)) {
     return ['ADM.TIMBRADOS.MANAGE', 'ADM.COMPANY.MANAGE'];
   }
   if (/^\/api\/v1\/sifen\/batches\/[^/]+\/poll$/.test(pathname)) {
     return ['ADM.TIMBRADOS.MANAGE', 'ADM.COMPANY.MANAGE', 'FIN.TAX_CLOSE.READ'];
   }
-  const m = method.toUpperCase();
   if (
     m === 'GET' ||
     m === 'HEAD' ||

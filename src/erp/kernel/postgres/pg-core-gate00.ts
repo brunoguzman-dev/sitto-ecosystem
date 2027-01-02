@@ -4,10 +4,9 @@
 // rol no-superusuario `erp_app_user`, SELECT ... FOR UPDATE y NUMERIC exacto.
 // ============================================================================
 
-import fs from 'node:fs';
-import path from 'node:path';
 import type { Pool, PoolClient } from 'pg';
 import { getSharedPgPool } from '@/lib/pg-pool-registry';
+import { readBootstrapSqlOrThrow } from '@/modules/shared/runtime-schema-guard';
 import {
   ErpDecimal,
   ISO_CURRENCY_DECIMALS,
@@ -35,8 +34,10 @@ export function createGate00PgPool(
 }
 
 export async function applyGate00MigrationSql(pool: Pool): Promise<void> {
-  const sqlPath = path.resolve(process.cwd(), 'prisma/erp_core_gate00.sql');
-  const ddl = fs.readFileSync(sqlPath, 'utf8');
+  const ddl = readBootstrapSqlOrThrow(
+    'prisma/erp_core_gate00.sql',
+    'tablas Core Gate 00'
+  );
   await pool.query(ddl);
 }
 

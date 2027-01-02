@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   getMod03CrmService,
   mod03ErrorResponse,
+  parsePositiveIntParam,
   resolveMod03RequestContext,
 } from '@/modules/crm/mod03-http';
 import type { Mod03CrmPgService } from '@/modules/crm/mod03-postgres.service';
@@ -12,24 +13,36 @@ export async function GET(req: NextRequest) {
   try {
     const { ctx, viewerUserId } = await resolveMod03RequestContext(req);
     const url = new URL(req.url);
-    const assignedUserIdRaw = url.searchParams.get('assignedUserId');
+    const assignedUserId = parsePositiveIntParam(url.searchParams.get('assignedUserId'), 'assignedUserId');
     const onlyOpen = url.searchParams.get('onlyOpen') === 'true';
     const search = url.searchParams.get('search') ?? undefined;
-    const limitRaw = url.searchParams.get('limit');
+    const limit = parsePositiveIntParam(url.searchParams.get('limit'), 'limit');
     const offsetRaw = url.searchParams.get('offset');
+    const offsetParsed = offsetRaw?.trim() ? Number(offsetRaw.trim()) : undefined;
+    const offset =
+      offsetParsed !== undefined && Number.isInteger(offsetParsed) && offsetParsed >= 0
+        ? offsetParsed
+        : undefined;
+    const pageParam = parsePositiveIntParam(url.searchParams.get('page'), 'page');
+    const pageSizeParam = parsePositiveIntParam(url.searchParams.get('pageSize'), 'pageSize');
 
-    const activities = await getMod03CrmService().listActivities(ctx, {
-      assignedUserId: assignedUserIdRaw ? Number(assignedUserIdRaw) : undefined,
+    const resolvedPageSize = pageSizeParam ?? limit ?? 50;
+    const resolvedPage =
+      pageParam ??
+      (offset !== undefined ? Math.floor(offset / Math.max(1, resolvedPageSize)) + 1 : 1);
+
+    const result = await getMod03CrmService().listActivitiesPaged(ctx, {
+      assignedUserId,
       onlyOpen,
       viewerUserId,
       search,
-      limit: limitRaw ? Number(limitRaw) : undefined,
-      offset: offsetRaw ? Number(offsetRaw) : undefined,
+      page: resolvedPage,
+      pageSize: resolvedPageSize,
     });
-    return NextResponse.json(
-      { activities },
-      { status: 200, headers: { 'Cache-Control': 'no-store' } }
-    );
+    return NextResponse.json(result, {
+      status: 200,
+      headers: { 'Cache-Control': 'no-store' },
+    });
   } catch (err) {
     return mod03ErrorResponse(err);
   }

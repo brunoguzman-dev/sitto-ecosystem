@@ -785,7 +785,20 @@ html.sitto-dark .sitto-glass-surface {
 }
 
 @media print {
+  html,
+  body {
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
   .sitto-no-print {
+    display: none !important;
+  }
+
+  body:has(.sitto-print-portal) > :not(.sitto-print-portal) {
     display: none !important;
   }
 
@@ -793,14 +806,27 @@ html.sitto-dark .sitto-glass-surface {
     visibility: hidden !important;
   }
 
+  .sitto-print-portal,
   .sitto-print-sheet,
   .sitto-print-sheet * {
     visibility: visible !important;
   }
 
+  .sitto-print-portal {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    overflow: visible !important;
+    height: auto !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
   .sitto-print-sheet {
-    position: fixed !important;
-    inset: 0 !important;
+    position: static !important;
+    inset: auto !important;
+    overflow: visible !important;
+    height: auto !important;
     width: 100% !important;
     max-width: 100% !important;
     min-height: auto !important;
@@ -810,5 +836,9 @@ html.sitto-dark .sitto-glass-surface {
     color: #090a0c !important;
     border: none !important;
     box-shadow: none !important;
+  }
+
+  html.sitto-dark .sitto-print-sheet .bg-white {
+    background-color: #ffffff !important;
   }
 }

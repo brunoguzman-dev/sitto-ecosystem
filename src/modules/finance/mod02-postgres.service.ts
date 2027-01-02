@@ -1923,40 +1923,124 @@ export class Mod02FinancePgService {
     return { reversedCount: reversedIds.length, reversedIds };
   }
 
-  async listJournalEntries(ctx: Mod02Context): Promise<Array<Record<string, unknown>>> {
+  async listJournalEntries(
+    ctx: Mod02Context,
+    filters?: { fromDate?: string; toDate?: string; limit?: number }
+  ): Promise<Array<Record<string, unknown>>> {
+    const hasFrom = Boolean(filters?.fromDate && /^\d{4}-\d{2}-\d{2}$/.test(filters.fromDate));
+    const hasTo = Boolean(filters?.toDate && /^\d{4}-\d{2}-\d{2}$/.test(filters.toDate));
+    const cap = Math.max(
+      1,
+      Math.min(500, Math.trunc(filters?.limit ?? (hasFrom || hasTo ? 500 : 100)))
+    );
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const binds: unknown[] = [ctx.companyId];
+      let dateClause = '';
+      if (hasFrom) {
+        binds.push(filters!.fromDate);
+        dateClause += ` AND je.posting_date >= $${binds.length}::DATE`;
+      }
+      if (hasTo) {
+        binds.push(filters!.toDate);
+        dateClause += ` AND je.posting_date <= $${binds.length}::DATE`;
+      }
+      binds.push(cap);
+      const limitParam = `$${binds.length}`;
+
       const res = await client.query(
-        `SELECT je.*,
+        `WITH target_je AS (
+           SELECT je.*
+           FROM fin_journal_entries je
+           WHERE je.company_id = $1${dateClause}
+           ORDER BY je.trans_id DESC
+           LIMIT ${limitParam}
+         )
+         SELECT je.*,
                 COALESCE(
-                  json_agg(
-                    json_build_object(
-                      'lineId', l.line_id,
-                      'accountId', l.account_id,
-                      'shortName', l.short_name,
-                      'bpId', l.bp_id,
-                      'debitLc', l.debit_lc,
-                      'creditLc', l.credit_lc,
-                      'debitSc', l.debit_sc,
-                      'creditSc', l.credit_sc,
-                      'fcCurrency', l.fc_currency,
-                      'debitFc', l.debit_fc,
-                      'creditFc', l.credit_fc,
-                      'dim1Code', l.dim1_code,
-                      'dim2Code', l.dim2_code,
-                      'lineMemo', l.line_memo
-                    ) ORDER BY l.line_id ASC
-                  ) FILTER (WHERE l.line_id IS NOT NULL),
-                  '[]'
+                  (SELECT json_agg(
+                     json_build_object(
+                       'lineId', l.line_id,
+                       'accountId', l.account_id,
+                       'shortName', l.short_name,
+                       'bpId', l.bp_id,
+                       'debitLc', l.debit_lc,
+                       'creditLc', l.credit_lc,
+                       'debitSc', l.debit_sc,
+                       'creditSc', l.credit_sc,
+                       'fcCurrency', l.fc_currency,
+                       'debitFc', l.debit_fc,
+                       'creditFc', l.credit_fc,
+                       'dim1Code', l.dim1_code,
+                       'dim2Code', l.dim2_code,
+                       'lineMemo', l.line_memo
+                     ) ORDER BY l.line_id ASC
+                   )
+                   FROM fin_journal_entry_lines l
+                   WHERE l.trans_id = je.trans_id AND l.company_id = je.company_id),
+                  '[]'::json
                 ) AS lines
-         FROM fin_journal_entries je
-         LEFT JOIN fin_journal_entry_lines l ON l.trans_id = je.trans_id AND l.company_id = je.company_id
-         WHERE je.company_id = $1
-         GROUP BY je.trans_id
-         ORDER BY je.trans_id DESC
-         LIMIT 100`,
-        [ctx.companyId]
+         FROM target_je je
+         ORDER BY je.trans_id DESC`,
+        binds
       );
       return res.rows;
+    });
+  }
+
+  async auditPeriodJournalBalance(
+    ctx: Mod02Context,
+    filters: { fromDate: string; toDate: string }
+  ): Promise<{
+    totalEntries: number;
+    unbalancedCount: number;
+    unbalancedEntries: Array<{
+      transId: number;
+      number: number;
+      debitLc: string;
+      creditLc: string;
+      diffLc: string;
+    }>;
+  }> {
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const countRes = await client.query(
+        `SELECT COUNT(*)::INT AS total_entries
+         FROM fin_journal_entries
+         WHERE company_id = $1
+           AND posting_date BETWEEN $2::DATE AND $3::DATE`,
+        [ctx.companyId, filters.fromDate, filters.toDate]
+      );
+      const unbalRes = await client.query(
+        `SELECT je.trans_id,
+                je.trans_num,
+                COALESCE(SUM(l.debit_lc), 0)::NUMERIC(19,2) AS debit_lc,
+                COALESCE(SUM(l.credit_lc), 0)::NUMERIC(19,2) AS credit_lc
+         FROM fin_journal_entries je
+         LEFT JOIN fin_journal_entry_lines l
+           ON l.company_id = je.company_id AND l.trans_id = je.trans_id
+         WHERE je.company_id = $1
+           AND je.posting_date BETWEEN $2::DATE AND $3::DATE
+         GROUP BY je.trans_id, je.trans_num
+         HAVING ABS(COALESCE(SUM(l.debit_lc), 0) - COALESCE(SUM(l.credit_lc), 0)) > 0.005
+         ORDER BY je.trans_id DESC
+         LIMIT 50`,
+        [ctx.companyId, filters.fromDate, filters.toDate]
+      );
+      const unbalancedEntries = unbalRes.rows.map((r) => {
+        const debit = ErpDecimal.from(String(r.debit_lc ?? 0), 2);
+        const credit = ErpDecimal.from(String(r.credit_lc ?? 0), 2);
+        return {
+          transId: Number(r.trans_id),
+          number: Number(r.trans_num ?? r.trans_id),
+          debitLc: debit.toFixed(2),
+          creditLc: credit.toFixed(2),
+          diffLc: debit.sub(credit).toFixed(2),
+        };
+      });
+      return {
+        totalEntries: Number(countRes.rows[0]?.total_entries ?? 0),
+        unbalancedCount: unbalancedEntries.length,
+        unbalancedEntries,
+      };
     });
   }
 

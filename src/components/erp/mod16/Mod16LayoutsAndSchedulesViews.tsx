@@ -284,7 +284,7 @@ export function Mod16LayoutsScreen() {
               rows={4}
               value={templateSource}
               onChange={(e) => setTemplateSource(e.target.value)}
-              className={`${MOD16_INPUT} font-mono text-[12px]`}
+              className={`${MOD16_INPUT} font-mono sm:text-[12px]`}
             />
             <button type="submit" className={MOD16_BTN_PRIMARY}>
               <Plus className="w-3.5 h-3.5" /> Guardar plantilla segura
@@ -392,15 +392,17 @@ export function Mod16LayoutsScreen() {
                 <option value={4}>Etiqueta Artículo</option>
               </select>
               <input
+                aria-label="ID de documento a renderizar"
                 value={renderDocEntry}
                 onChange={(e) => setRenderDocEntry(e.target.value)}
-                placeholder="DocEntry / O2C"
+                placeholder="ID documento / venta"
                 className={MOD16_INPUT}
               />
               <input
+                aria-label="ID de socio de negocio opcional"
                 value={renderBpId}
                 onChange={(e) => setRenderBpId(e.target.value)}
-                placeholder="BP ID (opc)"
+                placeholder="ID Socio (opc)"
                 className={MOD16_INPUT}
               />
               <select

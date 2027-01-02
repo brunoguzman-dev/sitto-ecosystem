@@ -13,16 +13,18 @@ export function SittoErpComingSoonView() {
           <Link href="/" aria-label="Sitto Inicio" className="inline-flex items-center">
             <SittoLogo variant="color" className="h-6 w-auto" />
           </Link>
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[7px] border border-[#6E8B14]/40 bg-[#B4D927]/15 text-[#495F08] dark:text-[#CBE766] text-[11px] font-semibold">
-            <Clock className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Próximamente</span>
-          </span>
         </div>
 
         <div className="space-y-2">
           <h1 className="sitto-h2 text-[var(--studio-ink)]">
             Sitto ERP se habilita en la siguiente etapa
           </h1>
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[7px] border border-[#6E8B14]/40 bg-[#B4D927]/15 text-[#495F08] dark:text-[#CBE766] text-[11px] font-semibold">
+              <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Próximamente</span>
+            </span>
+          </div>
           <p className="text-[13.5px] text-[var(--studio-body)] leading-relaxed">
             La gestión empresarial integrada de Sitto ERP se activará progresivamente para cuentas habilitadas y miembros invitados. Podés volver a tu panel general o gestionar tu identidad desde Sitto ID.
           </p>

@@ -15,6 +15,7 @@ import {
   UserX,
   Wrench,
 } from 'lucide-react';
+import { ERP_INPUT } from '@/components/erp/ErpUiPrimitives';
 import {
   DEFAULT_SYSTEM_ALERTS,
   type Mod01BranchDto,
@@ -29,8 +30,7 @@ const BTN_PRIMARY =
   'inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-2 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12.5px] font-bold transition-colors cursor-pointer disabled:opacity-50';
 const BTN_SECONDARY =
   'inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1.5 rounded-[9px] studio-elevated hover:border-[#6E8B14] text-[var(--studio-ink)] text-[12px] font-semibold transition-colors cursor-pointer';
-const INPUT_CLS =
-  'w-full px-3 py-2 rounded-[9px] bg-[var(--studio-surface)] border border-[var(--studio-border)] text-[13px] text-[var(--studio-ink)] focus:outline-none focus:border-[#6E8B14]';
+const INPUT_CLS = ERP_INPUT;
 
 function OpsBanner({ error, ok }: { error: string | null; ok: string | null }) {
   if (!error && !ok) return null;
@@ -161,10 +161,10 @@ export function Mod01DefinitionsScreen() {
           accountCode: glAcctCode,
         }),
       });
-      setOk(`Regla G/L ${glRole} -> ${glAcctCode} registrada.`);
+      setOk(`Regla contable ${glRole} -> ${glAcctCode} registrada.`);
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Error guardando regla G/L');
+      setError(e instanceof Error ? e.message : 'Error guardando regla contable');
     }
   };
 
@@ -174,7 +174,7 @@ export function Mod01DefinitionsScreen() {
       <div className="flex flex-wrap gap-1.5">
         <button type="button" onClick={() => setSubTab('BRANCHES')} className={subTab === 'BRANCHES' ? BTN_PRIMARY : BTN_SECONDARY}>Sucursales (Multi-Branch)</button>
         <button type="button" onClick={() => setSubTab('PAYMENTS')} className={subTab === 'PAYMENTS' ? BTN_PRIMARY : BTN_SECONDARY}>Condiciones de Pago (Cuotas 100%)</button>
-        <button type="button" onClick={() => setSubTab('GL_RULES')} className={subTab === 'GL_RULES' ? BTN_PRIMARY : BTN_SECONDARY}>Determinación Cuentas G/L</button>
+        <button type="button" onClick={() => setSubTab('GL_RULES')} className={subTab === 'GL_RULES' ? BTN_PRIMARY : BTN_SECONDARY}>Determinación Cuentas Contables</button>
         <button type="button" onClick={() => setSubTab('WAREHOUSES')} className={subTab === 'WAREHOUSES' ? BTN_PRIMARY : BTN_SECONDARY}>Almacenes y Plan Soporte ({accounts.length})</button>
       </div>
 
@@ -255,10 +255,10 @@ export function Mod01DefinitionsScreen() {
               <input value={glRole} onChange={(e) => setGlRole(e.target.value)} className={INPUT_CLS} />
             </label>
             <label className="space-y-1 text-[12px] font-semibold text-[var(--studio-body)]">
-              <span>Cuenta G/L asignada</span>
+              <span>Cuenta contable asignada</span>
               <input value={glAcctCode} onChange={(e) => setGlAcctCode(e.target.value)} className={INPUT_CLS} />
             </label>
-            <button type="button" onClick={handleCreateGlRule} className={BTN_PRIMARY}>Guardar regla G/L</button>
+            <button type="button" onClick={handleCreateGlRule} className={BTN_PRIMARY}>Guardar regla contable</button>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-[13px]">
@@ -266,7 +266,7 @@ export function Mod01DefinitionsScreen() {
                 <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
                   <th className="py-2 pr-3">Alcance</th>
                   <th className="py-2 pr-3">Rol Contable</th>
-                  <th className="py-2">Cuenta G/L</th>
+                  <th className="py-2">Cuenta Contable</th>
                 </tr>
               </thead>
               <tbody>
@@ -614,7 +614,7 @@ export function Mod01AlertsScreen() {
           </label>
           <label className="space-y-1 text-[12px] font-semibold text-[var(--studio-body)] md:col-span-2">
             <span>Consulta SQL SELECT (validación AST + erp_readonly_role)</span>
-            <input value={querySql} onChange={(e) => setQuerySql(e.target.value)} className={`${INPUT_CLS} font-mono text-[12px]`} />
+            <input value={querySql} onChange={(e) => setQuerySql(e.target.value)} className={`${INPUT_CLS} font-mono sm:text-[12px]`} />
           </label>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -835,7 +835,7 @@ export function Mod01UtilitiesScreen() {
               {report.checks.map((chk) => (
                 <li key={chk.code} className="py-2 flex items-center justify-between gap-2">
                   <span>{chk.label}</span>
-                  <span className={`font-mono font-bold text-[12px] ${chk.passed ? 'text-[#556D10] dark:text-[#A3E635]' : 'text-[#B42318]'}`}>
+                  <span className={`font-mono font-bold text-[12px] ${chk.passed ? 'text-[#495F08] dark:text-[#A3E635]' : 'text-[#B42318] dark:text-[#FCA5A5]'}`}>
                     {chk.passed ? 'OK (0)' : `FAIL (${chk.discrepancyCount})`}
                   </span>
                 </li>

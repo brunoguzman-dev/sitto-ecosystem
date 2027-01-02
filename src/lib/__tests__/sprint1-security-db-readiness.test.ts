@@ -190,12 +190,18 @@ describe('Sprint 1 — Cierre de bypass, RBAC fail-closed y compatibilidad Supab
     ).not.toThrow();
   });
 
-  it('corrige bootstrap Supabase Single-DB, orden de compatibilidad SQL y hardening de erp_readonly_role', () => {
+  it('corrige bootstrap Supabase Single-DB, orden de compatibilidad SQL y hardening de erp_readonly_role', async () => {
     const root = process.cwd();
     const initScript = fs.readFileSync(
       path.join(root, 'scripts/supabase-workspaces-init.mjs'),
       'utf8'
     );
+    const manifest = (await import(
+      path.join(root, 'scripts/sql-manifest.mjs')
+    )) as {
+      SUPABASE_SINGLE_DB_SQL_FILES: string[];
+    };
+    const singleDbFiles = manifest.SUPABASE_SINGLE_DB_SQL_FILES;
     const hardeningSql = fs.readFileSync(
       path.join(root, 'prisma/erp_security_hardening_2026.sql'),
       'utf8'
@@ -213,15 +219,16 @@ describe('Sprint 1 — Cierre de bypass, RBAC fail-closed y compatibilidad Supab
       'utf8'
     );
 
+    expect(initScript).toContain('./sql-manifest.mjs');
     // No debe mezclar erp_core_gate00.sql (UUID) en bootstrap Single-DB
-    expect(initScript).not.toContain('prisma/erp_core_gate00.sql');
+    expect(singleDbFiles).not.toContain('prisma/erp_core_gate00.sql');
 
     // Orden correcto: erp_single_db_compat antes de mod02; erp_single_db_post_compat después de mod21; hardening al final
-    const idxCompat = initScript.indexOf('prisma/erp_single_db_compat.sql');
-    const idxMod02 = initScript.indexOf('prisma/erp_mod02_finance.sql');
-    const idxMod21 = initScript.indexOf('prisma/erp_mod21_pos_commercial_v2.sql');
-    const idxPostCompat = initScript.indexOf('prisma/erp_single_db_post_compat.sql');
-    const idxHardening = initScript.indexOf('prisma/erp_security_hardening_2026.sql');
+    const idxCompat = singleDbFiles.indexOf('prisma/erp_single_db_compat.sql');
+    const idxMod02 = singleDbFiles.indexOf('prisma/erp_mod02_finance.sql');
+    const idxMod21 = singleDbFiles.indexOf('prisma/erp_mod21_pos_commercial_v2.sql');
+    const idxPostCompat = singleDbFiles.indexOf('prisma/erp_single_db_post_compat.sql');
+    const idxHardening = singleDbFiles.indexOf('prisma/erp_security_hardening_2026.sql');
     expect(idxCompat).toBeGreaterThan(-1);
     expect(idxCompat).toBeLessThan(idxMod02);
     expect(idxMod21).toBeLessThan(idxPostCompat);

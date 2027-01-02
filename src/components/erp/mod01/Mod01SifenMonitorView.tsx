@@ -1,6 +1,7 @@
 'use client';
 
 import { getActiveErpCompanyId, getErpAccessToken, sittoErpFetch } from '@/lib/sitto-http-client';
+import { ERP_INPUT } from '@/components/erp/ErpUiPrimitives';
 
 import React, { useCallback, useEffect, useState } from 'react';
 import {
@@ -40,8 +41,7 @@ const STUDIO_CARD =
   'studio-card rounded-[14px] p-4 sm:p-5 border border-[var(--studio-border)] bg-[var(--studio-surface)]';
 const STUDIO_PANEL =
   'rounded-[12px] p-3.5 border border-[var(--studio-border)] bg-[var(--studio-elevated)]';
-const STUDIO_INPUT =
-  'w-full min-h-[40px] px-3 py-2 rounded-[10px] text-[13px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[var(--studio-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6E8B14]/40';
+const STUDIO_INPUT = ERP_INPUT;
 const STUDIO_LABEL =
   'block text-[11.5px] font-semibold text-[var(--studio-body)] mb-1';
 const STUDIO_PRIMARY_BTN =
@@ -636,7 +636,7 @@ export function Mod01SifenMonitorView() {
                 className="block w-full text-[12px] text-[var(--studio-body)] file:mr-2 file:py-1.5 file:px-3 file:rounded-[8px] file:border file:border-[var(--studio-border)] file:bg-[var(--studio-elevated)] file:text-[var(--studio-ink)] cursor-pointer"
               />
               {p12Filename && (
-                <span className="text-[11px] font-mono text-[#6E8B14]">{p12Filename} listo para cifrar</span>
+                <span className="text-[11px] font-mono text-[#6E8B14] dark:text-[#B4D927]">{p12Filename} listo para cifrar</span>
               )}
             </div>
             <div>
@@ -751,7 +751,7 @@ export function Mod01SifenMonitorView() {
             </div>
             <div>
               <label htmlFor="sifen-doc-entry" className={STUDIO_LABEL}>
-                ID / DocEntry del Documento ERP
+                ID del Documento ERP
               </label>
               <input
                 id="sifen-doc-entry"
@@ -814,7 +814,7 @@ export function Mod01SifenMonitorView() {
               id="sifen-filter-type"
               value={filterDocType}
               onChange={(e) => setFilterDocType(e.target.value as 'ALL' | SifenDocTypeCode)}
-              className="min-h-[36px] px-2.5 py-1 rounded-[8px] text-[12px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[var(--studio-ink)]"
+              className="min-h-[36px] px-2.5 py-1 rounded-[8px] text-[16px] sm:text-[12px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[var(--studio-ink)]"
             >
               <option value="ALL">Todos (FE/AFE/NCE/NDE/NRE)</option>
               <option value="FE">FE (1)</option>
@@ -894,7 +894,7 @@ export function Mod01SifenMonitorView() {
                           <span>XMLDSig + QR OK</span>
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 text-red-600">
+                        <span className="inline-flex items-center gap-1 text-red-600 dark:text-rose-400">
                           <XCircle className="w-3.5 h-3.5" />
                           <span>Error</span>
                         </span>
@@ -1212,7 +1212,7 @@ export function Mod01SifenMonitorView() {
               value={inboxXml}
               onChange={(e) => setInboxXml(e.target.value)}
               placeholder="Pegá aquí el XML de factura electrónica recibida de proveedor..."
-              className={`${STUDIO_INPUT} font-mono text-[11.5px]`}
+              className={`${STUDIO_INPUT} font-mono text-[16px] sm:text-[11.5px]`}
               required
             />
           </div>

@@ -13,6 +13,7 @@ import {
   mod12StopSubmit,
   type Mod12OverviewData,
 } from './mod12-client';
+import { ErpResponsiveTable } from '@/components/erp/core/ErpResponsiveTable';
 
 interface Mod12ReplenishRule {
   itemId: number;
@@ -230,93 +231,157 @@ export function Mod12OverviewHub() {
           </div>
         </div>
 
-        <div className="overflow-x-auto border border-[var(--studio-border)] rounded-[10px]">
-          <table className="w-full text-left border-collapse text-[12.5px]">
-            <thead>
-              <tr className="border-b border-[var(--studio-border)] studio-elevated text-[var(--studio-muted)]">
-                <th className="py-2 px-3 w-8">Sel.</th>
-                <th className="py-2 px-3">Artículo</th>
-                <th className="py-2 px-3 text-right">Stock / Disp.</th>
-                <th className="py-2 px-3 text-right">Mín. / Máx.</th>
-                <th className="py-2 px-3 text-right">Cant. a reponer</th>
-                <th className="py-2 px-3">Ruta</th>
-                <th className="py-2 px-3 text-right">Acción</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visibleRules.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-6 text-center text-[var(--studio-muted)]">
-                    No hay artículos que requieran reposición con el filtro actual.
-                  </td>
-                </tr>
-              ) : (
-                visibleRules.map((r) => {
-                  const qtyVal = customQtys[r.itemCode] ?? String(r.suggestedQty || 1);
-                  return (
-                    <tr key={r.itemId} className="border-b border-[var(--studio-border)] last:border-0">
-                      <td className="py-2 px-3">
-                        <input
-                          type="checkbox"
-                          aria-label={`Seleccionar ${r.itemCode}`}
-                          checked={Boolean(selectedCodes[r.itemCode])}
-                          onChange={(e) =>
-                            setSelectedCodes((prev) => ({ ...prev, [r.itemCode]: e.target.checked }))
-                          }
-                        />
-                      </td>
-                      <td className="py-2 px-3">
-                        <p className="font-semibold text-[var(--studio-ink)]">{r.itemName}</p>
-                        <p className="text-[11px] font-mono text-[var(--studio-muted)]">
-                          {r.itemCode} · {r.warehouseCode}
-                        </p>
-                      </td>
-                      <td className="py-2 px-3 text-right tabular-nums">
-                        {fmtMod12Num(r.inStockQty)} / {fmtMod12Num(r.availableQty)} {r.uomCode}
-                      </td>
-                      <td className="py-2 px-3 text-right tabular-nums text-[var(--studio-muted)]">
-                        {fmtMod12Num(r.minStockQty)} / {fmtMod12Num(r.maxStockQty)}
-                      </td>
-                      <td className="py-2 px-3 text-right w-28">
-                        <input
-                          aria-label={`Cantidad para ${r.itemCode}`}
-                          type="number"
-                          min={0}
-                          value={qtyVal}
-                          onChange={(e) =>
-                            setCustomQtys((prev) => ({ ...prev, [r.itemCode]: e.target.value }))
-                          }
-                          className={`${MOD12_INPUT} text-right tabular-nums py-1`}
-                        />
-                      </td>
-                      <td className="py-2 px-3">
-                        <span
-                          className={`px-2 py-0.5 rounded-[6px] text-[11px] font-semibold ${
-                            r.routeType === 'MAKE'
-                              ? 'bg-[#ECF4CE] dark:bg-[#B4D927]/15 text-[#243016] dark:text-[#CBE766]'
-                              : 'studio-elevated text-[var(--studio-ink)] border border-[var(--studio-border)]'
-                          }`}
-                        >
-                          {r.routeType === 'MAKE' ? 'Fabricar' : 'Comprar'}
-                        </span>
-                      </td>
-                      <td className="py-2 px-3 text-right">
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void executeReplenish([r])}
-                          className={MOD12_BTN_SECONDARY}
-                        >
-                          <span>Reponer</span>
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+        <ErpResponsiveTable
+          rows={visibleRules}
+          rowKey={(r) => r.itemId}
+          emptyText="No hay artículos que requieran reposición con el filtro actual."
+          mobileTitle={(r) => `${r.itemCode} — ${r.itemName}`}
+          mobileSubtitle={(r) => `Stock ${fmtMod12Num(r.inStockQty)} / Disp. ${fmtMod12Num(r.availableQty)} ${r.uomCode} · Mín ${fmtMod12Num(r.minStockQty)}`}
+          mobileBadge={(r) => (
+            <span
+              className={`px-2 py-0.5 rounded-[6px] text-[11px] font-semibold ${
+                r.routeType === 'MAKE'
+                  ? 'bg-[#ECF4CE] dark:bg-[#B4D927]/15 text-[#243016] dark:text-[#CBE766]'
+                  : 'studio-elevated text-[var(--studio-ink)] border border-[var(--studio-border)]'
+              }`}
+            >
+              {r.routeType === 'MAKE' ? 'Fabricar' : 'Comprar'}
+            </span>
+          )}
+          mobileActions={(r) => {
+            const qtyVal = customQtys[r.itemCode] ?? String(r.suggestedQty || 1);
+            return (
+              <div className="flex flex-wrap items-center gap-2 w-full">
+                <label className="inline-flex items-center gap-1.5 text-[12px]">
+                  <input
+                    type="checkbox"
+                    aria-label={`Seleccionar ${r.itemCode}`}
+                    checked={Boolean(selectedCodes[r.itemCode])}
+                    onChange={(e) =>
+                      setSelectedCodes((prev) => ({ ...prev, [r.itemCode]: e.target.checked }))
+                    }
+                  />
+                  <span>Incluir</span>
+                </label>
+                <input
+                  aria-label={`Cantidad para ${r.itemCode}`}
+                  type="number"
+                  min={0}
+                  value={qtyVal}
+                  onChange={(e) =>
+                    setCustomQtys((prev) => ({ ...prev, [r.itemCode]: e.target.value }))
+                  }
+                  className={`${MOD12_INPUT} w-24 text-right tabular-nums py-1`}
+                />
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void executeReplenish([r])}
+                  className={MOD12_BTN_SECONDARY}
+                >
+                  <span>Reponer</span>
+                </button>
+              </div>
+            );
+          }}
+          columns={[
+            {
+              key: 'sel',
+              header: 'Sel.',
+              hideOnMobile: true,
+              render: (r) => (
+                <input
+                  type="checkbox"
+                  aria-label={`Seleccionar ${r.itemCode}`}
+                  checked={Boolean(selectedCodes[r.itemCode])}
+                  onChange={(e) =>
+                    setSelectedCodes((prev) => ({ ...prev, [r.itemCode]: e.target.checked }))
+                  }
+                />
+              ),
+            },
+            {
+              key: 'item',
+              header: 'Artículo',
+              hideOnMobile: true,
+              render: (r) => (
+                <div>
+                  <p className="font-semibold text-[var(--studio-ink)]">{r.itemName}</p>
+                  <p className="text-[11px] font-mono text-[var(--studio-muted)]">
+                    {r.itemCode} · {r.warehouseCode}
+                  </p>
+                </div>
+              ),
+            },
+            {
+              key: 'stock',
+              header: 'Stock / Disp.',
+              align: 'right',
+              cellClassName: 'tabular-nums',
+              render: (r) => `${fmtMod12Num(r.inStockQty)} / ${fmtMod12Num(r.availableQty)} ${r.uomCode}`,
+            },
+            {
+              key: 'minmax',
+              header: 'Mín. / Máx.',
+              align: 'right',
+              cellClassName: 'tabular-nums text-[var(--studio-muted)]',
+              render: (r) => `${fmtMod12Num(r.minStockQty)} / ${fmtMod12Num(r.maxStockQty)}`,
+            },
+            {
+              key: 'qty',
+              header: 'Cant. a reponer',
+              align: 'right',
+              hideOnMobile: true,
+              render: (r) => {
+                const qtyVal = customQtys[r.itemCode] ?? String(r.suggestedQty || 1);
+                return (
+                  <input
+                    aria-label={`Cantidad para ${r.itemCode}`}
+                    type="number"
+                    min={0}
+                    value={qtyVal}
+                    onChange={(e) =>
+                      setCustomQtys((prev) => ({ ...prev, [r.itemCode]: e.target.value }))
+                    }
+                    className={`${MOD12_INPUT} w-28 text-right tabular-nums py-1`}
+                  />
+                );
+              },
+            },
+            {
+              key: 'route',
+              header: 'Ruta',
+              hideOnMobile: true,
+              render: (r) => (
+                <span
+                  className={`px-2 py-0.5 rounded-[6px] text-[11px] font-semibold ${
+                    r.routeType === 'MAKE'
+                      ? 'bg-[#ECF4CE] dark:bg-[#B4D927]/15 text-[#243016] dark:text-[#CBE766]'
+                      : 'studio-elevated text-[var(--studio-ink)] border border-[var(--studio-border)]'
+                  }`}
+                >
+                  {r.routeType === 'MAKE' ? 'Fabricar' : 'Comprar'}
+                </span>
+              ),
+            },
+            {
+              key: 'act',
+              header: 'Acción',
+              align: 'right',
+              hideOnMobile: true,
+              render: (r) => (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void executeReplenish([r])}
+                  className={MOD12_BTN_SECONDARY}
+                >
+                  <span>Reponer</span>
+                </button>
+              ),
+            },
+          ]}
+        />
       </section>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -364,77 +429,81 @@ export function Mod12OverviewHub() {
             </div>
           </form>
 
-          <div className="overflow-x-auto border border-[var(--studio-border)] rounded-[10px]">
-            <table className="w-full text-left border-collapse text-[12.5px]">
-              <thead>
-                <tr className="border-b border-[var(--studio-border)] studio-elevated">
-                  <th className="py-2 px-3 font-semibold text-[var(--studio-muted)]">Código</th>
-                  <th className="py-2 px-3 font-semibold text-[var(--studio-muted)]">Descripción</th>
-                  <th className="py-2 px-3 font-semibold text-[var(--studio-muted)]">Frecuencia</th>
-                  <th className="py-2 px-3 font-semibold text-[var(--studio-muted)] text-right">Días</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(data?.intervals ?? []).map((iv) => (
-                  <tr key={String(iv.interval_id)} className="border-b border-[var(--studio-border)] last:border-0">
-                    <td className="py-2 px-3 font-bold text-[var(--studio-ink)]">{String(iv.code)}</td>
-                    <td className="py-2 px-3">{String(iv.name)}</td>
-                    <td className="py-2 px-3">{String(iv.frequency_type)}</td>
-                    <td className="py-2 px-3 text-right tabular-nums">{String(iv.interval_days ?? '—')}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ErpResponsiveTable
+            rows={data?.intervals ?? []}
+            rowKey={(iv) => String(iv.interval_id)}
+            emptyText="Sin intervalos configurados."
+            mobileTitle={(iv) => `${String(iv.code)} — ${String(iv.name)}`}
+            mobileSubtitle={(iv) => `${String(iv.frequency_type)} · ${String(iv.interval_days ?? '—')} días`}
+            columns={[
+              { key: 'code', header: 'Código', cellClassName: 'font-bold text-[var(--studio-ink)]', render: (iv) => String(iv.code) },
+              { key: 'name', header: 'Descripción', render: (iv) => String(iv.name) },
+              { key: 'freq', header: 'Frecuencia', render: (iv) => String(iv.frequency_type) },
+              { key: 'days', header: 'Días', align: 'right', cellClassName: 'tabular-nums', render: (iv) => String(iv.interval_days ?? '—') },
+            ]}
+          />
         </section>
 
         <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
           <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Depósitos incluidos</h2>
-          <div className="overflow-x-auto border border-[var(--studio-border)] rounded-[10px]">
-            <table className="w-full text-left border-collapse text-[12.5px]">
-              <thead>
-                <tr className="border-b border-[var(--studio-border)] studio-elevated">
-                  <th className="py-2 px-3 font-semibold text-[var(--studio-muted)]">Código</th>
-                  <th className="py-2 px-3 font-semibold text-[var(--studio-muted)]">Almacén</th>
-                  <th className="py-2 px-3 font-semibold text-[var(--studio-muted)]">Planificable</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(data?.warehouses ?? []).map((w) => (
-                  <tr key={String(w.warehouse_id)} className="border-b border-[var(--studio-border)] last:border-0">
-                    <td className="py-2 px-3 font-bold text-[var(--studio-ink)]">{String(w.warehouse_code)}</td>
-                    <td className="py-2 px-3">{String(w.name)}</td>
-                    <td className="py-2 px-3 font-medium">
-                      {w.is_nettable ? 'Neteable en MRP' : 'Excluido (No Neteable)'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ErpResponsiveTable
+            rows={data?.warehouses ?? []}
+            rowKey={(w) => String(w.warehouse_code ?? w.warehouse_id)}
+            emptyText="Sin almacenes registrados."
+            mobileTitle={(w) => `${String(w.warehouse_code)} — ${String(w.name)}`}
+            mobileSubtitle={(w) => (w.is_nettable ? 'Neteable en MRP' : 'Excluido (No Neteable)')}
+            columns={[
+              { key: 'code', header: 'Código', cellClassName: 'font-bold text-[var(--studio-ink)]', render: (w) => String(w.warehouse_code) },
+              { key: 'name', header: 'Almacén', render: (w) => String(w.name) },
+              {
+                key: 'net',
+                header: 'Planificable',
+                cellClassName: 'font-medium',
+                render: (w) => (w.is_nettable ? 'Neteable en MRP' : 'Excluido (No Neteable)'),
+              },
+            ]}
+          />
         </section>
       </div>
     </div>
   );
 }
 
+function mod12TodayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function mod12AddDaysIso(days: number): string {
+  const d = new Date();
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
 export function Mod12ForecastsView() {
   const [forecasts, setForecasts] = useState<Array<Record<string, unknown>>>([]);
+  const [items, setItems] = useState<Mod12OverviewData['items']>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
 
-  const [code, setCode] = useState('FCT-MANUAL-01');
-  const [name, setName] = useState('Previsión Comercial Nov-Dic 2026');
-  const [itemCode, setItemCode] = useState('IND-001');
-  const [fctDate, setFctDate] = useState('2026-12-01');
+  const [code, setCode] = useState('');
+  const [name, setName] = useState('');
+  const [itemCode, setItemCode] = useState('');
+  const [fctDate, setFctDate] = useState(() => mod12TodayIso());
   const [qty, setQty] = useState('15');
   const [method, setMethod] = useState<'INTELLIGENT_TESM' | 'INTELLIGENT_LRDTS'>('INTELLIGENT_TESM');
 
   const load = useCallback(async () => {
     try {
-      const res = await mod12FetchJson<{ forecasts: Array<Record<string, unknown>> }>('/api/v1/mrp/forecasts');
+      const [res, ov] = await Promise.all([
+        mod12FetchJson<{ forecasts: Array<Record<string, unknown>> }>('/api/v1/mrp/forecasts'),
+        mod12FetchJson<Mod12OverviewData>('/api/v1/mrp/overview'),
+      ]);
       setForecasts(res.forecasts);
+      setItems(ov.items);
+      if (ov.items.length > 0) {
+        setItemCode((prev) => prev || String(ov.items[0].item_code));
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error cargando previsiones.');
     }
@@ -445,6 +514,8 @@ export function Mod12ForecastsView() {
   }, [load]);
 
   const onCreateManual = async () => {
+    const cleanCode = code.trim() || `FCT-${mod12TodayIso().replace(/-/g, '')}`;
+    const cleanName = name.trim() || `Previsión ${itemCode || 'Demanda'}`;
     setBusy(true);
     setError(null);
     setOk(null);
@@ -452,16 +523,16 @@ export function Mod12ForecastsView() {
       await mod12FetchJson('/api/v1/mrp/forecasts', {
         method: 'POST',
         body: JSON.stringify({
-          code,
-          name,
+          code: cleanCode,
+          name: cleanName,
           forecastMethod: 'BASIC',
           viewBucket: 'MONTHLY',
-          startDate: '2026-11-01',
-          endDate: '2027-01-31',
+          startDate: fctDate || mod12TodayIso(),
+          endDate: mod12AddDaysIso(90),
           lines: [{ itemCode, forecastDate: fctDate, quantity: qty }],
         }),
       });
-      setOk(`Previsión ${code} guardada.`);
+      setOk(`Previsión ${cleanCode} guardada.`);
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error guardando previsión.');
@@ -471,31 +542,27 @@ export function Mod12ForecastsView() {
   };
 
   const onGenerateIntelligent = async () => {
+    const cleanCode = code.trim() || `FCT-${mod12TodayIso().replace(/-/g, '')}`;
+    const cleanName = name.trim() || `Previsión Estadística ${itemCode}`;
     setBusy(true);
     setError(null);
     setOk(null);
     try {
-      const demoHist = Array.from({ length: 24 }, (_, idx) => {
-        const y = idx < 12 ? 2025 : 2026;
-        const m = String((idx % 12) + 1).padStart(2, '0');
-        const seasonalBoost = idx % 12 === 11 ? 35 : 0;
-        return { date: `${y}-${m}-01`, qty: 10 + idx + seasonalBoost };
-      });
       const res = await mod12FetchJson<{ stats: { accuracyMapePct: number } }>(
         '/api/v1/mrp/forecasts/generate-intelligent',
         {
           method: 'POST',
           body: JSON.stringify({
-            code: `${code}-AI`,
-            name: `${name} (Estadístico)`,
+            code: `${cleanCode}-AI`,
+            name: `${cleanName} (Estadístico)`,
             itemCode,
             method,
             horizonBuckets: 6,
-            historicalSeries: demoHist,
+            startDate: fctDate || mod12TodayIso(),
           }),
         }
       );
-      setOk(`Previsión Inteligente (${method}) generada con MAPE = ${res.stats.accuracyMapePct}%.`);
+      setOk(`Previsión Inteligente (${method}) generada desde historial real con MAPE = ${res.stats.accuracyMapePct}%.`);
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error generando previsión estadística.');
@@ -515,15 +582,25 @@ export function Mod12ForecastsView() {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <div>
             <label className="text-[11.5px] font-semibold text-[var(--studio-muted)] block mb-1">Código</label>
-            <input value={code} onChange={(e) => setCode(e.target.value)} className={MOD12_INPUT} />
+            <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Ej. FCT-MENSUAL" className={MOD12_INPUT} />
           </div>
           <div>
             <label className="text-[11.5px] font-semibold text-[var(--studio-muted)] block mb-1">Nombre</label>
-            <input value={name} onChange={(e) => setName(e.target.value)} className={MOD12_INPUT} />
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nombre de la previsión" className={MOD12_INPUT} />
           </div>
           <div>
             <label className="text-[11.5px] font-semibold text-[var(--studio-muted)] block mb-1">Artículo</label>
-            <input value={itemCode} onChange={(e) => setItemCode(e.target.value)} className={MOD12_INPUT} />
+            {items.length > 0 ? (
+              <select aria-label="Artículo de previsión" value={itemCode} onChange={(e) => setItemCode(e.target.value)} className={MOD12_INPUT}>
+                {items.map((it) => (
+                  <option key={String(it.item_id ?? it.item_code)} value={String(it.item_code)}>
+                    {String(it.item_code)} — {String(it.name)}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input value={itemCode} onChange={(e) => setItemCode(e.target.value)} placeholder="Código de artículo" className={MOD12_INPUT} />
+            )}
           </div>
           <div>
             <label className="text-[11.5px] font-semibold text-[var(--studio-muted)] block mb-1">Fecha Bucket</label>
@@ -546,64 +623,89 @@ export function Mod12ForecastsView() {
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" disabled={busy} onClick={onCreateManual} className={MOD12_BTN_PRIMARY}>
-            <Plus className="w-4 h-4" />
+          <button type="button" disabled={busy || !itemCode.trim()} onClick={onCreateManual} className={MOD12_BTN_PRIMARY}>
+            <Plus className="w-4 h-4" aria-hidden="true" />
             <span>Guardar Previsión Manual</span>
           </button>
-          <button type="button" disabled={busy} onClick={onGenerateIntelligent} className={MOD12_BTN_SECONDARY}>
-            <Sparkles className="w-4 h-4" />
+          <button type="button" disabled={busy || !itemCode.trim()} onClick={onGenerateIntelligent} className={MOD12_BTN_SECONDARY}>
+            <Sparkles className="w-4 h-4" aria-hidden="true" />
             <span>Generar Previsión Inteligente (6 meses)</span>
           </button>
         </div>
       </section>
 
       <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
-        <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Previsiones Registradas ({forecasts.length})</h2>
-        <div className="overflow-x-auto border border-[var(--studio-border)] rounded-[10px]">
-          <table className="w-full text-left border-collapse text-[12.5px]">
-            <thead>
-              <tr className="border-b border-[var(--studio-border)] studio-elevated">
-                <th className="py-2 px-3 font-semibold text-[var(--studio-muted)]">Código</th>
-                <th className="py-2 px-3 font-semibold text-[var(--studio-muted)]">Nombre</th>
-                <th className="py-2 px-3 font-semibold text-[var(--studio-muted)]">Método</th>
-                <th className="py-2 px-3 font-semibold text-[var(--studio-muted)] text-right">Líneas</th>
-                <th className="py-2 px-3 font-semibold text-[var(--studio-muted)] text-right">MAPE %</th>
-                <th className="py-2 px-3 font-semibold text-[var(--studio-muted)] text-right">Acción</th>
-              </tr>
-            </thead>
-            <tbody>
-              {forecasts.map((f) => (
-                <tr key={String(f.forecast_id)} className="border-b border-[var(--studio-border)] last:border-0">
-                  <td className="py-2 px-3 font-bold text-[var(--studio-ink)]">{String(f.code)}</td>
-                  <td className="py-2 px-3">{String(f.name)}</td>
-                  <td className="py-2 px-3">{String(f.forecast_method)}</td>
-                  <td className="py-2 px-3 text-right tabular-nums">{((f.lines as unknown[]) ?? []).length}</td>
-                  <td className="py-2 px-3 text-right tabular-nums">
-                    {f.accuracy_mape_pct !== null && f.accuracy_mape_pct !== undefined
-                      ? fmtMod12Num(f.accuracy_mape_pct as string)
-                      : '—'}
-                  </td>
-                  <td className="py-2 px-3 text-right">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={async () => {
-                        await mod12FetchJson(`/api/v1/mrp/forecasts?forecastId=${Number(f.forecast_id)}`, {
-                          method: 'DELETE',
-                        });
-                        await load();
-                      }}
-                      className="text-[#B42318] p-1"
-                      aria-label="Eliminar previsión"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <h2 className="text-[15px] font-bold text-[var(--studio-ink)] tabular-nums">Previsiones Registradas ({forecasts.length})</h2>
+        <ErpResponsiveTable
+          rows={forecasts}
+          rowKey={(f) => String(f.forecast_id)}
+          emptyText="Sin previsiones registradas."
+          mobileTitle={(f) => `${String(f.code)} — ${String(f.name)}`}
+          mobileSubtitle={(f) => `${String(f.forecast_method)} · ${((f.lines as unknown[]) ?? []).length} línea(s)`}
+          mobileBadge={(f) => (
+            <span className="font-mono text-[11px] tabular-nums px-2 py-0.5 rounded-full border border-[var(--studio-border)]">
+              MAPE{' '}
+              {f.accuracy_mape_pct !== null && f.accuracy_mape_pct !== undefined
+                ? `${fmtMod12Num(f.accuracy_mape_pct as string)}%`
+                : '—'}
+            </span>
+          )}
+          mobileActions={(f) => (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                await mod12FetchJson(`/api/v1/mrp/forecasts?forecastId=${Number(f.forecast_id)}`, {
+                  method: 'DELETE',
+                });
+                await load();
+              }}
+              className="text-[#B42318] dark:text-[#FCA5A5] p-1 min-h-[40px] inline-flex items-center gap-1 text-[12px] font-semibold"
+              aria-label="Eliminar previsión"
+            >
+              <Trash2 className="w-4 h-4" aria-hidden="true" />
+              <span>Eliminar</span>
+            </button>
+          )}
+          columns={[
+            { key: 'code', header: 'Código', hideOnMobile: true, cellClassName: 'font-bold text-[var(--studio-ink)]', render: (f) => String(f.code) },
+            { key: 'name', header: 'Nombre', hideOnMobile: true, render: (f) => String(f.name) },
+            { key: 'method', header: 'Método', render: (f) => String(f.forecast_method) },
+            { key: 'lines', header: 'Líneas', align: 'right', cellClassName: 'tabular-nums', render: (f) => ((f.lines as unknown[]) ?? []).length },
+            {
+              key: 'mape',
+              header: 'MAPE %',
+              align: 'right',
+              cellClassName: 'tabular-nums',
+              render: (f) =>
+                f.accuracy_mape_pct !== null && f.accuracy_mape_pct !== undefined
+                  ? fmtMod12Num(f.accuracy_mape_pct as string)
+                  : '—',
+            },
+            {
+              key: 'act',
+              header: 'Acción',
+              align: 'right',
+              hideOnMobile: true,
+              render: (f) => (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    await mod12FetchJson(`/api/v1/mrp/forecasts?forecastId=${Number(f.forecast_id)}`, {
+                      method: 'DELETE',
+                    });
+                    await load();
+                  }}
+                  className="text-[#B42318] dark:text-[#FCA5A5] p-1"
+                  aria-label="Eliminar previsión"
+                >
+                  <Trash2 className="w-4 h-4" aria-hidden="true" />
+                </button>
+              ),
+            },
+          ]}
+        />
       </section>
     </div>
   );

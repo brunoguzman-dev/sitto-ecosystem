@@ -1,26 +1,30 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
   Clock,
   Kanban,
   List,
+  MessageCircle,
   Plus,
   Search,
   SlidersHorizontal,
   X,
 } from 'lucide-react';
+import { sittoErpFetch } from '@/lib/sitto-http-client';
 import {
   CRM_DEFAULT_KANBAN_LIMIT,
   CRM_DEFAULT_PAGE_SIZE,
+  buildWhatsAppCommercialUrl,
   computeOpportunityNextActivity,
   formatCrmMoney,
   groupOpportunitiesByStage,
   paginateCrmItems,
   type CrmPipelineFilterState,
 } from '@/modules/crm/crm-standalone-domain';
+import type { CrmOpportunityDto } from '@/modules/crm/mod03-shared';
 import { useCrmContext } from './CrmContextProvider';
 import {
   CRM_BTN_PRIMARY,
@@ -37,6 +41,7 @@ export function CrmPipelineView() {
     overview,
     loading,
     error,
+    isLocalFallback,
     reload,
     setSelectedOppId,
     setQuickLeadOpen,
@@ -49,10 +54,17 @@ export function CrmPipelineView() {
   const [statusFilter, setStatusFilter] = useState<'OPEN' | 'WON' | 'LOST' | 'ALL'>('OPEN');
   const [currencyFilter, setCurrencyFilter] = useState<'ALL' | 'PYG' | 'USD'>('ALL');
   const [lightFilter, setLightFilter] = useState<'ALL' | 'OVERDUE' | 'TODAY'>('ALL');
+  const [salespersonFilter, setSalespersonFilter] = useState<number | 'ALL'>('ALL');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [visibleCountByStage, setVisibleCountByStage] = useState<Record<number, number>>({});
   const [activeMobileStageId, setActiveMobileStageId] = useState<number | null>(null);
   const [page, setPage] = useState(1);
+  const [serverListPaged, setServerListPaged] = useState<{
+    items: CrmOpportunityDto[];
+    page: number;
+    totalItems: number;
+    totalPages: number;
+  } | null>(null);
 
   const filters: CrmPipelineFilterState = useMemo(
     () => ({
@@ -60,14 +72,78 @@ export function CrmPipelineView() {
       status: statusFilter,
       currency: currencyFilter,
       trafficLight: lightFilter,
+      salespersonId: salespersonFilter,
     }),
-    [search, statusFilter, currencyFilter, lightFilter]
+    [search, statusFilter, currencyFilter, lightFilter, salespersonFilter]
   );
 
   const activeFilterCount =
     (statusFilter !== 'OPEN' ? 1 : 0) +
     (currencyFilter !== 'ALL' ? 1 : 0) +
-    (lightFilter !== 'ALL' ? 1 : 0);
+    (lightFilter !== 'ALL' ? 1 : 0) +
+    (salespersonFilter !== 'ALL' ? 1 : 0);
+
+  const bpPhoneById = useMemo(
+    () =>
+      new Map<number, string | null>(
+        (overview?.businessPartners ?? []).map((b) => [b.bpId, b.phone ?? null])
+      ),
+    [overview?.businessPartners]
+  );
+
+  useEffect(() => {
+    let active = true;
+    if (
+      viewMode !== 'list' ||
+      isLocalFallback ||
+      !overview ||
+      currencyFilter !== 'ALL' ||
+      lightFilter !== 'ALL'
+    ) {
+      setServerListPaged(null);
+      return;
+    }
+    const params = new URLSearchParams({
+      oppType: 'SALES',
+      page: String(page),
+      pageSize: String(CRM_DEFAULT_PAGE_SIZE),
+    });
+    if (statusFilter !== 'ALL') params.set('status', statusFilter);
+    if (salespersonFilter !== 'ALL') params.set('salespersonId', String(salespersonFilter));
+    if (search.trim()) params.set('search', search.trim());
+
+    void sittoErpFetch<{
+      opportunities: CrmOpportunityDto[];
+      totalCount: number;
+      page: number;
+      totalPages: number;
+    }>(`/api/v1/crm/opportunities?${params.toString()}`)
+      .then((res) => {
+        if (!active) return;
+        setServerListPaged({
+          items: res.opportunities ?? [],
+          page: res.page ?? page,
+          totalItems: res.totalCount ?? 0,
+          totalPages: Math.max(1, res.totalPages ?? 1),
+        });
+      })
+      .catch(() => {
+        if (active) setServerListPaged(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    viewMode,
+    isLocalFallback,
+    overview,
+    page,
+    statusFilter,
+    salespersonFilter,
+    search,
+    currencyFilter,
+    lightFilter,
+  ]);
 
   const columns = useMemo(() => {
     if (!overview) return [];
@@ -82,10 +158,11 @@ export function CrmPipelineView() {
   }, [overview, filters, visibleCountByStage]);
 
   const allFilteredOpps = useMemo(() => columns.flatMap((c) => c.items), [columns]);
-  const pagedList = useMemo(
+  const localPagedList = useMemo(
     () => paginateCrmItems(allFilteredOpps, page, CRM_DEFAULT_PAGE_SIZE),
     [allFilteredOpps, page]
   );
+  const pagedList = serverListPaged ?? localPagedList;
 
   const totals = useMemo(() => {
     const potential = allFilteredOpps.reduce(
@@ -157,7 +234,7 @@ export function CrmPipelineView() {
             Pipeline comercial
           </h1>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-[var(--studio-muted)] tabular-nums">
-            <span>{totals.count} oportunidades</span>
+            <span>{viewMode === 'list' && serverListPaged ? pagedList.totalItems : totals.count} oportunidades</span>
             <span>Total: {formatCrmMoney(totals.potential, 'PYG')}</span>
             <span>Ponderado: {formatCrmMoney(totals.weighted, 'PYG')}</span>
           </div>
@@ -316,14 +393,32 @@ export function CrmPipelineView() {
                           </div>
                         </button>
                         <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--studio-border)]/70">
-                          <span
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-semibold tabular-nums ${trafficLightBadgeClass(
-                              nextAct.trafficLight
-                            )}`}
-                          >
-                            <Clock className="w-3 h-3" aria-hidden="true" />
-                            <span>{nextAct.label}</span>
-                          </span>
+                          <div className="inline-flex items-center gap-1.5 min-w-0">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-semibold tabular-nums ${trafficLightBadgeClass(
+                                nextAct.trafficLight
+                              )}`}
+                            >
+                              <Clock className="w-3 h-3" aria-hidden="true" />
+                              <span>{nextAct.label}</span>
+                            </span>
+                            {(() => {
+                              const waUrl = buildWhatsAppCommercialUrl(bpPhoneById.get(opp.bpId));
+                              if (!waUrl) return null;
+                              return (
+                                <a
+                                  href={waUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={(e) => e.stopPropagation()}
+                                  aria-label={`WhatsApp a ${opp.bpName}`}
+                                  className="min-w-[32px] min-h-[32px] rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] inline-flex items-center justify-center text-[#495F08] dark:text-[#B4D927] hover:border-[#6E8B14]"
+                                >
+                                  <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                                </a>
+                              );
+                            })()}
+                          </div>
                           {opp.status === 'OPEN' && salesStages.length > 1 && (
                             <select
                               aria-label={`Mover etapa de ${opp.name}`}
@@ -334,7 +429,7 @@ export function CrmPipelineView() {
                                   void advanceStage(opp.oppId, nextId);
                                 }
                               }}
-                              className="min-h-[38px] max-w-[140px] rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2 py-1 text-[12px] font-medium text-[var(--studio-ink)] cursor-pointer focus:outline-none focus:border-[#6E8B14]"
+                              className="min-h-[40px] max-w-[155px] rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-2 py-1 text-[16px] sm:text-[12px] font-medium text-[var(--studio-ink)] cursor-pointer focus:outline-none focus:border-[#6E8B14]"
                             >
                               {salesStages.map((st) => (
                                 <option key={st.stageDefId} value={st.stageDefId}>
@@ -413,14 +508,32 @@ export function CrmPipelineView() {
                           </button>
 
                           <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[var(--studio-border)]/70">
-                            <span
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-semibold tabular-nums ${trafficLightBadgeClass(
-                                nextAct.trafficLight
-                              )}`}
-                            >
-                              <Clock className="w-3 h-3" aria-hidden="true" />
-                              <span>{nextAct.label}</span>
-                            </span>
+                            <div className="inline-flex items-center gap-1 min-w-0">
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-semibold tabular-nums ${trafficLightBadgeClass(
+                                  nextAct.trafficLight
+                                )}`}
+                              >
+                                <Clock className="w-3 h-3" aria-hidden="true" />
+                                <span>{nextAct.label}</span>
+                              </span>
+                              {(() => {
+                                const waUrl = buildWhatsAppCommercialUrl(bpPhoneById.get(opp.bpId));
+                                if (!waUrl) return null;
+                                return (
+                                  <a
+                                    href={waUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    onClick={(e) => e.stopPropagation()}
+                                    aria-label={`WhatsApp a ${opp.bpName}`}
+                                    className="w-6 h-6 rounded-[6px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] inline-flex items-center justify-center text-[#495F08] dark:text-[#B4D927] hover:border-[#6E8B14]"
+                                  >
+                                    <MessageCircle className="w-3 h-3" aria-hidden="true" />
+                                  </a>
+                                );
+                              })()}
+                            </div>
                             {opp.status === 'OPEN' && salesStages.length > 1 && (
                               <select
                                 aria-label={`Mover etapa de ${opp.name}`}
@@ -431,7 +544,7 @@ export function CrmPipelineView() {
                                     void advanceStage(opp.oppId, nextId);
                                   }
                                 }}
-                                className="max-w-[105px] rounded-[6px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--studio-body)] cursor-pointer focus:outline-none focus:border-[#6E8B14]"
+                                className="max-w-[105px] rounded-[6px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] px-1.5 py-0.5 text-[16px] sm:text-[11px] text-[var(--studio-body)] cursor-pointer focus:outline-none focus:border-[#6E8B14]"
                               >
                                 {salesStages.map((st) => (
                                   <option key={st.stageDefId} value={st.stageDefId}>
@@ -672,6 +785,30 @@ export function CrmPipelineView() {
                   <option value="USD">Dólares (USD)</option>
                 </select>
               </div>
+              {(overview?.teamMembers ?? []).length > 0 && (
+                <div>
+                  <label htmlFor="crm-f-salesperson" className="block text-[12px] font-semibold text-[var(--studio-body)] mb-1">
+                    Vendedor asignado
+                  </label>
+                  <select
+                    id="crm-f-salesperson"
+                    value={salespersonFilter === 'ALL' ? 'ALL' : String(salespersonFilter)}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setSalespersonFilter(v === 'ALL' ? 'ALL' : Number(v));
+                      setPage(1);
+                    }}
+                    className={CRM_INPUT}
+                  >
+                    <option value="ALL">Todo el equipo</option>
+                    {(overview?.teamMembers ?? []).map((tm) => (
+                      <option key={tm.userId} value={tm.userId}>
+                        {tm.fullName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div>
                 <label htmlFor="crm-f-light" className="block text-[12px] font-semibold text-[var(--studio-body)] mb-1">
                   Seguimiento
@@ -699,6 +836,7 @@ export function CrmPipelineView() {
                   setStatusFilter('OPEN');
                   setCurrencyFilter('ALL');
                   setLightFilter('ALL');
+                  setSalespersonFilter('ALL');
                   setPage(1);
                 }}
                 className={CRM_BTN_SECONDARY}

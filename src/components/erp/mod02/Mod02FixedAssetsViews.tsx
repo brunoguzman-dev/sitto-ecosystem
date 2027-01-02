@@ -371,8 +371,8 @@ export function Mod02FixedAssetsScreen() {
 
       {tab === 'TRANSFER_REVAL' && (
         <div className="studio-card rounded-[14px] p-5 flex flex-wrap gap-3 items-end">
-          <input value={assetCode} onChange={(e) => setAssetCode(e.target.value)} className={`${MOD02_INPUT} w-36`} />
-          <input value={targetClassCode} onChange={(e) => setTargetClassCode(e.target.value)} className={`${MOD02_INPUT} w-36`} />
+          <input aria-label="Código de activo fijo a transferir o revalorizar" value={assetCode} onChange={(e) => setAssetCode(e.target.value)} className={`${MOD02_INPUT} w-36`} />
+          <input aria-label="Clase destino de activo fijo" value={targetClassCode} onChange={(e) => setTargetClassCode(e.target.value)} className={`${MOD02_INPUT} w-36`} />
           <button
             type="button"
             onClick={() =>
@@ -388,7 +388,7 @@ export function Mod02FixedAssetsScreen() {
           >
             Transferir Clase
           </button>
-          <input value={revalDelta} onChange={(e) => setRevalDelta(e.target.value)} className={`${MOD02_INPUT} w-40`} />
+          <input aria-label="Monto de revalorización" value={revalDelta} onChange={(e) => setRevalDelta(e.target.value)} className={`${MOD02_INPUT} w-40`} />
           <button
             type="button"
             onClick={() =>
@@ -409,8 +409,8 @@ export function Mod02FixedAssetsScreen() {
 
       {tab === 'MANUAL_DEP' && (
         <div className="studio-card rounded-[14px] p-5 flex flex-wrap gap-3 items-end">
-          <input value={assetCode} onChange={(e) => setAssetCode(e.target.value)} className={`${MOD02_INPUT} w-36`} />
-          <input value={manualAmt} onChange={(e) => setManualAmt(e.target.value)} className={`${MOD02_INPUT} w-40`} />
+          <input aria-label="Código de activo fijo para amortización" value={assetCode} onChange={(e) => setAssetCode(e.target.value)} className={`${MOD02_INPUT} w-36`} />
+          <input aria-label="Importe de amortización manual" value={manualAmt} onChange={(e) => setManualAmt(e.target.value)} className={`${MOD02_INPUT} w-40`} />
           <button
             type="button"
             onClick={() =>

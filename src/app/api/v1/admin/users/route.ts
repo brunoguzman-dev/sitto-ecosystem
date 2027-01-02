@@ -23,45 +23,22 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST(req: NextRequest) {
-  try {
-    const ctx = await resolveMod01ContextFromRequest(req);
-    const body = (await req.json()) as Parameters<
-      ReturnType<typeof getMod01Service>['createUser']
-    >[1];
-    assertErpPermissions(ctx, ['ADM.USERS.MANAGE'], {
-      requireOwnerAdmin: Boolean((body as { isSuperuser?: boolean })?.isSuperuser),
-    });
-    const user = await getMod01Service().createUser(ctx, body);
-    return NextResponse.json({ user }, { status: 201 });
-  } catch (err) {
-    return mod01ErrorResponse(err);
-  }
+export async function POST() {
+  return NextResponse.json(
+    {
+      error: 'El alta legacy de usuarios fue deshabilitada. Usá /api/v1/admin/members con Sitto ID y RBAC 1 a 1.',
+      code: 'LEGACY_USER_ENDPOINT_DEPRECATED',
+    },
+    { status: 410 }
+  );
 }
 
-export async function PATCH(req: NextRequest) {
-  try {
-    const ctx = await resolveMod01ContextFromRequest(req);
-    const body = (await req.json()) as {
-      userId: number;
-      isSuperuser?: boolean;
-      isActive?: boolean;
-      isLocked?: boolean;
-    };
-    assertErpPermissions(ctx, ['ADM.USERS.MANAGE'], {
-      requireOwnerAdmin: body.isSuperuser === true,
-    });
-    const user = await getMod01Service().updateUserPrivileges(
-      ctx,
-      Number(body.userId),
-      {
-        isSuperuser: body.isSuperuser,
-        isActive: body.isActive,
-        isLocked: body.isLocked,
-      }
-    );
-    return NextResponse.json({ user }, { status: 200 });
-  } catch (err) {
-    return mod01ErrorResponse(err);
-  }
+export async function PATCH() {
+  return NextResponse.json(
+    {
+      error: 'La mutación legacy de usuarios fue deshabilitada. Usá /api/v1/admin/members con Sitto ID y RBAC 1 a 1.',
+      code: 'LEGACY_USER_ENDPOINT_DEPRECATED',
+    },
+    { status: 410 }
+  );
 }

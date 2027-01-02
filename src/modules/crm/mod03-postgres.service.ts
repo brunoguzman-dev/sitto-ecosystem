@@ -1,7 +1,6 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import type { Pool, PoolClient } from 'pg';
 import { ErpDecimal } from '@/erp/kernel/core-engines/decimal';
+import { readBootstrapSqlOrThrow } from '@/modules/shared/runtime-schema-guard';
 import { validateParaguayPartnerIdentity } from '@/lib/paraguay-catalog-2026';
 import {
   getMod02Pool,
@@ -11,6 +10,7 @@ import {
 } from '@/modules/finance/mod02-db';
 import { Mod05SalesPgService } from '@/modules/sales/mod05-postgres.service';
 import type { SalesDocHeaderSummaryDto, SalesLineInput } from '@/modules/sales/mod05-shared';
+import { getMod01Service } from '@/modules/administration/mod01-http';
 import {
   normalizeLeadDuplicateKeys,
   validateLeadQualificationInput,
@@ -22,6 +22,7 @@ import {
   type CrmLeadFiscalMode,
   type CrmQualifyLeadInput,
   type CrmQuickLeadInput,
+  type CrmTeamMemberDto,
 } from './crm-standalone-domain';
 import {
   addDaysIso,
@@ -60,8 +61,16 @@ export class Mod03CrmPgService {
   async ensureMod03SchemaInitialized(): Promise<void> {
     if (!mod03SchemaInitPromise) {
       mod03SchemaInitPromise = (async () => {
-        const sqlPath = path.resolve(process.cwd(), 'prisma/erp_mod03_crm.sql');
-        const ddl = fs.readFileSync(sqlPath, 'utf8');
+        const chk = await this.pool.query(
+          `SELECT 1 FROM information_schema.tables
+           WHERE table_schema = 'public' AND table_name = 'crm_opportunities'
+           LIMIT 1`
+        );
+        if (chk.rows.length > 0) return;
+        const ddl = readBootstrapSqlOrThrow(
+          'prisma/erp_mod03_crm.sql',
+          'tablas CRM (Mod 03)'
+        );
         await this.pool.query(ddl);
       })().catch((err) => {
         mod03SchemaInitPromise = null;
@@ -171,6 +180,26 @@ export class Mod03CrmPgService {
         'No tenés permiso para operar esta oportunidad fuera de tu alcance asignado.'
       );
     }
+  }
+
+  private resolveEffectiveUserFilter(
+    ctx: Mod02Context,
+    requestedUserId: number | null | undefined,
+    actionLabel = 'operar'
+  ): number | null {
+    if (requestedUserId === null || requestedUserId === undefined) return null;
+    const clean = Number(requestedUserId);
+    if (!Number.isInteger(clean) || clean <= 0) {
+      throw new Mod03ApiError(400, 'CRM_INVALID_QUERY_PARAM', 'Identificador de usuario inválido.');
+    }
+    if ((ctx.dataScope ?? 'COMPANY') === 'OWN' && clean !== ctx.userId) {
+      throw new Mod03ApiError(
+        403,
+        'CRM_SCOPE_FORBIDDEN',
+        `No tenés permiso para ${actionLabel} registros de otro vendedor fuera de tu alcance.`
+      );
+    }
+    return clean;
   }
 
   private isActivityVisibleInScope(
@@ -1085,16 +1114,123 @@ export class Mod03CrmPgService {
     });
   }
 
+  async listTeamMembers(ctx: Mod02Context): Promise<CrmTeamMemberDto[]> {
+    const scope = ctx.dataScope ?? 'COMPANY';
+    try {
+      const users = await getMod01Service().listUsers({
+        companyId: ctx.companyId,
+        userId: ctx.userId,
+        branchId: ctx.branchId ?? undefined,
+      });
+      if (users.length > 0) {
+        return users
+          .filter(
+            (u) =>
+              u.isActive &&
+              !u.isLocked &&
+              (u.membershipStatus ?? 'ACTIVE') === 'ACTIVE' &&
+              (scope !== 'OWN' || u.userId === ctx.userId)
+          )
+          .map((u) => ({
+            userId: u.userId,
+            userCode: u.userCode,
+            fullName: u.fullName || u.userCode,
+            roleCode: u.roleCode ?? (u.isSuperuser ? 'OWNER_ADMIN' : 'SALES_REP'),
+          }));
+      }
+    } catch {
+      // Fallback a la base actual si Mod 01 no está inicializado en entorno aislado
+    }
+    try {
+      return await withMod02CompanyTx(this.pool, ctx, async (client) => {
+        const res = await client.query(
+          `SELECT u.user_id, u.user_code, u.full_name,
+                  COALESCE(to_jsonb(u)->>'role_code', CASE WHEN u.is_superuser THEN 'OWNER_ADMIN' ELSE 'SALES_REP' END) AS role_code
+           FROM adm_users u
+           WHERE u.company_id = $1
+             AND COALESCE(u.is_active, TRUE) = TRUE
+             AND COALESCE((to_jsonb(u)->>'is_locked')::BOOLEAN, FALSE) = FALSE
+             AND COALESCE(to_jsonb(u)->>'membership_status', 'ACTIVE') = 'ACTIVE'
+             AND ($2::VARCHAR <> 'OWN' OR u.user_id = $3)
+           ORDER BY u.full_name ASC, u.user_id ASC
+           LIMIT 100`,
+          [ctx.companyId, scope, ctx.userId]
+        );
+        return res.rows.map((r) => ({
+          userId: Number(r.user_id),
+          userCode: String(r.user_code ?? `U-${r.user_id}`),
+          fullName: String(r.full_name ?? r.user_code ?? `Usuario #${r.user_id}`),
+          roleCode: String(r.role_code ?? 'SALES_REP'),
+        }));
+      });
+    } catch {
+      return [];
+    }
+  }
+
   async listOpportunities(
     ctx: Mod02Context,
-    filters?: { oppType?: 'SALES' | 'PURCHASING'; status?: 'OPEN' | 'WON' | 'LOST' }
+    filters?: {
+      oppType?: 'SALES' | 'PURCHASING';
+      status?: 'OPEN' | 'WON' | 'LOST';
+      salespersonId?: number;
+      search?: string;
+      limit?: number;
+      offset?: number;
+    }
   ): Promise<CrmOpportunityDto[]> {
+    const paged = await this.listOpportunitiesPaged(ctx, {
+      oppType: filters?.oppType,
+      status: filters?.status,
+      salespersonId: filters?.salespersonId,
+      search: filters?.search,
+      pageSize: filters?.limit ?? 100,
+      page: filters?.offset
+        ? Math.floor(filters.offset / Math.max(1, filters?.limit ?? 100)) + 1
+        : 1,
+    });
+    return paged.opportunities;
+  }
+
+  async listOpportunitiesPaged(
+    ctx: Mod02Context,
+    filters?: {
+      oppType?: 'SALES' | 'PURCHASING';
+      status?: 'OPEN' | 'WON' | 'LOST';
+      salespersonId?: number;
+      search?: string;
+      page?: number;
+      pageSize?: number;
+    }
+  ): Promise<{
+    opportunities: CrmOpportunityDto[];
+    totalCount: number;
+    page: number;
+    pageSize: number;
+    totalPages: number;
+  }> {
     await this.ensureCompanyCrmBootstrapped(ctx);
+    const rawPageSize = Number(filters?.pageSize ?? 50);
+    const rawPage = Number(filters?.page ?? 1);
+    const pageSize = Math.min(Math.max(1, Number.isFinite(rawPageSize) ? Math.trunc(rawPageSize) : 50), 100);
+    const page = Math.max(1, Number.isFinite(rawPage) ? Math.trunc(rawPage) : 1);
+    const effSalespersonId = this.resolveEffectiveUserFilter(ctx, filters?.salespersonId, 'filtrar oportunidades');
+    const searchTerm = filters?.search?.trim() ? `%${filters.search.trim()}%` : null;
+
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
       const scope = ctx.dataScope ?? 'COMPANY';
       const allowedBranches = ctx.allowedBranchIds ?? [];
-      const res = await client.query(
-        `SELECT * FROM crm_opportunities
+      const baseParams = [
+        ctx.companyId,
+        filters?.oppType ?? null,
+        filters?.status ?? null,
+        scope,
+        ctx.userId,
+        allowedBranches,
+        effSalespersonId,
+        searchTerm,
+      ];
+      const whereClause = `
          WHERE company_id = $1
            AND ($2::VARCHAR IS NULL OR opp_type = $2)
            AND ($3::VARCHAR IS NULL OR status = $3)
@@ -1103,18 +1239,33 @@ export class Mod03CrmPgService {
              OR ($4::VARCHAR = 'OWN' AND (created_by = $5 OR salesperson_id = $5 OR owner_employee_id = $5))
              OR ($4::VARCHAR = 'BRANCH' AND cardinality($6::BIGINT[]) > 0 AND (branch_id = ANY($6::BIGINT[]) OR (branch_id IS NULL AND created_by = $5)))
            )
-         ORDER BY opp_id DESC
-         LIMIT 100`,
-        [
-          ctx.companyId,
-          filters?.oppType ?? null,
-          filters?.status ?? null,
-          scope,
-          ctx.userId,
-          allowedBranches,
-        ]
+           AND ($7::BIGINT IS NULL OR salesperson_id = $7)
+           AND ($8::TEXT IS NULL OR name ILIKE $8 OR bp_name ILIKE $8 OR bp_code ILIKE $8 OR COALESCE(remarks, '') ILIKE $8)`;
+
+      const countRes = await client.query(
+        `SELECT COUNT(*)::INT AS cnt FROM crm_opportunities ${whereClause}`,
+        baseParams
       );
-      return this.hydrateOpportunitiesBatchInTx(client, ctx.companyId, res.rows);
+      const totalCount = Number(countRes.rows[0]?.cnt ?? 0);
+      const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+      const safePage = Math.min(page, totalPages);
+      const safeOffset = (safePage - 1) * pageSize;
+
+      const res = await client.query(
+        `SELECT * FROM crm_opportunities
+         ${whereClause}
+         ORDER BY opp_id DESC
+         LIMIT $9 OFFSET $10`,
+        [...baseParams, pageSize, safeOffset]
+      );
+      const opportunities = await this.hydrateOpportunitiesBatchInTx(client, ctx.companyId, res.rows);
+      return {
+        opportunities,
+        totalCount,
+        page: safePage,
+        pageSize,
+        totalPages,
+      };
     });
   }
 
@@ -1172,6 +1323,10 @@ export class Mod03CrmPgService {
     await this.ensureCompanyCrmBootstrapped(ctx);
 
     const oppType = input.oppType ?? 'SALES';
+    const effSalespersonId =
+      this.resolveEffectiveUserFilter(ctx, input.salespersonId, 'asignar oportunidades') ?? ctx.userId;
+    const effOwnerEmployeeId =
+      this.resolveEffectiveUserFilter(ctx, input.ownerEmployeeId, 'asignar responsables') ?? ctx.userId;
     const oppId = await withMod02CompanyTx(this.pool, ctx, async (client) => {
       const cfg = await this.getCompanyCfg(client, ctx.companyId);
 
@@ -1349,8 +1504,8 @@ export class Mod03CrmPgService {
           input.contactPersonId ?? null,
           input.channelBpId ?? null,
           input.territoryId ?? null,
-          input.salespersonId ?? ctx.userId,
-          input.ownerEmployeeId ?? ctx.userId,
+          effSalespersonId,
+          effOwnerEmployeeId,
           resolvedBranchId,
           input.projectCode ?? null,
           input.infoSourceId ?? null,
@@ -1392,8 +1547,8 @@ export class Mod03CrmPgService {
           Number(stageDefRow.stage_def_id),
           startDate,
           stageClosingDate,
-          input.salespersonId ?? ctx.userId,
-          input.ownerEmployeeId ?? ctx.userId,
+          effSalespersonId,
+          effOwnerEmployeeId,
           closingPct,
           amts.potentialAmtDoc,
           amts.potentialAmtLc,
@@ -1475,6 +1630,10 @@ export class Mod03CrmPgService {
     }
   ): Promise<CrmOpportunityDto> {
     await this.ensureCompanyCrmBootstrapped(ctx);
+    const effSalespersonId =
+      input.salespersonId !== undefined
+        ? this.resolveEffectiveUserFilter(ctx, input.salespersonId, 'reasignar oportunidades')
+        : null;
     await withMod02CompanyTx(this.pool, ctx, async (client) => {
       const res = await client.query(
         `SELECT * FROM crm_opportunities WHERE company_id = $1 AND opp_id = $2 FOR UPDATE`,
@@ -1489,6 +1648,9 @@ export class Mod03CrmPgService {
         throw new Mod03ApiError(409, 'CRM_VERSION_CONFLICT', 'Versión de oportunidad desactualizada.');
       }
 
+      let nextBpId = Number(cur.bp_id);
+      let nextBpCode = String(cur.bp_code);
+      let nextBpName = String(cur.bp_name);
       if (input.bpId !== undefined && Number(input.bpId) !== Number(cur.bp_id)) {
         const linked = await client.query(
           `SELECT COUNT(*)::INT AS cnt FROM crm_opportunity_stages
@@ -1502,6 +1664,33 @@ export class Mod03CrmPgService {
             'No se puede cambiar el Socio de Negocio cuando ya existen documentos vinculados.'
           );
         }
+        const bpRes = await client.query(
+          `SELECT bp_id, bp_code, bp_name, bp_type, created_by FROM bp_master WHERE company_id = $1 AND bp_id = $2 LIMIT 1`,
+          [ctx.companyId, Number(input.bpId)]
+        );
+        if (!bpRes.rows.length) {
+          throw new Mod03ApiError(404, 'CRM_BP_NOT_FOUND', 'Socio de Negocio no encontrado.');
+        }
+        const targetBp = bpRes.rows[0];
+        await this.assertBpVisibleInScopeInTx(client, ctx, Number(targetBp.bp_id), targetBp.created_by);
+        const targetBpType = String(targetBp.bp_type ?? '').toUpperCase();
+        if (String(cur.opp_type) === 'SALES' && !['CUSTOMER', 'LEAD'].includes(targetBpType)) {
+          throw new Mod03ApiError(
+            422,
+            'CRM_INVALID_BP_TYPE',
+            'Las oportunidades de venta solo admiten Clientes o Prospectos (no Proveedores).'
+          );
+        }
+        if (String(cur.opp_type) === 'PURCHASING' && targetBpType !== 'VENDOR') {
+          throw new Mod03ApiError(
+            422,
+            'CRM_INVALID_BP_TYPE',
+            'Las oportunidades de compra requieren un Proveedor.'
+          );
+        }
+        nextBpId = Number(targetBp.bp_id);
+        nextBpCode = String(targetBp.bp_code);
+        nextBpName = String(targetBp.bp_name);
       }
 
       const cfg = await this.getCompanyCfg(client, ctx.companyId);
@@ -1580,6 +1769,9 @@ export class Mod03CrmPgService {
              currency_code = $28,
              exchange_rate = $29,
              salesperson_id = CASE WHEN $30::BOOLEAN THEN $31 ELSE salesperson_id END,
+             bp_id = $32,
+             bp_code = $33,
+             bp_name = $34,
              version = version + 1
          WHERE company_id = $1 AND opp_id = $2`,
         [
@@ -1613,7 +1805,10 @@ export class Mod03CrmPgService {
           nextCurrency,
           nextExchangeRate,
           input.salespersonId !== undefined,
-          input.salespersonId ?? null,
+          effSalespersonId,
+          nextBpId,
+          nextBpCode,
+          nextBpName,
         ]
       );
 
@@ -2139,12 +2334,32 @@ export class Mod03CrmPgService {
       );
       const bp = bpRes.rows[0];
       const prevType = String(bp.bp_type);
+      if (prevType !== 'LEAD') {
+        throw new Mod03ApiError(
+          409,
+          'BP_IMMUTABLE_TYPE',
+          `El socio tiene tipo '${prevType}'; solo un LEAD puede convertirse a Cliente.`
+        );
+      }
       const taxId = input?.taxId?.trim() || (bp.tax_id ? String(bp.tax_id).trim() : '');
       if (!taxId) {
         throw new Mod03ApiError(
           422,
           'CRM_LEAD_TAX_ID_REQUIRED',
           'Se requiere RUC o CI fiscal para convertir un Lead a Cliente.'
+        );
+      }
+      const dupTax = await client.query(
+        `SELECT bp_code FROM bp_master
+         WHERE company_id = $1 AND bp_id <> $2 AND tax_id IS NOT NULL AND LOWER(TRIM(tax_id)) = LOWER($3)
+         LIMIT 1`,
+        [ctx.companyId, bpId, taxId]
+      );
+      if (dupTax.rows.length) {
+        throw new Mod03ApiError(
+          409,
+          'BP_DUPLICATE_TAX_ID',
+          `Ya existe otro socio ('${String(dupTax.rows[0].bp_code)}') con el documento '${taxId}'.`
         );
       }
       await client.query(
@@ -2178,15 +2393,21 @@ export class Mod03CrmPgService {
       billingAddress?: string;
       lines?: SalesLineInput[];
     }
-  ): Promise<{ opportunity: CrmOpportunityDto; quotation: SalesDocHeaderSummaryDto }> {
+  ): Promise<{
+    opportunity: CrmOpportunityDto;
+    quotation: SalesDocHeaderSummaryDto;
+    alreadyConverted?: boolean;
+  }> {
     await this.ensureCompanyCrmBootstrapped(ctx);
 
     const oppMeta = await withMod02CompanyTx(this.pool, ctx, async (client) => {
       const oppRes = await client.query(
         `SELECT opp_id, opp_type, name, bp_id, bp_code, currency_code, exchange_rate,
-                potential_amt_doc, created_by, salesperson_id, owner_employee_id, branch_id
+                potential_amt_doc, created_by, salesperson_id, owner_employee_id, branch_id,
+                linked_final_obj_type, linked_final_doc_entry
          FROM crm_opportunities
-         WHERE company_id = $1 AND opp_id = $2`,
+         WHERE company_id = $1 AND opp_id = $2
+         FOR UPDATE`,
         [ctx.companyId, oppId]
       );
       if (!oppRes.rows.length) {
@@ -2201,6 +2422,45 @@ export class Mod03CrmPgService {
           'Solo oportunidades comerciales (SALES) pueden convertirse en Oferta de Venta.'
         );
       }
+
+      let existingQuoteDocEntry: number | null = null;
+      if (opp.linked_final_doc_entry !== null && opp.linked_final_doc_entry !== undefined) {
+        const linkedId = Number(opp.linked_final_doc_entry);
+        const linkedChk = await client.query(
+          `SELECT doc_entry FROM sls_quotations
+           WHERE company_id = $1 AND doc_entry = $2
+             AND cancel_status = 'NONE' AND doc_status <> 'CANCELLED'
+           LIMIT 1`,
+          [ctx.companyId, linkedId]
+        );
+        if (linkedChk.rows.length > 0) {
+          existingQuoteDocEntry = linkedId;
+        }
+      }
+      if (existingQuoteDocEntry === null) {
+        try {
+          const dupQ = await client.query(
+            `SELECT doc_entry FROM sls_quotations
+             WHERE company_id = $1 AND source_opportunity_id = $2
+               AND cancel_status = 'NONE' AND doc_status <> 'CANCELLED'
+             ORDER BY doc_entry DESC LIMIT 1`,
+            [ctx.companyId, oppId]
+          );
+          if (dupQ.rows.length) {
+            existingQuoteDocEntry = Number(dupQ.rows[0].doc_entry);
+            await client.query(
+              `UPDATE crm_opportunities
+                  SET linked_final_obj_type = 23,
+                      linked_final_doc_entry = $3
+                WHERE company_id = $1 AND opp_id = $2`,
+              [ctx.companyId, oppId, existingQuoteDocEntry]
+            );
+          }
+        } catch {
+          // Columna opcional en esquemas previos
+        }
+      }
+
       const cfg = await this.getCompanyCfg(client, ctx.companyId);
       const oppCurrency = opp.currency_code
         ? String(opp.currency_code).trim().toUpperCase()
@@ -2245,8 +2505,74 @@ export class Mod03CrmPgService {
         currencyCode: targetCurrency,
         exchangeRate: resolvedExchangeRate,
         potentialAmtDoc: String(opp.potential_amt_doc ?? '0'),
+        existingQuoteDocEntry,
       };
     });
+
+    const fetchActiveQuotationByDocEntry = async (docEntry: number): Promise<SalesDocHeaderSummaryDto | undefined> => {
+      const existingList = await salesSvc.listQuotations(ctx);
+      const fromList = existingList.find((q) => q.docEntry === docEntry);
+      if (fromList) return fromList;
+      return withMod02CompanyTx(this.pool, ctx, async (client) => {
+        const qRes = await client.query(
+          `SELECT * FROM sls_quotations WHERE company_id = $1 AND doc_entry = $2 LIMIT 1`,
+          [ctx.companyId, docEntry]
+        );
+        if (!qRes.rows.length) return undefined;
+        const r = qRes.rows[0];
+        const lnRes = await client.query(
+          `SELECT * FROM sls_quotation_lines WHERE company_id = $1 AND doc_entry = $2 ORDER BY line_num ASC`,
+          [ctx.companyId, docEntry]
+        );
+        return {
+          docEntry: Number(r.doc_entry),
+          objType: 23,
+          docNum: Number(r.doc_num),
+          docType: (r.doc_type ?? 'SERVICE') as 'ITEM' | 'SERVICE',
+          docStatus: (r.doc_status ?? 'OPEN') as SalesDocHeaderSummaryDto['docStatus'],
+          cancelStatus: String(r.cancel_status ?? 'NONE'),
+          bpId: Number(r.bp_id),
+          bpCode: String(r.bp_code),
+          bpName: String(r.bp_name),
+          bpTaxId: r.bp_tax_id ? String(r.bp_tax_id) : null,
+          postingDate: isoDate(r.posting_date),
+          dueDate: isoDate(r.valid_until_date ?? r.posting_date),
+          currencyCode: String(r.currency_code ?? 'PYG'),
+          exchangeRate: String(r.exchange_rate ?? '1'),
+          subtotalDoc: String(r.subtotal_doc ?? '0'),
+          taxTotalDoc: String(r.tax_total_doc ?? '0'),
+          docTotalDoc: String(r.doc_total_doc ?? '0'),
+          docTotalLc: String(r.doc_total_lc ?? '0'),
+          openAmountLc: '0',
+          grossProfitTotalLc: String(r.gross_profit_total_lc ?? '0'),
+          remarks: r.remarks ? String(r.remarks) : null,
+          lines: lnRes.rows.map((l) => ({
+            lineNum: Number(l.line_num),
+            lineStatus: String(l.line_status ?? 'OPEN'),
+            itemId: l.item_id !== null && l.item_id !== undefined ? Number(l.item_id) : null,
+            itemCode: l.item_code ? String(l.item_code) : null,
+            description: String(l.description ?? ''),
+            warehouseCode: String(l.warehouse_code ?? '01'),
+            quantity: String(l.quantity ?? '0'),
+            openQuantity: String(l.open_qty ?? l.quantity ?? '0'),
+            unitPrice: String(l.unit_price_doc ?? l.unit_price ?? '0'),
+            discountPct: String(l.discount_pct ?? '0'),
+            taxCode: String(l.tax_code ?? 'IVA10'),
+            lineTotalDoc: String(l.line_total_doc ?? '0'),
+            taxAmountDoc: String(l.tax_amount_doc ?? '0'),
+          })),
+        } satisfies SalesDocHeaderSummaryDto;
+      });
+    };
+
+    const salesSvc = new Mod05SalesPgService(this.pool);
+    if (oppMeta.existingQuoteDocEntry !== null) {
+      const existingQuotation = await fetchActiveQuotationByDocEntry(oppMeta.existingQuoteDocEntry);
+      if (existingQuotation) {
+        const opportunity = await this.getOpportunity(ctx, oppId);
+        return { opportunity, quotation: existingQuotation, alreadyConverted: true };
+      }
+    }
 
     let convertedTaxId = input.taxId?.trim();
     if (convertedTaxId) {
@@ -2284,27 +2610,62 @@ export class Mod03CrmPgService {
           },
         ];
 
-    const salesSvc = new Mod05SalesPgService(this.pool);
     const marker = `[CRM-OPP:#${oppId}]`;
     const baseRemarks = input.remarks?.trim() || `Generado desde Oportunidad CRM #${oppId}`;
     const remarks = baseRemarks.includes(marker) ? baseRemarks : `${marker} ${baseRemarks}`;
-    const quotation = await salesSvc.createQuotation(ctx, {
-      bpId: oppMeta.bpId,
-      docType: resolvedDocType,
-      postingDate: input.postingDate,
-      validUntilDate: input.validUntilDate,
-      currencyCode: oppMeta.currencyCode,
-      exchangeRate: oppMeta.exchangeRate,
-      sourceOpportunityId: oppId,
-      remarks,
-      lines,
-    });
+    let quotation: SalesDocHeaderSummaryDto;
+    try {
+      quotation = await salesSvc.createQuotation(ctx, {
+        bpId: oppMeta.bpId,
+        docType: resolvedDocType,
+        postingDate: input.postingDate,
+        validUntilDate: input.validUntilDate,
+        currencyCode: oppMeta.currencyCode,
+        exchangeRate: oppMeta.exchangeRate,
+        sourceOpportunityId: oppId,
+        remarks,
+        lines,
+      });
+    } catch (err) {
+      const pgCode =
+        err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code) : '';
+      const msg = err instanceof Error ? err.message : String(err ?? '');
+      if (pgCode === '23505' || msg.includes('uq_sls_quotations_source_opp_active')) {
+        const recoveredDocEntry = await withMod02CompanyTx(this.pool, ctx, async (client) => {
+          const dupQ = await client.query(
+            `SELECT doc_entry FROM sls_quotations
+             WHERE company_id = $1 AND source_opportunity_id = $2
+               AND cancel_status = 'NONE' AND doc_status <> 'CANCELLED'
+             ORDER BY doc_entry DESC LIMIT 1`,
+            [ctx.companyId, oppId]
+          );
+          if (!dupQ.rows.length) return null;
+          const de = Number(dupQ.rows[0].doc_entry);
+          await client.query(
+            `UPDATE crm_opportunities
+                SET linked_final_obj_type = 23,
+                    linked_final_doc_entry = $3
+              WHERE company_id = $1 AND opp_id = $2`,
+            [ctx.companyId, oppId, de]
+          );
+          return de;
+        });
+        if (recoveredDocEntry !== null) {
+          const recoveredQuote = await fetchActiveQuotationByDocEntry(recoveredDocEntry);
+          if (recoveredQuote) {
+            const opportunity = await this.getOpportunity(ctx, oppId);
+            return { opportunity, quotation: recoveredQuote, alreadyConverted: true };
+          }
+        }
+      }
+      throw err;
+    }
 
     await withMod02CompanyTx(this.pool, ctx, async (client) => {
       await client.query(
         `UPDATE crm_opportunities
-            SET linked_final_obj_type = COALESCE(linked_final_obj_type, 23),
-                linked_final_doc_entry = COALESCE(linked_final_doc_entry, $3)
+            SET linked_final_obj_type = 23,
+                linked_final_doc_entry = $3
           WHERE company_id = $1 AND opp_id = $2`,
         [ctx.companyId, oppId, quotation.docEntry]
       );
@@ -2538,17 +2899,65 @@ export class Mod03CrmPgService {
       offset?: number;
     }
   ): Promise<CrmActivityDto[]> {
+    const res = await this.listActivitiesPaged(ctx, {
+      assignedUserId: filters?.assignedUserId,
+      onlyOpen: filters?.onlyOpen,
+      viewerUserId: filters?.viewerUserId,
+      recurrenceId: filters?.recurrenceId,
+      search: filters?.search,
+      pageSize: filters?.limit ?? 100,
+      page: filters?.offset
+        ? Math.floor(filters.offset / Math.max(1, filters?.limit ?? 100)) + 1
+        : 1,
+    });
+    return res.activities;
+  }
+
+  async listActivitiesPaged(
+    ctx: Mod02Context,
+    filters?: {
+      assignedUserId?: number;
+      onlyOpen?: boolean;
+      viewerUserId?: number;
+      recurrenceId?: number;
+      search?: string;
+      page?: number;
+      pageSize?: number;
+    }
+  ): Promise<{
+    activities: CrmActivityDto[];
+    totalCount: number;
+    page: number;
+    pageSize: number;
+    totalPages: number;
+  }> {
     await this.ensureCompanyCrmBootstrapped(ctx);
     const viewer = filters?.viewerUserId ?? ctx.userId;
     const scope = ctx.dataScope ?? 'COMPANY';
     const allowedBranches = ctx.allowedBranchIds ?? [];
-    const limit = Math.min(Math.max(1, Math.trunc(filters?.limit ?? 100)), 100);
-    const offset = Math.max(0, Math.trunc(filters?.offset ?? 0));
+    const effAssignedUserId = this.resolveEffectiveUserFilter(
+      ctx,
+      filters?.assignedUserId,
+      'filtrar actividades'
+    );
+    const rawPageSize = Number(filters?.pageSize ?? 50);
+    const rawPage = Number(filters?.page ?? 1);
+    const pageSize = Math.min(Math.max(1, Number.isFinite(rawPageSize) ? Math.trunc(rawPageSize) : 50), 100);
+    const page = Math.max(1, Number.isFinite(rawPage) ? Math.trunc(rawPage) : 1);
     const searchTerm = filters?.search?.trim() ? `%${filters.search.trim()}%` : null;
 
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
-      const res = await client.query(
-        `SELECT a.*, bp.bp_code, bp.bp_name
+      const baseParams = [
+        ctx.companyId,
+        effAssignedUserId,
+        Boolean(filters?.onlyOpen),
+        filters?.recurrenceId ?? null,
+        scope,
+        ctx.userId,
+        searchTerm,
+        allowedBranches,
+      ];
+      const whereClause = `
          FROM crm_activities a
          LEFT JOIN bp_master bp ON bp.bp_id = a.bp_id AND bp.company_id = a.company_id
          WHERE a.company_id = $1
@@ -2558,36 +2967,41 @@ export class Mod03CrmPgService {
            AND (
              $5::VARCHAR = 'COMPANY'
              OR ($5::VARCHAR = 'OWN' AND (a.assigned_user_id = $6 OR a.created_by = $6))
-             OR ($5::VARCHAR = 'BRANCH' AND cardinality($10::BIGINT[]) > 0 AND (
+             OR ($5::VARCHAR = 'BRANCH' AND cardinality($8::BIGINT[]) > 0 AND (
                a.assigned_user_id = $6
                OR a.created_by = $6
                OR (a.linked_obj_type = 97 AND a.linked_doc_entry IS NOT NULL AND EXISTS (
                  SELECT 1 FROM crm_opportunities o
                   WHERE o.company_id = a.company_id AND o.opp_id = a.linked_doc_entry
-                    AND o.branch_id = ANY($10::BIGINT[])
+                    AND o.branch_id = ANY($8::BIGINT[])
                ))
              ))
            )
-           AND ($7::TEXT IS NULL OR COALESCE(a.notes, '') ILIKE $7 OR COALESCE(bp.bp_name, '') ILIKE $7 OR COALESCE(bp.bp_code, '') ILIKE $7)
+           AND ($7::TEXT IS NULL OR COALESCE(a.notes, '') ILIKE $7 OR COALESCE(bp.bp_name, '') ILIKE $7 OR COALESCE(bp.bp_code, '') ILIKE $7)`;
+
+      const countRes = await client.query(`SELECT COUNT(*)::INT AS cnt ${whereClause}`, baseParams);
+      const totalCount = Number(countRes.rows[0]?.cnt ?? 0);
+      const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+      const safePage = Math.min(page, totalPages);
+      const safeOffset = (safePage - 1) * pageSize;
+
+      const res = await client.query(
+        `SELECT a.*, COALESCE(NULLIF(a.phone, ''), NULLIF(bp.phone, ''), NULLIF(to_jsonb(bp)->>'phone1', ''), NULLIF(to_jsonb(bp)->>'mobile_phone', '')) AS phone, bp.bp_code, bp.bp_name
+         ${whereClause}
          ORDER BY a.is_closed ASC,
                   CASE WHEN a.is_closed THEN NULL ELSE a.start_datetime END ASC NULLS LAST,
                   a.start_datetime DESC,
                   a.activity_id DESC
-         LIMIT $8 OFFSET $9`,
-        [
-          ctx.companyId,
-          filters?.assignedUserId ?? null,
-          Boolean(filters?.onlyOpen),
-          filters?.recurrenceId ?? null,
-          scope,
-          ctx.userId,
-          searchTerm,
-          limit,
-          offset,
-          allowedBranches,
-        ]
+         LIMIT $9 OFFSET $10`,
+        [...baseParams, pageSize, safeOffset]
       );
-      return res.rows.map((r) => this.mapActivityRow(r, viewer));
+      return {
+        activities: res.rows.map((r) => this.mapActivityRow(r, viewer)),
+        totalCount,
+        page: safePage,
+        pageSize,
+        totalPages,
+      };
     });
   }
 
@@ -2639,7 +3053,12 @@ export class Mod03CrmPgService {
     await this.ensureCompanyCrmBootstrapped(ctx);
 
     const actionType = input.actionType ?? 'TASK';
-    const assignedUserId = input.assignedUserId ?? ctx.userId;
+    const assignedUserId =
+      this.resolveEffectiveUserFilter(ctx, input.assignedUserId, 'asignar actividades') ??
+      ctx.userId;
+    if (input.assignedEmployeeId != null) {
+      this.resolveEffectiveUserFilter(ctx, input.assignedEmployeeId, 'asignar empleados');
+    }
     const reminderEnabled = Boolean(input.reminderEnabled);
     const reminderQty = input.reminderQty ?? 15;
     const reminderUnit = input.reminderUnit ?? 'MINUTES';
@@ -2659,13 +3078,65 @@ export class Mod03CrmPgService {
         ];
 
     const created = await withMod02CompanyTx(this.pool, ctx, async (client) => {
+      if (input.linkedObjType === 97 && input.linkedDocEntry) {
+        const oppChk = await client.query(
+          `SELECT opp_id, created_by, salesperson_id, owner_employee_id, branch_id
+             FROM crm_opportunities WHERE company_id = $1 AND opp_id = $2 LIMIT 1`,
+          [ctx.companyId, Number(input.linkedDocEntry)]
+        );
+        if (!oppChk.rows.length) {
+          throw new Mod03ApiError(404, 'CRM_OPP_NOT_FOUND', 'Oportunidad vinculada no encontrada.');
+        }
+        this.assertOppInScope(ctx, oppChk.rows[0]);
+      }
+
       let resolvedBpId = input.bpId ?? null;
+      let resolvedPhone = input.phone?.trim() || null;
       if (!resolvedBpId && input.bpCode) {
         const bpRes = await client.query(
-          `SELECT bp_id FROM bp_master WHERE company_id = $1 AND bp_code = $2 LIMIT 1`,
+          `SELECT bp_id, bp_type, created_by,
+                  COALESCE(NULLIF(phone, ''), NULLIF(to_jsonb(bp_master)->>'phone1', ''), NULLIF(to_jsonb(bp_master)->>'mobile_phone', '')) AS best_phone
+             FROM bp_master WHERE company_id = $1 AND bp_code = $2 LIMIT 1`,
           [ctx.companyId, input.bpCode]
         );
-        resolvedBpId = bpRes.rows[0] ? Number(bpRes.rows[0].bp_id) : null;
+        if (!bpRes.rows.length) {
+          throw new Mod03ApiError(404, 'CRM_BP_NOT_FOUND', 'Socio de negocio no encontrado.');
+        }
+        const bpRow = bpRes.rows[0];
+        if (String(bpRow.bp_type ?? '').toUpperCase() === 'VENDOR') {
+          throw new Mod03ApiError(
+            422,
+            'CRM_INVALID_BP_TYPE',
+            'No se pueden asociar Proveedores ERP a actividades comerciales.'
+          );
+        }
+        resolvedBpId = Number(bpRow.bp_id);
+        await this.assertBpVisibleInScopeInTx(client, ctx, resolvedBpId, bpRow.created_by);
+        if (!resolvedPhone && bpRow.best_phone) {
+          resolvedPhone = String(bpRow.best_phone).trim() || null;
+        }
+      } else if (resolvedBpId) {
+        const bpRes = await client.query(
+          `SELECT bp_id, bp_type, created_by,
+                  COALESCE(NULLIF(phone, ''), NULLIF(to_jsonb(bp_master)->>'phone1', ''), NULLIF(to_jsonb(bp_master)->>'mobile_phone', '')) AS best_phone
+             FROM bp_master WHERE company_id = $1 AND bp_id = $2 LIMIT 1`,
+          [ctx.companyId, resolvedBpId]
+        );
+        if (!bpRes.rows.length) {
+          throw new Mod03ApiError(404, 'CRM_BP_NOT_FOUND', 'Socio de negocio no encontrado.');
+        }
+        const bpRow = bpRes.rows[0];
+        if (String(bpRow.bp_type ?? '').toUpperCase() === 'VENDOR') {
+          throw new Mod03ApiError(
+            422,
+            'CRM_INVALID_BP_TYPE',
+            'No se pueden asociar Proveedores ERP a actividades comerciales.'
+          );
+        }
+        await this.assertBpVisibleInScopeInTx(client, ctx, Number(bpRow.bp_id), bpRow.created_by);
+        if (!resolvedPhone && bpRow.best_phone) {
+          resolvedPhone = String(bpRow.best_phone).trim() || null;
+        }
       }
 
       // Detección de conflictos de agenda para reuniones / llamadas
@@ -2767,7 +3238,7 @@ export class Mod03CrmPgService {
             Boolean(input.isPersonal),
             resolvedBpId,
             input.contactPersonId ?? null,
-            input.phone ?? null,
+            resolvedPhone,
             input.linkedObjType ?? null,
             input.linkedDocEntry ?? null,
             input.linkedOppStageLine ?? null,
@@ -2792,7 +3263,7 @@ export class Mod03CrmPgService {
       }
 
       const rowsRes = await client.query(
-        `SELECT a.*, bp.bp_code, bp.bp_name
+        `SELECT a.*, COALESCE(NULLIF(a.phone, ''), NULLIF(bp.phone, ''), NULLIF(to_jsonb(bp)->>'phone1', ''), NULLIF(to_jsonb(bp)->>'mobile_phone', '')) AS phone, bp.bp_code, bp.bp_name
          FROM crm_activities a
          LEFT JOIN bp_master bp ON bp.bp_id = a.bp_id AND bp.company_id = a.company_id
          WHERE a.company_id = $1 AND a.activity_id = ANY($2::BIGINT[])
@@ -2895,7 +3366,7 @@ export class Mod03CrmPgService {
       }
 
       const fetchRes = await client.query(
-        `SELECT a.*, bp.bp_code, bp.bp_name
+        `SELECT a.*, COALESCE(NULLIF(a.phone, ''), bp.phone) AS phone, bp.bp_code, bp.bp_name
          FROM crm_activities a
          LEFT JOIN bp_master bp ON bp.bp_id = a.bp_id AND bp.company_id = a.company_id
          WHERE a.company_id = $1 AND ${recId ? 'a.recurrence_id = $2' : 'a.activity_id = $2'}
@@ -3089,6 +3560,11 @@ export class Mod03CrmPgService {
     const viewer = input.viewerUserId ?? ctx.userId;
     const scope = ctx.dataScope ?? 'COMPANY';
     const allowedBranches = ctx.allowedBranchIds ?? [];
+    const effAssignedUserId = this.resolveEffectiveUserFilter(
+      ctx,
+      input.assignedUserId,
+      'consultar calendario'
+    );
 
     const events = await withMod02CompanyTx(this.pool, ctx, async (client) => {
       const res = await client.query(
@@ -3117,7 +3593,7 @@ export class Mod03CrmPgService {
          LIMIT 200`,
         [
           ctx.companyId,
-          input.assignedUserId ?? null,
+          effAssignedUserId,
           input.fromDate ? `${input.fromDate.slice(0, 10)}T00:00:00Z` : null,
           input.toDate ? `${input.toDate.slice(0, 10)}T23:59:59Z` : null,
           scope,
@@ -3711,10 +4187,15 @@ export class Mod03CrmPgService {
         | 'statistics'
         | 'won-lost'
         | 'activities-summary'
-        | 'my-open-activities';
+        | 'my-open-activities'
+        | 'PIPELINE';
       rateMode?: 'HISTORICAL' | 'CURRENT';
       campaignId?: number;
       viewerUserId?: number;
+      oppType?: 'SALES' | 'PURCHASING';
+      salespersonId?: number;
+      dateFrom?: string;
+      dateTo?: string;
     }
   ): Promise<Record<string, unknown>> {
     await this.ensureCompanyCrmBootstrapped(ctx);
@@ -3871,7 +4352,15 @@ export class Mod03CrmPgService {
       };
     }
 
-    // Forecast / Stage Analysis / Statistics / Won-Lost con soporte de tasa Histórica vs Vigente (Edge Case #2)
+    // Forecast / Stage Analysis / Statistics / Won-Lost / PIPELINE con soporte de tasa Histórica vs Vigente
+    const effReportSalespersonId = this.resolveEffectiveUserFilter(
+      ctx,
+      input.salespersonId,
+      'consultar reportes por vendedor'
+    );
+    const teamMembers = await this.listTeamMembers(ctx);
+    const teamNameById = new Map<number, string>(teamMembers.map((m) => [m.userId, m.fullName]));
+
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
       const cfg = await this.getCompanyCfg(client, ctx.companyId);
       const todayIso = isoDate(new Date());
@@ -3899,8 +4388,21 @@ export class Mod03CrmPgService {
              OR ($2::VARCHAR = 'OWN' AND (o.created_by = $3 OR o.salesperson_id = $3 OR o.owner_employee_id = $3))
              OR ($2::VARCHAR = 'BRANCH' AND cardinality($4::BIGINT[]) > 0 AND (o.branch_id = ANY($4::BIGINT[]) OR (o.branch_id IS NULL AND o.created_by = $3)))
            )
+           AND ($5::VARCHAR IS NULL OR o.opp_type = $5)
+           AND ($6::BIGINT IS NULL OR o.salesperson_id = $6)
+           AND ($7::DATE IS NULL OR o.start_date >= $7::DATE)
+           AND ($8::DATE IS NULL OR o.start_date <= $8::DATE)
          ORDER BY o.predicted_closing_date ASC, o.opp_id ASC`,
-        [ctx.companyId, rptScope, ctx.userId, rptBranches]
+        [
+          ctx.companyId,
+          rptScope,
+          ctx.userId,
+          rptBranches,
+          input.oppType ?? null,
+          effReportSalespersonId,
+          input.dateFrom ?? null,
+          input.dateTo ?? null,
+        ]
       );
 
       let totalPotentialLc = ErpDecimal.zero(4);
@@ -3925,6 +4427,17 @@ export class Mod03CrmPgService {
       const sourceBuckets = new Map<string, { count: number; wonCount: number }>();
       const reasonBuckets = new Map<string, { status: string; count: number; potentialLc: ErpDecimal }>();
       const winnerCompBuckets = new Map<string, { count: number; lostPotentialLc: ErpDecimal }>();
+      const salespersonBuckets = new Map<
+        number,
+        {
+          totalCount: number;
+          openCount: number;
+          wonCount: number;
+          lostCount: number;
+          potentialLc: ErpDecimal;
+          weightedLc: ErpDecimal;
+        }
+      >();
 
       const items: Array<Record<string, unknown>> = [];
       for (const o of oppsRes.rows) {
@@ -3985,6 +4498,27 @@ export class Mod03CrmPgService {
         } else {
           lostCount += 1;
         }
+
+        const spId = o.salesperson_id !== null && o.salesperson_id !== undefined ? Number(o.salesperson_id) : 0;
+        const spb = salespersonBuckets.get(spId) ?? {
+          totalCount: 0,
+          openCount: 0,
+          wonCount: 0,
+          lostCount: 0,
+          potentialLc: ErpDecimal.zero(4),
+          weightedLc: ErpDecimal.zero(4),
+        };
+        spb.totalCount += 1;
+        if (o.status === 'OPEN') {
+          spb.openCount += 1;
+          spb.potentialLc = spb.potentialLc.add(potLc);
+          spb.weightedLc = spb.weightedLc.add(weightedLc);
+        } else if (o.status === 'WON') {
+          spb.wonCount += 1;
+        } else {
+          spb.lostCount += 1;
+        }
+        salespersonBuckets.set(spId, spb);
 
         const srcName = String(o.info_source_name ?? 'Sin Fuente');
         const sb = sourceBuckets.get(srcName) ?? { count: 0, wonCount: 0 };
@@ -4099,6 +4633,32 @@ export class Mod03CrmPgService {
           count: s.count,
           wonCount: s.wonCount,
         })),
+        bySalesperson: Array.from(salespersonBuckets.entries())
+          .map(([salespersonId, sp]) => {
+            const spDecided = sp.wonCount + sp.lostCount;
+            const spWinRatePct =
+              spDecided > 0
+                ? ErpDecimal.from(String(sp.wonCount), 2)
+                    .div(ErpDecimal.from(String(spDecided), 2), 4)
+                    .mul(100, 2)
+                    .toFixed(2)
+                : '0.00';
+            return {
+              salespersonId: salespersonId > 0 ? salespersonId : null,
+              salespersonName:
+                salespersonId > 0
+                  ? teamNameById.get(salespersonId) ?? `Vendedor #${salespersonId}`
+                  : 'Sin asignar',
+              totalCount: sp.totalCount,
+              openCount: sp.openCount,
+              wonCount: sp.wonCount,
+              lostCount: sp.lostCount,
+              potentialLc: sp.potentialLc.toFixed(2),
+              weightedLc: sp.weightedLc.toFixed(2),
+              winRatePct: spWinRatePct,
+            };
+          })
+          .sort((a, b) => Number(b.potentialLc) - Number(a.potentialLc)),
         wonLostAnalysis: {
           byReason: Array.from(reasonBuckets.entries()).map(([reasonName, r]) => ({
             reasonName,
@@ -4117,71 +4677,49 @@ export class Mod03CrmPgService {
     });
   }
 
-  async listLeads(ctx: Mod02Context): Promise<{
+  async listLeads(
+    ctx: Mod02Context,
+    filters?: {
+      page?: number;
+      pageSize?: number;
+      search?: string;
+      salespersonId?: number;
+    }
+  ): Promise<{
     leads: CrmBusinessPartnerSummaryDto[];
     opportunities: CrmOpportunityDto[];
+    totalCount: number;
+    page: number;
+    pageSize: number;
+    totalPages: number;
   }> {
     await this.ensureCompanyCrmBootstrapped(ctx);
-    const [leads, opportunities] = await Promise.all([
-      withMod02CompanyTx(this.pool, ctx, async (client) => {
-        const scope = ctx.dataScope ?? 'COMPANY';
-        const allowedBranches = ctx.allowedBranchIds ?? [];
-        const res = await client.query(
-          `SELECT bp.bp_id, bp.bp_code, bp.bp_name, bp.bp_type, bp.tax_id, bp.consent_marketing,
-                  bp.email, bp.phone, bp.py_city_name, bp.py_department_code, bp.remarks
-             FROM bp_master bp
-            WHERE bp.company_id = $1
-              AND UPPER(bp.bp_type) = 'LEAD'
-              AND (
-                $2::VARCHAR = 'COMPANY'
-                OR ($2::VARCHAR = 'OWN' AND (
-                  bp.created_by = $3
-                  OR EXISTS (
-                    SELECT 1 FROM crm_opportunities o
-                     WHERE o.company_id = bp.company_id AND o.bp_id = bp.bp_id
-                       AND (o.salesperson_id = $3 OR o.owner_employee_id = $3 OR o.created_by = $3)
-                  )
-                ))
-                OR ($2::VARCHAR = 'BRANCH' AND cardinality($4::BIGINT[]) > 0 AND (
-                  EXISTS (
-                    SELECT 1 FROM crm_opportunities o
-                     WHERE o.company_id = bp.company_id AND o.bp_id = bp.bp_id
-                       AND (o.branch_id = ANY($4::BIGINT[]) OR (o.branch_id IS NULL AND o.created_by = $3))
-                  )
-                  OR (
-                    bp.created_by = $3 AND NOT EXISTS (
-                      SELECT 1 FROM crm_opportunities o
-                       WHERE o.company_id = bp.company_id AND o.bp_id = bp.bp_id
-                    )
-                  )
-                ))
-              )
-            ORDER BY bp.bp_id DESC
-            LIMIT 100`,
-          [ctx.companyId, scope, ctx.userId, allowedBranches]
-        );
-        return res.rows.map((b) => this.mapBpSummaryRow(b));
-      }),
-      this.listOpportunities(ctx, { oppType: 'SALES' }),
-    ]);
+    const effSalespersonId = this.resolveEffectiveUserFilter(
+      ctx,
+      filters?.salespersonId,
+      'filtrar prospectos'
+    );
+    const rawPageSize = Number(filters?.pageSize ?? 50);
+    const rawPage = Number(filters?.page ?? 1);
+    const pageSize = Math.min(Math.max(1, Number.isFinite(rawPageSize) ? Math.trunc(rawPageSize) : 50), 100);
+    const page = Math.max(1, Number.isFinite(rawPage) ? Math.trunc(rawPage) : 1);
+    const searchTerm = filters?.search?.trim() ? `%${filters.search.trim()}%` : null;
 
-    return { leads, opportunities };
-  }
-
-  async listScopedBusinessPartners(
-    ctx: Mod02Context,
-    options?: { limit?: number }
-  ): Promise<CrmBusinessPartnerSummaryDto[]> {
-    await this.ensureCompanyCrmBootstrapped(ctx);
-    const limit = Math.min(Math.max(1, Math.trunc(options?.limit ?? 100)), 100);
-    const scope = ctx.dataScope ?? 'COMPANY';
-    const allowedBranches = ctx.allowedBranchIds ?? [];
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
-      const r = await client.query(
-        `SELECT bp.bp_id, bp.bp_code, bp.bp_name, bp.bp_type, bp.tax_id, bp.consent_marketing,
-                bp.email, bp.phone, bp.py_city_name, bp.py_department_code, bp.remarks
+      const scope = ctx.dataScope ?? 'COMPANY';
+      const allowedBranches = ctx.allowedBranchIds ?? [];
+      const baseParams = [
+        ctx.companyId,
+        scope,
+        ctx.userId,
+        allowedBranches,
+        effSalespersonId,
+        searchTerm,
+      ];
+      const whereClause = `
            FROM bp_master bp
           WHERE bp.company_id = $1
+            AND UPPER(bp.bp_type) = 'LEAD'
             AND (
               $2::VARCHAR = 'COMPANY'
               OR ($2::VARCHAR = 'OWN' AND (
@@ -4206,11 +4744,207 @@ export class Mod03CrmPgService {
                 )
               ))
             )
+            AND (
+              $5::BIGINT IS NULL
+              OR bp.created_by = $5
+              OR EXISTS (
+                SELECT 1 FROM crm_opportunities o
+                 WHERE o.company_id = bp.company_id AND o.bp_id = bp.bp_id AND o.salesperson_id = $5
+              )
+            )
+            AND (
+              $6::TEXT IS NULL
+              OR bp.bp_name ILIKE $6
+              OR bp.bp_code ILIKE $6
+              OR COALESCE(NULLIF(bp.phone, ''), NULLIF(to_jsonb(bp)->>'phone1', ''), NULLIF(to_jsonb(bp)->>'mobile_phone', ''), '') ILIKE $6
+              OR COALESCE(bp.email, '') ILIKE $6
+              OR COALESCE(bp.py_city_name, '') ILIKE $6
+            )`;
+
+      const countRes = await client.query(`SELECT COUNT(*)::INT AS cnt ${whereClause}`, baseParams);
+      const totalCount = Number(countRes.rows[0]?.cnt ?? 0);
+      const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+      const safePage = Math.min(page, totalPages);
+      const safeOffset = (safePage - 1) * pageSize;
+
+      const res = await client.query(
+        `SELECT bp.bp_id, bp.bp_code, bp.bp_name, bp.bp_type, bp.tax_id, bp.consent_marketing,
+                bp.email,
+                COALESCE(NULLIF(bp.phone, ''), NULLIF(to_jsonb(bp)->>'phone1', ''), NULLIF(to_jsonb(bp)->>'mobile_phone', '')) AS phone,
+                bp.py_city_name, bp.py_department_code, bp.remarks
+           ${whereClause}
           ORDER BY bp.bp_id DESC
-          LIMIT $5`,
-        [ctx.companyId, scope, ctx.userId, allowedBranches, limit]
+          LIMIT $7 OFFSET $8`,
+        [...baseParams, pageSize, safeOffset]
       );
-      return r.rows.map((b) => this.mapBpSummaryRow(b));
+      const leads = res.rows.map((b) => this.mapBpSummaryRow(b));
+      const leadIds = leads.map((l) => l.bpId);
+      let opportunities: CrmOpportunityDto[] = [];
+      if (leadIds.length > 0) {
+        const oppRes = await client.query(
+          `SELECT * FROM crm_opportunities
+           WHERE company_id = $1
+             AND opp_type = 'SALES'
+             AND bp_id = ANY($2::BIGINT[])
+             AND (
+               $3::VARCHAR = 'COMPANY'
+               OR ($3::VARCHAR = 'OWN' AND (created_by = $4 OR salesperson_id = $4 OR owner_employee_id = $4))
+               OR ($3::VARCHAR = 'BRANCH' AND cardinality($5::BIGINT[]) > 0 AND (branch_id = ANY($5::BIGINT[]) OR (branch_id IS NULL AND created_by = $4)))
+             )
+             AND ($6::BIGINT IS NULL OR salesperson_id = $6)
+           ORDER BY opp_id DESC
+           LIMIT 200`,
+          [ctx.companyId, leadIds, scope, ctx.userId, allowedBranches, effSalespersonId]
+        );
+        opportunities = await this.hydrateOpportunitiesBatchInTx(client, ctx.companyId, oppRes.rows);
+      }
+
+      return {
+        leads,
+        opportunities,
+        totalCount,
+        page: safePage,
+        pageSize,
+        totalPages,
+      };
+    });
+  }
+
+  async listScopedBusinessPartners(
+    ctx: Mod02Context,
+    options?: {
+      limit?: number;
+      includeVendors?: boolean;
+      bpType?: 'LEAD' | 'CUSTOMER' | 'ALL';
+      salespersonId?: number;
+      search?: string;
+    }
+  ): Promise<CrmBusinessPartnerSummaryDto[]> {
+    const paged = await this.listScopedBusinessPartnersPaged(ctx, {
+      page: 1,
+      pageSize: options?.limit ?? 100,
+      includeVendors: options?.includeVendors ?? false,
+      bpType: options?.bpType,
+      salespersonId: options?.salespersonId,
+      search: options?.search,
+    });
+    return paged.contacts;
+  }
+
+  async listScopedBusinessPartnersPaged(
+    ctx: Mod02Context,
+    options?: {
+      page?: number;
+      pageSize?: number;
+      includeVendors?: boolean;
+      bpType?: 'LEAD' | 'CUSTOMER' | 'ALL';
+      salespersonId?: number;
+      search?: string;
+    }
+  ): Promise<{
+    contacts: CrmBusinessPartnerSummaryDto[];
+    totalCount: number;
+    page: number;
+    pageSize: number;
+    totalPages: number;
+  }> {
+    await this.ensureCompanyCrmBootstrapped(ctx);
+    const effSalespersonId = this.resolveEffectiveUserFilter(
+      ctx,
+      options?.salespersonId,
+      'filtrar contactos'
+    );
+    const rawPageSize = Number(options?.pageSize ?? 50);
+    const rawPage = Number(options?.page ?? 1);
+    const pageSize = Math.min(Math.max(1, Number.isFinite(rawPageSize) ? Math.trunc(rawPageSize) : 50), 100);
+    const page = Math.max(1, Number.isFinite(rawPage) ? Math.trunc(rawPage) : 1);
+    const scope = ctx.dataScope ?? 'COMPANY';
+    const allowedBranches = ctx.allowedBranchIds ?? [];
+    const includeVendors = Boolean(options?.includeVendors);
+    const bpTypeFilter = options?.bpType && options.bpType !== 'ALL' ? options.bpType : null;
+    const searchTerm = options?.search?.trim() ? `%${options.search.trim()}%` : null;
+
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const baseParams = [
+        ctx.companyId,
+        scope,
+        ctx.userId,
+        allowedBranches,
+        includeVendors,
+        bpTypeFilter,
+        effSalespersonId,
+        searchTerm,
+      ];
+      const whereClause = `
+           FROM bp_master bp
+          WHERE bp.company_id = $1
+            AND ($5::BOOLEAN = TRUE OR UPPER(bp.bp_type) IN ('LEAD', 'CUSTOMER'))
+            AND ($6::VARCHAR IS NULL OR UPPER(bp.bp_type) = $6)
+            AND (
+              $2::VARCHAR = 'COMPANY'
+              OR ($2::VARCHAR = 'OWN' AND (
+                bp.created_by = $3
+                OR EXISTS (
+                  SELECT 1 FROM crm_opportunities o
+                   WHERE o.company_id = bp.company_id AND o.bp_id = bp.bp_id
+                     AND (o.salesperson_id = $3 OR o.owner_employee_id = $3 OR o.created_by = $3)
+                )
+              ))
+              OR ($2::VARCHAR = 'BRANCH' AND cardinality($4::BIGINT[]) > 0 AND (
+                EXISTS (
+                  SELECT 1 FROM crm_opportunities o
+                   WHERE o.company_id = bp.company_id AND o.bp_id = bp.bp_id
+                     AND (o.branch_id = ANY($4::BIGINT[]) OR (o.branch_id IS NULL AND o.created_by = $3))
+                )
+                OR (
+                  bp.created_by = $3 AND NOT EXISTS (
+                    SELECT 1 FROM crm_opportunities o
+                     WHERE o.company_id = bp.company_id AND o.bp_id = bp.bp_id
+                  )
+                )
+              ))
+            )
+            AND (
+              $7::BIGINT IS NULL
+              OR bp.created_by = $7
+              OR EXISTS (
+                SELECT 1 FROM crm_opportunities o
+                 WHERE o.company_id = bp.company_id AND o.bp_id = bp.bp_id AND o.salesperson_id = $7
+              )
+            )
+            AND (
+              $8::TEXT IS NULL
+              OR bp.bp_name ILIKE $8
+              OR bp.bp_code ILIKE $8
+              OR COALESCE(bp.tax_id, '') ILIKE $8
+              OR COALESCE(NULLIF(bp.phone, ''), NULLIF(to_jsonb(bp)->>'phone1', ''), NULLIF(to_jsonb(bp)->>'mobile_phone', ''), '') ILIKE $8
+              OR COALESCE(bp.email, '') ILIKE $8
+              OR COALESCE(bp.py_city_name, '') ILIKE $8
+            )`;
+
+      const countRes = await client.query(`SELECT COUNT(*)::INT AS cnt ${whereClause}`, baseParams);
+      const totalCount = Number(countRes.rows[0]?.cnt ?? 0);
+      const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+      const safePage = Math.min(page, totalPages);
+      const safeOffset = (safePage - 1) * pageSize;
+
+      const r = await client.query(
+        `SELECT bp.bp_id, bp.bp_code, bp.bp_name, bp.bp_type, bp.tax_id, bp.consent_marketing,
+                bp.email,
+                COALESCE(NULLIF(bp.phone, ''), NULLIF(to_jsonb(bp)->>'phone1', ''), NULLIF(to_jsonb(bp)->>'mobile_phone', '')) AS phone,
+                bp.py_city_name, bp.py_department_code, bp.remarks
+           ${whereClause}
+          ORDER BY bp.bp_id DESC
+          LIMIT $9 OFFSET $10`,
+        [...baseParams, pageSize, safeOffset]
+      );
+      return {
+        contacts: r.rows.map((b) => this.mapBpSummaryRow(b)),
+        totalCount,
+        page: safePage,
+        pageSize,
+        totalPages,
+      };
     });
   }
 
@@ -4358,7 +5092,7 @@ export class Mod03CrmPgService {
       taxId: cleanText(b.tax_id),
       consentMarketing: b.consent_marketing !== false,
       email: cleanText(b.email),
-      phone: cleanText(b.phone ?? b.phone1),
+      phone: cleanText(b.phone) ?? cleanText(b.phone1) ?? cleanText(b.mobile_phone),
       pyCityName: cleanText(b.py_city_name),
       pyDepartmentCode:
         b.py_department_code !== null && b.py_department_code !== undefined
@@ -4385,6 +5119,9 @@ export class Mod03CrmPgService {
     }
 
     await this.ensureCompanyCrmBootstrapped(ctx);
+    const effSalespersonId =
+      this.resolveEffectiveUserFilter(ctx, input.salespersonId, 'asignar prospectos') ??
+      ctx.userId;
     const data = validated.data;
 
     const leadBp = await withMod02CompanyTx(this.pool, ctx, async (client) => {
@@ -4487,6 +5224,7 @@ export class Mod03CrmPgService {
         currencyCode: data.currencyCode,
         potentialAmtDoc: data.estimatedAmount,
         infoSourceId: input.infoSourceId ?? null,
+        salespersonId: effSalespersonId,
         remarks: data.notes,
       });
     }
@@ -4591,10 +5329,40 @@ export class Mod03CrmPgService {
       }
 
       const current = bpRes.rows[0];
+      if (String(current.bp_type ?? '').toUpperCase() === 'VENDOR') {
+        throw new Mod03ApiError(
+          422,
+          'CRM_INVALID_BP_TYPE',
+          'Los Proveedores ERP no pueden calificarse ni operarse desde el CRM Comercial.'
+        );
+      }
       await this.assertBpVisibleInScopeInTx(client, ctx, bpId, current.created_by);
       const bpCols = await this.getBpMasterColumnsInTx(client);
-      const nextBpType = data.promoteToCustomer ? 'CUSTOMER' : String(current.bp_type);
+      const curType = String(current.bp_type);
+      if (data.promoteToCustomer && curType !== 'LEAD' && curType !== 'CUSTOMER') {
+        throw new Mod03ApiError(
+          409,
+          'BP_IMMUTABLE_TYPE',
+          `No se puede convertir un socio de tipo '${curType}' a Cliente.`
+        );
+      }
+      const nextBpType = data.promoteToCustomer ? 'CUSTOMER' : curType;
       const nextTaxId = data.normalizedTaxId ?? (current.tax_id ? String(current.tax_id) : '');
+      if (data.fiscalDocType !== 'INNOMINADO' && nextTaxId.trim().length > 0) {
+        const dupTax = await client.query(
+          `SELECT bp_code FROM bp_master
+           WHERE company_id = $1 AND bp_id <> $2 AND tax_id IS NOT NULL AND LOWER(TRIM(tax_id)) = LOWER($3)
+           LIMIT 1`,
+          [ctx.companyId, bpId, nextTaxId.trim()]
+        );
+        if (dupTax.rows.length) {
+          throw new Mod03ApiError(
+            409,
+            'BP_DUPLICATE_TAX_ID',
+            `Ya existe otro socio ('${String(dupTax.rows[0].bp_code)}') con el documento '${nextTaxId.trim()}'.`
+          );
+        }
+      }
 
       const setClauses: string[] = ['bp_type = $3', 'tax_id = $4'];
       const vals: unknown[] = [ctx.companyId, bpId, nextBpType, nextTaxId];
@@ -4758,6 +5526,13 @@ export class Mod03CrmPgService {
         throw new Mod03ApiError(404, 'CRM_BP_NOT_FOUND', 'Contacto no encontrado.');
       }
       const current = curRes.rows[0];
+      if (String(current.bp_type ?? '').toUpperCase() === 'VENDOR') {
+        throw new Mod03ApiError(
+          422,
+          'CRM_INVALID_BP_TYPE',
+          'Los Proveedores ERP solo pueden editarse desde Finanzas / Socios de Negocio.'
+        );
+      }
       await this.assertBpVisibleInScopeInTx(client, ctx, bpId, current.created_by);
 
       const bpCols = await this.getBpMasterColumnsInTx(client);
@@ -4774,7 +5549,23 @@ export class Mod03CrmPgService {
       }
 
       if (input.bpType !== undefined) {
-        const nextType = input.bpType === 'CUSTOMER' ? 'CUSTOMER' : 'LEAD';
+        const currentType = String(current.bp_type ?? '').toUpperCase();
+        const rawNextType = String(input.bpType).toUpperCase().trim();
+        if (rawNextType !== 'LEAD' && rawNextType !== 'CUSTOMER') {
+          throw new Mod03ApiError(
+            422,
+            'CRM_BP_TYPE_INVALID',
+            `Tipo de socio '${rawNextType}' inválido en CRM (use LEAD o CUSTOMER).`
+          );
+        }
+        const nextType = rawNextType;
+        if (currentType !== nextType && !(currentType === 'LEAD' && nextType === 'CUSTOMER')) {
+          throw new Mod03ApiError(
+            409,
+            'BP_IMMUTABLE_TYPE',
+            'No se puede cambiar el tipo de socio una vez creado (solo se permite convertir LEAD a CUSTOMER).'
+          );
+        }
         vals.push(nextType);
         setClauses.push(`bp_type = $${vals.length}`);
       }
@@ -4813,8 +5604,11 @@ export class Mod03CrmPgService {
       }
 
       if (input.taxId !== undefined || input.taxDocType !== undefined) {
-        const mode: CrmLeadFiscalMode = input.taxDocType ?? 'INNOMINADO';
-        const rawTax = (input.taxId ?? '').trim();
+        const curDocType = String(current.tax_doc_type ?? 'INNOMINADO').toUpperCase();
+        const fallbackMode: CrmLeadFiscalMode =
+          curDocType === 'RUC' || curDocType === 'CI' ? curDocType : 'INNOMINADO';
+        const mode: CrmLeadFiscalMode = input.taxDocType ?? fallbackMode;
+        const rawTax = (input.taxId !== undefined ? (input.taxId ?? '') : String(current.tax_id ?? '')).trim();
         let nextTax = rawTax;
         if ((mode === 'RUC' || mode === 'CI') && !rawTax) {
           throw new Mod03ApiError(
@@ -4837,6 +5631,21 @@ export class Mod03CrmPgService {
           nextTax = check.formatted;
         } else if (mode === 'INNOMINADO') {
           nextTax = '';
+        }
+        if (mode !== 'INNOMINADO' && nextTax.trim().length > 0) {
+          const dupTax = await client.query(
+            `SELECT bp_code FROM bp_master
+             WHERE company_id = $1 AND bp_id <> $2 AND tax_id IS NOT NULL AND LOWER(TRIM(tax_id)) = LOWER($3)
+             LIMIT 1`,
+            [ctx.companyId, bpId, nextTax.trim()]
+          );
+          if (dupTax.rows.length) {
+            throw new Mod03ApiError(
+              409,
+              'BP_DUPLICATE_TAX_ID',
+              `Ya existe otro socio ('${String(dupTax.rows[0].bp_code)}') con el documento '${nextTax.trim()}'.`
+            );
+          }
         }
         if (bpCols.has('tax_id')) {
           vals.push(nextTax);

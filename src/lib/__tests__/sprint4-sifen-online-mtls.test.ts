@@ -602,12 +602,14 @@ describe('Sprint 4 — DNIT SIFEN Online SOAP 1.2 / mTLS y Homologación Segura'
       const sql = readProjectFile('prisma/erp_sprint4_sifen_online_2026.sql');
       const initScript = readProjectFile('scripts/supabase-workspaces-init.mjs');
       const cliUtils = readProjectFile('scripts/_db-cli-utils.mjs');
+      const sqlManifest = readProjectFile('scripts/sql-manifest.mjs');
       const sifenHttp = readProjectFile('src/modules/sifen/sifen-http.ts');
 
       expect(sql).toContain('sifen_transmission_logs');
       expect(sql).toContain('FORCE ROW LEVEL SECURITY');
-      expect(initScript).toContain('prisma/erp_sprint4_sifen_online_2026.sql');
-      expect(cliUtils).toContain('prisma/erp_sprint4_sifen_online_2026.sql');
+      expect(initScript).toContain('./sql-manifest.mjs');
+      expect(cliUtils).toContain('./sql-manifest.mjs');
+      expect(sqlManifest).toContain('prisma/erp_sprint4_sifen_online_2026.sql');
       expect(sifenHttp).toContain("['ADM.TIMBRADOS.MANAGE', 'ADM.COMPANY.MANAGE']");
       expect(resolveDefaultSifenPermissions('POST', '/api/v1/sifen/batches/abc/transmit')).toEqual([
         'ADM.TIMBRADOS.MANAGE',

@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getMod08Service, mod08ErrorResponse, resolveMod08RequestContext } from '@/modules/banking/mod08-http';
 import { withErpIdempotency } from '@/modules/shared/erp-idempotency';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET(req: NextRequest) {
   try {
     const { ctx } = await resolveMod08RequestContext(req);

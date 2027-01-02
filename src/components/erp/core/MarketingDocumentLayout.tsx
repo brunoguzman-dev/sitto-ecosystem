@@ -10,7 +10,6 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
-  FormModeToolbar,
   type FormMode,
   type FormRecordStatus,
   type RecordNavDirection,
@@ -72,8 +71,8 @@ export interface MarketingDocumentRelationView {
 
 export interface MarketingDocumentLayoutProps {
   header: MarketingDocumentHeaderView;
-  mode: FormMode;
-  onModeChange: (mode: FormMode) => void;
+  mode?: FormMode;
+  onModeChange?: (mode: FormMode) => void;
   onNavigateRecord?: (direction: RecordNavDirection) => void;
   canNavigate?: boolean;
   lines: MarketingDocumentLineView[];
@@ -151,7 +150,6 @@ export function MarketingDocumentLayout({
 
   return (
     <div className="space-y-4">
-      {/* Cabecera compacta + FormModeToolbar */}
       <section className="rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 sm:p-5 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="space-y-0.5">
@@ -162,18 +160,15 @@ export function MarketingDocumentLayout({
               {getErpDocumentTypeLabel(header.objType)} · Serie {header.seriesLabel}
             </p>
           </div>
-          <span className="px-2.5 py-1 rounded-[6px] border border-[var(--studio-border)] bg-[var(--studio-rail)] font-[family-name:var(--font-sitto-mono)] tabular-nums text-[12px] font-bold text-[var(--studio-ink)]">
-            {header.docNumFormatted}
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="px-2.5 py-1 rounded-[6px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[11.5px] font-semibold text-[var(--studio-ink)]">
+              {header.status}
+            </span>
+            <span className="px-2.5 py-1 rounded-[6px] border border-[var(--studio-border)] bg-[var(--studio-rail)] font-[family-name:var(--font-sitto-mono)] tabular-nums text-[12px] font-bold text-[var(--studio-ink)]">
+              {header.docNumFormatted}
+            </span>
+          </div>
         </div>
-
-        <FormModeToolbar
-          mode={mode}
-          onModeChange={onModeChange}
-          status={header.status}
-          onNavigateRecord={onNavigateRecord}
-          canNavigate={canNavigate}
-        />
       </section>
 
       {/* Split 2 columnas estilo Plane: Contenido principal izquierda + Propiedades & Totales derecha */}
@@ -182,7 +177,7 @@ export function MarketingDocumentLayout({
           {/* Pestañas del Documento */}
           <div
             role="tablist"
-            aria-label="Secciones del documento de marketing"
+            aria-label="Secciones del documento"
             className="flex flex-wrap gap-1 border-b border-[var(--studio-border)] pb-2"
           >
             {TAB_LABELS.map((tab) => (
@@ -215,7 +210,7 @@ export function MarketingDocumentLayout({
                       <th className="px-3 py-2 font-semibold">Artículo / Servicio</th>
                       <th className="px-3 py-2 font-semibold">Descripción</th>
                       <th className="px-3 py-2 font-semibold text-right">Cantidad</th>
-                      <th className="px-3 py-2 font-semibold">UoM</th>
+                      <th className="px-3 py-2 font-semibold">Unidad</th>
                       <th className="px-3 py-2 font-semibold">Almacén</th>
                       <th className="px-3 py-2 font-semibold text-right">Precio</th>
                       <th className="px-3 py-2 font-semibold text-right">Desc %</th>
@@ -442,7 +437,7 @@ export function MarketingDocumentLayout({
           {relationsOpen && (
             <div className="rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-rail)] p-4 space-y-2 text-[12px]">
               <p className="font-semibold text-[var(--studio-ink)]">
-                Trazabilidad DAG (mkt_document_relations)
+                Trazabilidad de documentos
               </p>
               {relations.length === 0 ? (
                 <p className="text-[var(--studio-muted)]">

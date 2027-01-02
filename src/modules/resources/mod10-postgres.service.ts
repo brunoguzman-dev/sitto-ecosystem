@@ -1,7 +1,7 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import type { Pool, PoolClient } from 'pg';
 import { ErpDecimal } from '@/erp/kernel/core-engines/decimal';
+import { readBootstrapSqlOrThrow } from '@/modules/shared/runtime-schema-guard';
+import { resolveDefaultWarehouseCodeInTx } from '@/modules/inventory/mod09-operational-sync';
 import {
   getCompanyFinanceSettingsInTx,
   getMod02Pool,
@@ -44,8 +44,10 @@ export class Mod10ResourcesPgService {
            LIMIT 1`
         );
         if (chk.rows.length > 0) return;
-        const sqlPath = path.resolve(process.cwd(), 'prisma/erp_mod10_resources.sql');
-        const ddl = fs.readFileSync(sqlPath, 'utf8');
+        const ddl = readBootstrapSqlOrThrow(
+          'prisma/erp_mod10_resources.sql',
+          'tablas Recursos (Mod 10)'
+        );
         await this.pool.query(ddl);
       })().catch((err) => {
         mod10SchemaInitPromise = null;
@@ -585,7 +587,7 @@ export class Mod10ResourcesPgService {
 
       const std = input.standardCostsLc ?? {};
       const cVal = (n: number) => ErpDecimal.from(std[String(n)] ?? '0', 6).toFixed(6);
-      const defWh = input.defaultWarehouseCode?.trim() || 'ALM-PLANTA-01';
+      const defWh = await resolveDefaultWarehouseCodeInTx(client, ctx.companyId, input.defaultWarehouseCode);
 
       const ins = await client.query(
         `INSERT INTO rsc_master (
@@ -922,11 +924,11 @@ export class Mod10ResourcesPgService {
   ): Promise<{ daysUpdated: number; daysSkippedOverride: number }> {
     await this.ensureCompanyResourcesBootstrapped(ctx);
     const dates = enumerateDateRangeUtc(input.dateFrom, input.dateTo);
-    const wh = input.warehouseCode?.trim() || 'ALM-PLANTA-01';
     const overwriteManual = Boolean(input.overwriteManualOverrides);
     const applyHolidays = input.applyHolidays !== false;
 
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const wh = await resolveDefaultWarehouseCodeInTx(client, ctx.companyId, input.warehouseCode);
       const resIds: number[] = [];
       if (input.resourceIds?.length) {
         resIds.push(...input.resourceIds.slice().sort((a, b) => a - b));
@@ -1068,10 +1070,10 @@ export class Mod10ResourcesPgService {
     }>;
   }> {
     await this.ensureCompanyResourcesBootstrapped(ctx);
-    const wh = input.warehouseCode?.trim() || 'ALM-PLANTA-01';
     const dates = enumerateDateRangeUtc(input.dateFrom, input.dateTo ?? input.dateFrom);
 
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const wh = await resolveDefaultWarehouseCodeInTx(client, ctx.companyId, input.warehouseCode);
       const rsc = await this.resolveResourceInTx(client, ctx.companyId, {
         resourceId: input.resourceId,
         resourceCode: input.resourceCode,
@@ -1213,11 +1215,11 @@ export class Mod10ResourcesPgService {
     }
   ): Promise<{ updatedDays: number }> {
     await this.ensureCompanyResourcesBootstrapped(ctx);
-    const wh = input.warehouseCode?.trim() || 'ALM-PLANTA-01';
     const dates = enumerateDateRangeUtc(input.dateFrom, input.dateTo);
     const targetSingle = ErpDecimal.from(input.singleRunCap, 6);
 
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const wh = await resolveDefaultWarehouseCodeInTx(client, ctx.companyId, input.warehouseCode);
       const rsc = await this.resolveResourceInTx(client, ctx.companyId, {
         resourceId: input.resourceId,
         resourceCode: input.resourceCode,
@@ -1274,11 +1276,11 @@ export class Mod10ResourcesPgService {
     }
   ) {
     await this.ensureCompanyResourcesBootstrapped(ctx);
-    const wh = input.warehouseCode?.trim() || 'ALM-PLANTA-01';
     const endDate = input.endDate ?? input.startDate;
     const dates = enumerateDateRangeUtc(input.startDate, endDate);
 
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const wh = await resolveDefaultWarehouseCodeInTx(client, ctx.companyId, input.warehouseCode);
       const rsc = await this.resolveResourceInTx(client, ctx.companyId, {
         resourceId: input.resourceId,
         resourceCode: input.resourceCode,
@@ -1355,7 +1357,7 @@ export class Mod10ResourcesPgService {
       remarks?: string;
     }
   ) {
-    const wh = input.warehouseCode?.trim() || 'ALM-PLANTA-01';
+    const wh = await resolveDefaultWarehouseCodeInTx(client, ctx.companyId, input.warehouseCode);
     const endDate = input.endDate ?? input.startDate;
     const dates = enumerateDateRangeUtc(input.startDate, endDate);
     const srcObj = input.sourceObjType ?? 202;
@@ -1490,7 +1492,7 @@ export class Mod10ResourcesPgService {
     journalEntryId: number | null;
     credits: Array<{ componentNum: number; name: string; glAccountCode: string; amountLc: string }>;
   }> {
-    const wh = input.warehouseCode?.trim() || 'ALM-PLANTA-01';
+    const wh = await resolveDefaultWarehouseCodeInTx(client, ctx.companyId, input.warehouseCode);
     const qty = ErpDecimal.from(input.consumedQty, 6);
     if (qty.lte(0)) {
       throw new Mod10ApiError(400, 'RSC_INVALID_QTY', 'La cantidad a consumir debe ser > 0.');
@@ -1773,6 +1775,8 @@ export class Mod10ResourcesPgService {
     holidays: Array<Record<string, unknown>>;
     resources: Array<Record<string, unknown>>;
     alerts: Array<Record<string, unknown>>;
+    warehouses: Array<{ warehouseCode: string; name: string }>;
+    openOrders: Array<{ docEntry: number; docNum: number; parentItemCode: string; warehouseCode: string; status: string }>;
   }> {
     await this.ensureCompanyResourcesBootstrapped(ctx);
     const [costComponents, groups, holidays, resources] = await Promise.all([
@@ -1783,6 +1787,72 @@ export class Mod10ResourcesPgService {
     ]);
 
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const tblRes = await client.query<{
+        has_inv_wh: boolean;
+        has_mrp_wh: boolean;
+        has_prod_orders: boolean;
+      }>(
+        `SELECT
+           to_regclass('public.inv_warehouses') IS NOT NULL AS has_inv_wh,
+           to_regclass('public.mrp_warehouses') IS NOT NULL AS has_mrp_wh,
+           to_regclass('public.prod_orders') IS NOT NULL AS has_prod_orders`
+      );
+      let warehouses: Array<{ warehouseCode: string; name: string }> = [];
+      if (tblRes.rows[0]?.has_inv_wh) {
+        const wRes = await client.query<{ warehouse_code: string; name: string }>(
+          `SELECT warehouse_code, name FROM inv_warehouses
+           WHERE company_id = $1 AND is_active = TRUE
+           ORDER BY warehouse_id ASC LIMIT 100`,
+          [ctx.companyId]
+        );
+        warehouses = wRes.rows.map((w) => ({
+          warehouseCode: String(w.warehouse_code),
+          name: String(w.name ?? w.warehouse_code),
+        }));
+      }
+      if (warehouses.length === 0 && tblRes.rows[0]?.has_mrp_wh) {
+        const mwRes = await client.query<{ warehouse_code: string; warehouse_name: string }>(
+          `SELECT warehouse_code, warehouse_name FROM mrp_warehouses
+           WHERE company_id = $1 AND is_active = TRUE
+           ORDER BY warehouse_code ASC LIMIT 100`,
+          [ctx.companyId]
+        );
+        warehouses = mwRes.rows.map((w) => ({
+          warehouseCode: String(w.warehouse_code),
+          name: String(w.warehouse_name ?? w.warehouse_code),
+        }));
+      }
+
+      let openOrders: Array<{
+        docEntry: number;
+        docNum: number;
+        parentItemCode: string;
+        warehouseCode: string;
+        status: string;
+      }> = [];
+      if (tblRes.rows[0]?.has_prod_orders) {
+        const poRes = await client.query<{
+          doc_entry: number;
+          doc_num: number;
+          parent_item_code: string;
+          warehouse_code: string;
+          status: string;
+        }>(
+          `SELECT doc_entry, doc_num, parent_item_code, warehouse_code, status
+           FROM prod_orders
+           WHERE company_id = $1 AND status IN ('PLANNED', 'RELEASED')
+           ORDER BY doc_entry DESC LIMIT 100`,
+          [ctx.companyId]
+        );
+        openOrders = poRes.rows.map((o) => ({
+          docEntry: Number(o.doc_entry),
+          docNum: Number(o.doc_num),
+          parentItemCode: String(o.parent_item_code),
+          warehouseCode: String(o.warehouse_code),
+          status: String(o.status),
+        }));
+      }
+
       const kRes = await client.query(
         `SELECT
            COALESCE(SUM(internal_cap), 0) AS t_int,
@@ -1823,6 +1893,8 @@ export class Mod10ResourcesPgService {
         holidays,
         resources,
         alerts: alertRes.rows.map((a) => ({ ...a, capacity_date: isoDate(a.capacity_date) })),
+        warehouses,
+        openOrders,
       };
     });
   }

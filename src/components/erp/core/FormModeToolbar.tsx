@@ -18,8 +18,7 @@ export type FormRecordStatus =
   | 'Cerrado'
   | 'Cancelado'
   | 'Borrador'
-  | 'Pendiente Aprobación'
-  | 'Núcleo Core S00';
+  | 'Pendiente Aprobación';
 
 export interface FormModeToolbarProps {
   mode: FormMode;
@@ -37,7 +36,6 @@ const STATUS_STYLE: Record<FormRecordStatus, string> = {
   Cancelado: 'bg-[#B42318] text-white',
   Borrador: 'bg-[#B54708] text-white',
   'Pendiente Aprobación': 'bg-[#1D4ED8] text-white',
-  'Núcleo Core S00': 'bg-[#556D10] text-white',
 };
 
 export function FormModeToolbar({

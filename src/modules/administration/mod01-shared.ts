@@ -181,7 +181,7 @@ const FORBIDDEN_SQL_KEYWORDS = [
 ];
 
 const FORBIDDEN_ALERT_FUNCTIONS_AND_TABLES =
-  /\b(set_config|current_setting|pg_catalog|information_schema|pg_shadow|pg_authid|pg_roles|pg_user|pg_read_file|pg_read_binary_file|pg_ls_dir|pg_stat_file|pg_stat_activity|pg_settings|lo_import|lo_export|query_to_xml|adm_users|adm_erp_sessions|adm_erp_invites|adm_company_auth_policies|sifen_company_config|pos_operators|hr_employees|hr_payroll_batches|hr_payroll_batch_lines|iam_accounts|erp_credential_hash|pin_hash|token_hash|password_hash|mfa_secret|csc_encrypted|cert_pem_encrypted|key_pem_encrypted)\b/i;
+  /\b(set_config|current_setting|pg_catalog|information_schema|pg_shadow|pg_authid|pg_roles|pg_user|pg_read_file|pg_read_binary_file|pg_ls_dir|pg_stat_file|pg_stat_activity|pg_settings|lo_import|lo_export|query_to_xml|(?:iam|wal|ws|sc)_[a-z0-9_]+|sitto_schema_migrations|adm_users|adm_erp_sessions|adm_erp_invites|adm_company_auth_policies|adm_company_access_invites|adm_company_invite_redemptions|adm_pii_access_log|sifen_company_config|sifen_company_configs|pos_operators|sls_pos_operators|hr_employees|hr_payroll_batches|hr_payroll_batch_lines|erp_credential_hash|pin_hash|token_hash|password_hash|mfa_secret|csc_encrypted|cert_pem_encrypted|key_pem_encrypted)\b/i;
 
 function stripSqlCommentsAndLiterals(sql: string): string {
   return sql

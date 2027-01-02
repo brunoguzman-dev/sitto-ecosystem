@@ -1,13 +1,13 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import type { Pool, PoolClient } from 'pg';
 import { ErpDecimal } from '@/erp/kernel/core-engines/decimal';
+import { readBootstrapSqlOrThrow } from '@/modules/shared/runtime-schema-guard';
 import { isDemoSeedingAllowed } from '@/lib/demo-mode';
 import {
   PY_BANKS_CATALOG_2026,
   validateParaguayCheckDates,
 } from '@/lib/paraguay-catalog-2026';
+import { parseParaguayBankStatementCsv } from './py-bank-csv-domain';
 import {
   assertPeriodOpenInTx,
   convertWithCompanyMode,
@@ -73,8 +73,10 @@ export class Mod08BankingPgService {
            LIMIT 1`
         );
         if (chk.rows.length > 0 && tblChk.rows.length > 0) return;
-        const sqlPath = path.resolve(process.cwd(), 'prisma/erp_mod08_banking.sql');
-        const ddl = fs.readFileSync(sqlPath, 'utf8');
+        const ddl = readBootstrapSqlOrThrow(
+          'prisma/erp_mod08_banking.sql',
+          'tablas Bancos y Tesorería (Mod 08)'
+        );
         await this.pool.query(ddl);
       })().catch((err) => {
         mod08SchemaInitPromise = null;
@@ -128,6 +130,7 @@ export class Mod08BankingPgService {
       }> = [
         { code: '1.1.01.001', name: 'Caja y Bancos PYG', parentId: pAssets, drawer: 'ASSETS', type: 'OTHER', currency: 'LOCAL', isCash: true },
         { code: '1.1.01.002', name: 'Banco USD Cuenta Corriente', parentId: pAssets, drawer: 'ASSETS', type: 'OTHER', currency: 'ALL', isCash: true },
+        { code: '1.1.01.006', name: 'Cheques Diferidos en Custodia Bancaria', parentId: pAssets, drawer: 'ASSETS', type: 'OTHER', currency: 'ALL' },
         { code: '1.1.01.050', name: 'Cheques en Cartera (Por Depositar)', parentId: pAssets, drawer: 'ASSETS', type: 'OTHER', currency: 'ALL', isCash: true },
         { code: '1.1.01.060', name: 'Vouchers de Tarjeta a Cobrar', parentId: pAssets, drawer: 'ASSETS', type: 'OTHER', currency: 'ALL' },
         { code: '1.1.01.070', name: 'Pagos / Cobros Bancarios en Tránsito', parentId: pAssets, drawer: 'ASSETS', type: 'OTHER', currency: 'ALL' },
@@ -1027,18 +1030,24 @@ export class Mod08BankingPgService {
         `SELECT * FROM bnk_payment_wizard_runs WHERE company_id = $1 ORDER BY run_id DESC LIMIT 20`,
         [ctx.companyId]
       );
-      const wizLinesRes = await client.query(
-        `SELECT * FROM bnk_payment_wizard_lines WHERE company_id = $1 ORDER BY run_id DESC, line_num`,
-        [ctx.companyId]
-      );
+      const runIds = wizRes.rows.map((r) => Number(r.run_id)).filter((id) => Number.isFinite(id));
+      const wizLinesRes = runIds.length
+        ? await client.query(
+            `SELECT * FROM bnk_payment_wizard_lines WHERE company_id = $1 AND run_id = ANY($2::BIGINT[]) ORDER BY run_id DESC, line_num`,
+            [ctx.companyId, runIds]
+          )
+        : { rows: [] as Array<Record<string, unknown>> };
       const stRes = await client.query(
         `SELECT * FROM bnk_bank_statements WHERE company_id = $1 ORDER BY statement_id DESC LIMIT 20`,
         [ctx.companyId]
       );
-      const stlRes = await client.query(
-        `SELECT * FROM bnk_bank_statement_lines WHERE company_id = $1 ORDER BY statement_id DESC, line_num`,
-        [ctx.companyId]
-      );
+      const statementIds = stRes.rows.map((r) => Number(r.statement_id)).filter((id) => Number.isFinite(id));
+      const stlRes = statementIds.length
+        ? await client.query(
+            `SELECT * FROM bnk_bank_statement_lines WHERE company_id = $1 AND statement_id = ANY($2::BIGINT[]) ORDER BY statement_id DESC, line_num`,
+            [ctx.companyId, statementIds]
+          )
+        : { rows: [] as Array<Record<string, unknown>> };
       const recRes = await client.query(
         `SELECT * FROM bnk_external_reconciliations WHERE company_id = $1 ORDER BY ext_recon_num DESC LIMIT 30`,
         [ctx.companyId]
@@ -1267,11 +1276,11 @@ export class Mod08BankingPgService {
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
       const res = direction
         ? await client.query(
-            `SELECT * FROM bnk_payments WHERE company_id = $1 AND direction = $2 ORDER BY doc_entry DESC`,
+            `SELECT * FROM bnk_payments WHERE company_id = $1 AND direction = $2 ORDER BY doc_entry DESC LIMIT 100`,
             [ctx.companyId, direction]
           )
         : await client.query(
-            `SELECT * FROM bnk_payments WHERE company_id = $1 ORDER BY doc_entry DESC`,
+            `SELECT * FROM bnk_payments WHERE company_id = $1 ORDER BY doc_entry DESC LIMIT 100`,
             [ctx.companyId]
           );
       return res.rows.map((r) => this.mapPayment(r));
@@ -2902,6 +2911,14 @@ export class Mod08BankingPgService {
           if (String(ck.status) !== 'IN_HAND') {
             throw new Mod08ApiError(409, 'BNK_CHECK_NOT_IN_HAND', `Cheque #${ck.check_number} ya fue '${ck.status}'.`);
           }
+          const dueIso = isoDate(ck.due_date);
+          if (input.depositType === 'CHECKS' && dueIso > input.postingDate) {
+            throw new Mod08ApiError(
+              422,
+              'BNK_CHECK_NOT_MATURED',
+              `El cheque #${ck.check_number} vence el ${dueIso} (diferido). Seleccioná Depósito de Cheques Diferidos.`
+            );
+          }
           const cDoc = ErpDecimal.from(String(ck.check_sum_doc), dec);
           const cLc = ErpDecimal.from(String(ck.check_sum_lc), dec);
           grossDoc = grossDoc.add(cDoc);
@@ -2914,10 +2931,18 @@ export class Mod08BankingPgService {
           lockedCheckIds.push(ckId);
         }
         const netLc = toLc(grossDoc);
+        let targetDebitAcct = String(hb.gl_account_code);
+        if (input.depositType === 'POSTDATED_CHECKS') {
+          await this.ensureDeferredCheckCustodyAcctInTx(client, ctx.companyId, ctx.userId);
+          targetDebitAcct = '1.1.01.006';
+        }
         jeLines.push({
-          accountCode: String(hb.gl_account_code),
+          accountCode: targetDebitAcct,
           debitLC: netLc.toFixed(dec),
-          lineMemo: `Depósito Cheques en ${hb.account_name}`,
+          lineMemo:
+            input.depositType === 'POSTDATED_CHECKS'
+              ? `Custodia Cheques Diferidos hacia ${hb.account_name}`
+              : `Depósito Cheques en ${hb.account_name}`,
         });
         for (const [acct, amtLc] of Array.from(byHoldingAcct.entries())) {
           jeLines.push({
@@ -3115,6 +3140,142 @@ export class Mod08BankingPgService {
     });
   }
 
+  private async ensureDeferredCheckCustodyAcctInTx(
+    client: PoolClient,
+    companyId: number,
+    userId: number
+  ): Promise<string> {
+    const existing = await client.query(
+      `SELECT 1 FROM fin_chart_of_accounts WHERE company_id = $1 AND account_code = '1.1.01.006' LIMIT 1`,
+      [companyId]
+    );
+    if (existing.rows.length > 0) return '1.1.01.006';
+
+    const pAssetsRes = await client.query(
+      `SELECT account_id FROM fin_chart_of_accounts WHERE company_id = $1 AND account_code = '1.0.00.000' LIMIT 1`,
+      [companyId]
+    );
+    const parentId = pAssetsRes.rows[0]?.account_id ? Number(pAssetsRes.rows[0].account_id) : null;
+    await client.query(
+      `INSERT INTO fin_chart_of_accounts (
+         company_id, account_code, format_code, name, drawer_code, account_type,
+         parent_account_id, level_num, is_postable, currency_code,
+         is_control_account, is_cash_account, is_cash_flow_relevant, is_tax_account,
+         created_by, updated_by
+       ) VALUES (
+         $1, '1.1.01.006', '1.1.01.006', 'Cheques Diferidos en Custodia Bancaria', 'ASSETS', 'OTHER',
+         $2, 2, TRUE, 'ALL',
+         FALSE, FALSE, TRUE, FALSE,
+         $3, $3
+       )
+       ON CONFLICT (company_id, account_code) DO NOTHING`,
+      [companyId, parentId, userId]
+    );
+    return '1.1.01.006';
+  }
+
+  async clearPostdatedCheck(
+    ctx: Mod02Context,
+    checkKey: number,
+    input: { postingDate: string }
+  ): Promise<{ check: BnkReceivedCheckDto; clearJournalEntryId: number }> {
+    await this.ensureCompanyBankingBootstrapped(ctx);
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      const ckRes = await client.query(
+        `SELECT * FROM bnk_received_checks WHERE company_id = $1 AND check_key = $2 FOR UPDATE`,
+        [ctx.companyId, checkKey]
+      );
+      if (!ckRes.rows.length) {
+        throw new Mod08ApiError(404, 'BNK_CHECK_NOT_FOUND', `Cheque recibido #${checkKey} no encontrado.`);
+      }
+      const ck = ckRes.rows[0];
+      if (String(ck.status) !== 'DEPOSITED_POSTDATED') {
+        throw new Mod08ApiError(
+          409,
+          'BNK_INVALID_CHECK_STATE',
+          `Solo cheques en estado 'DEPOSITED_POSTDATED' pueden acreditarse (estado actual '${ck.status}').`
+        );
+      }
+      const dueIso = isoDate(ck.due_date);
+      if (dueIso > input.postingDate) {
+        throw new Mod08ApiError(
+          422,
+          'BNK_CHECK_NOT_MATURED',
+          `El cheque diferido #${ck.check_number} recién vence el ${dueIso}.`
+        );
+      }
+      await assertPeriodOpenInTx(client, ctx.companyId, input.postingDate, ctx.userId);
+
+      let bankAcct = '1.1.01.001';
+      if (ck.deposit_doc_entry) {
+        const depRes = await client.query(
+          `SELECT bank_gl_acct_code FROM bnk_deposits WHERE company_id = $1 AND doc_entry = $2 LIMIT 1`,
+          [ctx.companyId, Number(ck.deposit_doc_entry)]
+        );
+        if (depRes.rows[0]?.bank_gl_acct_code) {
+          bankAcct = String(depRes.rows[0].bank_gl_acct_code);
+        }
+      }
+
+      const custodyRes = await client.query(
+        `SELECT 1 FROM fin_chart_of_accounts WHERE company_id = $1 AND account_code = '1.1.01.006' LIMIT 1`,
+        [ctx.companyId]
+      );
+      const creditAcct = custodyRes.rows.length > 0 ? '1.1.01.006' : String(ck.gl_holding_acct_code ?? '1.1.01.050');
+      const amtLc = ErpDecimal.from(String(ck.check_sum_lc), 2);
+      const settings = await getCompanyFinanceSettingsInTx(client, ctx.companyId);
+      const ckCur = String(ck.currency_code ?? settings.localCurrency);
+      const isFcCheck = ckCur !== settings.localCurrency;
+      const amtFcStr = ErpDecimal.from(String(ck.check_sum_doc ?? ck.check_sum_lc), 2).toFixed(2);
+
+      const je = await this.postBalancedJeInTx(
+        client,
+        ctx,
+        {
+          transType: 25,
+          postingDate: input.postingDate,
+          dueDate: input.postingDate,
+          taxDate: input.postingDate,
+          memo: `Acreditación Cheque Diferido #${ck.check_number}`,
+          lines: [
+            {
+              accountCode: bankAcct,
+              debitLC: amtLc.toFixed(2),
+              ...(isFcCheck ? { fcCurrency: ckCur, debitFC: amtFcStr, creditFC: '0' } : {}),
+              lineMemo: `Acreditación bancaria cheque diferido #${ck.check_number}`,
+            },
+            {
+              accountCode: creditAcct,
+              creditLC: amtLc.toFixed(2),
+              ...(isFcCheck ? { fcCurrency: ckCur, debitFC: '0', creditFC: amtFcStr } : {}),
+              lineMemo: `Descargo custodia diferida #${ck.check_number}`,
+            },
+          ],
+        },
+        { bypassBudgetCheck: true, sourceObjType: 25 }
+      );
+
+      if (ck.bp_id !== null) {
+        await client.query(
+          `UPDATE bp_master
+           SET uncollected_checks_lc = GREATEST(0, uncollected_checks_lc - $3::NUMERIC)
+           WHERE company_id = $1 AND bp_id = $2`,
+          [ctx.companyId, Number(ck.bp_id), amtLc.toFixed(4)]
+        );
+      }
+
+      const upd = await client.query(
+        `UPDATE bnk_received_checks
+         SET status = 'CASHED', version = version + 1
+         WHERE company_id = $1 AND check_key = $2
+         RETURNING *`,
+        [ctx.companyId, checkKey]
+      );
+
+      return { check: this.mapReceivedCheck(upd.rows[0]), clearJournalEntryId: je.transId };
+    });
+  }
+
   // --------------------------------------------------------------------------
   // Checks Register & Lifecycle (Bounce Received Check, Void/Reissue Issued Check)
   // --------------------------------------------------------------------------
@@ -3133,20 +3294,44 @@ export class Mod08BankingPgService {
         throw new Mod08ApiError(404, 'BNK_CHECK_NOT_FOUND', `Cheque recibido #${checkKey} no encontrado.`);
       }
       const ck = ckRes.rows[0];
-      if (!['IN_HAND', 'DEPOSITED', 'DEPOSITED_POSTDATED'].includes(String(ck.status))) {
+      if (!['IN_HAND', 'DEPOSITED', 'DEPOSITED_POSTDATED', 'ENDORSED'].includes(String(ck.status))) {
         throw new Mod08ApiError(409, 'BNK_INVALID_CHECK_STATE', `No se puede rechazar cheque en estado '${ck.status}'.`);
       }
       await assertPeriodOpenInTx(client, ctx.companyId, input.postingDate, ctx.userId);
 
-      // Determine credit account: bank account if DEPOSITED, else holding account
+      // Determine credit account: custody (1.1.01.006) if postdated deposit, bank if DEPOSITED, vendor recourse if ENDORSED, else holding
       let creditAcct = String(ck.gl_holding_acct_code ?? '1.1.01.050');
+      let creditBpId: number | null = null;
       if ((String(ck.status) === 'DEPOSITED' || String(ck.status) === 'DEPOSITED_POSTDATED') && ck.deposit_doc_entry) {
         const depRes = await client.query(
-          `SELECT bank_gl_acct_code FROM bnk_deposits WHERE company_id = $1 AND doc_entry = $2`,
+          `SELECT deposit_type, bank_gl_acct_code FROM bnk_deposits WHERE company_id = $1 AND doc_entry = $2`,
           [ctx.companyId, Number(ck.deposit_doc_entry)]
         );
         if (depRes.rows.length) {
-          creditAcct = String(depRes.rows[0].bank_gl_acct_code);
+          if (String(depRes.rows[0].deposit_type) === 'POSTDATED_CHECKS') {
+            const custodyChk = await client.query(
+              `SELECT 1 FROM fin_chart_of_accounts WHERE company_id = $1 AND account_code = '1.1.01.006' LIMIT 1`,
+              [ctx.companyId]
+            );
+            creditAcct = custodyChk.rows.length > 0 ? '1.1.01.006' : String(depRes.rows[0].bank_gl_acct_code);
+          } else {
+            creditAcct = String(depRes.rows[0].bank_gl_acct_code);
+          }
+        }
+      } else if (String(ck.status) === 'ENDORSED' && ck.endorsed_to_pmt_entry) {
+        const pmtRes = await client.query(
+          `SELECT bp_id FROM bnk_payments WHERE company_id = $1 AND doc_entry = $2 LIMIT 1`,
+          [ctx.companyId, Number(ck.endorsed_to_pmt_entry)]
+        );
+        if (pmtRes.rows[0]?.bp_id) {
+          creditBpId = Number(pmtRes.rows[0].bp_id);
+          const vBp = await client.query(
+            `SELECT control_account_code FROM bp_master WHERE company_id = $1 AND bp_id = $2 LIMIT 1`,
+            [ctx.companyId, creditBpId]
+          );
+          creditAcct = vBp.rows[0]?.control_account_code
+            ? String(vBp.rows[0].control_account_code)
+            : '2.1.01.001';
         }
       }
 
@@ -3180,8 +3365,9 @@ export class Mod08BankingPgService {
             },
             {
               accountCode: creditAcct,
+              bpId: creditBpId,
               creditLC: amtLc.toFixed(2),
-              lineMemo: `Baja Cheque Rechazado #${ck.check_number}`,
+              lineMemo: `Baja / Recurso Cheque Rechazado #${ck.check_number}`,
             },
           ],
         },
@@ -3203,6 +3389,13 @@ export class Mod08BankingPgService {
             [ctx.companyId, Number(ck.bp_id)]
           );
         }
+      }
+
+      if (creditBpId !== null) {
+        await client.query(
+          `UPDATE bp_master SET account_balance_lc = balance_lc WHERE company_id = $1 AND bp_id = $2`,
+          [ctx.companyId, creditBpId]
+        );
       }
 
       const upd = await client.query(
@@ -3292,6 +3485,7 @@ export class Mod08BankingPgService {
             [ctx.companyId, Number(ck.bp_id)]
           );
         }
+
         const upd = await client.query(
           `UPDATE bnk_issued_checks
            SET status = 'VOIDED', void_reason = $3, void_journal_entry_id = $4, version = version + 1
@@ -3901,7 +4095,21 @@ export class Mod08BankingPgService {
       return { startingBalance: startBal, endingBalance: endBal, lines };
     }
 
-    // CSV: header optional: date,reference,memo,debit,credit,opCode
+    // CSV / TSV / Pipe: delegar al parser unificado de bancos paraguayos
+    const pyLines = parseParaguayBankStatementCsv(rawContent, defaultDate);
+    if (pyLines.length > 0) {
+      return {
+        lines: pyLines.map((l) => ({
+          transactionDate: l.date,
+          externalOpCode: l.opCode || null,
+          reference: l.reference || null,
+          memo: l.memo || null,
+          debitAmtDoc: l.debit.toFixed(2),
+          creditAmtDoc: l.credit.toFixed(2),
+        })),
+      };
+    }
+
     const parsedLines: Array<{
       transactionDate: string;
       externalOpCode?: string | null;
@@ -4041,6 +4249,12 @@ export class Mod08BankingPgService {
         [ctx.companyId]
       );
 
+      const settings = await getCompanyFinanceSettingsInTx(client, ctx.companyId);
+      const isForeignCurrency =
+        String(hb.currency_code ?? settings.localCurrency).trim().toUpperCase() !==
+        settings.localCurrency;
+      const usedJeLines = new Set<string>();
+
       const linesDto: BnkBankStatementDto['lines'] = [];
       for (let i = 0; i < parsed.lines.length; i++) {
         const l = parsed.lines[i];
@@ -4064,7 +4278,7 @@ export class Mod08BankingPgService {
           }
         }
 
-        // Try matching open JE line on bank GL account by exact amount & date/ref proximity
+        // Try matching open JE line on bank GL account by exact amount & avoid duplicate matching in same batch
         const isInflow = Number(l.creditAmtDoc) > 0;
         const amt = isInflow ? l.creditAmtDoc : l.debitAmtDoc;
         const openJeRes = await client.query(
@@ -4073,20 +4287,25 @@ export class Mod08BankingPgService {
            JOIN fin_journal_entries je ON je.trans_id = jl.trans_id AND je.company_id = jl.company_id
            WHERE jl.company_id = $1 AND jl.account_id = $2
              AND (
-               ($3 = TRUE AND jl.debit_lc = $4::NUMERIC AND jl.bal_due_debit_lc > 0) OR
-               ($3 = FALSE AND jl.credit_lc = $4::NUMERIC AND jl.bal_due_credit_lc > 0)
+               ($5 = FALSE AND (($3 = TRUE AND jl.debit_lc = $4::NUMERIC AND jl.bal_due_debit_lc > 0) OR ($3 = FALSE AND jl.credit_lc = $4::NUMERIC AND jl.bal_due_credit_lc > 0)))
+               OR
+               ($5 = TRUE AND (($3 = TRUE AND jl.debit_fc = $4::NUMERIC AND jl.bal_due_debit_fc > 0) OR ($3 = FALSE AND jl.credit_fc = $4::NUMERIC AND jl.bal_due_credit_fc > 0)))
              )
              AND NOT EXISTS (
                SELECT 1 FROM bnk_external_reconciliation_lines erl
                JOIN bnk_external_reconciliations er ON er.ext_recon_num = erl.ext_recon_num
                WHERE erl.company_id = $1 AND erl.je_trans_id = jl.trans_id AND erl.je_line_id = jl.line_id AND er.is_cancelled = FALSE
              )
-           ORDER BY je.posting_date DESC LIMIT 1`,
-          [ctx.companyId, Number(hb.gl_account_id), isInflow, amt]
+           ORDER BY je.posting_date DESC LIMIT 20`,
+          [ctx.companyId, Number(hb.gl_account_id), isInflow, amt, isForeignCurrency]
         );
-        if (openJeRes.rows.length) {
-          matchedJeTransId = Number(openJeRes.rows[0].trans_id);
-          matchedJeLineId = Number(openJeRes.rows[0].line_id);
+        const pickJe = openJeRes.rows.find(
+          (cand) => !usedJeLines.has(`${Number(cand.trans_id)}:${Number(cand.line_id)}`)
+        );
+        if (pickJe) {
+          matchedJeTransId = Number(pickJe.trans_id);
+          matchedJeLineId = Number(pickJe.line_id);
+          usedJeLines.add(`${matchedJeTransId}:${matchedJeLineId}`);
           matchingStatus = 'PROPOSED';
         }
 
@@ -4212,6 +4431,9 @@ export class Mod08BankingPgService {
         [ctx.companyId, Number(st.house_bank_id)]
       );
       const hb = hbRes.rows[0];
+      const settings = await getCompanyFinanceSettingsInTx(client, ctx.companyId);
+      const hbCur = String(hb.currency_code ?? settings.localCurrency);
+      const isFcStmt = hbCur !== settings.localCurrency;
       await assertPeriodOpenInTx(client, ctx.companyId, isoDate(st.statement_date), ctx.userId);
 
       const linesRes = await client.query(
@@ -4240,23 +4462,47 @@ export class Mod08BankingPgService {
           if (ruleRes.rows.length) {
             const rule = ruleRes.rows[0];
             if (String(rule.posting_method) === 'CREATE_GL_JE' && rule.target_gl_acct_code) {
+              const postDateIso = isoDate(l.transaction_date);
+              let amtLcDec = amtDec;
+              if (isFcStmt) {
+                const rateDec = await lookupExchangeRateInTx(client, ctx.companyId, hbCur, postDateIso, settings.localCurrency);
+                amtLcDec = convertWithCompanyMode(amtDec, rateDec, settings.exchangeRateDisplayMode, 2);
+              }
+              const amtLcStr = amtLcDec.toFixed(2);
+              const amtFcStr = amtDec.toFixed(2);
               const je = await this.postBalancedJeInTx(
                 client,
                 ctx,
                 {
                   transType: 207,
-                  postingDate: isoDate(l.transaction_date),
-                  dueDate: isoDate(l.transaction_date),
-                  taxDate: isoDate(l.transaction_date),
+                  postingDate: postDateIso,
+                  dueDate: postDateIso,
+                  taxDate: postDateIso,
                   memo: `BSP Extracto #${st.statement_num}: ${String(l.memo ?? l.reference ?? 'Movimiento Bancario')}`,
                   lines: isInflow
                     ? [
-                        { accountCode: String(hb.gl_account_code), debitLC: amtDec.toFixed(2) },
-                        { accountCode: String(rule.target_gl_acct_code), creditLC: amtDec.toFixed(2) },
+                        {
+                          accountCode: String(hb.gl_account_code),
+                          debitLC: amtLcStr,
+                          ...(isFcStmt ? { fcCurrency: hbCur, debitFC: amtFcStr, creditFC: '0' } : {}),
+                        },
+                        {
+                          accountCode: String(rule.target_gl_acct_code),
+                          creditLC: amtLcStr,
+                          ...(isFcStmt ? { fcCurrency: hbCur, debitFC: '0', creditFC: amtFcStr } : {}),
+                        },
                       ]
                     : [
-                        { accountCode: String(rule.target_gl_acct_code), debitLC: amtDec.toFixed(2) },
-                        { accountCode: String(hb.gl_account_code), creditLC: amtDec.toFixed(2) },
+                        {
+                          accountCode: String(rule.target_gl_acct_code),
+                          debitLC: amtLcStr,
+                          ...(isFcStmt ? { fcCurrency: hbCur, debitFC: amtFcStr, creditFC: '0' } : {}),
+                        },
+                        {
+                          accountCode: String(hb.gl_account_code),
+                          creditLC: amtLcStr,
+                          ...(isFcStmt ? { fcCurrency: hbCur, debitFC: '0', creditFC: amtFcStr } : {}),
+                        },
                       ],
                 },
                 { bypassBudgetCheck: true, sourceObjType: 207, sourceDocEntry: statementId }
@@ -4538,7 +4784,10 @@ export class Mod08BankingPgService {
         throw new Mod08ApiError(404, 'BNK_NOT_FOUND', `Conciliación externa #${extReconNum} no encontrada o ya cancelada.`);
       }
       await client.query(
-        `UPDATE bnk_bank_statement_lines SET ext_recon_num = NULL WHERE company_id = $1 AND ext_recon_num = $2`,
+        `UPDATE bnk_bank_statement_lines
+         SET ext_recon_num = NULL,
+             matching_status = 'UNMATCHED'
+         WHERE company_id = $1 AND ext_recon_num = $2`,
         [ctx.companyId, extReconNum]
       );
       return { extReconNum, cancelled: true };

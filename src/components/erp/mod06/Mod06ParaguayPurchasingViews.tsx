@@ -29,7 +29,7 @@ export function Mod06AutofacturasView() {
   const [sellerCi, setSellerCi] = useState('');
   const [sellerAddress, setSellerAddress] = useState('');
   const [regime, setRegime] = useState<PyAutofacturaRegime>('PEQUENO_PRODUCTOR_3');
-  const [postingDate, setPostingDate] = useState('2026-11-20');
+  const [postingDate, setPostingDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [ownTimbradoNumber, setOwnTimbradoNumber] = useState('');
   const [voucherNumber, setVoucherNumber] = useState('');
   const [itemCode, setItemCode] = useState('');
@@ -422,7 +422,7 @@ export function Mod06CustomsClearancePanel({
   const [selectedGrpoEntry, setSelectedGrpoEntry] = useState('');
   const [sofiaDispatchNumber, setSofiaDispatchNumber] = useState('26001IC04000125A');
   const [customsOffice, setCustomsOffice] = useState('Aduana Central / Asunción (SOFIA)');
-  const [postingDate, setPostingDate] = useState('2026-11-20');
+  const [postingDate, setPostingDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [exchangeRate, setExchangeRate] = useState('7850');
   const [fobUsd, setFobUsd] = useState('5000');
   const [freightUsd, setFreightUsd] = useState('450');

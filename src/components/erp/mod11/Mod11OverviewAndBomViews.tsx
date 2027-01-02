@@ -22,6 +22,7 @@ import {
   mod11StopSubmit,
   type Mod11OverviewData,
 } from './mod11-client';
+import { ErpResponsiveTable } from '@/components/erp/core/ErpResponsiveTable';
 
 export function Mod11OverviewHub() {
   const [data, setData] = useState<Mod11OverviewData | null>(null);
@@ -159,26 +160,18 @@ export function Mod11OverviewHub() {
             </div>
           </form>
 
-          <div className="overflow-x-auto border border-[var(--studio-border)] rounded-[10px]">
-            <table className="w-full text-left border-collapse text-[12.5px]">
-              <thead>
-                <tr className="border-b border-[var(--studio-border)] studio-elevated">
-                  <th className="py-2 px-3 font-semibold text-[var(--studio-muted)]">Código</th>
-                  <th className="py-2 px-3 font-semibold text-[var(--studio-muted)]">Descripción</th>
-                  <th className="py-2 px-3 font-semibold text-[var(--studio-muted)] text-right">Espera (d)</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(data?.routeStages ?? []).map((st) => (
-                  <tr key={st.route_stage_id} className="border-b border-[var(--studio-border)] last:border-0">
-                    <td className="py-2 px-3 font-semibold text-[var(--studio-ink)]">{st.code}</td>
-                    <td className="py-2 px-3 text-[var(--studio-body)]">{st.description}</td>
-                    <td className="py-2 px-3 text-right tabular-nums">{st.default_waiting_days}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ErpResponsiveTable
+            rows={data?.routeStages ?? []}
+            rowKey={(st) => st.route_stage_id}
+            emptyText="Sin etapas de ruta registradas."
+            mobileTitle={(st) => `${st.code} — ${st.description}`}
+            mobileSubtitle={(st) => `Espera estándar: ${st.default_waiting_days} día(s)`}
+            columns={[
+              { key: 'code', header: 'Código', cellClassName: 'font-semibold text-[var(--studio-ink)]', render: (st) => st.code },
+              { key: 'desc', header: 'Descripción', cellClassName: 'text-[var(--studio-body)]', render: (st) => st.description },
+              { key: 'wait', header: 'Espera (d)', align: 'right', cellClassName: 'tabular-nums', render: (st) => st.default_waiting_days },
+            ]}
+          />
         </section>
 
         <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
@@ -189,42 +182,55 @@ export function Mod11OverviewHub() {
             </span>
           </div>
 
-          <div className="overflow-x-auto border border-[var(--studio-border)] rounded-[10px]">
-            <table className="w-full text-left border-collapse text-[12.5px]">
-              <thead>
-                <tr className="border-b border-[var(--studio-border)] studio-elevated">
-                  <th className="py-2 px-3 font-semibold text-[var(--studio-muted)]">Orden</th>
-                  <th className="py-2 px-3 font-semibold text-[var(--studio-muted)]">Producto</th>
-                  <th className="py-2 px-3 font-semibold text-[var(--studio-muted)]">Estado</th>
-                  <th className="py-2 px-3 font-semibold text-[var(--studio-muted)] text-right">WIP (PYG)</th>
-                  <th className="py-2 px-3 font-semibold text-[var(--studio-muted)] text-right">Acción</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(data?.orders ?? []).slice(0, 8).map((o) => (
-                  <tr key={String(o.doc_entry)} className="border-b border-[var(--studio-border)] last:border-0">
-                    <td className="py-2 px-3 font-semibold text-[var(--studio-ink)]">{String(o.doc_num_formatted)}</td>
-                    <td className="py-2 px-3 text-[var(--studio-body)]">{String(o.parent_item_code)}</td>
-                    <td className="py-2 px-3 text-[12px] font-medium">{String(o.status)}</td>
-                    <td className="py-2 px-3 text-right tabular-nums">{fmtMod11Pyg(o.wip_balance_lc as string)}</td>
-                    <td className="py-2 px-3 text-right">
-                      {String(o.status) === 'RELEASED' && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => onQuickCloseOrder(Number(o.doc_entry))}
-                          className={MOD11_BTN_SECONDARY}
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>Cerrar WIP</span>
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ErpResponsiveTable
+            rows={(data?.orders ?? []).slice(0, 8)}
+            rowKey={(o) => String(o.doc_entry)}
+            emptyText="Sin órdenes de fabricación registradas."
+            mobileTitle={(o) => `${String(o.doc_num_formatted)} · ${String(o.parent_item_code)}`}
+            mobileSubtitle={(o) => `WIP: Gs. ${fmtMod11Pyg(o.wip_balance_lc as string)}`}
+            mobileBadge={(o) => (
+              <span className="font-mono text-[11px] font-semibold px-2 py-0.5 rounded-full border border-[var(--studio-border)] bg-[var(--studio-elevated)]">
+                {String(o.status)}
+              </span>
+            )}
+            mobileActions={(o) =>
+              String(o.status) === 'RELEASED' ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onQuickCloseOrder(Number(o.doc_entry))}
+                  className={MOD11_BTN_SECONDARY}
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Cerrar WIP</span>
+                </button>
+              ) : null
+            }
+            columns={[
+              { key: 'ord', header: 'Orden', hideOnMobile: true, cellClassName: 'font-semibold text-[var(--studio-ink)]', render: (o) => String(o.doc_num_formatted) },
+              { key: 'prod', header: 'Producto', hideOnMobile: true, cellClassName: 'text-[var(--studio-body)]', render: (o) => String(o.parent_item_code) },
+              { key: 'st', header: 'Estado', hideOnMobile: true, cellClassName: 'text-[12px] font-medium', render: (o) => String(o.status) },
+              { key: 'wip', header: 'WIP (PYG)', align: 'right', cellClassName: 'tabular-nums', render: (o) => fmtMod11Pyg(o.wip_balance_lc as string) },
+              {
+                key: 'act',
+                header: 'Acción',
+                align: 'right',
+                hideOnMobile: true,
+                render: (o) =>
+                  String(o.status) === 'RELEASED' ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => onQuickCloseOrder(Number(o.doc_entry))}
+                      className={MOD11_BTN_SECONDARY}
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Cerrar WIP</span>
+                    </button>
+                  ) : null,
+              },
+            ]}
+          />
         </section>
       </div>
     </div>
@@ -243,21 +249,23 @@ export function Mod11BomMasterView() {
   const [boms, setBoms] = useState<Array<Record<string, unknown>>>([]);
   const [items, setItems] = useState<Mod11OverviewData['items']>([]);
   const [resources, setResources] = useState<Mod11OverviewData['resources']>([]);
+  const [routeStages, setRouteStages] = useState<Mod11OverviewData['routeStages']>([]);
+  const [warehouses, setWarehouses] = useState<NonNullable<Mod11OverviewData['warehouses']>>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
 
-  const [parentItemCode, setParentItemCode] = useState('IND-001');
+  const [parentItemCode, setParentItemCode] = useState('');
+  const [defaultWarehouseCode, setDefaultWarehouseCode] = useState('');
   const [bomType, setBomType] = useState<'PRODUCTION' | 'SALES' | 'ASSEMBLY' | 'TEMPLATE'>('PRODUCTION');
   const [baseQty, setBaseQty] = useState('1');
   const [draftLines, setDraftLines] = useState<BomLineDraft[]>([
-    { lineType: 'ROUTE_STAGE', code: 'ENSAMBLE', quantity: '1', scrapPct: '0', issueMethod: 'BACKFLUSH' },
-    { lineType: 'ITEM', code: 'MP-CARCASA-01', quantity: '1', scrapPct: '0', issueMethod: 'BACKFLUSH' },
+    { lineType: 'ITEM', code: '', quantity: '1', scrapPct: '0', issueMethod: 'BACKFLUSH' },
   ]);
 
-  const [explodeCode, setExplodeCode] = useState('IND-001');
+  const [explodeCode, setExplodeCode] = useState('');
   const [explodeResult, setExplodeResult] = useState<Record<string, unknown> | null>(null);
-  const [whereUsedCode, setWhereUsedCode] = useState('MP-CARCASA-01');
+  const [whereUsedCode, setWhereUsedCode] = useState('');
   const [whereUsedRows, setWhereUsedRows] = useState<Array<Record<string, unknown>>>([]);
 
   const load = useCallback(async () => {
@@ -269,6 +277,16 @@ export function Mod11BomMasterView() {
       setBoms(bomRes.boms);
       setItems(ov.items);
       setResources(ov.resources);
+      setRouteStages(ov.routeStages);
+      setWarehouses(ov.warehouses ?? []);
+      if (ov.items.length > 0) {
+        setParentItemCode((prev) => prev || ov.items[0].item_code);
+        setExplodeCode((prev) => prev || String(bomRes.boms[0]?.parent_item_code ?? ov.items[0].item_code));
+        setWhereUsedCode((prev) => prev || ov.items[0].item_code);
+      }
+      if (ov.warehouses?.length) {
+        setDefaultWarehouseCode((prev) => prev || ov.warehouses![0].warehouseCode);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error cargando BOMs.');
     }
@@ -289,6 +307,7 @@ export function Mod11BomMasterView() {
           parentItemCode,
           bomType,
           baseQuantity: baseQty,
+          defaultWarehouseCode: defaultWarehouseCode || undefined,
           lines: draftLines.map((d) => ({
             lineType: d.lineType,
             itemCode: d.lineType === 'ITEM' ? d.code : undefined,
@@ -363,13 +382,14 @@ export function Mod11BomMasterView() {
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
             <div>
               <label className="text-[11.5px] font-semibold text-[var(--studio-muted)] block mb-1">Producto Padre</label>
               <input
                 value={parentItemCode}
                 onChange={(e) => setParentItemCode(e.target.value)}
                 list="mod11-items-list"
+                placeholder="Seleccionar artículo"
                 className={MOD11_INPUT}
               />
             </div>
@@ -393,6 +413,22 @@ export function Mod11BomMasterView() {
                 onChange={(e) => setBaseQty(e.target.value)}
                 className={MOD11_INPUT}
               />
+            </div>
+            <div>
+              <label className="text-[11.5px] font-semibold text-[var(--studio-muted)] block mb-1">Almacén Predet.</label>
+              <select
+                aria-label="Almacén predeterminado de la BOM"
+                value={defaultWarehouseCode}
+                onChange={(e) => setDefaultWarehouseCode(e.target.value)}
+                className={MOD11_INPUT}
+              >
+                {warehouses.map((w) => (
+                  <option key={w.warehouseCode} value={w.warehouseCode}>
+                    {w.warehouseCode} — {w.name}
+                  </option>
+                ))}
+                {warehouses.length === 0 && <option value="">Principal</option>}
+              </select>
             </div>
           </div>
 
@@ -420,7 +456,13 @@ export function Mod11BomMasterView() {
                   onChange={(e) =>
                     setDraftLines((prev) => prev.map((p, i) => (i === idx ? { ...p, code: e.target.value } : p)))
                   }
-                  list={ln.lineType === 'RESOURCE' ? 'mod11-rsc-list' : 'mod11-items-list'}
+                  list={
+                    ln.lineType === 'RESOURCE'
+                      ? 'mod11-rsc-list'
+                      : ln.lineType === 'ROUTE_STAGE'
+                        ? 'mod11-stages-list'
+                        : 'mod11-items-list'
+                  }
                   placeholder="Código / Nota"
                   className={`${MOD11_INPUT} sm:col-span-4`}
                 />
@@ -449,7 +491,7 @@ export function Mod11BomMasterView() {
                 <button
                   type="button"
                   onClick={() => setDraftLines((prev) => prev.filter((_, i) => i !== idx))}
-                  className="col-span-1 inline-flex justify-center text-[#B42318] p-1"
+                  className="col-span-1 inline-flex justify-center text-[#B42318] dark:text-[#FCA5A5] p-1"
                   aria-label="Quitar línea"
                 >
                   <Trash2 className="w-4 h-4" />
@@ -474,6 +516,13 @@ export function Mod11BomMasterView() {
             {resources.map((r) => (
               <option key={r.resource_id} value={r.resource_code}>
                 {r.resource_name}
+              </option>
+            ))}
+          </datalist>
+          <datalist id="mod11-stages-list">
+            {routeStages.map((st) => (
+              <option key={st.route_stage_id} value={st.code}>
+                {st.description}
               </option>
             ))}
           </datalist>
@@ -546,60 +595,78 @@ export function Mod11BomMasterView() {
       </div>
 
       <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
-        <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Listas registradas ({boms.length})</h2>
-        <div className="overflow-x-auto border border-[var(--studio-border)] rounded-[10px]">
-          <table className="w-full text-left border-collapse text-[12.5px]">
-            <thead>
-              <tr className="border-b border-[var(--studio-border)] studio-elevated">
-                <th className="py-2 px-3 font-semibold text-[var(--studio-muted)]">Producto Padre</th>
-                <th className="py-2 px-3 font-semibold text-[var(--studio-muted)]">Nombre</th>
-                <th className="py-2 px-3 font-semibold text-[var(--studio-muted)]">Tipo</th>
-                <th className="py-2 px-3 font-semibold text-[var(--studio-muted)] text-right">Base</th>
-                <th className="py-2 px-3 font-semibold text-[var(--studio-muted)] text-right">Componentes</th>
-                <th className="py-2 px-3 font-semibold text-[var(--studio-muted)] text-right">Acciones</th>
-              </tr>
-            </thead>
-            <tbody>
-              {boms.map((b) => (
-                <tr key={String(b.bom_id)} className="border-b border-[var(--studio-border)] last:border-0">
-                  <td className="py-2 px-3 font-bold text-[var(--studio-ink)]">{String(b.parent_item_code)}</td>
-                  <td className="py-2 px-3 text-[var(--studio-body)]">{String(b.parent_item_name)}</td>
-                  <td className="py-2 px-3">{String(b.bom_type)}</td>
-                  <td className="py-2 px-3 text-right tabular-nums">{fmtMod11Num(b.base_quantity as string)}</td>
-                  <td className="py-2 px-3 text-right tabular-nums">{((b.lines as unknown[]) ?? []).length}</td>
-                  <td className="py-2 px-3 text-right">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={async () => {
-                        setBusy(true);
-                        try {
-                          await mod11FetchJson(
-                            `/api/v1/production/boms?parentItemId=${Number(b.parent_item_id)}`,
-                            { method: 'DELETE' }
-                          );
-                          await load();
-                        } finally {
-                          setBusy(false);
-                        }
-                      }}
-                      className={MOD11_BTN_DANGER}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>Eliminar</span>
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <h2 className="text-[15px] font-bold text-[var(--studio-ink)] tabular-nums">Listas registradas ({boms.length})</h2>
+        <ErpResponsiveTable
+          rows={boms}
+          rowKey={(b) => String(b.bom_id)}
+          emptyText="Sin listas de materiales registradas."
+          mobileTitle={(b) => `${String(b.parent_item_code)} — ${String(b.parent_item_name)}`}
+          mobileSubtitle={(b) => `${String(b.bom_type)} · Base ${fmtMod11Num(b.base_quantity as string)} · ${((b.lines as unknown[]) ?? []).length} comp.`}
+          mobileActions={(b) => (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                try {
+                  await mod11FetchJson(
+                    `/api/v1/production/boms?parentItemId=${Number(b.parent_item_id)}`,
+                    { method: 'DELETE' }
+                  );
+                  await load();
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              className={MOD11_BTN_DANGER}
+            >
+              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Eliminar</span>
+            </button>
+          )}
+          columns={[
+            { key: 'parent', header: 'Producto Padre', hideOnMobile: true, cellClassName: 'font-bold text-[var(--studio-ink)]', render: (b) => String(b.parent_item_code) },
+            { key: 'name', header: 'Nombre', hideOnMobile: true, cellClassName: 'text-[var(--studio-body)]', render: (b) => String(b.parent_item_name) },
+            { key: 'type', header: 'Tipo', render: (b) => String(b.bom_type) },
+            { key: 'base', header: 'Base', align: 'right', cellClassName: 'tabular-nums', render: (b) => fmtMod11Num(b.base_quantity as string) },
+            { key: 'lines', header: 'Componentes', align: 'right', cellClassName: 'tabular-nums', render: (b) => ((b.lines as unknown[]) ?? []).length },
+            {
+              key: 'act',
+              header: 'Acciones',
+              align: 'right',
+              hideOnMobile: true,
+              render: (b) => (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    try {
+                      await mod11FetchJson(
+                        `/api/v1/production/boms?parentItemId=${Number(b.parent_item_id)}`,
+                        { method: 'DELETE' }
+                      );
+                      await load();
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                  className={MOD11_BTN_DANGER}
+                >
+                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Eliminar</span>
+                </button>
+              ),
+            },
+          ]}
+        />
       </section>
     </div>
   );
 }
 
 export function Mod11BomManagementView() {
+  const [items, setItems] = useState<Mod11OverviewData['items']>([]);
   const [action, setAction] = useState<'REPLACE' | 'ADD' | 'REMOVE'>('REPLACE');
   const [targetCode, setTargetCode] = useState('');
   const [replacementCode, setReplacementCode] = useState('');
@@ -609,6 +676,12 @@ export function Mod11BomManagementView() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
+
+  useEffect(() => {
+    void mod11FetchJson<Mod11OverviewData>('/api/v1/production/overview')
+      .then((ov) => setItems(ov.items))
+      .catch(() => undefined);
+  }, []);
 
   const onBulkComponents = async () => {
     setBusy(true);
@@ -685,7 +758,8 @@ export function Mod11BomManagementView() {
               <input
                 value={targetCode}
                 onChange={(e) => setTargetCode(e.target.value)}
-                placeholder="Ej. MP-ROTOR-01"
+                list="mod11-mgmt-items"
+                placeholder="Seleccionar artículo"
                 className={MOD11_INPUT}
               />
             </div>
@@ -694,10 +768,18 @@ export function Mod11BomManagementView() {
               <input
                 value={replacementCode}
                 onChange={(e) => setReplacementCode(e.target.value)}
-                placeholder="Ej. MP-MOTOR-15HP"
+                list="mod11-mgmt-items"
+                placeholder="Seleccionar artículo"
                 className={MOD11_INPUT}
               />
             </div>
+            <datalist id="mod11-mgmt-items">
+              {items.map((it) => (
+                <option key={it.item_id} value={it.item_code}>
+                  {it.name}
+                </option>
+              ))}
+            </datalist>
             <div>
               <label className="text-[11.5px] font-semibold text-[var(--studio-muted)] block mb-1">Cantidad (para ADD)</label>
               <input value={addQty} onChange={(e) => setAddQty(e.target.value)} className={MOD11_INPUT} />
@@ -725,28 +807,18 @@ export function Mod11BomManagementView() {
           </button>
 
           {rollupItems.length > 0 && (
-            <div className="overflow-x-auto border border-[var(--studio-border)] rounded-[10px]">
-              <table className="w-full text-left border-collapse text-[12.5px]">
-                <thead>
-                  <tr className="border-b border-[var(--studio-border)] studio-elevated">
-                    <th className="py-2 px-3 font-semibold text-[var(--studio-muted)]">Artículo Padre</th>
-                    <th className="py-2 px-3 font-semibold text-[var(--studio-muted)] text-right">Precio Anterior</th>
-                    <th className="py-2 px-3 font-semibold text-[var(--studio-muted)] text-right">Precio Roll-Up</th>
-                    <th className="py-2 px-3 font-semibold text-[var(--studio-muted)]">Estado</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rollupItems.map((it) => (
-                    <tr key={String(it.parentItemCode)} className="border-b border-[var(--studio-border)] last:border-0">
-                      <td className="py-2 px-3 font-semibold">{String(it.parentItemCode)}</td>
-                      <td className="py-2 px-3 text-right tabular-nums">{fmtMod11Pyg(it.oldPriceLc as string)}</td>
-                      <td className="py-2 px-3 text-right tabular-nums font-bold">{fmtMod11Pyg(it.newPriceLc as string)}</td>
-                      <td className="py-2 px-3 text-[12px]">{it.updated ? 'Actualizado' : 'Simulado'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ErpResponsiveTable
+              rows={rollupItems}
+              rowKey={(it) => String(it.parentItemCode)}
+              mobileTitle={(it) => String(it.parentItemCode)}
+              mobileSubtitle={(it) => `Anterior ${fmtMod11Pyg(it.oldPriceLc as string)} → Roll-Up ${fmtMod11Pyg(it.newPriceLc as string)}`}
+              columns={[
+                { key: 'code', header: 'Artículo Padre', cellClassName: 'font-semibold', render: (it) => String(it.parentItemCode) },
+                { key: 'old', header: 'Precio Anterior', align: 'right', cellClassName: 'tabular-nums', render: (it) => fmtMod11Pyg(it.oldPriceLc as string) },
+                { key: 'next', header: 'Precio Roll-Up', align: 'right', cellClassName: 'tabular-nums font-bold', render: (it) => fmtMod11Pyg(it.newPriceLc as string) },
+                { key: 'st', header: 'Estado', render: (it) => (it.updated ? 'Actualizado' : 'Simulado') },
+              ]}
+            />
           )}
         </section>
       </div>

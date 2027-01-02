@@ -15,8 +15,17 @@ export const ERP_BTN_PRIMARY =
 export const ERP_BTN_SECONDARY =
   'min-h-[40px] px-3.5 py-2 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:bg-[var(--studio-elevated)] text-[var(--studio-ink)] text-[13px] font-semibold transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-1.5 cursor-pointer';
 
+export const ERP_BTN_DANGER =
+  'min-h-[40px] px-3.5 py-2 rounded-[10px] border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-200 text-[13px] font-semibold transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-1.5 cursor-pointer';
+
 export const ERP_INPUT =
-  'w-full min-h-[40px] rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] px-3 py-2 text-[13px] text-[var(--studio-ink)] focus:outline-none focus:border-[#6E8B14]';
+  'w-full min-h-[40px] rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] px-3 py-2 text-[16px] sm:text-[13px] text-[var(--studio-ink)] focus:outline-none focus:border-[#6E8B14]';
+
+export const ERP_CARD =
+  'rounded-[16px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4';
+
+export const ERP_LABEL =
+  'block text-[12px] font-medium text-[var(--studio-muted)] mb-1';
 
 export interface ErpFeedbackMensaje {
   tipo: 'ok' | 'error';

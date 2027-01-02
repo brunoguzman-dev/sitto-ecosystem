@@ -17,7 +17,10 @@ export async function GET(req: NextRequest) {
       service.listCategories(ctx),
       service.listExecutionLogs(ctx, 30),
     ]);
-    return NextResponse.json({ queries, categories, executionLogs }, { status: 200 });
+    return NextResponse.json(
+      { queries, categories, executionLogs },
+      { status: 200, headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (err) {
     return reportingErrorResponse(err);
   }
@@ -31,9 +34,12 @@ export async function POST(req: NextRequest) {
     >[1];
     const query = await getMod16ReportingService().createSavedQuery(ctx, {
       ...body,
-      rights: body.rights ?? rights,
+      rights,
     });
-    return NextResponse.json({ query }, { status: 201 });
+    return NextResponse.json(
+      { query },
+      { status: 201, headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (err) {
     return reportingErrorResponse(err);
   }

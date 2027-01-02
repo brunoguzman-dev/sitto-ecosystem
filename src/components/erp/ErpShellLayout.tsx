@@ -45,6 +45,8 @@ import { SittoErpComingSoonView } from '@/components/erp/SittoErpComingSoonView'
 import { SittoErpGateView } from '@/components/erp/SittoErpGateView';
 import type { SittoProductEntitlementsDto } from '@/iam/sitto-id-domain';
 import type { ErpAccessRequestDto } from '@/iam/erp-access-requests-pg.service';
+import type { CompanyModuleStatusDto } from '@/modules/administration/erp-tenant-modules-pg.service';
+import { sittoErpFetch } from '@/lib/sitto-http-client';
 import {
   isSittoCrmRouteAccessible,
   isSittoErpRouteAccessible,
@@ -110,6 +112,8 @@ function mapSidebarNode(node: ErpSidebarNode, cleanPathname: string): StudioNavI
 interface ErpShellContextValue {
   experienceMode: ErpExperienceMode;
   setExperienceMode: (mode: ErpExperienceMode) => void;
+  companyModules: CompanyModuleStatusDto[];
+  reloadCompanyModules: () => Promise<void>;
   activeSession: {
     companyId: number;
     companyCode: string;
@@ -122,6 +126,8 @@ interface ErpShellContextValue {
 const ErpShellContext = createContext<ErpShellContextValue>({
   experienceMode: 'CORE_MIPYME',
   setExperienceMode: () => {},
+  companyModules: [],
+  reloadCompanyModules: async () => {},
   activeSession: null,
 });
 
@@ -145,6 +151,7 @@ export function ErpShellLayout({
   const [modalAuthAbierto, setModalAuthAbierto] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [experienceMode, setExperienceMode] = useState<ErpExperienceMode>('CORE_MIPYME');
+  const [companyModules, setCompanyModules] = useState<CompanyModuleStatusDto[]>([]);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [accessState, setAccessState] = useState<{
     status: 'IDLE' | 'LOADING' | 'READY' | 'ERROR';
@@ -286,6 +293,25 @@ export function ErpShellLayout({
     }
   };
 
+  const reloadCompanyModules = React.useCallback(async () => {
+    try {
+      const res = await sittoErpFetch<{ modules: CompanyModuleStatusDto[] }>(
+        '/api/v1/admin/modules'
+      );
+      if (Array.isArray(res.modules)) {
+        setCompanyModules(res.modules);
+      }
+    } catch {
+      // Silencioso en rutas sin empresa seleccionada
+    }
+  }, []);
+
+  useEffect(() => {
+    if (accessState.activeSession?.companyId) {
+      void reloadCompanyModules();
+    }
+  }, [accessState.activeSession?.companyId, reloadCompanyModules]);
+
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
       if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'k') {
@@ -299,7 +325,14 @@ export function ErpShellLayout({
 
   const navGroups: StudioNavGroup[] = useMemo(() => {
     const isHome = cleanPathname === '/erp';
-    const visibleModules = filterErpModulesByMode(ERP_16_MODULES_TREE, experienceMode);
+    const moduleMap = new Map(companyModules.map((m) => [m.moduleCode, m]));
+    const visibleModules = filterErpModulesByMode(ERP_16_MODULES_TREE, experienceMode).filter(
+      (mod) => {
+        if (moduleMap.size === 0) return true;
+        const st = moduleMap.get(mod.moduleCode);
+        return st ? st.isEnabled : true;
+      }
+    );
     return [
       {
         title: 'Centro de Control',
@@ -338,11 +371,11 @@ export function ErpShellLayout({
         title:
           experienceMode === 'CORE_MIPYME'
             ? 'Módulos Core MiPyME (7)'
-            : 'Módulos ERP (16)',
+            : `Módulos ERP (${visibleModules.length})`,
         items: visibleModules.map((mod) => mapSidebarNode(mod, cleanPathname)),
       },
     ];
-  }, [cleanPathname, experienceMode]);
+  }, [cleanPathname, companyModules, experienceMode]);
 
   if (!isSittoErpRouteAccessible()) {
     return <SittoErpComingSoonView />;
@@ -614,6 +647,8 @@ export function ErpShellLayout({
           value={{
             experienceMode,
             setExperienceMode: handleModeChange,
+            companyModules,
+            reloadCompanyModules,
             activeSession: accessState.activeSession,
           }}
         >

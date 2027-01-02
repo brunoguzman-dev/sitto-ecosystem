@@ -1,10 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { FileSpreadsheet } from 'lucide-react';
-import { FormModeToolbar, type FormMode } from '@/components/erp/core';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
 
 const Mod02OverviewHub = dynamic(
@@ -89,7 +88,6 @@ export function ErpFinanceModule02Screens({
   pathname,
   resolved,
 }: ErpFinanceModule02ScreensProps) {
-  const [formMode, setFormMode] = useState<FormMode>('CREATE');
   const clean = pathname.replace(/\/+$/, '') || '/erp/finance';
   const { module: mod, submodule, parentFolder, isModuleIndex } = resolved;
 
@@ -163,18 +161,10 @@ export function ErpFinanceModule02Screens({
             href="/erp/accounting/tax-close"
             className="min-h-[34px] inline-flex items-center gap-1.5 px-3 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[12px] font-semibold text-[var(--studio-ink)] hover:border-[#6E8B14] transition-colors shrink-0"
           >
-            <FileSpreadsheet className="w-3.5 h-3.5 text-[#6E8B14]" aria-hidden="true" />
+            <FileSpreadsheet className="w-3.5 h-3.5 text-[#6E8B14] dark:text-[#B4D927]" aria-hidden="true" />
             Portal Contador RG 90
           </Link>
         </div>
-
-        {!isModuleIndex && (
-          <FormModeToolbar
-            mode={formMode}
-            onModeChange={setFormMode}
-            status="Abierto"
-          />
-        )}
       </header>
 
       {renderScreenBody()}

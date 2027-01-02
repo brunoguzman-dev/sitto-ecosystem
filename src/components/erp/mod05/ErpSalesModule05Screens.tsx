@@ -1,13 +1,13 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { Play, PlusCircle, Printer, RefreshCw, Trash2, Wand2, XCircle } from 'lucide-react';
+import { Play, PlusCircle, Printer, RefreshCw, Trash2, Truck, Wand2, XCircle } from 'lucide-react';
 import { ErpDecimal } from '@/erp/kernel/core-engines/decimal';
 import { computeSalesLineAmounts } from '@/modules/sales/pos-agile-domain';
 import { ErpModuleHeader } from '@/components/erp/core/ErpModuleHeader';
-import { ErpPrintableDocumentModal, type PrintableDocumentTotals } from '@/components/erp/core';
+import { ErpPrintableDocumentModal, ErpResponsiveTable, type PrintableDocumentTotals } from '@/components/erp/core';
 import type { Mod01CompanyDto } from '@/modules/administration/mod01-shared';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
 import type {
@@ -144,6 +144,9 @@ interface SalesLineDraft {
   discountPct: string;
   taxCode: 'IVA10' | 'IVA5' | 'EXENTO';
   withoutQtyPosting: boolean;
+  baseObjType?: number | null;
+  baseDocEntry?: number | null;
+  baseLineNum?: number | null;
 }
 
 interface CatalogBpOption {
@@ -156,6 +159,7 @@ interface CatalogItemOption {
   itemCode: string;
   itemName: string;
   defaultTaxCode?: string | null;
+  salesPriceLc?: string | number | null;
   standardCostLc?: string | number | null;
 }
 
@@ -175,6 +179,9 @@ function createEmptySalesLine(defaultWhse = ''): SalesLineDraft {
     discountPct: '0',
     taxCode: 'IVA10',
     withoutQtyPosting: false,
+    baseObjType: null,
+    baseDocEntry: null,
+    baseLineNum: null,
   };
 }
 
@@ -204,25 +211,46 @@ function GenericSalesDocScreen({
   const [itemOptions, setItemOptions] = useState<CatalogItemOption[]>([]);
   const [warehouseOptions, setWarehouseOptions] = useState<CatalogWarehouseOption[]>([]);
   const [bpCode, setBpCode] = useState('');
+  const [postingDate, setPostingDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [dueDate, setDueDate] = useState('');
+  const [pySaleCondition, setPySaleCondition] = useState<'CONTADO' | 'CREDITO'>('CONTADO');
+  const [currencyCode, setCurrencyCode] = useState<'PYG' | 'USD'>('PYG');
+  const [remarks, setRemarks] = useState('');
   const [priceIncludesTax, setPriceIncludesTax] = useState(false);
   const [linesDraft, setLinesDraft] = useState<SalesLineDraft[]>(() => [createEmptySalesLine()]);
   const [submitting, setSubmitting] = useState(false);
   const [confirmCancelEntry, setConfirmCancelEntry] = useState<number | null>(null);
   const [cancellingEntry, setCancellingEntry] = useState<number | null>(null);
+  const [remisionDoc, setRemisionDoc] = useState<SalesDocHeaderSummaryDto | null>(null);
+  const [remisionForm, setRemisionForm] = useState({
+    driverDocNumber: '',
+    driverName: '',
+    vehiclePlate: '',
+    originAddress: '',
+    destAddress: '',
+  });
+  const [remisionBusy, setRemisionBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [company, setCompany] = useState<Mod01CompanyDto | null>(null);
   const [printDoc, setPrintDoc] = useState<SalesDocHeaderSummaryDto | null>(null);
+  const hydratedCopyKeyRef = useRef<string | null>(null);
   const isPrintableInvoice =
     defaultPayloadMode === 'INVOICE' || defaultPayloadMode === 'RESERVE_INVOICE';
   const cancelEndpointBase =
-    defaultPayloadMode === 'INVOICE' || defaultPayloadMode === 'RESERVE_INVOICE'
-      ? '/api/v1/sales/invoices'
-      : defaultPayloadMode === 'RETURN'
-        ? '/api/v1/sales/returns'
-        : defaultPayloadMode === 'CREDIT_MEMO'
-          ? '/api/v1/sales/credit-memos'
-          : null;
+    defaultPayloadMode === 'QUOTATION'
+      ? '/api/v1/sales/quotations'
+      : defaultPayloadMode === 'ORDER'
+        ? '/api/v1/sales/orders'
+        : defaultPayloadMode === 'DELIVERY'
+          ? '/api/v1/sales/deliveries'
+          : defaultPayloadMode === 'INVOICE' || defaultPayloadMode === 'RESERVE_INVOICE'
+            ? '/api/v1/sales/invoices'
+            : defaultPayloadMode === 'RETURN'
+              ? '/api/v1/sales/returns'
+              : defaultPayloadMode === 'CREDIT_MEMO'
+                ? '/api/v1/sales/credit-memos'
+                : null;
 
   const load = useCallback(async () => {
     try {
@@ -263,6 +291,66 @@ function GenericSalesDocScreen({
           warehouseCode: ln.warehouseCode || defaultWhCode,
         }))
       );
+
+      if (typeof window !== 'undefined') {
+        const sp = new URLSearchParams(window.location.search);
+        const copyObj = Number(sp.get('copyFromObjType') ?? 0);
+        const copyEntry = Number(sp.get('copyFromDocEntry') ?? 0);
+        const copyKey = copyObj > 0 && copyEntry > 0 ? `${copyObj}:${copyEntry}` : null;
+        const srcEndpoint =
+          copyObj === 23
+            ? '/api/v1/sales/quotations'
+            : copyObj === 17
+              ? '/api/v1/sales/orders'
+              : copyObj === 15
+                ? '/api/v1/sales/deliveries'
+                : null;
+        if (srcEndpoint && copyKey && hydratedCopyKeyRef.current !== copyKey) {
+          hydratedCopyKeyRef.current = copyKey;
+          const srcRes = await mod05FetchJson<{ items?: SalesDocHeaderSummaryDto[] }>(srcEndpoint).catch(
+            () => ({ items: [] })
+          );
+          const foundDoc = (srcRes.items ?? []).find((x) => x.docEntry === copyEntry);
+          if (foundDoc) {
+            setBpCode(foundDoc.bpCode);
+            if (foundDoc.currencyCode === 'USD' || foundDoc.currencyCode === 'PYG') {
+              setCurrencyCode(foundDoc.currencyCode);
+            }
+            if (foundDoc.pySaleCondition === 'CREDITO' || foundDoc.pySaleCondition === 'CONTADO') {
+              setPySaleCondition(foundDoc.pySaleCondition);
+            }
+            if (foundDoc.remarks) setRemarks(foundDoc.remarks);
+            const copiedLines = foundDoc.lines
+              .filter((l) => Number(l.openQuantity ?? l.quantity) > 0)
+              .map((l, idx) => ({
+                id: `${Date.now()}-${idx}-${l.lineNum}`,
+                itemCode: l.itemCode ?? '',
+                description: l.description ?? '',
+                warehouseCode: l.warehouseCode || defaultWhCode,
+                quantity: String(l.openQuantity ?? l.quantity),
+                unitPrice: String(l.unitPrice ?? '0'),
+                discountPct: String(l.discountPct ?? '0'),
+                taxCode: (l.taxCode === 'IVA5' ? 'IVA5' : l.taxCode === 'EXENTO' ? 'EXENTO' : 'IVA10') as SalesLineDraft['taxCode'],
+                withoutQtyPosting: Boolean(l.withoutQtyPosting),
+                baseObjType: copyObj,
+                baseDocEntry: copyEntry,
+                baseLineNum: l.lineNum,
+              }));
+            if (copiedLines.length > 0) {
+              setLinesDraft(copiedLines);
+              setOk(`Precargado desde documento #${foundDoc.docNum} (${copiedLines.length} línea/s abierta/s).`);
+            }
+          }
+          sp.delete('copyFromObjType');
+          sp.delete('copyFromDocEntry');
+          const nextQs = sp.toString();
+          window.history.replaceState(
+            null,
+            '',
+            `${window.location.pathname}${nextQs ? `?${nextQs}` : ''}`
+          );
+        }
+      }
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Error cargando documentos');
     }
@@ -272,9 +360,12 @@ function GenericSalesDocScreen({
     void load();
   }, [load]);
 
+  const decimals = currencyCode === 'USD' ? 2 : 0;
+  const currencyPrefix = currencyCode === 'USD' ? 'USD' : 'Gs.';
+
   const draftTotals = useMemo(() => {
-    let sub = ErpDecimal.zero(0);
-    let tax = ErpDecimal.zero(0);
+    let sub = ErpDecimal.zero(decimals);
+    let tax = ErpDecimal.zero(decimals);
     for (const ln of linesDraft) {
       const q = ErpDecimal.from(ln.quantity || '0', 4);
       const p = ErpDecimal.from(ln.unitPrice || '0', 4);
@@ -290,18 +381,18 @@ function GenericSalesDocScreen({
         unitPrice: p.gt(0) ? p : ErpDecimal.zero(4),
         discountPct: d.gte(0) ? d : ErpDecimal.zero(4),
         taxRatePct: tPct,
-        decimals: 0,
+        decimals,
         priceIncludesTax,
       });
       sub = sub.add(res.netDoc);
       tax = tax.add(res.taxDoc);
     }
     return {
-      subtotal: sub.toFixed(0),
-      taxTotal: tax.toFixed(0),
-      docTotal: sub.add(tax).toFixed(0),
+      subtotal: sub.toFixed(decimals),
+      taxTotal: tax.toFixed(decimals),
+      docTotal: sub.add(tax).toFixed(decimals),
     };
-  }, [linesDraft, priceIncludesTax]);
+  }, [decimals, linesDraft, priceIncludesTax]);
 
   const updateLine = (id: string, patch: Partial<SalesLineDraft>) => {
     setLinesDraft((prev) =>
@@ -318,10 +409,17 @@ function GenericSalesDocScreen({
     const rawTax = String(found.defaultTaxCode ?? 'IVA10').toUpperCase();
     const mappedTax: SalesLineDraft['taxCode'] =
       rawTax === 'IVA5' ? 'IVA5' : rawTax.startsWith('EXENT') ? 'EXENTO' : 'IVA10';
+    const autoPrice =
+      found.salesPriceLc !== undefined && found.salesPriceLc !== null && Number(found.salesPriceLc) > 0
+        ? String(found.salesPriceLc)
+        : found.standardCostLc !== undefined && found.standardCostLc !== null && Number(found.standardCostLc) > 0
+          ? String(found.standardCostLc)
+          : '0';
     updateLine(lineId, {
       itemCode: found.itemCode,
       description: found.itemName,
       taxCode: mappedTax,
+      unitPrice: autoPrice,
     });
   };
 
@@ -336,15 +434,27 @@ function GenericSalesDocScreen({
       setSubmitting(true);
       setErr(null);
       setOk(null);
-      const today = new Date().toISOString().slice(0, 10);
+      const firstBase = validLines.find((l) => l.baseObjType && l.baseDocEntry);
       const payload: Record<string, unknown> = {
         bpCode: bpCode.trim(),
-        postingDate: today,
+        postingDate: postingDate || new Date().toISOString().slice(0, 10),
+        ...(dueDate ? { dueDate } : {}),
+        pySaleCondition,
+        currencyCode,
+        ...(remarks.trim() ? { remarks: remarks.trim() } : {}),
+        ...(firstBase ? { baseObjType: firstBase.baseObjType, baseDocEntry: firstBase.baseDocEntry } : {}),
         priceIncludesTax,
         lines: validLines.map((ln) => ({
           itemCode: ln.itemCode.trim(),
           ...(ln.description.trim() ? { description: ln.description.trim() } : {}),
           ...(ln.warehouseCode.trim() ? { warehouseCode: ln.warehouseCode.trim() } : {}),
+          ...(ln.baseObjType && ln.baseDocEntry && ln.baseLineNum
+            ? {
+                baseObjType: ln.baseObjType,
+                baseDocEntry: ln.baseDocEntry,
+                baseLineNum: ln.baseLineNum,
+              }
+            : {}),
           quantity: ln.quantity || '1',
           unitPrice: ln.unitPrice || '0',
           discountPct: ln.discountPct || '0',
@@ -390,6 +500,36 @@ function GenericSalesDocScreen({
     }
   };
 
+  const handleEmitRemision = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!remisionDoc) return;
+    try {
+      setRemisionBusy(true);
+      setErr(null);
+      const res = await mod05FetchJson<{ remision?: { remisionNumber?: string } }>(
+        `/api/v1/sales/deliveries/${remisionDoc.docEntry}/remision`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            driverDocNumber: remisionForm.driverDocNumber.trim(),
+            driverName: remisionForm.driverName.trim(),
+            vehiclePlate: remisionForm.vehiclePlate.trim().toUpperCase(),
+            originAddress: remisionForm.originAddress.trim() || undefined,
+            destAddress: remisionForm.destAddress.trim() || undefined,
+          }),
+        }
+      );
+      setOk(`Remisión ${res.remision?.remisionNumber ?? ''} emitida para entrega #${remisionDoc.docNum}.`);
+      setRemisionDoc(null);
+      setRemisionForm({ driverDocNumber: '', driverName: '', vehiclePlate: '', originAddress: '', destAddress: '' });
+      await load();
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : 'No se pudo emitir la remisión.');
+    } finally {
+      setRemisionBusy(false);
+    }
+  };
+
   return (
     <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-4">
       <div>
@@ -399,7 +539,7 @@ function GenericSalesDocScreen({
       <Mod05Notice error={err} ok={ok} />
 
       <form onSubmit={handleSubmit} className="space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+        <div className="grid grid-cols-1 sm:grid-cols-6 gap-3 items-end">
           <div className="sm:col-span-2">
             <label htmlFor={`bp-${defaultPayloadMode}`} className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1">
               Cliente
@@ -433,15 +573,76 @@ function GenericSalesDocScreen({
             )}
           </div>
 
+          <div>
+            <label htmlFor={`date-${defaultPayloadMode}`} className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1">
+              Fecha Emisión
+            </label>
+            <input
+              id={`date-${defaultPayloadMode}`}
+              type="date"
+              className={`${MOD05_INPUT} tabular-nums`}
+              value={postingDate}
+              onChange={(e) => setPostingDate(e.target.value)}
+              required
+            />
+          </div>
+
+          <div>
+            <label htmlFor={`cond-${defaultPayloadMode}`} className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1">
+              Condición / Moneda
+            </label>
+            <div className="flex gap-1.5">
+              <select
+                id={`cond-${defaultPayloadMode}`}
+                className={MOD05_INPUT}
+                value={pySaleCondition}
+                onChange={(e) => setPySaleCondition(e.target.value as 'CONTADO' | 'CREDITO')}
+              >
+                <option value="CONTADO">Contado</option>
+                <option value="CREDITO">Crédito</option>
+              </select>
+              <select
+                aria-label="Moneda"
+                className={MOD05_INPUT}
+                value={currencyCode}
+                onChange={(e) => setCurrencyCode(e.target.value as 'PYG' | 'USD')}
+              >
+                <option value="PYG">PYG</option>
+                <option value="USD">USD</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor={`due-${defaultPayloadMode}`} className="block text-[11.5px] font-semibold text-[var(--studio-muted)] mb-1">
+              Vencimiento (opc.)
+            </label>
+            <input
+              id={`due-${defaultPayloadMode}`}
+              type="date"
+              className={`${MOD05_INPUT} tabular-nums`}
+              value={dueDate}
+              onChange={(e) => setDueDate(e.target.value)}
+            />
+          </div>
+
           <label className="min-h-[40px] px-3 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] inline-flex items-center gap-2 text-[12px] font-medium text-[var(--studio-ink)] cursor-pointer">
             <input
               type="checkbox"
               checked={priceIncludesTax}
               onChange={(e) => setPriceIncludesTax(e.target.checked)}
             />
-            <span>Precios con IVA incluido</span>
+            <span>IVA incluido</span>
           </label>
         </div>
+
+        <input
+          aria-label="Observaciones del documento"
+          className={MOD05_INPUT}
+          value={remarks}
+          onChange={(e) => setRemarks(e.target.value)}
+          placeholder="Observaciones o referencia comercial (opcional)"
+        />
 
         <div className="space-y-2">
           {linesDraft.map((ln, idx) => (
@@ -508,9 +709,9 @@ function GenericSalesDocScreen({
                 )}
               </div>
 
-              <div className="sm:col-span-2">
+              <div className="sm:col-span-1">
                 <label className="block text-[11px] font-semibold text-[var(--studio-muted)] mb-1">
-                  Cantidad
+                  Cant.
                 </label>
                 <input
                   aria-label={`Cantidad línea ${idx + 1}`}
@@ -537,6 +738,22 @@ function GenericSalesDocScreen({
                   value={ln.unitPrice}
                   onChange={(e) => updateLine(ln.id, { unitPrice: e.target.value })}
                   required
+                />
+              </div>
+
+              <div className="sm:col-span-1">
+                <label className="block text-[11px] font-semibold text-[var(--studio-muted)] mb-1">
+                  % Desc.
+                </label>
+                <input
+                  aria-label={`Descuento línea ${idx + 1}`}
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  max="100"
+                  className={`${MOD05_INPUT} tabular-nums`}
+                  value={ln.discountPct}
+                  onChange={(e) => updateLine(ln.id, { discountPct: e.target.value })}
                 />
               </div>
 
@@ -584,6 +801,34 @@ function GenericSalesDocScreen({
                   </button>
                 )}
               </div>
+              <div className="sm:col-span-12 flex justify-end text-[11px] text-[var(--studio-muted)] tabular-nums">
+                {(() => {
+                  const q = ErpDecimal.from(ln.quantity || '0', 4);
+                  const p = ErpDecimal.from(ln.unitPrice || '0', 4);
+                  const d = ErpDecimal.from(ln.discountPct || '0', 4);
+                  const tPct =
+                    ln.taxCode === 'IVA5'
+                      ? ErpDecimal.from('5', 2)
+                      : ln.taxCode === 'EXENTO'
+                        ? ErpDecimal.zero(2)
+                        : ErpDecimal.from('10', 2);
+                  const calc = computeSalesLineAmounts({
+                    quantity: q.gt(0) ? q : ErpDecimal.zero(4),
+                    unitPrice: p.gt(0) ? p : ErpDecimal.zero(4),
+                    discountPct: d.gte(0) ? d : ErpDecimal.zero(4),
+                    taxRatePct: tPct,
+                    decimals,
+                    priceIncludesTax,
+                  });
+                  const shownAmt = priceIncludesTax ? calc.grossDoc : calc.netDoc;
+                  return (
+                    <span>
+                      {priceIncludesTax ? 'Total línea (IVA incl.):' : 'Subtotal neto:'} {currencyPrefix}{' '}
+                      {fmtMod05Num(shownAmt.toFixed(decimals), decimals)}
+                    </span>
+                  );
+                })()}
+              </div>
             </div>
           ))}
         </div>
@@ -605,10 +850,10 @@ function GenericSalesDocScreen({
 
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-3 text-[12px] text-[var(--studio-muted)] tabular-nums">
-              <span>Neto: Gs. {fmtMod05Num(draftTotals.subtotal)}</span>
-              <span>IVA: Gs. {fmtMod05Num(draftTotals.taxTotal)}</span>
+              <span>Neto: {currencyPrefix} {fmtMod05Num(draftTotals.subtotal, decimals)}</span>
+              <span>IVA: {currencyPrefix} {fmtMod05Num(draftTotals.taxTotal, decimals)}</span>
               <span className="font-bold text-[var(--studio-ink)]">
-                Total: Gs. {fmtMod05Num(draftTotals.docTotal)}
+                Total: {currencyPrefix} {fmtMod05Num(draftTotals.docTotal, decimals)}
               </span>
             </div>
             <button type="submit" disabled={submitting} className={MOD05_BTN_PRIMARY}>
@@ -619,87 +864,347 @@ function GenericSalesDocScreen({
         </div>
       </form>
 
-      <div className="overflow-x-auto">
-        <table className="w-full text-[12.5px] text-left">
-          <thead>
-            <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-              <th className="py-2 pr-3">Nro</th>
-              <th className="py-2 pr-3">Cliente</th>
-              <th className="py-2 pr-3">Fecha</th>
-              <th className="py-2 pr-3">Estado</th>
-              <th className="py-2 pr-3 text-right">Total LC</th>
-              {(isPrintableInvoice || cancelEndpointBase) && (
-                <th className="py-2 text-right">Acciones</th>
+      <ErpResponsiveTable
+        rows={items}
+        rowKey={(d) => `${d.objType}-${d.docEntry}`}
+        tableClassName="w-full text-[12.5px] text-left"
+        emptyText="Sin documentos registrados todavía."
+        mobileTitle={(d) => `#${d.docNum} · ${d.bpName}`}
+        mobileSubtitle={(d) => `${d.bpCode} · ${d.postingDate}`}
+        mobileBadge={(d) => (
+          <div className="flex flex-wrap items-center justify-end gap-1">
+            {d.linkedRemisionNumber ? (
+              <span className="text-[10.5px] font-mono font-semibold text-[#495F08] dark:text-[#B4D927]">
+                Rem {d.linkedRemisionNumber}
+              </span>
+            ) : null}
+            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full border border-[var(--studio-border)] bg-[var(--studio-elevated)]">
+              {d.docStatus}
+            </span>
+          </div>
+        )}
+        mobileActions={(d) => {
+          const showO2cActions =
+            d.docStatus === 'OPEN' &&
+            (defaultPayloadMode === 'QUOTATION' ||
+              defaultPayloadMode === 'ORDER' ||
+              defaultPayloadMode === 'DELIVERY');
+          const showRowActions =
+            isPrintableInvoice || cancelEndpointBase || showO2cActions || Boolean(d.linkedRemisionNumber);
+          if (!showRowActions) return null;
+          return (
+            <>
+              {defaultPayloadMode === 'QUOTATION' && d.docStatus === 'OPEN' && (
+                <Link
+                  href={`/erp/sales/orders?copyFromObjType=23&copyFromDocEntry=${d.docEntry}`}
+                  className={MOD05_BTN_SECONDARY}
+                >
+                  <span>Copiar a Pedido</span>
+                </Link>
               )}
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((d) => (
-              <tr key={`${d.objType}-${d.docEntry}`} className="border-b border-[var(--studio-border)]/60">
-                <td className="py-2 pr-3 font-mono font-semibold text-[var(--studio-ink)]">#{d.docNum}</td>
-                <td className="py-2 pr-3 text-[var(--studio-ink)]">{d.bpCode} — {d.bpName}</td>
-                <td className="py-2 pr-3 text-[var(--studio-muted)] tabular-nums">{d.postingDate}</td>
-                <td className="py-2 pr-3 font-semibold text-[var(--studio-ink)]">{d.docStatus}</td>
-                <td className="py-2 pr-3 text-right tabular-nums text-[var(--studio-ink)]">{fmtMod05Num(d.docTotalLc)}</td>
-                {(isPrintableInvoice || cancelEndpointBase) && (
-                  <td className="py-2 text-right">
-                    <div className="inline-flex items-center gap-1.5 justify-end">
-                      {isPrintableInvoice && d.docStatus === 'OPEN' && Number(d.openAmountLc ?? d.docTotalLc) > 0 && (
-                        <Link
-                          href={`/erp/banking/incoming-payments?invoiceDocEntry=${d.docEntry}&bpCode=${encodeURIComponent(d.bpCode)}&amount=${Math.round(Number(d.openAmountLc ?? d.docTotalLc))}`}
-                          className={MOD05_BTN_PRIMARY}
-                        >
-                          <span>Cobrar</span>
-                        </Link>
-                      )}
-                      {isPrintableInvoice && (
-                        <button
-                          type="button"
-                          onClick={() => setPrintDoc(d)}
-                          className={MOD05_BTN_SECONDARY}
-                        >
-                          <Printer className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Imprimir</span>
-                        </button>
-                      )}
-                      {cancelEndpointBase && d.docStatus !== 'CANCELLED' && (
-                        confirmCancelEntry === d.docEntry ? (
-                          <div className="inline-flex items-center gap-1">
-                            <button
-                              type="button"
-                              disabled={cancellingEntry === d.docEntry}
-                              onClick={() => void handleCancelDoc(d.docEntry)}
-                              className="min-h-[30px] px-2.5 rounded-[7px] bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-60"
-                            >
-                              {cancellingEntry === d.docEntry ? 'Anulando...' : 'Confirmar'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmCancelEntry(null)}
-                              className="min-h-[30px] px-2 rounded-[7px] border border-[var(--studio-border)] text-[11px] font-medium text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer"
-                            >
-                              No
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmCancelEntry(d.docEntry)}
+              {defaultPayloadMode === 'ORDER' && d.docStatus === 'OPEN' && (
+                <>
+                  <Link
+                    href={`/erp/sales/deliveries?copyFromObjType=17&copyFromDocEntry=${d.docEntry}`}
+                    className={MOD05_BTN_SECONDARY}
+                  >
+                    <span>Copiar a Entrega</span>
+                  </Link>
+                  <Link
+                    href={`/erp/sales/invoices?copyFromObjType=17&copyFromDocEntry=${d.docEntry}`}
+                    className={MOD05_BTN_PRIMARY}
+                  >
+                    <span>Copiar a Factura</span>
+                  </Link>
+                </>
+              )}
+              {defaultPayloadMode === 'DELIVERY' && d.docStatus === 'OPEN' && (
+                <>
+                  <Link
+                    href={`/erp/sales/invoices?copyFromObjType=15&copyFromDocEntry=${d.docEntry}`}
+                    className={MOD05_BTN_PRIMARY}
+                  >
+                    <span>Copiar a Factura</span>
+                  </Link>
+                  {!d.linkedRemisionNumber && (
+                    <button type="button" onClick={() => setRemisionDoc(d)} className={MOD05_BTN_SECONDARY}>
+                      <Truck className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Emitir Remisión</span>
+                    </button>
+                  )}
+                </>
+              )}
+              {isPrintableInvoice && d.docStatus === 'OPEN' && Number(d.openAmountLc ?? d.docTotalLc) > 0 && (
+                <Link
+                  href={`/erp/banking/incoming-payments?invoiceDocEntry=${d.docEntry}&bpCode=${encodeURIComponent(d.bpCode)}&amount=${Math.round(Number(d.openAmountLc ?? d.docTotalLc))}`}
+                  className={MOD05_BTN_PRIMARY}
+                >
+                  <span>Cobrar</span>
+                </Link>
+              )}
+              {isPrintableInvoice && (
+                <button type="button" onClick={() => setPrintDoc(d)} className={MOD05_BTN_SECONDARY}>
+                  <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Imprimir</span>
+                </button>
+              )}
+              {cancelEndpointBase && d.docStatus !== 'CANCELLED' && (
+                confirmCancelEntry === d.docEntry ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={cancellingEntry === d.docEntry}
+                      onClick={() => void handleCancelDoc(d.docEntry)}
+                      className="min-h-[40px] px-3 rounded-[7px] bg-red-600 hover:bg-red-700 text-white text-[12px] font-semibold cursor-pointer disabled:opacity-60"
+                    >
+                      {cancellingEntry === d.docEntry ? 'Anulando...' : 'Confirmar'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmCancelEntry(null)}
+                      className="min-h-[40px] px-3 rounded-[7px] border border-[var(--studio-border)] text-[12px] font-medium text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer"
+                    >
+                      No
+                    </button>
+                  </>
+                ) : (
+                  <button type="button" onClick={() => setConfirmCancelEntry(d.docEntry)} className={MOD05_BTN_SECONDARY}>
+                    <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Anular</span>
+                  </button>
+                )
+              )}
+            </>
+          );
+        }}
+        columns={[
+          {
+            key: 'docNum',
+            header: 'Nro',
+            hideOnMobile: true,
+            cellClassName: 'font-mono font-semibold text-[var(--studio-ink)]',
+            render: (d) => `#${d.docNum}`,
+          },
+          {
+            key: 'bp',
+            header: 'Cliente',
+            hideOnMobile: true,
+            cellClassName: 'text-[var(--studio-ink)]',
+            render: (d) => `${d.bpCode} — ${d.bpName}`,
+          },
+          {
+            key: 'date',
+            header: 'Fecha',
+            hideOnMobile: true,
+            cellClassName: 'text-[var(--studio-muted)] tabular-nums',
+            render: (d) => d.postingDate,
+          },
+          {
+            key: 'status',
+            header: 'Estado',
+            hideOnMobile: true,
+            cellClassName: 'font-semibold text-[var(--studio-ink)]',
+            render: (d) => (
+              <>
+                {d.docStatus}
+                {d.linkedRemisionNumber ? (
+                  <span className="ml-1.5 text-[10.5px] font-mono text-[#495F08] dark:text-[#B4D927]">
+                    · Rem {d.linkedRemisionNumber}
+                  </span>
+                ) : null}
+              </>
+            ),
+          },
+          {
+            key: 'total',
+            header: 'Total LC',
+            align: 'right',
+            cellClassName: 'tabular-nums text-[var(--studio-ink)]',
+            render: (d) => fmtMod05Num(d.docTotalLc),
+          },
+          ...(isPrintableInvoice ||
+          cancelEndpointBase ||
+          defaultPayloadMode === 'QUOTATION' ||
+          defaultPayloadMode === 'ORDER' ||
+          defaultPayloadMode === 'DELIVERY'
+            ? [
+                {
+                  key: 'actions',
+                  header: 'Acciones',
+                  align: 'right' as const,
+                  hideOnMobile: true,
+                  render: (d: SalesDocHeaderSummaryDto) => {
+                    const showO2cActions =
+                      d.docStatus === 'OPEN' &&
+                      (defaultPayloadMode === 'QUOTATION' ||
+                        defaultPayloadMode === 'ORDER' ||
+                        defaultPayloadMode === 'DELIVERY');
+                    const showRowActions =
+                      isPrintableInvoice || cancelEndpointBase || showO2cActions || Boolean(d.linkedRemisionNumber);
+                    if (!showRowActions) return null;
+                    return (
+                      <div className="inline-flex flex-wrap items-center gap-1.5 justify-end">
+                        {defaultPayloadMode === 'QUOTATION' && d.docStatus === 'OPEN' && (
+                          <Link
+                            href={`/erp/sales/orders?copyFromObjType=23&copyFromDocEntry=${d.docEntry}`}
                             className={MOD05_BTN_SECONDARY}
                           >
-                            <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>Anular</span>
+                            <span>Copiar a Pedido</span>
+                          </Link>
+                        )}
+                        {defaultPayloadMode === 'ORDER' && d.docStatus === 'OPEN' && (
+                          <>
+                            <Link
+                              href={`/erp/sales/deliveries?copyFromObjType=17&copyFromDocEntry=${d.docEntry}`}
+                              className={MOD05_BTN_SECONDARY}
+                            >
+                              <span>Copiar a Entrega</span>
+                            </Link>
+                            <Link
+                              href={`/erp/sales/invoices?copyFromObjType=17&copyFromDocEntry=${d.docEntry}`}
+                              className={MOD05_BTN_PRIMARY}
+                            >
+                              <span>Copiar a Factura</span>
+                            </Link>
+                          </>
+                        )}
+                        {defaultPayloadMode === 'DELIVERY' && d.docStatus === 'OPEN' && (
+                          <>
+                            <Link
+                              href={`/erp/sales/invoices?copyFromObjType=15&copyFromDocEntry=${d.docEntry}`}
+                              className={MOD05_BTN_PRIMARY}
+                            >
+                              <span>Copiar a Factura</span>
+                            </Link>
+                            {!d.linkedRemisionNumber && (
+                              <button
+                                type="button"
+                                onClick={() => setRemisionDoc(d)}
+                                className={MOD05_BTN_SECONDARY}
+                              >
+                                <Truck className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>Emitir Remisión</span>
+                              </button>
+                            )}
+                          </>
+                        )}
+                        {isPrintableInvoice && d.docStatus === 'OPEN' && Number(d.openAmountLc ?? d.docTotalLc) > 0 && (
+                          <Link
+                            href={`/erp/banking/incoming-payments?invoiceDocEntry=${d.docEntry}&bpCode=${encodeURIComponent(d.bpCode)}&amount=${Math.round(Number(d.openAmountLc ?? d.docTotalLc))}`}
+                            className={MOD05_BTN_PRIMARY}
+                          >
+                            <span>Cobrar</span>
+                          </Link>
+                        )}
+                        {isPrintableInvoice && (
+                          <button
+                            type="button"
+                            onClick={() => setPrintDoc(d)}
+                            className={MOD05_BTN_SECONDARY}
+                          >
+                            <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Imprimir</span>
                           </button>
-                        )
-                      )}
-                    </div>
-                  </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+                        )}
+                        {cancelEndpointBase && d.docStatus !== 'CANCELLED' && (
+                          confirmCancelEntry === d.docEntry ? (
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={cancellingEntry === d.docEntry}
+                                onClick={() => void handleCancelDoc(d.docEntry)}
+                                className="min-h-[30px] px-2.5 rounded-[7px] bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-60"
+                              >
+                                {cancellingEntry === d.docEntry ? 'Anulando...' : 'Confirmar'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmCancelEntry(null)}
+                                className="min-h-[30px] px-2 rounded-[7px] border border-[var(--studio-border)] text-[11px] font-medium text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer"
+                              >
+                                No
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmCancelEntry(d.docEntry)}
+                              className={MOD05_BTN_SECONDARY}
+                            >
+                              <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>Anular</span>
+                            </button>
+                          )
+                        )}
+                      </div>
+                    );
+                  },
+                },
+              ]
+            : []),
+        ]}
+      />
+      {remisionDoc && (
+        <form
+          onSubmit={(e) => void handleEmitRemision(e)}
+          className="rounded-[12px] p-4 border border-[#6E8B14]/45 bg-[var(--studio-canvas)] space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-[14px] font-bold text-[var(--studio-ink)]">
+              Emitir Nota de Remisión — Entrega #{remisionDoc.docNum} ({remisionDoc.bpName})
+            </h3>
+            <button type="button" onClick={() => setRemisionDoc(null)} className={MOD05_BTN_SECONDARY}>
+              Cerrar
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-5 gap-2.5">
+            <input
+              aria-label="CI del chofer"
+              className={MOD05_INPUT}
+              placeholder="CI Chofer *"
+              value={remisionForm.driverDocNumber}
+              onChange={(e) => setRemisionForm((f) => ({ ...f, driverDocNumber: e.target.value }))}
+              required
+            />
+            <input
+              aria-label="Nombre del chofer"
+              className={MOD05_INPUT}
+              placeholder="Nombre Chofer *"
+              value={remisionForm.driverName}
+              onChange={(e) => setRemisionForm((f) => ({ ...f, driverName: e.target.value }))}
+              required
+            />
+            <input
+              aria-label="Chapa del vehículo"
+              className={`${MOD05_INPUT} font-mono uppercase`}
+              placeholder="Chapa Vehículo *"
+              value={remisionForm.vehiclePlate}
+              onChange={(e) => setRemisionForm((f) => ({ ...f, vehiclePlate: e.target.value }))}
+              required
+            />
+            <input
+              aria-label="Dirección de origen"
+              className={MOD05_INPUT}
+              placeholder="Dirección Origen"
+              value={remisionForm.originAddress}
+              onChange={(e) => setRemisionForm((f) => ({ ...f, originAddress: e.target.value }))}
+            />
+            <input
+              aria-label="Dirección de destino"
+              className={MOD05_INPUT}
+              placeholder="Dirección Destino"
+              value={remisionForm.destAddress}
+              onChange={(e) => setRemisionForm((f) => ({ ...f, destAddress: e.target.value }))}
+            />
+          </div>
+          <div className="flex justify-end">
+            <button type="submit" disabled={remisionBusy} className={MOD05_BTN_PRIMARY}>
+              <Truck className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{remisionBusy ? 'Emitiendo...' : 'Emitir Nota de Remisión'}</span>
+            </button>
+          </div>
+        </form>
+      )}
       {printDoc && (
         <ErpPrintableDocumentModal
           open={Boolean(printDoc)}

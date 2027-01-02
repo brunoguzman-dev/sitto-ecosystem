@@ -6,6 +6,7 @@ import {
   Cpu,
   History,
   Plus,
+  Receipt,
   RefreshCw,
   Send,
   Truck,
@@ -22,6 +23,7 @@ import {
   mod13StopSubmit,
   type Mod13OverviewData,
 } from './mod13-client';
+import { ErpResponsiveTable } from '@/components/erp/core/ErpResponsiveTable';
 
 export function Mod13OverviewHub() {
   const [data, setData] = useState<Mod13OverviewData | null>(null);
@@ -141,30 +143,30 @@ export function Mod13OverviewHub() {
             </button>
           </form>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-[12.5px]">
-              <thead>
-                <tr className="border-b border-[var(--studio-border)] text-left text-[var(--studio-muted)]">
-                  <th className="py-2 pr-3">Código</th>
-                  <th className="py-2 pr-3">Descripción</th>
-                  <th className="py-2">Estado</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(data?.queues ?? []).map((q) => (
-                  <tr key={String(q.queue_id)} className="border-b border-[var(--studio-border)]/60">
-                    <td className="py-2 pr-3 font-semibold text-[var(--studio-ink)]">{String(q.queue_code)}</td>
-                    <td className="py-2 pr-3 text-[var(--studio-body)]">{String(q.description)}</td>
-                    <td className="py-2">
-                      <span className="px-2 py-0.5 rounded-[6px] studio-elevated text-[11px] font-semibold">
-                        {Boolean(q.is_active) ? 'Activa' : 'Inactiva'}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ErpResponsiveTable
+            rows={data?.queues ?? []}
+            rowKey={(q) => String(q.queue_id)}
+            emptyText="Sin colas de atención configuradas."
+            mobileTitle={(q) => `${String(q.queue_code)} — ${String(q.description)}`}
+            mobileBadge={(q) => (
+              <span className="px-2 py-0.5 rounded-[6px] studio-elevated text-[11px] font-semibold">
+                {Boolean(q.is_active) ? 'Activa' : 'Inactiva'}
+              </span>
+            )}
+            columns={[
+              { key: 'code', header: 'Código', cellClassName: 'font-semibold text-[var(--studio-ink)]', render: (q) => String(q.queue_code) },
+              { key: 'desc', header: 'Descripción', cellClassName: 'text-[var(--studio-body)]', render: (q) => String(q.description) },
+              {
+                key: 'st',
+                header: 'Estado',
+                render: (q) => (
+                  <span className="px-2 py-0.5 rounded-[6px] studio-elevated text-[11px] font-semibold">
+                    {Boolean(q.is_active) ? 'Activa' : 'Inactiva'}
+                  </span>
+                ),
+              },
+            ]}
+          />
         </section>
 
         <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
@@ -225,7 +227,7 @@ export function Mod13CallsView() {
   const [ok, setOk] = useState<string | null>(null);
 
   const [callCategory, setCallCategory] = useState<'SALES' | 'PURCHASING'>('SALES');
-  const [bpCode, setBpCode] = useState('C-SUR-01');
+  const [bpCode, setBpCode] = useState('');
   const [subject, setSubject] = useState('');
   const [priority, setPriority] = useState<'LOW' | 'MEDIUM' | 'HIGH'>('HIGH');
   const [itemCode, setItemCode] = useState('');
@@ -234,9 +236,10 @@ export function Mod13CallsView() {
   const [nextStatus, setNextStatus] = useState('PENDING_CUSTOMER');
   const [resolutionText, setResolutionText] = useState('');
   const [expItemCode, setExpItemCode] = useState('');
-  const [expWhFrom, setExpWhFrom] = useState('ALM-CENTRAL');
-  const [expWhTo, setExpWhTo] = useState('ALM-VAN-TEC18');
+  const [expWhFrom, setExpWhFrom] = useState('');
+  const [expWhTo, setExpWhTo] = useState('');
   const [expQty, setExpQty] = useState('1');
+  const [billAmountLc, setBillAmountLc] = useState('');
   const [filterQ, setFilterQ] = useState('');
   const [filterQueueId, setFilterQueueId] = useState('');
   const [filterPriority, setFilterPriority] = useState('');
@@ -258,16 +261,21 @@ export function Mod13CallsView() {
       ]);
       setCalls(cRes.calls);
       setOverview(ov);
-      if (ov.businessPartners.length > 0 && bpCode === 'C-SUR-01') {
+      if (ov.businessPartners.length > 0 && !bpCode) {
         setBpCode(ov.businessPartners[0].bp_code);
       }
       if (ov.items.length > 0 && !itemCode) {
         setItemCode(ov.items[0].item_code);
         setExpItemCode(ov.items[0].item_code);
       }
-      if (ov.warehouses.length > 0 && expWhFrom === 'ALM-CENTRAL') {
-        const netWh = ov.warehouses.find((w) => w.warehouse_code !== expWhTo) ?? ov.warehouses[0];
-        if (netWh) setExpWhFrom(String(netWh.warehouse_code));
+      if (ov.warehouses.length > 0) {
+        if (!expWhFrom) {
+          setExpWhFrom(String(ov.warehouses[0].warehouse_code));
+        }
+        if (!expWhTo && ov.warehouses.length > 1) {
+          const vanWh = ov.warehouses.find((w) => w.warehouse_code.includes('VAN')) ?? ov.warehouses[1];
+          setExpWhTo(String(vanWh.warehouse_code));
+        }
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error cargando llamadas de servicio.');
@@ -395,6 +403,50 @@ export function Mod13CallsView() {
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error consumiendo repuesto de inventario.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onBillCall = async (callId: number) => {
+    setBusy(true);
+    setError(null);
+    setOk(null);
+    try {
+      const hasPart = Boolean(expItemCode.trim());
+      const unitP = Number(billAmountLc || 0);
+      const res = await mod13FetchJson<{
+        invoice: { docNum: number; docTotalLc: string };
+        totalNetBillableLc: string;
+      }>(`/api/v1/service/calls/${callId}/bill-invoice`, {
+        method: 'POST',
+        body: JSON.stringify({
+          postingDate: new Date().toISOString().slice(0, 10),
+          applyContractCoverage: true,
+          lines: [
+            hasPart
+              ? {
+                  itemCode: expItemCode.trim(),
+                  warehouseCode: expWhFrom || undefined,
+                  quantity: expQty || '1',
+                  ...(unitP > 0 ? { unitPriceLc: unitP } : {}),
+                  expenseCategory: 'PARTS',
+                }
+              : {
+                  description: `Servicio técnico Ticket #${callId}`,
+                  quantity: '1',
+                  unitPriceLc: unitP > 0 ? unitP : '150000',
+                  expenseCategory: 'LABOR',
+                },
+          ],
+        }),
+      });
+      setOk(
+        `Factura de Venta #${res.invoice.docNum} emitida por ${fmtMod13Pyg(res.invoice.docTotalLc)} PYG.`
+      );
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Error facturando llamada de servicio.');
     } finally {
       setBusy(false);
     }
@@ -556,21 +608,62 @@ export function Mod13CallsView() {
             />
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-[12px]">
-              <thead>
-                <tr className="border-b border-[var(--studio-border)] text-left text-[var(--studio-muted)]">
-                  <th className="py-2 pr-2">Nro.</th>
-                  <th className="py-2 pr-2">Asunto / Cliente</th>
-                  <th className="py-2 pr-2">Estado / SLA</th>
-                  <th className="py-2 pr-2">Vto. Resolución</th>
-                  <th className="py-2">Acción</th>
-                </tr>
-              </thead>
-              <tbody>
-                {calls.map((c) => {
-                  const id = Number(c.call_id);
-                  const active = selectedCall && Number(selectedCall.call_id) === id;
+          <ErpResponsiveTable
+            rows={calls}
+            rowKey={(c) => Number(c.call_id)}
+            emptyText="Sin llamadas de servicio registradas."
+            mobileTitle={(c) => `#${String(c.call_num)} · ${String(c.subject)}`}
+            mobileSubtitle={(c) =>
+              `${String(c.bp_name || c.bp_code)} · Vto. ${fmtMod13DateTime(String(c.resolution_due_at || ''))}`
+            }
+            mobileBadge={(c) => {
+              const isClosed = Boolean(c.is_closed_status);
+              const isPaused = Boolean(c.sla_paused_since);
+              const dueMs = c.resolution_due_at ? new Date(String(c.resolution_due_at)).getTime() : NaN;
+              const isOverdue = !isClosed && !isPaused && Number.isFinite(dueMs) && dueMs < Date.now();
+              const label = isClosed ? 'Cerrado' : isPaused ? 'SLA en pausa' : isOverdue ? 'Vencido' : 'En plazo';
+              return (
+                <span className="px-2 py-0.5 rounded-[6px] studio-elevated font-semibold text-[11px]">
+                  {String(c.status_name || c.status_code)} · {label}
+                </span>
+              );
+            }}
+            mobileActions={(c) => {
+              const id = Number(c.call_id);
+              return (
+                <button type="button" onClick={() => setSelectedCallId(id)} className={MOD13_BTN_SECONDARY}>
+                  Gestionar
+                </button>
+              );
+            }}
+            columns={[
+              {
+                key: 'num',
+                header: 'Nro.',
+                hideOnMobile: true,
+                cellClassName: 'font-bold font-mono tabular-nums text-[var(--studio-ink)]',
+                render: (c) => `#${String(c.call_num)}`,
+              },
+              {
+                key: 'subj',
+                header: 'Asunto / Cliente',
+                hideOnMobile: true,
+                render: (c) => (
+                  <div>
+                    <p className="font-semibold text-[var(--studio-ink)]">{String(c.subject)}</p>
+                    <p className="text-[11px] text-[var(--studio-muted)]">
+                      {String(c.bp_name || c.bp_code)} · {String(c.priority)}
+                      {c.technician_emp_id ? ` · Téc #${String(c.technician_emp_id)}` : ''}
+                      {c.internal_serial_num ? ` · S/N ${String(c.internal_serial_num)}` : ''}
+                    </p>
+                  </div>
+                ),
+              },
+              {
+                key: 'sla',
+                header: 'Estado / SLA',
+                hideOnMobile: true,
+                render: (c) => {
                   const isClosed = Boolean(c.is_closed_status);
                   const isPaused = Boolean(c.sla_paused_since);
                   const dueMs = c.resolution_due_at ? new Date(String(c.resolution_due_at)).getTime() : NaN;
@@ -583,45 +676,38 @@ export function Mod13CallsView() {
                         ? { label: 'Vencido', cls: 'bg-[#B42318]/15 text-[#B42318] dark:text-[#FCA5A5]' }
                         : { label: 'En plazo', cls: 'bg-[#ECF4CE] dark:bg-[#B4D927]/15 text-[#243016] dark:text-[#CBE766]' };
                   return (
-                    <tr
-                      key={id}
-                      className={`border-b border-[var(--studio-border)]/60 ${active ? 'bg-[#556D10]/8' : ''}`}
-                    >
-                      <td className="py-2 pr-2 font-bold font-mono tabular-nums text-[var(--studio-ink)]">#{String(c.call_num)}</td>
-                      <td className="py-2 pr-2">
-                        <p className="font-semibold text-[var(--studio-ink)]">{String(c.subject)}</p>
-                        <p className="text-[11px] text-[var(--studio-muted)]">
-                          {String(c.bp_name || c.bp_code)} · {String(c.priority)}
-                          {c.technician_emp_id ? ` · Téc #${String(c.technician_emp_id)}` : ''}
-                          {c.internal_serial_num ? ` · S/N ${String(c.internal_serial_num)}` : ''}
-                        </p>
-                      </td>
-                      <td className="py-2 pr-2 space-y-1">
-                        <span className="inline-block px-2 py-0.5 rounded-[6px] studio-elevated font-semibold text-[11px] mr-1">
-                          {String(c.status_name || c.status_code)}
-                        </span>
-                        <span className={`inline-block px-2 py-0.5 rounded-[6px] font-semibold text-[10.5px] ${slaBadge.cls}`}>
-                          {slaBadge.label}
-                        </span>
-                      </td>
-                      <td className="py-2 pr-2 tabular-nums text-[var(--studio-body)]">
-                        {fmtMod13DateTime(String(c.resolution_due_at || ''))}
-                      </td>
-                      <td className="py-2">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedCallId(id)}
-                          className={MOD13_BTN_SECONDARY}
-                        >
-                          Gestionar
-                        </button>
-                      </td>
-                    </tr>
+                    <div className="space-y-1">
+                      <span className="inline-block px-2 py-0.5 rounded-[6px] studio-elevated font-semibold text-[11px] mr-1">
+                        {String(c.status_name || c.status_code)}
+                      </span>
+                      <span className={`inline-block px-2 py-0.5 rounded-[6px] font-semibold text-[10.5px] ${slaBadge.cls}`}>
+                        {slaBadge.label}
+                      </span>
+                    </div>
                   );
-                })}
-              </tbody>
-            </table>
-          </div>
+                },
+              },
+              {
+                key: 'due',
+                header: 'Vto. Resolución',
+                cellClassName: 'tabular-nums text-[var(--studio-body)]',
+                render: (c) => fmtMod13DateTime(String(c.resolution_due_at || '')),
+              },
+              {
+                key: 'act',
+                header: 'Acción',
+                hideOnMobile: true,
+                render: (c) => {
+                  const id = Number(c.call_id);
+                  return (
+                    <button type="button" onClick={() => setSelectedCallId(id)} className={MOD13_BTN_SECONDARY}>
+                      Gestionar
+                    </button>
+                  );
+                },
+              },
+            ]}
+          />
         </section>
 
         <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
@@ -736,6 +822,26 @@ export function Mod13CallsView() {
                     <span>Trasladar a camioneta</span>
                   </button>
                 </div>
+                <div className="pt-2 border-t border-[var(--studio-border)] space-y-1.5">
+                  <div className="flex flex-wrap gap-1.5 items-center">
+                    <input
+                      aria-label="Importe servicio o precio unitario PYG"
+                      className={`${MOD13_INPUT} flex-1`}
+                      value={billAmountLc}
+                      onChange={(e) => setBillAmountLc(e.target.value)}
+                      placeholder="Precio PYG (opcional si es artículo)"
+                    />
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => onBillCall(Number(selectedCall.call_id))}
+                      className={`${MOD13_BTN_PRIMARY} justify-center`}
+                    >
+                      <Receipt className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Facturar llamada (Factura AR)</span>
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           ) : (
@@ -749,6 +855,9 @@ export function Mod13CallsView() {
 
 export function Mod13EquipmentCardsView() {
   const [cards, setCards] = useState<Array<Record<string, unknown>>>([]);
+  const [items, setItems] = useState<Mod13OverviewData['items']>([]);
+  const [bps, setBps] = useState<Mod13OverviewData['businessPartners']>([]);
+  const [templates, setTemplates] = useState<Array<Record<string, unknown>>>([]);
   const [history, setHistory] = useState<{
     equipment: Record<string, unknown>;
     contracts: Array<Record<string, unknown>>;
@@ -759,19 +868,31 @@ export function Mod13EquipmentCardsView() {
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
 
-  const [itemCode, setItemCode] = useState('IND-001');
-  const [bpCode, setBpCode] = useState('C-SUR-01');
+  const [itemCode, setItemCode] = useState('');
+  const [bpCode, setBpCode] = useState('');
   const [serialNum, setSerialNum] = useState('');
-  const [warrantyTpl, setWarrantyTpl] = useState('GARANTIA-12M');
+  const [warrantyTpl, setWarrantyTpl] = useState('');
+  const [postingDate, setPostingDate] = useState(() => new Date().toISOString().slice(0, 10));
 
   const load = useCallback(async () => {
     try {
-      const r = await mod13FetchJson<{ equipmentCards: Array<Record<string, unknown>> }>('/api/v1/service/equipment-cards');
+      const [r, ov] = await Promise.all([
+        mod13FetchJson<{ equipmentCards: Array<Record<string, unknown>> }>('/api/v1/service/equipment-cards'),
+        mod13FetchJson<Mod13OverviewData>('/api/v1/service/overview'),
+      ]);
       setCards(r.equipmentCards);
+      setItems(ov.items);
+      setBps(ov.businessPartners);
+      setTemplates(ov.contractTemplates);
+      if (ov.items.length > 0 && !itemCode) setItemCode(ov.items[0].item_code);
+      if (ov.businessPartners.length > 0 && !bpCode) setBpCode(ov.businessPartners[0].bp_code);
+      if (ov.contractTemplates.length > 0 && !warrantyTpl) {
+        setWarrantyTpl(String(ov.contractTemplates[0].template_code ?? ''));
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error cargando tarjetas de equipo.');
     }
-  }, []);
+  }, [bpCode, itemCode, warrantyTpl]);
 
   useEffect(() => {
     void load();
@@ -790,7 +911,7 @@ export function Mod13EquipmentCardsView() {
             action: 'PROCESS_DOC',
             docObjType: 15,
             docEntry: Date.now() % 100000,
-            postingDate: '2026-11-22',
+            postingDate,
             bpCode,
             itemCode,
             serialNumbers: [serialNum],
@@ -837,61 +958,107 @@ export function Mod13EquipmentCardsView() {
           <Cpu className="w-4 h-4 text-[#495F08] dark:text-[#CBE766]" />
           <span>Registrar equipo</span>
         </h3>
-        <form onSubmit={mod13StopSubmit} className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-          <input className={MOD13_INPUT} placeholder="Artículo (ej. IND-001)" value={itemCode} onChange={(e) => setItemCode(e.target.value)} />
-          <input className={MOD13_INPUT} placeholder="Cliente / Proveedor" value={bpCode} onChange={(e) => setBpCode(e.target.value)} />
-          <input className={MOD13_INPUT} placeholder="Nro. Serie (ej. SN-9901)" value={serialNum} onChange={(e) => setSerialNum(e.target.value)} />
-          <input className={MOD13_INPUT} placeholder="Plantilla garantía" value={warrantyTpl} onChange={(e) => setWarrantyTpl(e.target.value)} />
+        <form onSubmit={mod13StopSubmit} className="grid grid-cols-1 sm:grid-cols-5 gap-2.5">
+          <input list="mod13-eq-items" className={MOD13_INPUT} placeholder="Código artículo" value={itemCode} onChange={(e) => setItemCode(e.target.value)} />
+          <input list="mod13-eq-bps" className={MOD13_INPUT} placeholder="Cliente / Proveedor" value={bpCode} onChange={(e) => setBpCode(e.target.value)} />
+          <input className={MOD13_INPUT} placeholder="Nro. Serie" value={serialNum} onChange={(e) => setSerialNum(e.target.value)} />
+          <input list="mod13-eq-tpls" className={MOD13_INPUT} placeholder="Plantilla garantía" value={warrantyTpl} onChange={(e) => setWarrantyTpl(e.target.value)} />
+          <input type="date" aria-label="Fecha de entrega o alta" className={MOD13_INPUT} value={postingDate} onChange={(e) => setPostingDate(e.target.value)} />
+          <datalist id="mod13-eq-items">
+            {items.map((it) => (
+              <option key={it.item_id} value={it.item_code}>
+                {it.name}
+              </option>
+            ))}
+          </datalist>
+          <datalist id="mod13-eq-bps">
+            {bps.map((b) => (
+              <option key={b.bp_id} value={b.bp_code}>
+                {b.bp_name}
+              </option>
+            ))}
+          </datalist>
+          <datalist id="mod13-eq-tpls">
+            {templates.map((t) => (
+              <option key={String(t.template_id)} value={String(t.template_code)} />
+            ))}
+          </datalist>
           <button
             type="button"
             disabled={busy || !serialNum.trim()}
             onClick={onCreateFromDelivery}
-            className={`${MOD13_BTN_PRIMARY} sm:col-span-4 justify-center`}
+            className={`${MOD13_BTN_PRIMARY} sm:col-span-5 justify-center`}
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Generar tarjeta de equipo y garantía</span>
           </button>
         </form>
       </section>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <section className="lg:col-span-2 studio-card rounded-[14px] p-4 border border-[var(--studio-border)] overflow-x-auto">
-          <table className="w-full text-[12px]">
-            <thead>
-              <tr className="border-b border-[var(--studio-border)] text-left text-[var(--studio-muted)]">
-                <th className="py-2 pr-2">Nro. Serie</th>
-                <th className="py-2 pr-2">Artículo / Socio</th>
-                <th className="py-2 pr-2">Tipo</th>
-                <th className="py-2 pr-2">Garantía hasta</th>
-                <th className="py-2 pr-2">Estado</th>
-                <th className="py-2">Historial</th>
-              </tr>
-            </thead>
-            <tbody>
-              {cards.map((eq) => (
-                <tr key={String(eq.equipment_id)} className="border-b border-[var(--studio-border)]/60">
-                  <td className="py-2 pr-2 font-bold font-mono text-[var(--studio-ink)]">{String(eq.internal_serial_num)}</td>
-                  <td className="py-2 pr-2">
+        <section className="lg:col-span-2 studio-card rounded-[14px] p-4 border border-[var(--studio-border)]">
+          <ErpResponsiveTable
+            rows={cards}
+            rowKey={(eq) => String(eq.equipment_id)}
+            emptyText="Sin tarjetas de equipo registradas."
+            mobileTitle={(eq) => `${String(eq.internal_serial_num)} · ${String(eq.item_name)}`}
+            mobileSubtitle={(eq) => `${String(eq.bp_code)} — ${String(eq.bp_name)} · Gar. ${String(eq.warranty_end_date || '—')}`}
+            mobileBadge={(eq) => (
+              <span className="px-2 py-0.5 rounded-[6px] studio-elevated text-[11px] font-semibold">
+                {String(eq.status)}
+              </span>
+            )}
+            mobileActions={(eq) => (
+              <button
+                type="button"
+                onClick={() => onInspectHistory(Number(eq.equipment_id))}
+                className={MOD13_BTN_SECONDARY}
+              >
+                <History className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Ver 360°</span>
+              </button>
+            )}
+            columns={[
+              {
+                key: 'sn',
+                header: 'Nro. Serie',
+                hideOnMobile: true,
+                cellClassName: 'font-bold font-mono text-[var(--studio-ink)]',
+                render: (eq) => String(eq.internal_serial_num),
+              },
+              {
+                key: 'item',
+                header: 'Artículo / Socio',
+                hideOnMobile: true,
+                render: (eq) => (
+                  <div>
                     <p className="font-semibold text-[var(--studio-ink)]">{String(eq.item_name)}</p>
-                    <p className="text-[11px] text-[var(--studio-muted)]">{String(eq.bp_code)} — {String(eq.bp_name)}</p>
-                  </td>
-                  <td className="py-2 pr-2">{String(eq.card_type)}</td>
-                  <td className="py-2 pr-2 tabular-nums">{String(eq.warranty_end_date || '—')}</td>
-                  <td className="py-2 pr-2">{String(eq.status)}</td>
-                  <td className="py-2">
-                    <button
-                      type="button"
-                      onClick={() => onInspectHistory(Number(eq.equipment_id))}
-                      className={MOD13_BTN_SECONDARY}
-                    >
-                      <History className="w-3.5 h-3.5" />
-                      <span>Ver 360°</span>
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                    <p className="text-[11px] text-[var(--studio-muted)]">
+                      {String(eq.bp_code)} — {String(eq.bp_name)}
+                    </p>
+                  </div>
+                ),
+              },
+              { key: 'type', header: 'Tipo', render: (eq) => String(eq.card_type) },
+              { key: 'gar', header: 'Garantía hasta', cellClassName: 'tabular-nums', render: (eq) => String(eq.warranty_end_date || '—') },
+              { key: 'st', header: 'Estado', hideOnMobile: true, render: (eq) => String(eq.status) },
+              {
+                key: 'act',
+                header: 'Historial',
+                hideOnMobile: true,
+                render: (eq) => (
+                  <button
+                    type="button"
+                    onClick={() => onInspectHistory(Number(eq.equipment_id))}
+                    className={MOD13_BTN_SECONDARY}
+                  >
+                    <History className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Ver 360°</span>
+                  </button>
+                ),
+              },
+            ]}
+          />
         </section>
 
         <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-2">

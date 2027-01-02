@@ -1,7 +1,6 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import type { Pool, PoolClient } from 'pg';
 import { ErpDecimal } from '@/erp/kernel/core-engines/decimal';
+import { readBootstrapSqlOrThrow } from '@/modules/shared/runtime-schema-guard';
 import { isDemoSeedingAllowed } from '@/lib/demo-mode';
 import {
   computeParaguayAutofactura2026,
@@ -43,6 +42,14 @@ import {
 
 let mod06SchemaInitPromise: Promise<void> | null = null;
 
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function todayPlusDaysIso(days: number): string {
+  return new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+}
+
 export interface Mod06JeLineDraft {
   accountCode: string;
   bpId?: number | null;
@@ -78,8 +85,10 @@ export class Mod06PurchasingPgService {
            LIMIT 1`
         );
         if (chk.rows.length > 0) return;
-        const sqlPath = path.resolve(process.cwd(), 'prisma/erp_mod06_purchasing.sql');
-        const ddl = fs.readFileSync(sqlPath, 'utf8');
+        const ddl = readBootstrapSqlOrThrow(
+          'prisma/erp_mod06_purchasing.sql',
+          'tablas Compras (Mod 06)'
+        );
         await this.pool.query(ddl);
       })().catch((err) => {
         mod06SchemaInitPromise = null;
@@ -451,13 +460,13 @@ export class Mod06PurchasingPgService {
     let res;
     if (bpRef.bpId) {
       res = await client.query(
-        `SELECT bp_id, bp_code, bp_name, bp_type, currency_code, tax_id
+        `SELECT bp_id, bp_code, bp_name, bp_type, currency_code, tax_id, is_active, is_frozen
          FROM bp_master WHERE company_id = $1 AND bp_id = $2 LIMIT 1`,
         [companyId, bpRef.bpId]
       );
     } else if (bpRef.bpCode) {
       res = await client.query(
-        `SELECT bp_id, bp_code, bp_name, bp_type, currency_code, tax_id
+        `SELECT bp_id, bp_code, bp_name, bp_type, currency_code, tax_id, is_active, is_frozen
          FROM bp_master WHERE company_id = $1 AND bp_code = $2 LIMIT 1`,
         [companyId, bpRef.bpCode.trim()]
       );
@@ -474,6 +483,13 @@ export class Mod06PurchasingPgService {
         422,
         'PUR_BP_NOT_VENDOR',
         `El socio '${row.bp_code}' tiene tipo '${row.bp_type}'; solo se admiten socios VENDOR en Compras.`
+      );
+    }
+    if (row.is_active === false || row.is_frozen === true) {
+      throw new Mod06ApiError(
+        422,
+        'PUR_VENDOR_INACTIVE',
+        `El proveedor '${row.bp_code}' se encuentra ${row.is_frozen ? 'congelado' : 'inactivo'} y no admite nuevas compras.`
       );
     }
     return {
@@ -1114,6 +1130,104 @@ export class Mod06PurchasingPgService {
     );
   }
 
+  private async adjustInvOrderedQtyInTx(
+    client: PoolClient,
+    companyId: number,
+    itemCode: string,
+    warehouseCode: string | null,
+    deltaStr: string
+  ): Promise<void> {
+    const delta = Number(deltaStr || 0);
+    if (!Number.isFinite(delta) || delta === 0) return;
+
+    const tblRes = await client.query(
+      `SELECT
+         to_regclass('public.inv_items') IS NOT NULL AS has_items,
+         to_regclass('public.inv_warehouses') IS NOT NULL AS has_wh,
+         to_regclass('public.inv_item_warehouse_stock') IS NOT NULL AS has_iws`
+    );
+    const caps = tblRes.rows[0];
+    if (!caps?.has_items || !caps?.has_wh || !caps?.has_iws) return;
+
+    const itemRes = await client.query(
+      `SELECT item_id FROM inv_items WHERE company_id = $1 AND item_code = $2 LIMIT 1`,
+      [companyId, itemCode]
+    );
+    if (!itemRes.rows.length) return;
+    const itemId = Number(itemRes.rows[0].item_id);
+
+    let whId: number | null = null;
+    if (warehouseCode) {
+      const whRes = await client.query(
+        `SELECT warehouse_id FROM inv_warehouses WHERE company_id = $1 AND warehouse_code = $2 LIMIT 1`,
+        [companyId, warehouseCode]
+      );
+      if (whRes.rows.length) whId = Number(whRes.rows[0].warehouse_id);
+    }
+    if (!whId) {
+      const fallbackWhRes = await client.query(
+        `SELECT warehouse_id FROM inv_warehouses WHERE company_id = $1 ORDER BY warehouse_id ASC LIMIT 1`,
+        [companyId]
+      );
+      if (!fallbackWhRes.rows.length) return;
+      whId = Number(fallbackWhRes.rows[0].warehouse_id);
+    }
+
+    if (delta > 0) {
+      await client.query(
+        `INSERT INTO inv_item_warehouse_stock (company_id, item_id, warehouse_id, in_stock_qty, committed_qty, ordered_qty)
+         VALUES ($1, $2, $3, 0, 0, GREATEST(0, $4::NUMERIC))
+         ON CONFLICT (company_id, item_id, warehouse_id) DO UPDATE
+         SET ordered_qty = GREATEST(0, inv_item_warehouse_stock.ordered_qty + $4::NUMERIC)`,
+        [companyId, itemId, whId, deltaStr]
+      );
+      return;
+    }
+
+    // Decremento asimétrico: primero descontar de whId, y si el saldo ordenado vive en otro depósito (ej. PO sin depósito fijo), descontar el remanente de los depósitos con ordered_qty > 0.
+    let remToClear = Math.abs(delta);
+    const targetRow = await client.query(
+      `SELECT ordered_qty FROM inv_item_warehouse_stock
+       WHERE company_id = $1 AND item_id = $2 AND warehouse_id = $3 FOR UPDATE`,
+      [companyId, itemId, whId]
+    );
+    if (targetRow.rows.length) {
+      const curOrd = Number(targetRow.rows[0].ordered_qty ?? 0);
+      const take = Math.min(curOrd, remToClear);
+      if (take > 0) {
+        await client.query(
+          `UPDATE inv_item_warehouse_stock
+           SET ordered_qty = GREATEST(0, ordered_qty - $4::NUMERIC)
+           WHERE company_id = $1 AND item_id = $2 AND warehouse_id = $3`,
+          [companyId, itemId, whId, take.toFixed(6)]
+        );
+        remToClear -= take;
+      }
+    }
+    if (remToClear > 0.000001) {
+      const otherOrd = await client.query(
+        `SELECT warehouse_id, ordered_qty FROM inv_item_warehouse_stock
+         WHERE company_id = $1 AND item_id = $2 AND warehouse_id <> $3 AND ordered_qty > 0
+         ORDER BY warehouse_id ASC FOR UPDATE`,
+        [companyId, itemId, whId]
+      );
+      for (const row of otherOrd.rows) {
+        if (remToClear <= 0.000001) break;
+        const curOrd = Number(row.ordered_qty ?? 0);
+        const take = Math.min(curOrd, remToClear);
+        if (take > 0) {
+          await client.query(
+            `UPDATE inv_item_warehouse_stock
+             SET ordered_qty = GREATEST(0, ordered_qty - $4::NUMERIC)
+             WHERE company_id = $1 AND item_id = $2 AND warehouse_id = $3`,
+            [companyId, itemId, Number(row.warehouse_id), take.toFixed(6)]
+          );
+          remToClear -= take;
+        }
+      }
+    }
+  }
+
   private async applyInventoryDeltaInTx(
     client: PoolClient,
     input: {
@@ -1209,6 +1323,16 @@ export class Mod06PurchasingPgService {
              avg_cost_pyg = $5
          WHERE company_id = $1 AND item_id = $2`,
         [input.companyId, input.itemId, newQty.toFixed(6), newOrd.toFixed(6), newAvg.toFixed(4)]
+      );
+    }
+
+    if (ordDelta && !ErpDecimal.from(ordDelta, 6).isZero()) {
+      await this.adjustInvOrderedQtyInTx(
+        client,
+        input.companyId,
+        String(row.item_code),
+        input.warehouseCode ?? null,
+        ordDelta.toFixed(6)
       );
     }
 
@@ -1385,7 +1509,6 @@ export class Mod06PurchasingPgService {
   }> {
     await this.ensureCompanyPurchasingBootstrapped(ctx);
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
-      await syncMod09CatalogToOperationalInTx(client, ctx.companyId);
       const vendorsRes = await client.query(
         `SELECT bp_id, bp_code, bp_name, currency_code, balance_lc
          FROM bp_master WHERE company_id = $1 AND bp_type = 'VENDOR' ORDER BY bp_code ASC`,
@@ -1549,7 +1672,8 @@ export class Mod06PurchasingPgService {
     });
   }
 
-  async createRequest(
+  async createRequestInTx(
+    client: PoolClient,
     ctx: Mod02Context,
     input: {
       requesterName?: string;
@@ -1574,15 +1698,13 @@ export class Mod06PurchasingPgService {
       }>;
     }
   ): Promise<{ docEntry: number; docNum: number }> {
-    await this.ensureCompanyPurchasingBootstrapped(ctx);
     if (!input.lines?.length) {
       throw new Mod06ApiError(400, 'PUR_PR_EMPTY', 'La solicitud de compra requiere al menos una línea.');
     }
 
-    return withMod02CompanyTx(this.pool, ctx, async (client) => {
-      const settings = await getCompanyFinanceSettingsInTx(client, ctx.companyId);
+    const settings = await getCompanyFinanceSettingsInTx(client, ctx.companyId);
       const dec = settings.decimalsAmounts;
-      const postDate = input.postingDate ?? '2026-11-20';
+      const postDate = input.postingDate ?? todayIso();
       const reqDate = input.reqDate ?? postDate;
       const cur = (input.currencyCode ?? settings.localCurrency).trim().toUpperCase();
       const rateStr = await this.resolveRateInTx(
@@ -1700,7 +1822,16 @@ export class Mod06PurchasingPgService {
         );
       }
 
-      return { docEntry, docNum };
+    return { docEntry, docNum };
+  }
+
+  async createRequest(
+    ctx: Mod02Context,
+    input: Parameters<Mod06PurchasingPgService['createRequestInTx']>[2]
+  ): Promise<{ docEntry: number; docNum: number }> {
+    await this.ensureCompanyPurchasingBootstrapped(ctx);
+    return withMod02CompanyTx(this.pool, ctx, async (client) => {
+      return this.createRequestInTx(client, ctx, input);
     });
   }
 
@@ -1813,7 +1944,7 @@ export class Mod06PurchasingPgService {
         bpCode: input.bpCode,
       });
 
-      const postDate = input.postingDate ?? '2026-11-20';
+      const postDate = input.postingDate ?? todayIso();
       const validUntil = input.validUntil ?? postDate;
       const reqDate = input.reqDate ?? postDate;
       const cur = (input.currencyCode ?? settings.localCurrency).trim().toUpperCase();
@@ -2050,9 +2181,9 @@ export class Mod06PurchasingPgService {
       const q = await this.createQuotation(ctx, {
         bpCode: vCode,
         rfqGroupNum,
-        postingDate: input.postingDate ?? '2026-11-20',
-        validUntil: input.validUntil ?? '2026-11-30',
-        reqDate: input.reqDate ?? '2026-11-25',
+        postingDate: input.postingDate ?? todayIso(),
+        validUntil: input.validUntil ?? todayPlusDaysIso(10),
+        reqDate: input.reqDate ?? todayPlusDaysIso(5),
         currencyCode: input.vendorCurrencies?.[vCode] ?? input.currencyCode ?? 'PYG',
         baseObjType: input.basePrDocEntry ? 1470000113 : null,
         baseDocEntry: input.basePrDocEntry ?? null,
@@ -2152,8 +2283,8 @@ export class Mod06PurchasingPgService {
     }
 
     const closeLosers = input.closeLosingRfqs !== false;
-    const postingDate = input.postingDate ?? '2026-11-20';
-    const deliveryDate = input.deliveryDate ?? '2026-11-27';
+    const postingDate = input.postingDate ?? todayIso();
+    const deliveryDate = input.deliveryDate ?? todayPlusDaysIso(7);
 
     // Cargar todas las RFQs del grupo y agrupar selecciones por proveedor/cotización
     const groupQuotes = await withMod02CompanyTx(this.pool, ctx, async (client) => {
@@ -2376,7 +2507,7 @@ export class Mod06PurchasingPgService {
         bpId: input.bpId,
         bpCode: input.bpCode,
       });
-      const postDate = input.postingDate ?? '2026-11-20';
+      const postDate = input.postingDate ?? todayIso();
       const deliveryDate = input.deliveryDate ?? postDate;
       const cur = (input.currencyCode ?? settings.localCurrency).trim().toUpperCase();
       const rateStr = await this.resolveRateInTx(
@@ -2558,6 +2689,15 @@ export class Mod06PurchasingPgService {
              WHERE company_id = $1 AND item_id = $2`,
             [ctx.companyId, pl.itemId, pl.qty]
           );
+          if (pl.itemCode) {
+            await this.adjustInvOrderedQtyInTx(
+              client,
+              ctx.companyId,
+              pl.itemCode,
+              null,
+              pl.qty
+            );
+          }
         }
 
         // Cerrar línea base en Solicitud de Compra (1470000113) si proviene de PR
@@ -2622,6 +2762,15 @@ export class Mod06PurchasingPgService {
              WHERE company_id = $1 AND item_id = $2`,
             [ctx.companyId, Number(l.item_id), oq.toFixed(6)]
           );
+          if (l.item_code) {
+            await this.adjustInvOrderedQtyInTx(
+              client,
+              ctx.companyId,
+              String(l.item_code),
+              null,
+              oq.negate().toFixed(6)
+            );
+          }
         }
       }
 
@@ -2729,7 +2878,7 @@ export class Mod06PurchasingPgService {
         bpCode: input.bpCode,
       });
 
-      const postDate = input.postingDate ?? '2026-11-20';
+      const postDate = input.postingDate ?? todayIso();
       const dueDate = input.dueDate ?? postDate;
       const cur = (input.currencyCode ?? settings.localCurrency).trim().toUpperCase();
       const rateStr = await this.resolveRateInTx(
@@ -3315,7 +3464,7 @@ export class Mod06PurchasingPgService {
         bpId: input.bpId,
         bpCode: input.bpCode,
       });
-      const postDate = input.postingDate ?? '2026-11-20';
+      const postDate = input.postingDate ?? todayIso();
       const reqDate = input.reqDate ?? postDate;
       const docNum = await this.nextDocNumInTx(client, 'pur_return_requests', ctx.companyId);
 
@@ -3470,7 +3619,7 @@ export class Mod06PurchasingPgService {
         bpId: input.bpId,
         bpCode: input.bpCode,
       });
-      const postDate = input.postingDate ?? '2026-11-20';
+      const postDate = input.postingDate ?? todayIso();
       const docNum = await this.nextDocNumInTx(client, 'pur_goods_returns', ctx.companyId);
 
       let totalAllocCredit = ErpDecimal.zero(dec);
@@ -3781,7 +3930,7 @@ export class Mod06PurchasingPgService {
         bpCode: input.bpCode,
       });
 
-      const postDate = input.postingDate ?? '2026-11-20';
+      const postDate = input.postingDate ?? todayIso();
       const dueDate = input.dueDate ?? postDate;
       const cur = (input.currencyCode ?? settings.localCurrency).trim().toUpperCase();
       const rateStr = await this.resolveRateInTx(
@@ -4128,7 +4277,7 @@ export class Mod06PurchasingPgService {
         bpCode: input.bpCode,
       });
 
-      const postDate = input.postingDate ?? '2026-11-20';
+      const postDate = input.postingDate ?? todayIso();
       const dueDate = input.dueDate ?? postDate;
       const taxDate = input.taxDate ?? postDate;
       const cleanTimbrado = input.vendorTimbrado?.trim() || null;
@@ -5290,7 +5439,7 @@ export class Mod06PurchasingPgService {
         bpCode: input.bpCode,
       });
 
-      const postDate = input.postingDate ?? '2026-11-20';
+      const postDate = input.postingDate ?? todayIso();
       const cmTimbrado = input.vendorTimbrado?.trim() || null;
       if (cmTimbrado && !validateTimbradoNumber(cmTimbrado)) {
         throw new Mod06ApiError(
@@ -5767,7 +5916,7 @@ export class Mod06PurchasingPgService {
         bpCode: input.bpCode,
       });
 
-      const postDate = input.postingDate ?? '2026-11-20';
+      const postDate = input.postingDate ?? todayIso();
       const dueDate = input.dueDate ?? postDate;
       const cur = (input.currencyCode ?? settings.localCurrency).trim().toUpperCase();
       const rateStr = await this.resolveRateInTx(
@@ -6283,7 +6432,7 @@ export class Mod06PurchasingPgService {
       throw new Mod06ApiError(400, 'PUR_AUTOFACTURA_EMPTY', 'La Autofactura requiere al menos una línea.');
     }
 
-    const postDate = (input.postingDate ?? '2026-11-20').slice(0, 10);
+    const postDate = (input.postingDate ?? todayIso()).slice(0, 10);
 
     const prep = await withMod02CompanyTx(this.pool, ctx, async (client) => {
       const timbradoRes = await this.resolveMod01TimbradoForDocInTx(client, ctx, {
@@ -6427,7 +6576,7 @@ export class Mod06PurchasingPgService {
       );
     }
 
-    const postDate = (input.postingDate ?? '2026-11-20').slice(0, 10);
+    const postDate = (input.postingDate ?? todayIso()).slice(0, 10);
     const clearance = computeParaguayImportClearance2026({
       fobUsd: Number(input.fobUsd),
       freightUsd: Number(input.freightUsd),
@@ -6709,7 +6858,7 @@ export class Mod06PurchasingPgService {
           v.bpCode,
           v.bpName,
           input.frequency ?? 'MONTHLY',
-          input.nextExecutionDate ?? '2026-12-01',
+          input.nextExecutionDate ?? todayPlusDaysIso(30),
           Boolean(input.autoPost),
           JSON.stringify(input.templatePayload ?? {}),
         ]
@@ -6734,7 +6883,7 @@ export class Mod06PurchasingPgService {
     });
 
     const payload = (tmpl.template_payload ?? {}) as Record<string, unknown>;
-    const execDate = isoDate(tmpl.next_execution_date) || '2026-11-20';
+    const execDate = isoDate(tmpl.next_execution_date) || todayIso();
     const targetObj = Number(tmpl.target_obj_type);
 
     let createdDocEntry = 0;

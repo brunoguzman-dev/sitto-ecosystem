@@ -17,6 +17,7 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
+import { ErpResponsiveTable } from '@/components/erp/core';
 import { ErpModuleHeader } from '@/components/erp/core/ErpModuleHeader';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
 import {
@@ -40,15 +41,7 @@ import type {
   BpGroupDto,
   BpMasterDto,
 } from '@/modules/mdm/mod07-shared';
-import {
-  fmtMod07Num,
-  MOD07_BTN_PRIMARY,
-  MOD07_BTN_SECONDARY,
-  MOD07_INPUT,
-  mod07FetchJson,
-  Mod07Notice,
-  Mod07SubNav,
-} from './mod07-client';
+import { MOD07_BTN_PRIMARY, MOD07_BTN_SECONDARY, MOD07_INPUT, mod07FetchJson, Mod07Notice, Mod07SubNav, fmtMod07Num } from './mod07-client';
 
 const Mod07CatalogView = dynamic(
   () => import('./Mod07ExtendedViews').then((m) => m.Mod07CatalogView),
@@ -71,12 +64,197 @@ const Mod07ReportsView = dynamic(
   { ssr: false }
 );
 
-function BpFicha360Panel({
+function BpEditPanel({
   bp,
   onClose,
+  onSaved,
 }: {
   bp: BpMasterDto;
   onClose: () => void;
+  onSaved: (updated: BpMasterDto) => void;
+}) {
+  const [bpName, setBpName] = useState(bp.bpName);
+  const [taxDocType, setTaxDocType] = useState<PyTaxDocType>(bp.taxDocType);
+  const [taxId, setTaxId] = useState(bp.taxDocType === 'INNOMINADO' ? '0' : (bp.taxId ?? ''));
+  const [paymentConditionCode, setPaymentConditionCode] = useState<PyPaymentConditionCode>(bp.paymentConditionCode);
+  const [creditLimitLc, setCreditLimitLc] = useState(bp.creditLimitLc ?? '0');
+  const [creditLimitEnforcement, setCreditLimitEnforcement] = useState<PyCreditEnforcement>(bp.creditLimitEnforcement);
+  const [pyDepartmentCode, setPyDepartmentCode] = useState<number>(bp.pyDepartmentCode ?? 1);
+  const [pyCityName, setPyCityName] = useState(bp.pyCityName ?? 'Asunción');
+  const [vendorTimbradoNumber, setVendorTimbradoNumber] = useState(bp.vendorTimbradoNumber ?? '');
+  const [vendorTimbradoValidTo, setVendorTimbradoValidTo] = useState(bp.vendorTimbradoValidTo ?? '');
+  const [isActive, setIsActive] = useState<boolean>(bp.isActive);
+  const [isFrozen, setIsFrozen] = useState<boolean>(bp.isFrozen);
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      setSaving(true);
+      setErr(null);
+      const idCheck = validateParaguayPartnerIdentity(taxDocType, taxDocType === 'INNOMINADO' ? '0' : taxId);
+      if (!idCheck.valid) {
+        setErr(idCheck.error ?? 'Documento tributario inválido.');
+        return;
+      }
+      if (
+        bp.bpType === 'VENDOR' &&
+        vendorTimbradoNumber.trim().length > 0 &&
+        !validateTimbradoNumber(vendorTimbradoNumber.trim())
+      ) {
+        setErr('El timbrado del proveedor debe tener exactamente 8 dígitos numéricos.');
+        return;
+      }
+      const res = await mod07FetchJson<{ item: BpMasterDto }>('/api/v1/business-partners', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          bpId: bp.bpId,
+          bpName: bpName.trim(),
+          taxDocType,
+          taxId: taxDocType === 'INNOMINADO' ? '0' : idCheck.formatted || null,
+          paymentConditionCode,
+          creditLimitLc,
+          creditLimitEnforcement,
+          pyDepartmentCode,
+          pyCityName: pyCityName.trim() || null,
+          vendorTimbradoNumber: bp.bpType === 'VENDOR' ? vendorTimbradoNumber.trim() || null : undefined,
+          vendorTimbradoValidTo: bp.bpType === 'VENDOR' ? vendorTimbradoValidTo || null : undefined,
+          isActive,
+          isFrozen,
+        }),
+      });
+      onSaved(res.item);
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : 'No se pudieron guardar los cambios del socio.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form
+      onSubmit={(e) => void handleSave(e)}
+      className="studio-card rounded-[14px] p-5 border border-[#6E8B14]/45 space-y-3"
+    >
+      <div className="flex items-center justify-between border-b border-[var(--studio-border)] pb-2.5">
+        <h3 className="text-[15.5px] font-bold text-[var(--studio-ink)]">
+          Editar socio · <span className="font-mono">{bp.bpCode}</span> ({bp.bpType})
+        </h3>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Cerrar panel de edición del socio"
+          className="p-1.5 rounded-[8px] studio-elevated cursor-pointer"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+      <Mod07Notice error={err} ok={null} />
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <label className="space-y-1 text-[11.5px] font-semibold text-[var(--studio-muted)] lg:col-span-2">
+          <span>Razón Social / Nombre</span>
+          <input className={MOD07_INPUT} value={bpName} onChange={(e) => setBpName(e.target.value)} required />
+        </label>
+        <label className="space-y-1 text-[11.5px] font-semibold text-[var(--studio-muted)]">
+          <span>Tipo Documento</span>
+          <select
+            className={MOD07_INPUT}
+            value={taxDocType}
+            onChange={(e) => {
+              const nextDoc = e.target.value as PyTaxDocType;
+              setTaxDocType(nextDoc);
+              if (nextDoc === 'INNOMINADO') {
+                setTaxId('0');
+              } else if (taxId === '0' || taxId === 'X') {
+                setTaxId('');
+              }
+            }}
+          >
+            {Object.entries(PY_TAX_DOC_TYPE_LABELS).map(([k, lbl]) => (
+              <option key={k} value={k}>{lbl}</option>
+            ))}
+          </select>
+        </label>
+        <label className="space-y-1 text-[11.5px] font-semibold text-[var(--studio-muted)]">
+          <span>RUC / CI</span>
+          <input className={`${MOD07_INPUT} font-mono`} value={taxId} onChange={(e) => setTaxId(e.target.value)} disabled={taxDocType === 'INNOMINADO'} />
+        </label>
+        <label className="space-y-1 text-[11.5px] font-semibold text-[var(--studio-muted)]">
+          <span>Condición de Pago</span>
+          <select className={MOD07_INPUT} value={paymentConditionCode} onChange={(e) => setPaymentConditionCode(e.target.value as PyPaymentConditionCode)}>
+            {PY_PAYMENT_CONDITIONS.map((c) => (
+              <option key={c.code} value={c.code}>{c.label}</option>
+            ))}
+          </select>
+        </label>
+        <label className="space-y-1 text-[11.5px] font-semibold text-[var(--studio-muted)]">
+          <span>Límite de Crédito (PYG)</span>
+          <input type="number" min="0" className={`${MOD07_INPUT} tabular-nums`} value={creditLimitLc} onChange={(e) => setCreditLimitLc(e.target.value)} />
+        </label>
+        <label className="space-y-1 text-[11.5px] font-semibold text-[var(--studio-muted)]">
+          <span>Política de Crédito</span>
+          <select className={MOD07_INPUT} value={creditLimitEnforcement} onChange={(e) => setCreditLimitEnforcement(e.target.value as PyCreditEnforcement)}>
+            {Object.entries(PY_CREDIT_ENFORCEMENT_LABELS).map(([k, lbl]) => (
+              <option key={k} value={k}>{lbl}</option>
+            ))}
+          </select>
+        </label>
+        <div className="space-y-1 text-[11.5px] font-semibold text-[var(--studio-muted)]">
+          <span>Departamento / Ciudad</span>
+          <div className="flex gap-1.5">
+            <select aria-label="Departamento" className={MOD07_INPUT} value={pyDepartmentCode} onChange={(e) => setPyDepartmentCode(Number(e.target.value))}>
+              {PY_DEPARTMENTS_SIFEN.map((d) => (
+                <option key={d.code} value={d.code}>{d.name}</option>
+              ))}
+            </select>
+            <input aria-label="Ciudad" className={MOD07_INPUT} value={pyCityName} onChange={(e) => setPyCityName(e.target.value)} placeholder="Ciudad" />
+          </div>
+        </div>
+        {bp.bpType === 'VENDOR' && (
+          <>
+            <label className="space-y-1 text-[11.5px] font-semibold text-[var(--studio-muted)]">
+              <span>Timbrado Proveedor</span>
+              <input className={`${MOD07_INPUT} font-mono`} maxLength={8} value={vendorTimbradoNumber} onChange={(e) => setVendorTimbradoNumber(e.target.value)} />
+            </label>
+            <label className="space-y-1 text-[11.5px] font-semibold text-[var(--studio-muted)]">
+              <span>Vigencia Timbrado</span>
+              <input type="date" className={`${MOD07_INPUT} tabular-nums`} value={vendorTimbradoValidTo} onChange={(e) => setVendorTimbradoValidTo(e.target.value)} />
+            </label>
+          </>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+        <div className="flex items-center gap-4 text-[12px]">
+          <label className="inline-flex items-center gap-1.5 cursor-pointer">
+            <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} />
+            <span>Activo</span>
+          </label>
+          <label className="inline-flex items-center gap-1.5 cursor-pointer">
+            <input type="checkbox" checked={isFrozen} onChange={(e) => setIsFrozen(e.target.checked)} />
+            <span>Congelado (bloqueado)</span>
+          </label>
+        </div>
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={onClose} className={MOD07_BTN_SECONDARY}>Cancelar</button>
+          <button type="submit" disabled={saving} className={MOD07_BTN_PRIMARY}>
+            <Save className="w-3.5 h-3.5" />
+            <span>{saving ? 'Guardando...' : 'Guardar Cambios'}</span>
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+}
+
+function BpFicha360Panel({
+  bp,
+  onClose,
+  onEdit,
+}: {
+  bp: BpMasterDto;
+  onClose: () => void;
+  onEdit?: () => void;
 }) {
   const [simAmount, setSimAmount] = useState('0');
   const [creditEval, setCreditEval] = useState<BpCreditEvaluationDto | null>(null);
@@ -120,14 +298,21 @@ function BpFicha360Panel({
             <span className="font-mono text-[var(--studio-ink)]">{bp.taxId ?? 'Sin documento'}</span>
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Cerrar ficha 360 del socio"
-          className="p-1.5 rounded-[8px] studio-elevated text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer"
-        >
-          <X className="w-4 h-4" aria-hidden="true" />
-        </button>
+        <div className="flex items-center gap-1.5">
+          {onEdit && (
+            <button type="button" onClick={onEdit} className={MOD07_BTN_SECONDARY}>
+              <span>Editar</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Cerrar ficha 360 del socio"
+            className="p-1.5 rounded-[8px] studio-elevated text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-[12.5px]">
@@ -200,7 +385,7 @@ function BpFicha360Panel({
                 min={0}
                 value={simAmount}
                 onChange={(e) => setSimAmount(e.target.value)}
-                className="w-32 px-2.5 py-1 rounded-[7px] bg-[var(--studio-surface)] border border-[var(--studio-border)] font-mono tabular-nums text-[12px] text-[var(--studio-ink)]"
+                className="w-32 px-2.5 py-1 rounded-[7px] bg-[var(--studio-surface)] border border-[var(--studio-border)] font-mono tabular-nums text-[16px] sm:text-[12px] text-[var(--studio-ink)]"
               />
               <button
                 type="button"
@@ -313,10 +498,12 @@ function Mod07OverviewHub() {
   const [groups, setGroups] = useState<BpGroupDto[]>([]);
   const [agreements, setAgreements] = useState<BlanketAgreementDto[]>([]);
   const [selectedBp, setSelectedBp] = useState<BpMasterDto | null>(null);
+  const [editingBp, setEditingBp] = useState<BpMasterDto | null>(null);
   const [viewMode, setViewMode] = useState<'CARDS' | 'TABLE'>('CARDS');
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<'ALL' | 'CUSTOMER' | 'VENDOR' | 'LEAD'>('ALL');
   const [err, setErr] = useState<string | null>(null);
+  const [okMsg, setOkMsg] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -355,7 +542,7 @@ function Mod07OverviewHub() {
 
   return (
     <div className="space-y-4">
-      <Mod07Notice error={err} ok={null} />
+      <Mod07Notice error={err} ok={okMsg} />
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="studio-card rounded-[12px] p-4 border border-[var(--studio-border)]">
           <div className="text-[12px] font-semibold text-[var(--studio-muted)]">Clientes activos</div>
@@ -385,7 +572,27 @@ function Mod07OverviewHub() {
         </div>
       </div>
 
-      {selectedBp && <BpFicha360Panel bp={selectedBp} onClose={() => setSelectedBp(null)} />}
+      {editingBp && (
+        <BpEditPanel
+          key={editingBp.bpId}
+          bp={editingBp}
+          onClose={() => setEditingBp(null)}
+          onSaved={async (updated) => {
+            setEditingBp(null);
+            setSelectedBp(updated);
+            setOkMsg(`Socio '${updated.bpCode}' actualizado correctamente.`);
+            await load();
+          }}
+        />
+      )}
+
+      {selectedBp && (
+        <BpFicha360Panel
+          bp={selectedBp}
+          onClose={() => setSelectedBp(null)}
+          onEdit={() => setEditingBp(selectedBp)}
+        />
+      )}
 
       <div className="studio-card rounded-[12px] p-4 border border-[var(--studio-border)] space-y-3">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
@@ -496,6 +703,13 @@ function Mod07OverviewHub() {
                         <Eye className="w-3.5 h-3.5" />
                         <span>Ficha 360°</span>
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingBp(bp)}
+                        className={MOD07_BTN_SECONDARY}
+                      >
+                        <span>Editar</span>
+                      </button>
                       {isVendor ? (
                         <Link href="/erp/purchasing/orders" className={MOD07_BTN_SECONDARY}>
                           <span>Ordenar Compra</span>
@@ -554,14 +768,23 @@ function Mod07OverviewHub() {
                         {fmtMod07Num(bp.creditLimitLc, 0)}
                       </td>
                       <td className="py-2 pr-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedBp(bp)}
-                          className={MOD07_BTN_SECONDARY}
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>Ver ficha 360°</span>
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedBp(bp)}
+                            className={MOD07_BTN_SECONDARY}
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>Ver ficha 360°</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingBp(bp)}
+                            className={MOD07_BTN_SECONDARY}
+                          >
+                            <span>Editar</span>
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -578,6 +801,7 @@ function Mod07OverviewHub() {
 function Mod07MasterEnrichedView() {
   const [bps, setBps] = useState<BpMasterDto[]>([]);
   const [selectedBp, setSelectedBp] = useState<BpMasterDto | null>(null);
+  const [editingBp, setEditingBp] = useState<BpMasterDto | null>(null);
   const [bpCode, setBpCode] = useState('');
   const [bpName, setBpName] = useState('');
   const [bpType, setBpType] = useState<'CUSTOMER' | 'VENDOR' | 'LEAD'>('CUSTOMER');
@@ -873,93 +1097,189 @@ function Mod07MasterEnrichedView() {
           </div>
         </form>
 
-        {selectedBp && <BpFicha360Panel bp={selectedBp} onClose={() => setSelectedBp(null)} />}
+        {editingBp && (
+        <BpEditPanel
+          key={editingBp.bpId}
+          bp={editingBp}
+          onClose={() => setEditingBp(null)}
+          onSaved={async (updated) => {
+            setEditingBp(null);
+            setSelectedBp(updated);
+            setOk(`Socio '${updated.bpCode}' actualizado correctamente.`);
+            await load();
+          }}
+        />
+      )}
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-[12.5px] text-left">
-            <thead>
-              <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-                <th className="py-2 pr-3">Código</th>
-                <th className="py-2 pr-3">Razón Social</th>
-                <th className="py-2 pr-3">Tipo</th>
-                <th className="py-2 pr-3">Doc / RUC</th>
-                <th className="py-2 pr-3">Condición / Límite</th>
-                <th className="py-2 pr-3 text-right">Contactos / Dir.</th>
-                <th className="py-2 pr-3 text-right">Acciones</th>
-              </tr>
-            </thead>
-            <tbody>
-              {bps.map((b) => (
-                <tr key={b.bpId} className="border-b border-[var(--studio-border)]/60">
-                  <td className="py-2 pr-3 font-mono font-semibold text-[var(--studio-ink)]">{b.bpCode}</td>
-                  <td className="py-2 pr-3 text-[var(--studio-ink)]">{b.bpName}</td>
-                  <td className="py-2 pr-3 text-[var(--studio-muted)]">{b.bpType}</td>
-                  <td className="py-2 pr-3 font-mono text-[var(--studio-muted)]">
-                    {b.taxDocType}: {b.taxId ?? '—'}
-                  </td>
-                  <td className="py-2 pr-3 text-[11.5px] font-mono tabular-nums text-[var(--studio-body)]">
-                    {b.paymentConditionCode} · Gs. {fmtMod07Num(b.creditLimitLc, 0)} ({b.creditLimitEnforcement})
-                  </td>
-                  <td className="py-2 pr-3 text-right tabular-nums text-[var(--studio-muted)]">
-                    {b.contacts.length} / {b.addresses.length}
-                  </td>
-                  <td className="py-2 pr-3 text-right">
-                    <div className="inline-flex items-center gap-1.5 justify-end">
+      {selectedBp && (
+        <BpFicha360Panel
+          bp={selectedBp}
+          onClose={() => setSelectedBp(null)}
+          onEdit={() => setEditingBp(selectedBp)}
+        />
+      )}
+
+        <ErpResponsiveTable
+          rows={bps}
+          rowKey={(b) => b.bpId}
+          tableClassName="w-full text-[12.5px] text-left"
+          emptyText="Sin clientes o proveedores registrados."
+          mobileTitle={(b) => b.bpName}
+          mobileSubtitle={(b) => `${b.bpCode} · ${b.taxDocType}: ${b.taxId ?? '—'}`}
+          mobileBadge={(b) => (
+            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full border border-[var(--studio-border)] bg-[var(--studio-elevated)]">
+              {b.bpType}
+            </span>
+          )}
+          mobileActions={(b) => (
+            <div className="inline-flex flex-wrap items-center gap-1.5 justify-end w-full">
+              <button type="button" onClick={() => setSelectedBp(b)} className={MOD07_BTN_SECONDARY}>
+                <Eye className="w-3.5 h-3.5" />
+                <span>Ficha 360°</span>
+              </button>
+              <button type="button" onClick={() => setEditingBp(b)} className={MOD07_BTN_SECONDARY}>
+                <span>Editar</span>
+              </button>
+              {b.bpType === 'LEAD' && convertingLeadId === b.bpId ? (
+                <div className="inline-flex flex-wrap items-center gap-1.5 w-full pt-1">
+                  <input
+                    type="text"
+                    aria-label={`RUC para convertir ${b.bpCode}`}
+                    placeholder="80012345-7"
+                    value={convertLeadRuc}
+                    onChange={(e) => setConvertLeadRuc(e.target.value)}
+                    className={`${MOD07_INPUT} font-mono flex-1 min-w-[130px] min-h-[40px] sm:text-[12px]`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleConvertLead(b, convertLeadRuc)}
+                    className={MOD07_BTN_PRIMARY}
+                  >
+                    <UserCheck className="w-3.5 h-3.5" />
+                    <span>Confirmar</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConvertingLeadId(null);
+                      setConvertLeadRuc('');
+                      setErr(null);
+                    }}
+                    className={MOD07_BTN_SECONDARY}
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              ) : b.bpType === 'LEAD' ? (
+                <button type="button" onClick={() => void handleConvertLead(b)} className={MOD07_BTN_SECONDARY}>
+                  <UserCheck className="w-3.5 h-3.5" />
+                  <span>Convertir</span>
+                </button>
+              ) : null}
+            </div>
+          )}
+          columns={[
+            {
+              key: 'code',
+              header: 'Código',
+              hideOnMobile: true,
+              cellClassName: 'font-mono font-semibold text-[var(--studio-ink)]',
+              render: (b) => b.bpCode,
+            },
+            {
+              key: 'name',
+              header: 'Razón Social',
+              hideOnMobile: true,
+              cellClassName: 'text-[var(--studio-ink)]',
+              render: (b) => b.bpName,
+            },
+            {
+              key: 'type',
+              header: 'Tipo',
+              hideOnMobile: true,
+              cellClassName: 'text-[var(--studio-muted)]',
+              render: (b) => b.bpType,
+            },
+            {
+              key: 'tax',
+              header: 'Doc / RUC',
+              hideOnMobile: true,
+              cellClassName: 'font-mono text-[var(--studio-muted)]',
+              render: (b) => `${b.taxDocType}: ${b.taxId ?? '—'}`,
+            },
+            {
+              key: 'credit',
+              header: 'Condición / Límite',
+              cellClassName: 'text-[11.5px] font-mono tabular-nums text-[var(--studio-body)]',
+              render: (b) =>
+                `${b.paymentConditionCode} · Gs. ${fmtMod07Num(b.creditLimitLc, 0)} (${b.creditLimitEnforcement})`,
+            },
+            {
+              key: 'contacts',
+              header: 'Contactos / Dir.',
+              align: 'right',
+              cellClassName: 'tabular-nums text-[var(--studio-muted)]',
+              render: (b) => `${b.contacts.length} / ${b.addresses.length}`,
+            },
+            {
+              key: 'actions',
+              header: 'Acciones',
+              align: 'right',
+              hideOnMobile: true,
+              render: (b) => (
+                <div className="inline-flex items-center gap-1.5 justify-end">
+                  <button type="button" onClick={() => setSelectedBp(b)} className={MOD07_BTN_SECONDARY}>
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>Ficha 360°</span>
+                  </button>
+                  <button type="button" onClick={() => setEditingBp(b)} className={MOD07_BTN_SECONDARY}>
+                    <span>Editar</span>
+                  </button>
+                  {b.bpType === 'LEAD' && convertingLeadId === b.bpId ? (
+                    <div className="inline-flex flex-wrap items-center gap-1.5">
+                      <input
+                        type="text"
+                        aria-label={`RUC para convertir ${b.bpCode}`}
+                        placeholder="80012345-7"
+                        value={convertLeadRuc}
+                        onChange={(e) => setConvertLeadRuc(e.target.value)}
+                        className={`${MOD07_INPUT} font-mono w-32 min-h-[32px] py-1 sm:text-[12px]`}
+                      />
                       <button
                         type="button"
-                        onClick={() => setSelectedBp(b)}
+                        onClick={() => void handleConvertLead(b, convertLeadRuc)}
+                        className={MOD07_BTN_PRIMARY}
+                      >
+                        <UserCheck className="w-3.5 h-3.5" />
+                        <span>Confirmar</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConvertingLeadId(null);
+                          setConvertLeadRuc('');
+                          setErr(null);
+                        }}
                         className={MOD07_BTN_SECONDARY}
                       >
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>Ficha 360°</span>
+                        Cancelar
                       </button>
-                      {b.bpType === 'LEAD' && convertingLeadId === b.bpId ? (
-                        <div className="inline-flex flex-wrap items-center gap-1.5">
-                          <input
-                            type="text"
-                            aria-label={`RUC para convertir ${b.bpCode}`}
-                            placeholder="80012345-7"
-                            value={convertLeadRuc}
-                            onChange={(e) => setConvertLeadRuc(e.target.value)}
-                            className={`${MOD07_INPUT} font-mono w-32 min-h-[32px] py-1 text-[12px]`}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => void handleConvertLead(b, convertLeadRuc)}
-                            className={MOD07_BTN_PRIMARY}
-                          >
-                            <UserCheck className="w-3.5 h-3.5" />
-                            <span>Confirmar</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setConvertingLeadId(null);
-                              setConvertLeadRuc('');
-                              setErr(null);
-                            }}
-                            className={MOD07_BTN_SECONDARY}
-                          >
-                            Cancelar
-                          </button>
-                        </div>
-                      ) : b.bpType === 'LEAD' ? (
-                        <button
-                          type="button"
-                          onClick={() => void handleConvertLead(b)}
-                          className={MOD07_BTN_SECONDARY}
-                        >
-                          <UserCheck className="w-3.5 h-3.5" />
-                          <span>Convertir</span>
-                        </button>
-                      ) : null}
                     </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                  ) : b.bpType === 'LEAD' ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleConvertLead(b)}
+                      className={MOD07_BTN_SECONDARY}
+                    >
+                      <UserCheck className="w-3.5 h-3.5" />
+                      <span>Convertir</span>
+                    </button>
+                  ) : null}
+                </div>
+              ),
+            },
+          ]}
+        />
       </div>
     </div>
   );

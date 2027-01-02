@@ -20,28 +20,46 @@ import {
   mod13FetchJson,
   Mod13Notice,
   mod13StopSubmit,
+  type Mod13OverviewData,
 } from './mod13-client';
+import { ErpResponsiveTable } from '@/components/erp/core/ErpResponsiveTable';
+
+function mod13AddDaysIso(days: number): string {
+  const d = new Date();
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
 
 export function Mod13ContractsView() {
   const [contracts, setContracts] = useState<Array<Record<string, unknown>>>([]);
+  const [bps, setBps] = useState<Mod13OverviewData['businessPartners']>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
 
   const [contractType, setContractType] = useState<'CUSTOMER' | 'ITEM_GROUP' | 'SERIAL_NUMBER'>('CUSTOMER');
-  const [bpCode, setBpCode] = useState('C-SUR-01');
+  const [bpCode, setBpCode] = useState('');
   const [description, setDescription] = useState('');
+  const [startDate, setStartDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [endDate, setEndDate] = useState(() => mod13AddDaysIso(365));
   const [partsDiscountPct, setPartsDiscountPct] = useState('100');
   const [laborDiscountPct, setLaborDiscountPct] = useState('50');
 
   const load = useCallback(async () => {
     try {
-      const r = await mod13FetchJson<{ contracts: Array<Record<string, unknown>> }>('/api/v1/service/contracts');
+      const [r, ov] = await Promise.all([
+        mod13FetchJson<{ contracts: Array<Record<string, unknown>> }>('/api/v1/service/contracts'),
+        mod13FetchJson<Mod13OverviewData>('/api/v1/service/overview'),
+      ]);
       setContracts(r.contracts);
+      setBps(ov.businessPartners);
+      if (ov.businessPartners.length > 0 && !bpCode) {
+        setBpCode(ov.businessPartners[0].bp_code);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error cargando contratos de servicio.');
     }
-  }, []);
+  }, [bpCode]);
 
   useEffect(() => {
     void load();
@@ -60,8 +78,8 @@ export function Mod13ContractsView() {
           status: 'APPROVED',
           bpCode,
           description: description || `Contrato ${contractType}`,
-          startDate: '2026-01-01',
-          endDate: '2026-12-31',
+          startDate,
+          endDate,
           isRenewalEnabled: true,
           responseTimeVal: 4,
           resolutionTimeVal: 12,
@@ -129,59 +147,86 @@ export function Mod13ContractsView() {
             <option value="ITEM_GROUP">Por Grupo de Artículos</option>
             <option value="SERIAL_NUMBER">Por Número de Serie</option>
           </select>
-          <input className={MOD13_INPUT} placeholder="Código cliente" value={bpCode} onChange={(e) => setBpCode(e.target.value)} />
+          <input list="mod13-contract-bps" className={MOD13_INPUT} placeholder="Código cliente" value={bpCode} onChange={(e) => setBpCode(e.target.value)} />
+          <datalist id="mod13-contract-bps">
+            {bps.map((b) => (
+              <option key={b.bp_id} value={b.bp_code}>
+                {b.bp_name}
+              </option>
+            ))}
+          </datalist>
           <input className={MOD13_INPUT} placeholder="Descripción del contrato" value={description} onChange={(e) => setDescription(e.target.value)} />
           <input className={MOD13_INPUT} placeholder="% Repuestos" value={partsDiscountPct} onChange={(e) => setPartsDiscountPct(e.target.value)} />
           <input className={MOD13_INPUT} placeholder="% Mano Obra" value={laborDiscountPct} onChange={(e) => setLaborDiscountPct(e.target.value)} />
+          <input type="date" aria-label="Inicio contrato" className={MOD13_INPUT} value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+          <input type="date" aria-label="Fin contrato" className={MOD13_INPUT} value={endDate} onChange={(e) => setEndDate(e.target.value)} />
           <button
             type="button"
             disabled={busy || !bpCode.trim()}
             onClick={onCreateContract}
-            className={`${MOD13_BTN_PRIMARY} sm:col-span-5 justify-center`}
+            className={`${MOD13_BTN_PRIMARY} sm:col-span-3 justify-center`}
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Crear y aprobar contrato SLA</span>
           </button>
         </form>
       </section>
 
-      <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] overflow-x-auto">
-        <table className="w-full text-[12px]">
-          <thead>
-            <tr className="border-b border-[var(--studio-border)] text-left text-[var(--studio-muted)]">
-              <th className="py-2 pr-2">Nro.</th>
-              <th className="py-2 pr-2">Cliente / Alcance</th>
-              <th className="py-2 pr-2">Vigencia</th>
-              <th className="py-2 pr-2">Cobertura %</th>
-              <th className="py-2 pr-2">Estado</th>
-              <th className="py-2">Ciclo de vida</th>
-            </tr>
-          </thead>
-          <tbody>
-            {contracts.map((c) => {
-              const id = Number(c.contract_id);
-              return (
-                <tr key={id} className="border-b border-[var(--studio-border)]/60">
-                  <td className="py-2 pr-2 font-bold tabular-nums">#{String(c.contract_num)}</td>
-                  <td className="py-2 pr-2">
-                    <p className="font-semibold text-[var(--studio-ink)]">{String(c.bp_name)}</p>
-                    <p className="text-[11px] text-[var(--studio-muted)]">{String(c.contract_type)} · {String(c.contract_class)}</p>
-                  </td>
-                  <td className="py-2 pr-2 tabular-nums">{String(c.start_date)} → {String(c.end_date)}</td>
-                  <td className="py-2 pr-2 tabular-nums">
-                    Rep {String(c.parts_discount_pct)}% / MO {String(c.labor_discount_pct)}%
-                  </td>
-                  <td className="py-2 pr-2 font-semibold">{String(c.status)}</td>
-                  <td className="py-2 flex flex-wrap gap-1">
+      <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)]">
+        <ErpResponsiveTable
+          rows={contracts}
+          rowKey={(c) => Number(c.contract_id)}
+          emptyText="Sin contratos de servicio registrados."
+          mobileTitle={(c) => `#${String(c.contract_num)} · ${String(c.bp_name)}`}
+          mobileSubtitle={(c) => `${String(c.contract_type)} · ${String(c.start_date)} → ${String(c.end_date)}`}
+          mobileBadge={(c) => (
+            <span className="px-2 py-0.5 rounded-[6px] studio-elevated text-[11px] font-semibold">
+              {String(c.status)}
+            </span>
+          )}
+          mobileActions={(c) => {
+            const id = Number(c.contract_id);
+            return (
+              <>
+                <button type="button" onClick={() => onAction(id, 'hold')} className={MOD13_BTN_SECONDARY}>Retener</button>
+                <button type="button" onClick={() => onAction(id, 'approve')} className={MOD13_BTN_SECONDARY}>Aprobar</button>
+                <button type="button" onClick={() => onAction(id, 'renew')} className={MOD13_BTN_SECONDARY}>Renovar</button>
+              </>
+            );
+          }}
+          columns={[
+            { key: 'num', header: 'Nro.', hideOnMobile: true, cellClassName: 'font-bold tabular-nums', render: (c) => `#${String(c.contract_num)}` },
+            {
+              key: 'bp',
+              header: 'Cliente / Alcance',
+              hideOnMobile: true,
+              render: (c) => (
+                <div>
+                  <p className="font-semibold text-[var(--studio-ink)]">{String(c.bp_name)}</p>
+                  <p className="text-[11px] text-[var(--studio-muted)]">{String(c.contract_type)} · {String(c.contract_class)}</p>
+                </div>
+              ),
+            },
+            { key: 'vig', header: 'Vigencia', cellClassName: 'tabular-nums', render: (c) => `${String(c.start_date)} → ${String(c.end_date)}` },
+            { key: 'cov', header: 'Cobertura %', cellClassName: 'tabular-nums', render: (c) => `Rep ${String(c.parts_discount_pct)}% / MO ${String(c.labor_discount_pct)}%` },
+            { key: 'st', header: 'Estado', hideOnMobile: true, cellClassName: 'font-semibold', render: (c) => String(c.status) },
+            {
+              key: 'act',
+              header: 'Ciclo de vida',
+              hideOnMobile: true,
+              render: (c) => {
+                const id = Number(c.contract_id);
+                return (
+                  <div className="flex flex-wrap gap-1">
                     <button type="button" onClick={() => onAction(id, 'hold')} className={MOD13_BTN_SECONDARY}>Retener</button>
                     <button type="button" onClick={() => onAction(id, 'approve')} className={MOD13_BTN_SECONDARY}>Aprobar</button>
                     <button type="button" onClick={() => onAction(id, 'renew')} className={MOD13_BTN_SECONDARY}>Renovar</button>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                  </div>
+                );
+              },
+            },
+          ]}
+        />
       </section>
     </div>
   );
@@ -499,31 +544,25 @@ export function Mod13ReportsView() {
 
       <Mod13Notice error={error} ok={null} />
 
-      <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] overflow-x-auto">
-        {rows.length === 0 ? (
-          <p className="text-[13px] text-[var(--studio-muted)]">Sin filas registradas para el criterio seleccionado.</p>
-        ) : (
-          <table className="w-full text-[12px]">
-            <thead>
-              <tr className="border-b border-[var(--studio-border)] text-left text-[var(--studio-muted)]">
-                {cols.map((c) => (
-                  <th key={c} className="py-2 pr-3 font-semibold">{c}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r, idx) => (
-                <tr key={idx} className="border-b border-[var(--studio-border)]/60">
-                  {cols.map((c) => (
-                    <td key={c} className="py-2 pr-3 tabular-nums text-[var(--studio-ink)]">
-                      {c.endsWith('_lc') ? fmtMod13Pyg(String(r[c] ?? 0)) : String(r[c] ?? '—')}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+      <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)]">
+        <ErpResponsiveTable
+          rows={rows}
+          rowKey={(_r, idx) => idx}
+          emptyText="Sin filas registradas para el criterio seleccionado."
+          mobileTitle={(r) => (cols[0] && r[cols[0]] !== undefined ? String(r[cols[0]]) : 'Registro')}
+          mobileSubtitle={(r) =>
+            cols
+              .slice(1, 3)
+              .map((c) => `${c}: ${c.endsWith('_lc') ? fmtMod13Pyg(String(r[c] ?? 0)) : String(r[c] ?? '—')}`)
+              .join(' · ')
+          }
+          columns={cols.map((c) => ({
+            key: c,
+            header: c,
+            cellClassName: 'tabular-nums text-[var(--studio-ink)]',
+            render: (r: Record<string, unknown>) => (c.endsWith('_lc') ? fmtMod13Pyg(String(r[c] ?? 0)) : String(r[c] ?? '—')),
+          }))}
+        />
       </section>
     </div>
   );

@@ -29,7 +29,9 @@ export type ErpPermissionCode =
   | 'FIN.LEDGER.READ'
   | 'FIN.LEDGER.POST'
   | 'FIN.TAX_CLOSE.READ'
+  | 'FIN.TAX_CLOSE.POST'
   | 'FIN.TAX_CLOSE.EXPORT'
+  | 'BNK.RECON.WRITE'
   | 'CRM.ACCESS'
   | 'CRM.LEADS.WRITE'
   | 'CRM.OPPORTUNITIES.WRITE'
@@ -71,7 +73,9 @@ export const ALL_ERP_PERMISSIONS: readonly ErpPermissionCode[] = [
   'FIN.LEDGER.READ',
   'FIN.LEDGER.POST',
   'FIN.TAX_CLOSE.READ',
+  'FIN.TAX_CLOSE.POST',
   'FIN.TAX_CLOSE.EXPORT',
+  'BNK.RECON.WRITE',
   'CRM.ACCESS',
   'CRM.LEADS.WRITE',
   'CRM.OPPORTUNITIES.WRITE',
@@ -136,7 +140,9 @@ export const ERP_ROLE_MATRIX: Record<ErpRoleCode, ErpRoleDefinition> = {
     basePermissions: [
       'FIN.LEDGER.READ',
       'FIN.TAX_CLOSE.READ',
+      'FIN.TAX_CLOSE.POST',
       'FIN.TAX_CLOSE.EXPORT',
+      'BNK.RECON.WRITE',
       'RPT.STANDARD.READ',
       'RPT.CONFIDENTIAL.READ',
     ],

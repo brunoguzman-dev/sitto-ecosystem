@@ -1,7 +1,9 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import {
+  ArrowUpRight,
   Banknote,
   Calculator,
   CheckCircle2,
@@ -64,8 +66,8 @@ export function Mod05DebitMemosView() {
 
   const [baseInvoiceDocEntry, setBaseInvoiceDocEntry] = useState<string>('');
   const [bpCode, setBpCode] = useState('');
-  const [postingDate, setPostingDate] = useState<string>('2026-11-26');
-  const [dueDate, setDueDate] = useState<string>('2026-11-26');
+  const [postingDate, setPostingDate] = useState<string>(() => todayIso());
+  const [dueDate, setDueDate] = useState<string>(() => todayIso());
   const [reason, setReason] = useState('Intereses moratorios por vencimiento');
   const [description, setDescription] = useState('Interés moratorio y recargo administrativo');
   const [taxCode, setTaxCode] = useState<'IVA10' | 'IVA5' | 'EXENTO'>('IVA10');
@@ -323,7 +325,7 @@ export function Mod05DebitMemosView() {
               <button
                 type="button"
                 onClick={handleApplyInterest}
-                className="text-[11.5px] font-semibold text-[#6E8B14] hover:underline cursor-pointer"
+                className="text-[11.5px] font-semibold text-[#495F08] dark:text-[#B4D927] hover:underline cursor-pointer"
               >
                 Aplicar cálculo
               </button>
@@ -503,7 +505,7 @@ export function Mod05OfficialReceiptsView() {
   const [ok, setOk] = useState<string | null>(null);
 
   const [invoiceDocEntry, setInvoiceDocEntry] = useState<string>('');
-  const [receiptDate, setReceiptDate] = useState<string>('2026-11-26');
+  const [receiptDate, setReceiptDate] = useState<string>(() => todayIso());
   const [posSessionId, setPosSessionId] = useState<string>('');
   const [tenderedCashLc, setTenderedCashLc] = useState('0');
   const [transferAmountLc, setTransferAmountLc] = useState('0');
@@ -849,7 +851,7 @@ export function Mod05OfficialReceiptsView() {
                 <button
                   type="button"
                   onClick={handleApplyWhtSuggestion}
-                  className="text-[11.5px] font-semibold text-[#6E8B14] hover:underline cursor-pointer tabular-nums"
+                  className="text-[11.5px] font-semibold text-[#495F08] dark:text-[#B4D927] hover:underline cursor-pointer tabular-nums"
                 >
                   Sugerir {whtRatePct}% ({fmtPyg(suggestedWht.retainedVatPyg)})
                 </button>
@@ -1000,6 +1002,7 @@ export function Mod05OfficialReceiptsView() {
 interface PosLineDraft {
   id: number;
   itemCode: string;
+  description: string;
   quantity: string;
   unitPrice: string;
   warehouseCode: string;
@@ -1012,6 +1015,8 @@ export function Mod05PosTerminalAndZCloseView() {
   const [submitting, setSubmitting] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
+  const nextLineIdRef = useRef(2);
+  const cashTouchedRef = useRef(false);
 
   // Apertura de turno
   const [registerCode, setRegisterCode] = useState('CAJA-01');
@@ -1023,21 +1028,25 @@ export function Mod05PosTerminalAndZCloseView() {
   const [zRemarks, setZRemarks] = useState('Cierre Z turno mostrador');
 
   // Factura + Pago POS Multimedio
-  const [bpCode, setBpCode] = useState('CLI-MOST-01');
-  const [postingDate, setPostingDate] = useState('2026-11-26');
+  const [bpCode, setBpCode] = useState('CF-0001');
+  const [customerOptions, setCustomerOptions] = useState<Array<{ bpCode: string; bpName: string; taxId?: string | null }>>([]);
+  const [itemOptions, setItemOptions] = useState<Array<{ itemCode: string; itemName: string; salesPriceLc?: string | number | null }>>([]);
+  const [warehouseOptions, setWarehouseOptions] = useState<Array<{ warehouseCode: string; name: string }>>([]);
+  const [postingDate, setPostingDate] = useState(() => todayIso());
   const [remarks, setRemarks] = useState('Venta Mostrador POS');
   const [lines, setLines] = useState<PosLineDraft[]>([
     {
       id: 1,
-      itemCode: 'PROD-01',
+      itemCode: '',
+      description: '',
       quantity: '1',
-      unitPrice: '100000',
+      unitPrice: '0',
       warehouseCode: 'WH-01',
       taxCode: 'IVA10',
     },
   ]);
 
-  const [cashPygTendered, setCashPygTendered] = useState('110000');
+  const [cashPygTendered, setCashPygTendered] = useState('0');
   const [cashUsdTendered, setCashUsdTendered] = useState('0');
   const [usdExchangeRate, setUsdExchangeRate] = useState('7600');
   const [transferSumDoc, setTransferSumDoc] = useState('0');
@@ -1049,9 +1058,39 @@ export function Mod05PosTerminalAndZCloseView() {
   const loadSessions = useCallback(async () => {
     try {
       setLoading(true);
-      const r = await mod05FetchJson<{ sessions: SlsPosSessionDto[] }>('/api/v1/sales/pos-sessions');
+      const [r, bpRes, invRes, whRes] = await Promise.all([
+        mod05FetchJson<{ sessions: SlsPosSessionDto[] }>('/api/v1/sales/pos-sessions'),
+        mod05FetchJson<{ items?: Array<{ bpCode: string; bpName: string; taxId?: string | null }> }>('/api/v1/business-partners?type=CUSTOMER').catch(() => ({ items: [] })),
+        mod05FetchJson<{ items?: Array<{ itemCode: string; itemName: string; salesPriceLc?: string | number | null }> }>('/api/v1/inventory/items').catch(() => ({ items: [] })),
+        mod05FetchJson<{ warehouses?: Array<{ warehouseCode: string; name: string }> }>('/api/v1/inventory/warehouses').catch(() => ({ warehouses: [] })),
+      ]);
       const list = r.sessions ?? [];
       setSessions(list);
+      const bps = Array.isArray(bpRes.items) ? bpRes.items : [];
+      setCustomerOptions(bps);
+      if (bps.length > 0) {
+        setBpCode((prev) => (prev && bps.some((b) => b.bpCode === prev) ? prev : bps[0].bpCode));
+      }
+      const catalogItems = Array.isArray(invRes.items) ? invRes.items : [];
+      setItemOptions(catalogItems);
+      const whs = Array.isArray(whRes.warehouses) ? whRes.warehouses : [];
+      setWarehouseOptions(whs);
+      const defaultWh = whs[0]?.warehouseCode ?? 'WH-01';
+      if (catalogItems.length > 0) {
+        setLines((prev) =>
+          prev.map((ln) =>
+            ln.itemCode
+              ? { ...ln, warehouseCode: ln.warehouseCode || defaultWh }
+              : {
+                  ...ln,
+                  itemCode: catalogItems[0].itemCode,
+                  description: catalogItems[0].itemName,
+                  unitPrice: String(catalogItems[0].salesPriceLc ?? '0'),
+                  warehouseCode: defaultWh,
+                }
+          )
+        );
+      }
       const open = list.find((s) => s.status === 'OPEN');
       if (open) {
         const expectedTotal =
@@ -1088,6 +1127,12 @@ export function Mod05PosTerminalAndZCloseView() {
     }
     return { netPyg, vatPyg, totalPyg: netPyg + vatPyg };
   }, [lines]);
+
+  useEffect(() => {
+    if (!cashTouchedRef.current && Number(cashUsdTendered || 0) === 0 && Number(transferSumDoc || 0) === 0 && Number(cardSumDoc || 0) === 0 && Number(checkSumDoc || 0) === 0 && invoiceEstimate.totalPyg > 0) {
+      setCashPygTendered(String(invoiceEstimate.totalPyg));
+    }
+  }, [cardSumDoc, cashUsdTendered, checkSumDoc, invoiceEstimate.totalPyg, transferSumDoc]);
 
   const posSettlement = useMemo(
     () =>
@@ -1163,14 +1208,16 @@ export function Mod05PosTerminalAndZCloseView() {
   };
 
   const handleAddLine = () => {
+    const firstItem = itemOptions[0];
     setLines((prev) => [
       ...prev,
       {
-        id: Date.now(),
-        itemCode: '',
+        id: nextLineIdRef.current++,
+        itemCode: firstItem?.itemCode ?? '',
+        description: firstItem?.itemName ?? '',
         quantity: '1',
-        unitPrice: '0',
-        warehouseCode: 'WH-01',
+        unitPrice: firstItem?.salesPriceLc ? String(firstItem.salesPriceLc) : '0',
+        warehouseCode: warehouseOptions[0]?.warehouseCode ?? 'WH-01',
         taxCode: 'IVA10',
       },
     ]);
@@ -1182,8 +1229,8 @@ export function Mod05PosTerminalAndZCloseView() {
 
   const handlePosCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!posSettlement.valid) {
-      setErr(posSettlement.error ?? 'Montos de cobro inválidos.');
+    if (!posSettlement.valid || posSettlement.totalAppliedPyg <= 0) {
+      setErr(posSettlement.error ?? 'Ingresá un monto de cobro mayor a cero.');
       return;
     }
     try {
@@ -1208,7 +1255,8 @@ export function Mod05PosTerminalAndZCloseView() {
             remarks,
             lines: lines.map((l) => ({
               itemCode: l.itemCode.trim(),
-              warehouseCode: l.warehouseCode.trim() || 'WH-01',
+              description: l.description.trim() || l.itemCode.trim(),
+              warehouseCode: l.warehouseCode.trim() || (warehouseOptions[0]?.warehouseCode ?? 'WH-01'),
               quantity: l.quantity,
               unitPrice: l.unitPrice,
               taxCode: l.taxCode,
@@ -1231,6 +1279,24 @@ export function Mod05PosTerminalAndZCloseView() {
       setOk(
         `Factura POS ${res.invoice.pyVoucherNumber ?? `#${res.invoice.docNum}`} · Recibo ${res.receiptNumber ?? `#${res.paymentTransId}`} · Recon #${res.reconNum}${Number(res.changeGivenLc ?? 0) > 0 ? ` · Vuelto ${fmtPyg(res.changeGivenLc)}` : ''}.`
       );
+      const defaultItem = itemOptions[0];
+      cashTouchedRef.current = false;
+      setLines([
+        {
+          id: nextLineIdRef.current++,
+          itemCode: defaultItem?.itemCode ?? '',
+          description: defaultItem?.itemName ?? '',
+          quantity: '1',
+          unitPrice: defaultItem?.salesPriceLc ? String(defaultItem.salesPriceLc) : '0',
+          warehouseCode: warehouseOptions[0]?.warehouseCode ?? 'WH-01',
+          taxCode: 'IVA10',
+        },
+      ]);
+      setCashUsdTendered('0');
+      setTransferSumDoc('0');
+      setCardSumDoc('0');
+      setCardVoucherNum('');
+      setCheckSumDoc('0');
       await loadSessions();
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Error en Factura + Pago Atómico');
@@ -1251,9 +1317,13 @@ export function Mod05PosTerminalAndZCloseView() {
               Facturación contado, cobro combinado, control de turno y cierre Z.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href="/erp/pos" className={STUDIO_PRIMARY_BTN}>
+              <span>Abrir Terminal PDV Ágil</span>
+              <ArrowUpRight className="w-4 h-4" />
+            </Link>
             {activeSession ? (
-              <span className="px-2.5 py-1 rounded-full text-[11px] font-mono border border-[#6E8B14]/40 bg-[#6E8B14]/10 text-[#6E8B14] tabular-nums">
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-mono border border-[#6E8B14]/40 bg-[#6E8B14]/10 text-[#495F08] dark:text-[#B4D927] tabular-nums">
                 Turno #{activeSession.sessionId} · {activeSession.registerCode} OPEN
               </span>
             ) : (
@@ -1429,16 +1499,32 @@ export function Mod05PosTerminalAndZCloseView() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label htmlFor="pos-bp" className={STUDIO_LABEL}>
-                Código Cliente
+                Cliente
               </label>
-              <input
-                id="pos-bp"
-                type="text"
-                value={bpCode}
-                onChange={(e) => setBpCode(e.target.value)}
-                className={`${MOD05_INPUT} w-full min-h-[40px]`}
-                required
-              />
+              {customerOptions.length > 0 ? (
+                <select
+                  id="pos-bp"
+                  value={bpCode}
+                  onChange={(e) => setBpCode(e.target.value)}
+                  className={`${MOD05_INPUT} w-full min-h-[40px]`}
+                  required
+                >
+                  {customerOptions.map((c) => (
+                    <option key={c.bpCode} value={c.bpCode}>
+                      {c.bpCode} — {c.bpName}{c.taxId ? ` (${c.taxId})` : ''}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  id="pos-bp"
+                  type="text"
+                  value={bpCode}
+                  onChange={(e) => setBpCode(e.target.value)}
+                  className={`${MOD05_INPUT} w-full min-h-[40px]`}
+                  required
+                />
+              )}
             </div>
             <div>
               <label htmlFor="pos-date" className={STUDIO_LABEL}>
@@ -1477,19 +1563,54 @@ export function Mod05PosTerminalAndZCloseView() {
                   <label htmlFor={`pos-item-${line.id}`} className="block text-[10.5px] text-[var(--studio-muted)] mb-0.5">
                     Artículo #{idx + 1}
                   </label>
-                  <input
-                    id={`pos-item-${line.id}`}
-                    type="text"
-                    value={line.itemCode}
-                    onChange={(e) =>
-                      setLines((prev) =>
-                        prev.map((l) => (l.id === line.id ? { ...l, itemCode: e.target.value } : l))
-                      )
-                    }
-                    placeholder="Código SKU"
-                    className={`${MOD05_INPUT} w-full`}
-                    required
-                  />
+                  {itemOptions.length > 0 ? (
+                    <select
+                      id={`pos-item-${line.id}`}
+                      value={line.itemCode}
+                      onChange={(e) => {
+                        const chosen = itemOptions.find((it) => it.itemCode === e.target.value);
+                        setLines((prev) =>
+                          prev.map((l) =>
+                            l.id === line.id
+                              ? {
+                                  ...l,
+                                  itemCode: e.target.value,
+                                  description: chosen?.itemName ?? e.target.value,
+                                  unitPrice:
+                                    chosen && chosen.salesPriceLc !== undefined && chosen.salesPriceLc !== null && Number(chosen.salesPriceLc) > 0
+                                      ? String(chosen.salesPriceLc)
+                                      : '0',
+                                  warehouseCode: l.warehouseCode || (warehouseOptions[0]?.warehouseCode ?? 'WH-01'),
+                                }
+                              : l
+                          )
+                        );
+                      }}
+                      className={`${MOD05_INPUT} w-full`}
+                      required
+                    >
+                      <option value="">Seleccionar artículo...</option>
+                      {itemOptions.map((it) => (
+                        <option key={it.itemCode} value={it.itemCode}>
+                          {it.itemCode} — {it.itemName}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      id={`pos-item-${line.id}`}
+                      type="text"
+                      value={line.itemCode}
+                      onChange={(e) =>
+                        setLines((prev) =>
+                          prev.map((l) => (l.id === line.id ? { ...l, itemCode: e.target.value } : l))
+                        )
+                      }
+                      placeholder="Código SKU"
+                      className={`${MOD05_INPUT} w-full`}
+                      required
+                    />
+                  )}
                 </div>
                 <div className="col-span-1 sm:col-span-2">
                   <label htmlFor={`pos-qty-${line.id}`} className="block text-[10.5px] text-[var(--studio-muted)] mb-0.5">
@@ -1557,7 +1678,7 @@ export function Mod05PosTerminalAndZCloseView() {
                     onClick={() => handleRemoveLine(line.id)}
                     aria-label={`Eliminar línea ${idx + 1}`}
                     disabled={lines.length <= 1}
-                    className="p-2 rounded-[8px] border border-[var(--studio-border)] text-[var(--studio-muted)] hover:text-red-500 disabled:opacity-40 cursor-pointer"
+                    className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-[8px] border border-[var(--studio-border)] text-[var(--studio-muted)] hover:text-red-500 disabled:opacity-40 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -1582,17 +1703,32 @@ export function Mod05PosTerminalAndZCloseView() {
             <span>Medios de pago</span>
           </h3>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label htmlFor="pos-cash-pyg" className={STUDIO_LABEL}>
-                Efectivo Recibido PYG
-              </label>
+              <div className="flex items-center justify-between gap-1 mb-1">
+                <label htmlFor="pos-cash-pyg" className="text-[11.5px] font-semibold text-[var(--studio-body)]">
+                  Efectivo Recibido PYG
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    cashTouchedRef.current = true;
+                    setCashPygTendered(String(invoiceEstimate.totalPyg));
+                  }}
+                  className="text-[11px] font-semibold text-[#495F08] dark:text-[#B4D927] hover:underline cursor-pointer"
+                >
+                  Exacto
+                </button>
+              </div>
               <input
                 id="pos-cash-pyg"
                 type="number"
                 min={0}
                 value={cashPygTendered}
-                onChange={(e) => setCashPygTendered(e.target.value)}
+                onChange={(e) => {
+                  cashTouchedRef.current = true;
+                  setCashPygTendered(e.target.value);
+                }}
                 className={`${MOD05_INPUT} w-full min-h-[40px] tabular-nums`}
               />
             </div>
@@ -1698,7 +1834,7 @@ export function Mod05PosTerminalAndZCloseView() {
               <span className="text-[var(--studio-muted)]">Efectivo aplicado:</span>
               <span className="text-[var(--studio-body)]">{fmtPyg(posSettlement.appliedCashPyg)}</span>
             </div>
-            <div className="flex justify-between font-bold text-[#6E8B14]">
+            <div className="flex justify-between font-bold text-[#495F08] dark:text-[#B4D927]">
               <span>Vuelto al cliente:</span>
               <span>{fmtPyg(posSettlement.changeGivenPyg)}</span>
             </div>
@@ -1710,7 +1846,7 @@ export function Mod05PosTerminalAndZCloseView() {
 
           <button
             type="submit"
-            disabled={submitting || !posSettlement.valid}
+            disabled={submitting || !posSettlement.valid || posSettlement.totalAppliedPyg <= 0}
             aria-busy={submitting}
             className={`${STUDIO_PRIMARY_BTN} w-full`}
           >

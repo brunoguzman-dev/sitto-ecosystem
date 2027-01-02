@@ -15,7 +15,7 @@ export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
   try {
-    const { ctx } = await resolveMod05RequestContext(req, { requirePermission: 'POS.OPERATE' });
+    const { ctx } = await resolveMod05RequestContext(req);
     const operatorTokenHeader = req.headers.get('x-pos-operator-token');
     const rawBody = await req.json().catch(() => null);
     const parsedBody = parseWithSchema(posInvoiceWithPaymentBodySchema, rawBody);

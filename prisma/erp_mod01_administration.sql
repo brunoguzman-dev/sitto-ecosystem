@@ -1120,11 +1120,62 @@ END
 $$;
 
 GRANT USAGE ON SCHEMA public TO erp_app_user;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO erp_app_user;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO erp_app_user;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO erp_app_user;
 
-REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM erp_readonly_role;
 GRANT USAGE ON SCHEMA public TO erp_readonly_role;
-GRANT SELECT ON ALL TABLES IN SCHEMA public TO erp_readonly_role;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO erp_readonly_role;
+
+DO $$
+DECLARE
+  t TEXT;
+BEGIN
+  FOR t IN
+    SELECT tablename
+    FROM pg_tables
+    WHERE schemaname = 'public'
+      AND tablename NOT LIKE 'iam\_%' ESCAPE '\'
+      AND tablename NOT LIKE 'ws\_%' ESCAPE '\'
+      AND tablename NOT LIKE 'wal\_%' ESCAPE '\'
+      AND tablename NOT LIKE 'sc\_%' ESCAPE '\'
+      AND tablename <> 'sitto_schema_migrations'
+      AND (
+        tablename LIKE 'adm\_%' ESCAPE '\'
+        OR tablename LIKE 'fin\_%' ESCAPE '\'
+        OR tablename LIKE 'bp\_%' ESCAPE '\'
+        OR tablename LIKE 'crm\_%' ESCAPE '\'
+        OR tablename LIKE 'sls\_%' ESCAPE '\'
+        OR tablename LIKE 'pur\_%' ESCAPE '\'
+        OR tablename LIKE 'inv\_%' ESCAPE '\'
+        OR tablename LIKE 'rsc\_%' ESCAPE '\'
+        OR tablename LIKE 'prod\_%' ESCAPE '\'
+        OR tablename LIKE 'mrp\_%' ESCAPE '\'
+        OR tablename LIKE 'svc\_%' ESCAPE '\'
+        OR tablename LIKE 'srv\_%' ESCAPE '\'
+        OR tablename LIKE 'hr\_%' ESCAPE '\'
+        OR tablename LIKE 'prj\_%' ESCAPE '\'
+        OR tablename LIKE 'bi\_%' ESCAPE '\'
+        OR tablename LIKE 'rpt\_%' ESCAPE '\'
+        OR tablename LIKE 'sifen\_%' ESCAPE '\'
+        OR tablename LIKE 'bnk\_%' ESCAPE '\'
+        OR tablename LIKE 'fa\_%' ESCAPE '\'
+        OR tablename LIKE 'apr\_%' ESCAPE '\'
+        OR tablename LIKE 'ext\_%' ESCAPE '\'
+        OR tablename LIKE 'sec\_%' ESCAPE '\'
+        OR tablename LIKE 'tax\_%' ESCAPE '\'
+        OR tablename LIKE 'prc\_%' ESCAPE '\'
+        OR tablename LIKE 'mkt\_%' ESCAPE '\'
+        OR tablename LIKE 'sys\_%' ESCAPE '\'
+        OR tablename LIKE 'demo\_%' ESCAPE '\'
+      )
+  LOOP
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app_user') THEN
+      EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.%I TO erp_app_user', t);
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_readonly_role') THEN
+      EXECUTE format('REVOKE ALL PRIVILEGES ON TABLE public.%I FROM erp_readonly_role', t);
+      EXECUTE format('GRANT SELECT ON TABLE public.%I TO erp_readonly_role', t);
+    END IF;
+  END LOOP;
+END
+$$;

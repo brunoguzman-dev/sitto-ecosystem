@@ -16,6 +16,7 @@ import {
   Unlock,
 } from 'lucide-react';
 import { getErpDocumentTypeLabel } from '@/erp/navigation/erp-document-labels';
+import { ErpResponsiveTable } from '@/components/erp/core';
 import { ErpModuleHeader } from '@/components/erp/core/ErpModuleHeader';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
 import type {
@@ -864,15 +865,15 @@ function Mod09WarehousesBinsView({ data, reload }: { data: Mod09OverviewPayload;
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3 pt-3 border-t border-[var(--studio-border)]">
-          <select className={MOD09_INPUT} value={whId} onChange={(e) => setWhId(Number(e.target.value))}>
+          <select aria-label="Depósito para ubicaciones" className={MOD09_INPUT} value={whId} onChange={(e) => setWhId(Number(e.target.value))}>
             {data.warehouses.map((w) => (
               <option key={w.warehouseId} value={w.warehouseId}>
                 {w.warehouseCode} — {w.name}
               </option>
             ))}
           </select>
-          <input className={MOD09_INPUT} value={pasillos} onChange={(e) => setPasillos(e.target.value)} placeholder="Nivel 1 (A01,A02)" />
-          <input className={MOD09_INPUT} value={estantes} onChange={(e) => setEstantes(e.target.value)} placeholder="Nivel 2 (R01,R02)" />
+          <input aria-label="Pasillos nivel 1" className={MOD09_INPUT} value={pasillos} onChange={(e) => setPasillos(e.target.value)} placeholder="Nivel 1 (A01,A02)" />
+          <input aria-label="Estantes nivel 2" className={MOD09_INPUT} value={estantes} onChange={(e) => setEstantes(e.target.value)} placeholder="Nivel 2 (R01,R02)" />
           <button type="button" onClick={() => void generateBins()} className={MOD09_BTN_PRIMARY}>
             Generar Bins Cartesianos
           </button>
@@ -935,7 +936,8 @@ function Mod09BatchesSerialsView({ data, reload }: { data: Mod09OverviewPayload;
           <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Lotes y números de serie</h2>
           <div className="flex gap-2">
             <input
-              className="px-3 py-1.5 rounded-[8px] bg-[var(--studio-surface)] border border-[var(--studio-border)] text-[13px]"
+              aria-label="Código de lote a rastrear"
+              className="px-3 py-1.5 rounded-[8px] bg-[var(--studio-surface)] border border-[var(--studio-border)] text-[16px] sm:text-[13px]"
               value={traceQ}
               onChange={(e) => setTraceQ(e.target.value)}
               placeholder="Buscar lote para rastrear..."
@@ -1078,8 +1080,20 @@ function Mod09MovementsView({
       setErr('Indicá una cantidad mayor a cero.');
       return;
     }
-    if ((mode === 'transfer' || mode === 'transfer-req') && whId === toWhId) {
-      setErr('Elegí un depósito de destino distinto al de origen.');
+    if (itemId <= 0 || whId <= 0) {
+      setErr('Seleccioná un producto y un depósito válidos.');
+      return;
+    }
+    if (
+      (mode === 'transfer' || mode === 'transfer-req') &&
+      whId === toWhId &&
+      !(mode === 'transfer' && binId && toBinId && binId !== toBinId)
+    ) {
+      setErr(
+        mode === 'transfer-req'
+          ? 'Para solicitar un traslado elegí un depósito de destino distinto al de origen.'
+          : 'Elegí un depósito de destino distinto al de origen (o ubicaciones/bins distintos dentro del mismo depósito).'
+      );
       return;
     }
     if (selectedItem?.trackingMethod === 'BATCH' && !batchNumber.trim()) {
@@ -1182,9 +1196,13 @@ function Mod09MovementsView({
                 ...(toBinId ? { toBinId: Number(toBinId) } : {}),
                 ...(batchNumber.trim()
                   ? {
+                      batchId: itemBatches.find((b) => b.batchNumber === batchNumber.trim())?.batchId ?? null,
                       batchNumber: batchNumber.trim(),
                       expirationDate: expirationDate || null,
                     }
+                  : {}),
+                ...(selectedItem?.trackingMethod === 'SERIAL' && parsedSerials.length
+                  ? { serialNumbers: parsedSerials }
                   : {}),
               },
             ],
@@ -1513,26 +1531,40 @@ function Mod09MovementsView({
 
       <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)]">
         <h3 className="text-[14px] font-bold text-[var(--studio-ink)] mb-2">Comprobantes Recientes</h3>
-        <div className="overflow-x-auto">
-          <table className="w-full text-[12.5px]">
-            <thead>
-              <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-                <th className="py-2 pr-3">Documento</th>
-                <th className="py-2 pr-3">Fecha</th>
-                <th className="py-2 text-right">Valor Contable</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(mode === 'transfer' || mode === 'transfer-req' ? data.transfers : data.adjustments).map((d) => (
-                <tr key={d.docEntry} className="border-b border-[var(--studio-border)]/50">
-                  <td className="py-2 pr-3 font-semibold">{d.docNumFormatted}</td>
-                  <td className="py-2 pr-3 tabular-nums">{d.postingDate}</td>
-                  <td className="py-2 text-right tabular-nums">Gs. {fmtMod09Num(d.totalValueLc, 0)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ErpResponsiveTable<{
+          docEntry: number;
+          docNumFormatted: string;
+          postingDate: string;
+          totalValueLc: string;
+        }>
+          rows={mode === 'transfer' || mode === 'transfer-req' ? data.transfers : data.adjustments}
+          rowKey={(d) => d.docEntry}
+          emptyText="Sin comprobantes registrados todavía."
+          mobileTitle={(d) => d.docNumFormatted}
+          mobileSubtitle={(d) => d.postingDate}
+          columns={[
+            {
+              key: 'doc',
+              header: 'Documento',
+              hideOnMobile: true,
+              cellClassName: 'font-semibold',
+              render: (d) => d.docNumFormatted,
+            },
+            {
+              key: 'date',
+              header: 'Fecha',
+              cellClassName: 'tabular-nums',
+              render: (d) => d.postingDate,
+            },
+            {
+              key: 'val',
+              header: 'Valor Contable',
+              align: 'right',
+              cellClassName: 'tabular-nums font-semibold',
+              render: (d) => `Gs. ${fmtMod09Num(d.totalValueLc, 0)}`,
+            },
+          ]}
+        />
       </div>
     </div>
   );
@@ -1548,24 +1580,60 @@ function Mod09CountingPostingRevalView({
   reload: () => Promise<void>;
 }) {
   const [itemId, setItemId] = useState<number>(data.items[0]?.itemId ?? 0);
-  const [whId, setWhId] = useState<number>(data.warehouses[0]?.warehouseId ?? 1);
+  const [whId, setWhId] = useState<number>(data.warehouses[0]?.warehouseId ?? 0);
   const [val, setVal] = useState<string>('10');
+  const [countLines, setCountLines] = useState<
+    Array<{ itemId: number; warehouseId: number; binId: string; countedQty: string }>
+  >([
+    {
+      itemId: data.items[0]?.itemId ?? 0,
+      warehouseId: data.warehouses[0]?.warehouseId ?? 0,
+      binId: '',
+      countedQty: '10',
+    },
+  ]);
   const [freeze, setFreeze] = useState<boolean>(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
+  useEffect(() => {
+    const firstItemId = data.items[0]?.itemId ?? 0;
+    const firstWhId = data.warehouses[0]?.warehouseId ?? 0;
+    if (firstItemId > 0 && itemId <= 0) setItemId(firstItemId);
+    if (firstWhId > 0 && whId <= 0) setWhId(firstWhId);
+    setCountLines((prev) =>
+      prev.map((l) => ({
+        ...l,
+        itemId: l.itemId > 0 ? l.itemId : firstItemId,
+        warehouseId: l.warehouseId > 0 ? l.warehouseId : firstWhId,
+      }))
+    );
+  }, [data.items, data.warehouses, itemId, whId]);
+
   const createCount = async () => {
     try {
       setErr(null);
+      const validLines = countLines
+        .filter((l) => l.itemId > 0 && l.warehouseId > 0 && Number.isFinite(Number(l.countedQty)) && Number(l.countedQty) >= 0)
+        .map((l) => ({
+          itemId: l.itemId,
+          warehouseId: l.warehouseId,
+          ...(l.binId ? { binId: Number(l.binId) } : {}),
+          countedQty: l.countedQty,
+        }));
+      if (!validLines.length) {
+        setErr('Agregá al menos una línea de conteo con producto, depósito y cantidad >= 0.');
+        return;
+      }
       await mod09FetchJson('/api/v1/inventory/countings', {
         method: 'POST',
         body: JSON.stringify({
           countDate: new Date().toISOString().slice(0, 10),
           freezeItems: freeze,
-          lines: [{ itemId, warehouseId: whId, countedQty: val }],
+          lines: validLines,
         }),
       });
-      setMsg('Hoja de conteo creada.');
+      setMsg(`Hoja de conteo creada (${validLines.length} línea(s)).`);
       await reload();
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Error');
@@ -1589,6 +1657,10 @@ function Mod09CountingPostingRevalView({
   const createReval = async () => {
     try {
       setErr(null);
+      if (itemId <= 0 || whId <= 0) {
+        setErr('Seleccioná un producto y un depósito válidos para revaluar.');
+        return;
+      }
       await mod09FetchJson('/api/v1/inventory/revaluations', {
         method: 'POST',
         body: JSON.stringify({
@@ -1607,16 +1679,127 @@ function Mod09CountingPostingRevalView({
   return (
     <div className="space-y-4">
       <Mod09Notice error={err} ok={msg} />
-      {mode !== 'posting' && (
+      {mode === 'counting' && (
+        <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
+          {countLines.map((ln, idx) => {
+            const whBins = data.bins.filter((b) => b.warehouseId === ln.warehouseId && !b.isInactive);
+            return (
+              <div key={idx} className="grid grid-cols-1 md:grid-cols-5 gap-2 items-end">
+                <select
+                  className={MOD09_INPUT}
+                  aria-label={`Producto conteo línea ${idx + 1}`}
+                  value={ln.itemId}
+                  onChange={(e) => {
+                    const next = [...countLines];
+                    next[idx] = { ...ln, itemId: Number(e.target.value) };
+                    setCountLines(next);
+                  }}
+                >
+                  {data.items.map((it) => (
+                    <option key={it.itemId} value={it.itemId}>
+                      {it.itemCode} — {it.itemName}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  className={MOD09_INPUT}
+                  aria-label={`Depósito conteo línea ${idx + 1}`}
+                  value={ln.warehouseId}
+                  onChange={(e) => {
+                    const next = [...countLines];
+                    next[idx] = { ...ln, warehouseId: Number(e.target.value), binId: '' };
+                    setCountLines(next);
+                  }}
+                >
+                  {data.warehouses.map((w) => (
+                    <option key={w.warehouseId} value={w.warehouseId}>
+                      {w.warehouseCode}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  className={MOD09_INPUT}
+                  aria-label={`Ubicación bin conteo línea ${idx + 1}`}
+                  value={ln.binId}
+                  onChange={(e) => {
+                    const next = [...countLines];
+                    next[idx] = { ...ln, binId: e.target.value };
+                    setCountLines(next);
+                  }}
+                >
+                  <option value="">Sin ubicación específica</option>
+                  {whBins.map((b) => (
+                    <option key={b.binId} value={b.binId}>
+                      {b.binCode}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  className={`${MOD09_INPUT} tabular-nums`}
+                  aria-label={`Cantidad contada línea ${idx + 1}`}
+                  value={ln.countedQty}
+                  onChange={(e) => {
+                    const next = [...countLines];
+                    next[idx] = { ...ln, countedQty: e.target.value };
+                    setCountLines(next);
+                  }}
+                  placeholder="Cantidad contada"
+                />
+                {countLines.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setCountLines(countLines.filter((_, i) => i !== idx))}
+                    className={MOD09_BTN_SECONDARY}
+                  >
+                    Quitar
+                  </button>
+                )}
+              </div>
+            );
+          })}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--studio-border)]">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() =>
+                  setCountLines([
+                    ...countLines,
+                    {
+                      itemId: data.items[0]?.itemId ?? 0,
+                      warehouseId: data.warehouses[0]?.warehouseId ?? 0,
+                      binId: '',
+                      countedQty: '0',
+                    },
+                  ])
+                }
+                className={MOD09_BTN_SECONDARY}
+              >
+                + Agregar línea
+              </button>
+              <label className="flex items-center gap-1 text-[12px]">
+                <input type="checkbox" checked={freeze} onChange={(e) => setFreeze(e.target.checked)} />
+                <Lock className="w-3 h-3" /> Freeze
+              </label>
+            </div>
+            <button type="button" onClick={() => void createCount()} className={MOD09_BTN_PRIMARY}>
+              Crear Conteo
+            </button>
+          </div>
+        </div>
+      )}
+      {mode === 'reval' && (
         <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
-          <select className={MOD09_INPUT} value={itemId} onChange={(e) => setItemId(Number(e.target.value))}>
+          <select aria-label="Artículo a revalorizar" className={MOD09_INPUT} value={itemId} onChange={(e) => setItemId(Number(e.target.value))}>
             {data.items.map((it) => (
               <option key={it.itemId} value={it.itemId}>
                 {it.itemCode} — {it.itemName}
               </option>
             ))}
           </select>
-          <select className={MOD09_INPUT} value={whId} onChange={(e) => setWhId(Number(e.target.value))}>
+          <select aria-label="Depósito de revalorización" className={MOD09_INPUT} value={whId} onChange={(e) => setWhId(Number(e.target.value))}>
             {data.warehouses.map((w) => (
               <option key={w.warehouseId} value={w.warehouseId}>
                 {w.warehouseCode}
@@ -1624,26 +1807,15 @@ function Mod09CountingPostingRevalView({
             ))}
           </select>
           <input
+            aria-label="Nuevo costo unitario LC"
             className={MOD09_INPUT}
             value={val}
             onChange={(e) => setVal(e.target.value)}
-            placeholder={mode === 'counting' ? 'Cantidad contada' : 'Nuevo costo unitario LC'}
+            placeholder="Nuevo costo unitario LC"
           />
-          {mode === 'counting' ? (
-            <div className="flex items-center gap-2">
-              <label className="flex items-center gap-1 text-[12px]">
-                <input type="checkbox" checked={freeze} onChange={(e) => setFreeze(e.target.checked)} />
-                <Lock className="w-3 h-3" /> Freeze
-              </label>
-              <button type="button" onClick={() => void createCount()} className={MOD09_BTN_PRIMARY}>
-                Crear Conteo
-              </button>
-            </div>
-          ) : (
-            <button type="button" onClick={() => void createReval()} className={MOD09_BTN_PRIMARY}>
-              Actualizar Costo Unitario
-            </button>
-          )}
+          <button type="button" onClick={() => void createReval()} className={MOD09_BTN_PRIMARY}>
+            Actualizar Costo Unitario
+          </button>
         </div>
       )}
 
@@ -1709,21 +1881,21 @@ function Mod09PricingPickReportsView({
       <div className="space-y-4">
         <Mod09Notice error={null} ok={msg} />
         <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
-          <select className={MOD09_INPUT} value={plId} onChange={(e) => setPlId(Number(e.target.value))}>
+          <select aria-label="Lista de precios" className={MOD09_INPUT} value={plId} onChange={(e) => setPlId(Number(e.target.value))}>
             {data.priceLists.map((pl) => (
               <option key={pl.priceListId} value={pl.priceListId}>
                 {pl.name} (x{pl.factor})
               </option>
             ))}
           </select>
-          <select className={MOD09_INPUT} value={itemId} onChange={(e) => setItemId(Number(e.target.value))}>
+          <select aria-label="Artículo de la lista" className={MOD09_INPUT} value={itemId} onChange={(e) => setItemId(Number(e.target.value))}>
             {data.items.map((it) => (
               <option key={it.itemId} value={it.itemId}>
                 {it.itemCode} — {it.itemName}
               </option>
             ))}
           </select>
-          <input className={MOD09_INPUT} value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Precio" />
+          <input aria-label="Precio unitario de lista" className={MOD09_INPUT} value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Precio" />
           <div className="flex gap-2">
             <button
               type="button"
@@ -1877,7 +2049,7 @@ function Mod09PricingPickReportsView({
                 : 'studio-elevated border-[var(--studio-border)] text-[var(--studio-ink)]'
             }`}
           >
-            Auditoría Histórica Stock vs GL
+            Auditoría Histórica Stock vs Contabilidad
           </button>
           <button
             type="button"
@@ -1893,7 +2065,7 @@ function Mod09PricingPickReportsView({
           <input
             type="date"
             aria-label="Fecha de corte del informe de inventario"
-            className="px-3 py-1.5 rounded-[8px] border border-[var(--studio-border)] text-[13px] tabular-nums"
+            className="px-3 py-1.5 rounded-[8px] border border-[var(--studio-border)] text-[16px] sm:text-[13px] tabular-nums"
             value={auditDate}
             onChange={(e) => setAuditDate(e.target.value)}
           />
@@ -1912,7 +2084,7 @@ function Mod09PricingPickReportsView({
           Valor Stock a Fecha: <strong className="tabular-nums">{fmtMod09Num(totalBookVal, 0)}</strong>
         </div>
         <div className="p-3 rounded bg-[var(--studio-surface)] border border-[var(--studio-border)]">
-          Saldo Mayor GL Inventario: <strong className="tabular-nums">{fmtMod09Num(totalGlVal, 0)}</strong>
+          Saldo Mayor Contable de Inventario: <strong className="tabular-nums">{fmtMod09Num(totalGlVal, 0)}</strong>
         </div>
         <div className="p-3 rounded bg-[var(--studio-surface)] border border-[var(--studio-border)]">
           Diferencia Reconciliación: <strong className="tabular-nums">{fmtMod09Num(String(auditReport?.reconciliationDiffLc ?? 0), 2)}</strong>
@@ -1988,9 +2160,9 @@ export function ErpInventoryModule09Screens({
 
       {clean === '/erp/inventory/remisiones' ? (
         <Mod09ParaguayRemisionesView data={data} reload={reload} loading={loading} />
-      ) : loading || !data ? (
+      ) : !data ? (
         <div className="studio-card rounded-[14px] p-6 text-[13px] text-[var(--studio-muted)] border border-[var(--studio-border)]">
-          Cargando datos de Inventario y WMS...
+          {loading ? 'Cargando datos de Inventario y WMS...' : 'No se pudieron cargar los datos de Inventario.'}
         </div>
       ) : clean === '/erp/inventory/items' ? (
         <Mod09PgItemPanel data={data} reload={reload} />

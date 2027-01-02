@@ -192,6 +192,7 @@ export function resolveDefaultMod01Permissions(
   }
   if (isRead) {
     if (
+      pathname.startsWith('/api/v1/admin/modules') ||
       pathname.startsWith('/api/v1/admin/readiness') ||
       pathname.startsWith('/api/v1/admin/company-settings') ||
       pathname.startsWith('/api/v1/admin/company-branding') ||

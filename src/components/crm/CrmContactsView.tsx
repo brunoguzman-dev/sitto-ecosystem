@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -10,12 +10,14 @@ import {
   Plus,
   Search,
 } from 'lucide-react';
+import { sittoErpFetch } from '@/lib/sitto-http-client';
 import {
   CRM_DEFAULT_PAGE_SIZE,
   buildCrmContactsCsv,
   buildWhatsAppCommercialUrl,
   formatCrmMoney,
   paginateCrmItems,
+  type CrmBusinessPartnerSummaryDto,
 } from '@/modules/crm/crm-standalone-domain';
 import { CrmContactDetailDrawer } from './CrmContactDetailDrawer';
 import { useCrmContext } from './CrmContextProvider';
@@ -24,40 +26,130 @@ import { CRM_BTN_SECONDARY, CRM_CARD, CRM_INPUT } from './crm-ui-styles';
 type ContactTab = 'ALL' | 'CUSTOMER' | 'LEAD';
 
 export function CrmContactsView() {
-  const { overview, loading, setQualifyLeadBp, setSelectedOppId, openNewOpportunityModal } =
-    useCrmContext();
+  const {
+    overview,
+    loading,
+    isLocalFallback,
+    setQualifyLeadBp,
+    setSelectedOppId,
+    openNewOpportunityModal,
+  } = useCrmContext();
   const [tab, setTab] = useState<ContactTab>('ALL');
   const [search, setSearch] = useState('');
+  const [salespersonFilter, setSalespersonFilter] = useState('');
   const [page, setPage] = useState(1);
   const [detailBpId, setDetailBpId] = useState<number | null>(null);
+  const handleCloseDetail = useCallback(() => setDetailBpId(null), []);
+  const [serverContacts, setServerContacts] = useState<{
+    contacts: CrmBusinessPartnerSummaryDto[];
+    totalCount: number;
+    page: number;
+    totalPages: number;
+  } | null>(null);
 
-  const detailBp = useMemo(
-    () =>
-      detailBpId !== null
-        ? overview?.businessPartners.find((b) => b.bpId === detailBpId) ?? null
-        : null,
-    [overview?.businessPartners, detailBpId]
-  );
+  useEffect(() => {
+    let active = true;
+    if (isLocalFallback || !overview) {
+      setServerContacts(null);
+      return;
+    }
+    const params = new URLSearchParams({
+      bpType: tab,
+      page: String(page),
+      pageSize: String(CRM_DEFAULT_PAGE_SIZE),
+    });
+    if (salespersonFilter) params.set('salespersonId', salespersonFilter);
+    if (search.trim()) params.set('search', search.trim());
 
-  const filtered = useMemo(() => {
-    const raw = overview?.businessPartners ?? [];
+    void sittoErpFetch<{
+      contacts: CrmBusinessPartnerSummaryDto[];
+      totalCount: number;
+      page: number;
+      totalPages: number;
+    }>(`/api/v1/crm/contacts?${params.toString()}`)
+      .then((res) => {
+        if (active && Array.isArray(res.contacts)) {
+          setServerContacts({
+            contacts: res.contacts,
+            totalCount: res.totalCount ?? res.contacts.length,
+            page: res.page ?? page,
+            totalPages: Math.max(1, res.totalPages ?? 1),
+          });
+        }
+      })
+      .catch(() => {
+        if (active) setServerContacts(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isLocalFallback, overview, page, salespersonFilter, search, tab]);
+
+  const detailBp = useMemo(() => {
+    if (detailBpId === null) return null;
+    return (
+      serverContacts?.contacts.find((b) => b.bpId === detailBpId) ??
+      overview?.businessPartners.find((b) => b.bpId === detailBpId) ??
+      null
+    );
+  }, [serverContacts, overview?.businessPartners, detailBpId]);
+
+  const filteredLocal = useMemo(() => {
+    const raw = (overview?.businessPartners ?? []).filter(
+      (bp) => bp.bpType.toUpperCase() !== 'VENDOR'
+    );
+    const spOppIds = salespersonFilter
+      ? new Set(
+          (overview?.opportunities ?? [])
+            .filter((o) => o.salespersonId === Number(salespersonFilter))
+            .map((o) => o.bpId)
+        )
+      : null;
     const q = search.trim().toLowerCase();
     return raw.filter((bp) => {
       if (tab !== 'ALL' && bp.bpType.toUpperCase() !== tab) return false;
+      if (spOppIds && !spOppIds.has(bp.bpId)) return false;
       if (!q) return true;
       return `${bp.bpName} ${bp.bpCode} ${bp.taxId ?? ''} ${bp.phone ?? ''} ${bp.email ?? ''} ${bp.pyCityName ?? ''}`
         .toLowerCase()
         .includes(q);
     });
-  }, [overview, tab, search]);
+  }, [overview, salespersonFilter, tab, search]);
 
-  const paged = useMemo(
-    () => paginateCrmItems(filtered, page, CRM_DEFAULT_PAGE_SIZE),
-    [filtered, page]
+  const localPaged = useMemo(
+    () => paginateCrmItems(filteredLocal, page, CRM_DEFAULT_PAGE_SIZE),
+    [filteredLocal, page]
   );
 
-  const handleExportCsv = () => {
-    const csv = buildCrmContactsCsv(filtered);
+  const filtered = serverContacts ? serverContacts.contacts : filteredLocal;
+  const paged = serverContacts
+    ? {
+        items: serverContacts.contacts,
+        page: serverContacts.page,
+        totalItems: serverContacts.totalCount,
+        totalPages: serverContacts.totalPages,
+      }
+    : localPaged;
+
+  const handleExportCsv = async () => {
+    let exportRows = filtered;
+    if (!isLocalFallback && overview && paged.totalItems > filtered.length) {
+      try {
+        const params = new URLSearchParams({ page: '1', pageSize: '100' });
+        if (tab !== 'ALL') params.set('bpType', tab);
+        if (salespersonFilter) params.set('salespersonId', salespersonFilter);
+        if (search.trim()) params.set('search', search.trim());
+        const res = await sittoErpFetch<{ contacts: CrmBusinessPartnerSummaryDto[] }>(
+          `/api/v1/crm/contacts?${params.toString()}`
+        );
+        if (Array.isArray(res.contacts) && res.contacts.length > 0) {
+          exportRows = res.contacts;
+        }
+      } catch {
+        // Fallback a la página actual
+      }
+    }
+    const csv = buildCrmContactsCsv(exportRows);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -79,7 +171,7 @@ export function CrmContactsView() {
             Contactos y empresas
           </h1>
           <p className="text-[13px] text-[var(--studio-muted)] tabular-nums">
-            Directorio compartido de clientes y prospectos ({filtered.length})
+            Directorio compartido de clientes y prospectos ({paged.totalItems})
           </p>
         </div>
         {filtered.length > 0 && (
@@ -121,22 +213,42 @@ export function CrmContactsView() {
           ))}
         </div>
 
-        <div className="relative w-full sm:max-w-xs">
-          <Search
-            className="w-4 h-4 text-[var(--studio-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-            aria-hidden="true"
-          />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(1);
-            }}
-            placeholder="Buscar nombre, RUC o ciudad..."
-            aria-label="Buscar contactos"
-            className={`${CRM_INPUT} pl-9`}
-          />
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+          {(overview?.teamMembers ?? []).length > 0 && (
+            <select
+              aria-label="Filtrar contactos por vendedor"
+              value={salespersonFilter}
+              onChange={(e) => {
+                setSalespersonFilter(e.target.value);
+                setPage(1);
+              }}
+              className={`${CRM_INPUT} sm:w-48`}
+            >
+              <option value="">Todos los vendedores</option>
+              {(overview?.teamMembers ?? []).map((tm) => (
+                <option key={tm.userId} value={tm.userId}>
+                  {tm.fullName}
+                </option>
+              ))}
+            </select>
+          )}
+          <div className="relative w-full sm:w-64">
+            <Search
+              className="w-4 h-4 text-[var(--studio-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Buscar nombre, RUC o ciudad..."
+              aria-label="Buscar contactos"
+              className={`${CRM_INPUT} pl-9`}
+            />
+          </div>
         </div>
       </div>
 
@@ -372,7 +484,7 @@ export function CrmContactsView() {
         </div>
       )}
 
-      <CrmContactDetailDrawer bp={detailBp} onClose={() => setDetailBpId(null)} />
+      <CrmContactDetailDrawer bp={detailBp} onClose={handleCloseDetail} />
     </div>
   );
 }

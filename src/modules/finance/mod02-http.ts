@@ -199,10 +199,15 @@ export function resolveDefaultMod02Permissions(
   }
   const m = method.toUpperCase();
   const isRead = m === 'GET' || m === 'HEAD';
+  if (pathname.startsWith('/api/v1/finance/period-end-closing')) {
+    return isRead
+      ? ['FIN.LEDGER.READ', 'FIN.TAX_CLOSE.READ']
+      : ['FIN.LEDGER.POST', 'FIN.TAX_CLOSE.POST'];
+  }
   if (pathname.startsWith('/api/v1/finance/tax-py')) {
     return isRead
       ? ['FIN.TAX_CLOSE.READ', 'FIN.TAX_CLOSE.EXPORT', 'FIN.LEDGER.READ']
-      : ['FIN.LEDGER.POST', 'FIN.TAX_CLOSE.EXPORT'];
+      : ['FIN.LEDGER.POST', 'FIN.TAX_CLOSE.EXPORT', 'FIN.TAX_CLOSE.POST'];
   }
   if (
     pathname.startsWith('/api/v1/finance/reports/') ||

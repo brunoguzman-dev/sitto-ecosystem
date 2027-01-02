@@ -1,7 +1,6 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import type { Pool, PoolClient } from 'pg';
 import { ErpDecimal } from '@/erp/kernel/core-engines/decimal';
+import { readBootstrapSqlOrThrow } from '@/modules/shared/runtime-schema-guard';
 import { isDemoSeedingAllowed } from '@/lib/demo-mode';
 import {
   validateParaguayPartnerIdentity,
@@ -82,8 +81,10 @@ export class Mod07BpPgService {
               LIMIT 1) AS has_py_col`
         );
         if (chk.rows[0]?.has_tbl && chk.rows[0]?.has_py_col) return;
-        const sqlPath = path.resolve(process.cwd(), 'prisma/erp_mod07_bp.sql');
-        const ddl = fs.readFileSync(sqlPath, 'utf8');
+        const ddl = readBootstrapSqlOrThrow(
+          'prisma/erp_mod07_bp.sql',
+          'tablas Socios de Negocio (Mod 07)'
+        );
         await this.pool.query(ddl);
       })().catch((err) => {
         mod07SchemaInitPromise = null;
@@ -100,11 +101,11 @@ export class Mod07BpPgService {
        LIMIT 1`
     );
     if (chk.rows.length > 0) return;
-    const sqlPath = path.resolve(process.cwd(), 'prisma/erp_mod05_sales.sql');
-    if (fs.existsSync(sqlPath)) {
-      const ddl = fs.readFileSync(sqlPath, 'utf8');
-      await this.pool.query(ddl);
-    }
+    const ddl = readBootstrapSqlOrThrow(
+      'prisma/erp_mod05_sales.sql',
+      'sls_document_installments (Mod 05)'
+    );
+    await this.pool.query(ddl);
   }
 
   async ensureCompanyBpBootstrapped(ctx: Mod02Context): Promise<void> {
@@ -1398,6 +1399,25 @@ export class Mod07BpPgService {
         throw new Mod07ApiError(409, 'BP_DUPLICATE_CODE', `El código '${bpCode}' ya existe.`);
       }
 
+      if (fiscalNorm.taxDocType !== 'INNOMINADO' && fiscalNorm.normalizedTaxId && fiscalNorm.normalizedTaxId.trim().length > 0) {
+        const cleanTaxId = fiscalNorm.normalizedTaxId.trim();
+        const dupTax = await client.query(
+          `SELECT bp_code FROM bp_master
+           WHERE company_id = $1
+             AND tax_id IS NOT NULL
+             AND LOWER(TRIM(tax_id)) = LOWER($2)
+           LIMIT 1`,
+          [ctx.companyId, cleanTaxId]
+        );
+        if (dupTax.rows.length) {
+          throw new Mod07ApiError(
+            409,
+            'BP_DUPLICATE_TAX_ID',
+            `Ya existe otro socio ('${String(dupTax.rows[0].bp_code)}') con el documento '${cleanTaxId}'.`
+          );
+        }
+      }
+
       await this.validateConsolidationHierarchyInTx(
         client,
         ctx.companyId,
@@ -1731,6 +1751,30 @@ export class Mod07BpPgService {
               : null,
       });
 
+      if (
+        fiscalNorm.taxDocType !== 'INNOMINADO' &&
+        fiscalNorm.normalizedTaxId &&
+        fiscalNorm.normalizedTaxId.trim().length > 0
+      ) {
+        const cleanTaxId = fiscalNorm.normalizedTaxId.trim();
+        const dupTax = await client.query(
+          `SELECT bp_code FROM bp_master
+           WHERE company_id = $1
+             AND bp_id <> $2
+             AND tax_id IS NOT NULL
+             AND LOWER(TRIM(tax_id)) = LOWER($3)
+           LIMIT 1`,
+          [ctx.companyId, bpId, cleanTaxId]
+        );
+        if (dupTax.rows.length) {
+          throw new Mod07ApiError(
+            409,
+            'BP_DUPLICATE_TAX_ID',
+            `Ya existe otro socio ('${String(dupTax.rows[0].bp_code)}') con el documento '${cleanTaxId}'.`
+          );
+        }
+      }
+
       const upd = await client.query(
         `UPDATE bp_master SET
            bp_code = $3,
@@ -1868,6 +1912,24 @@ export class Mod07BpPgService {
         taxId: nextTaxIdRaw,
       });
       const nextTaxId = fiscalNorm.normalizedTaxId ?? nextTaxIdRaw;
+      if (fiscalNorm.taxDocType !== 'INNOMINADO' && nextTaxId.trim().length > 0) {
+        const dupTax = await client.query(
+          `SELECT bp_code FROM bp_master
+           WHERE company_id = $1
+             AND bp_id <> $2
+             AND tax_id IS NOT NULL
+             AND LOWER(TRIM(tax_id)) = LOWER($3)
+           LIMIT 1`,
+          [ctx.companyId, bpId, nextTaxId.trim()]
+        );
+        if (dupTax.rows.length) {
+          throw new Mod07ApiError(
+            409,
+            'BP_DUPLICATE_TAX_ID',
+            `Ya existe otro socio ('${String(dupTax.rows[0].bp_code)}') con el documento '${nextTaxId.trim()}'.`
+          );
+        }
+      }
       const ctrl = await this.resolveControlAccountInTx(client, ctx, {
         bpType: 'CUSTOMER',
         controlAccountId:
@@ -2236,7 +2298,6 @@ export class Mod07BpPgService {
   ): Promise<BpCatalogNumberDto[]> {
     await this.ensureSeedData(ctx);
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
-      await syncMod09CatalogToOperationalInTx(client, ctx.companyId);
       const params: unknown[] = [ctx.companyId];
       let filterSql = '';
       if (bpId) {

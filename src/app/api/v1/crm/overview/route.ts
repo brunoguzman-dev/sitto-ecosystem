@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
     const { ctx, viewerUserId } = await resolveMod03RequestContext(req);
     const service = getMod03CrmService();
 
-    const [catalogs, opportunities, activities, targetGroups, campaigns, businessPartners] =
+    const [catalogs, opportunities, activities, targetGroups, campaigns, businessPartners, teamMembers] =
       await Promise.all([
         service.listSetupCatalogs(ctx),
         service.listOpportunities(ctx),
@@ -20,6 +20,7 @@ export async function GET(req: NextRequest) {
         service.listTargetGroups(ctx),
         service.listCampaigns(ctx),
         service.listScopedBusinessPartners(ctx, { limit: 100 }),
+        service.listTeamMembers(ctx),
       ]);
 
     return NextResponse.json(
@@ -31,6 +32,7 @@ export async function GET(req: NextRequest) {
         targetGroups,
         campaigns,
         businessPartners,
+        teamMembers,
       },
       { status: 200, headers: { 'Cache-Control': 'no-store' } }
     );

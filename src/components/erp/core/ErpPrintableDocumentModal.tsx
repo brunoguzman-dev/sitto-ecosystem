@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { FileText, Printer, X } from 'lucide-react';
 import QRCode from 'qrcode';
 import type { Mod01CompanyDto } from '@/modules/administration/mod01-shared';
@@ -14,6 +15,7 @@ export interface PrintableDocumentLine {
   description: string;
   quantity: number | string;
   unitPrice?: number | string;
+  discountPct?: number | string;
   taxCode?: string | null;
   lineTotal?: number | string;
 }
@@ -166,13 +168,14 @@ export function ErpPrintableDocumentModal({
 
   const computedTotalIva = (totals?.iva5Lc ?? 0) + (totals?.iva10Lc ?? 0);
 
-  return (
+  const modalNode = (
     <div
-      className="fixed inset-0 z-50 flex flex-col bg-black/70 overflow-y-auto p-3 sm:p-6"
+      className="sitto-print-portal fixed inset-0 z-50 flex flex-col bg-black/70 overflow-y-auto p-3 sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-label={`Vista de impresión ${docTitle}`}
     >
+      <style>{`@page { size: ${paperFormat === 'OFICIO' ? '216mm 330mm' : 'A4'}; margin: 0; }`}</style>
       {/* Barra de control no imprimible */}
       <div className="sitto-no-print w-full max-w-[216mm] mx-auto mb-3 rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-surface)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -422,7 +425,14 @@ export function ErpPrintableDocumentModal({
                 {lines.map((line, idx) => (
                   <tr key={idx} className="border-b border-[#E5E7EB]">
                     <td className="py-2 px-2 font-mono text-[11.5px]">{line.code || '—'}</td>
-                    <td className="py-2 px-2">{line.description}</td>
+                    <td className="py-2 px-2">
+                      {line.description}
+                      {Number(line.discountPct ?? 0) > 0 && (
+                        <span className="ml-1.5 text-[10.5px] font-mono text-[#4B5563]">
+                          (Desc. {fmtPrintNum(line.discountPct, 1)}%)
+                        </span>
+                      )}
+                    </td>
                     <td className="py-2 px-2 text-right tabular-nums">
                       {fmtPrintNum(line.quantity, 2)}
                     </td>
@@ -553,4 +563,9 @@ export function ErpPrintableDocumentModal({
       </article>
     </div>
   );
+
+  if (typeof document !== 'undefined') {
+    return createPortal(modalNode, document.body);
+  }
+  return modalNode;
 }

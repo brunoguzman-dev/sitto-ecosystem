@@ -300,10 +300,295 @@ const FORBIDDEN_FUNCTIONS =
   /\b(pg_sleep|pg_read_file|pg_read_binary_file|pg_ls_dir|pg_stat_file|dblink|dblink_exec|lo_import|lo_export|lo_create|lo_unlink|set_config|current_setting|pg_terminate_backend|pg_cancel_backend|pg_reload_conf|query_to_xml)\b/i;
 
 const FORBIDDEN_SYSTEM_OR_PII =
-  /\b(pg_catalog|information_schema|pg_shadow|pg_authid|pg_roles|pg_user|pg_stat_activity|pg_settings|password_hash|mfa_secret|mfa_totp|mfa_recovery_hashes|iam_accounts|adm_erp_sessions|adm_users|adm_erp_invites|adm_company_auth_policies|erp_credential_hash|token_hash|pin_hash|pos_operators|sifen_company_config|csc_encrypted|cert_pem_encrypted|key_pem_encrypted|hr_payroll_batch_lines)\b/i;
+  /\b(pg_catalog|information_schema|pg_shadow|pg_authid|pg_roles|pg_user|pg_stat_activity|pg_settings|password_hash|mfa_secret|mfa_totp|mfa_recovery_hashes|(?:iam|wal|ws|sc)_[a-z0-9_]+|sitto_schema_migrations|adm_erp_sessions|adm_users|adm_erp_invites|adm_company_access_invites|adm_company_invite_redemptions|adm_company_auth_policies|adm_pii_access_log|erp_credential_hash|token_hash|pin_hash|pos_operators|sls_pos_operators|sifen_company_config|sifen_company_configs|sifen_transmission_logs|csc_encrypted|cert_pem_encrypted|key_pem_encrypted|hr_payroll_batch_lines)\b/i;
 
 const HR_SALARY_IDENTIFIERS =
   /\b(hr_employees|hr_payroll_batches|salary_amount|base_salary|net_pay|gross_pay|ips_worker_amount)\b/i;
+
+const ERP_ADHOC_ALLOWED_TABLES = new Set([
+  'adm_branches',
+  'adm_companies',
+  'adm_cost_centers',
+  'adm_exchange_rates',
+  'adm_fiscal_periods',
+  'adm_timbrados',
+  'bp_master',
+  'bp_addresses',
+  'bp_contacts',
+  'bp_groups',
+  'bnk_house_bank_accounts',
+  'bnk_payments',
+  'bnk_bank_statements',
+  'bnk_bank_statement_lines',
+  'bnk_deposits',
+  'crm_opportunities',
+  'crm_activities',
+  'crm_stages',
+  'crm_campaigns',
+  'fin_chart_of_accounts',
+  'fin_journal_entries',
+  'fin_journal_entry_lines',
+  'fin_py_rg90_ledger',
+  'fin_py_wht_certificates',
+  'fin_fixed_assets',
+  'inv_items',
+  'inv_warehouses',
+  'inv_item_warehouse_stock',
+  'inv_inventory_movements',
+  'inv_batch_stock',
+  'inv_stock_transfers',
+  'prc_item_prices',
+  'pur_orders',
+  'pur_order_lines',
+  'pur_goods_receipts',
+  'pur_invoices',
+  'pur_invoice_lines',
+  'pur_credit_memos',
+  'sls_quotations',
+  'sls_orders',
+  'sls_deliveries',
+  'sls_invoices',
+  'sls_invoice_lines',
+  'sls_credit_memos',
+  'sls_pos_sessions',
+  'sls_pos_cash_movements',
+  'prod_orders',
+  'prod_boms',
+  'prj_projects',
+  'svc_service_calls',
+  'sifen_documents',
+  'sifen_batches',
+  'sifen_inbox_documents',
+  'rpt_query_execution_logs',
+  'rpt_saved_queries',
+  'rpt_kpis',
+  'rpt_dashboards',
+  'rpt_semantic_models',
+  'rpt_layout_templates',
+  'demo_items',
+  'demo_o2c_flows',
+]);
+
+const ERP_ADHOC_HR_TABLES = new Set([
+  'hr_employees',
+  'hr_payroll_batches',
+  'hr_payroll_batch_lines',
+  'hr_py_payroll_slips',
+]);
+
+function extractCteNames(strippedSql: string): Set<string> {
+  const ctes = new Set<string>();
+  const cteRegex = /(?:^|\bWITH(?:\s+RECURSIVE)?|,)\s*("?[a-zA-Z_][a-zA-Z0-9_]*"?)\s*(?:\([^)]*\))?\s+AS\s*\(/gi;
+  let m: RegExpExecArray | null;
+  while ((m = cteRegex.exec(strippedSql)) !== null) {
+    const clean = m[1].replace(/"/g, '').toLowerCase();
+    if (clean !== 'select' && clean !== 'with') {
+      ctes.add(clean);
+    }
+  }
+  return ctes;
+}
+
+function neutralizeExpressionFromKeywords(sql: string): string {
+  // Reemplaza únicamente el token `FROM` en nivel de paréntesis 1 de EXTRACT/TRIM/SUBSTRING/OVERLAY,
+  // preservando cualquier `FROM` dentro de subconsultas anidadas (profundidad >= 2).
+  let result = '';
+  let i = 0;
+  const fnRe = /^(EXTRACT|TRIM|SUBSTRING|OVERLAY)\b/i;
+  while (i < sql.length) {
+    const prevCh = i > 0 ? sql[i - 1] : ' ';
+    const slice = sql.slice(i);
+    const m = !/[a-zA-Z0-9_$]/.test(prevCh) ? fnRe.exec(slice) : null;
+    if (m) {
+      let j = i + m[0].length;
+      while (j < sql.length && /\s/.test(sql[j])) j++;
+      if (sql[j] === '(') {
+        result += sql.slice(i, j + 1);
+        j += 1;
+        let depth = 1;
+        while (j < sql.length && depth > 0) {
+          const ch = sql[j];
+          if (ch === '(') {
+            depth += 1;
+            result += ch;
+            j += 1;
+            continue;
+          }
+          if (ch === ')') {
+            depth -= 1;
+            result += ch;
+            j += 1;
+            continue;
+          }
+          if (
+            depth === 1 &&
+            (j === 0 || !/[a-zA-Z0-9_$]/.test(sql[j - 1])) &&
+            /^FROM\b/i.test(sql.slice(j))
+          ) {
+            result += '__EXPR_FROM__';
+            j += 4;
+            continue;
+          }
+          result += ch;
+          j += 1;
+        }
+        i = j;
+        continue;
+      }
+    }
+    result += sql[i];
+    i += 1;
+  }
+  return result;
+}
+
+function assertAllowedRelationToken(
+  rawToken: string,
+  ctes: Set<string>,
+  hasHrSalaryAccess: boolean
+): void {
+  const clean = rawToken.replace(/"/g, '').toLowerCase();
+  if (!clean || ctes.has(clean)) return;
+
+  if (clean.includes('.')) {
+    const [schema, table] = clean.split('.', 2);
+    if (schema === 'analytics' && /^(?:sem|sec)_[a-z0-9_]+$/.test(table ?? '')) {
+      return;
+    }
+    if (
+      schema === 'public' &&
+      (ERP_ADHOC_ALLOWED_TABLES.has(table ?? '') ||
+        (hasHrSalaryAccess && ERP_ADHOC_HR_TABLES.has(table ?? '')))
+    ) {
+      return;
+    }
+    throw new ReportingApiError(
+      403,
+      'RPT_TABLE_NOT_ALLOWED',
+      `Consulta rechazada: la relación '${clean}' no pertenece a la lista blanca analítica del ERP.`
+    );
+  }
+
+  if (
+    ERP_ADHOC_ALLOWED_TABLES.has(clean) ||
+    (hasHrSalaryAccess && ERP_ADHOC_HR_TABLES.has(clean))
+  ) {
+    return;
+  }
+
+  throw new ReportingApiError(
+    403,
+    'RPT_TABLE_NOT_ALLOWED',
+    `Consulta rechazada: la relación '${clean}' no pertenece a la lista blanca analítica del ERP.`
+  );
+}
+
+const FROM_CLAUSE_STOP_KEYWORDS = new Set([
+  'WHERE',
+  'GROUP',
+  'HAVING',
+  'WINDOW',
+  'ORDER',
+  'LIMIT',
+  'OFFSET',
+  'FETCH',
+  'UNION',
+  'INTERSECT',
+  'EXCEPT',
+  'JOIN',
+  'INNER',
+  'LEFT',
+  'RIGHT',
+  'FULL',
+  'CROSS',
+  'NATURAL',
+  'ON',
+  'USING',
+  'FOR',
+]);
+
+function scanCommaJoinedRelationsAfterFrom(
+  scanSql: string,
+  startPos: number,
+  ctes: Set<string>,
+  hasHrSalaryAccess: boolean
+): void {
+  let pos = startPos;
+  let depth = 0;
+  while (pos < scanSql.length) {
+    const ch = scanSql[pos];
+    if (ch === '(') {
+      depth += 1;
+      pos += 1;
+      continue;
+    }
+    if (ch === ')') {
+      depth -= 1;
+      if (depth < 0) return;
+      pos += 1;
+      continue;
+    }
+    if (depth === 0) {
+      if (ch === ';') return;
+      if (ch === ',') {
+        const rest = scanSql.slice(pos + 1);
+        const commaMatch = /^\s*(?:LATERAL\s+)?(?:ONLY\s+)?([^\s,();]+)/i.exec(rest);
+        if (commaMatch) {
+          const tok = commaMatch[1];
+          const afterTok = rest.slice(commaMatch[0].length);
+          if (tok && tok !== '(' && !/^\s*\(/.test(afterTok)) {
+            assertAllowedRelationToken(tok, ctes, hasHrSalaryAccess);
+          }
+          pos += 1 + commaMatch[0].length;
+          continue;
+        }
+      }
+      if (
+        /[a-zA-Z_]/.test(ch) &&
+        (pos === 0 || !/[a-zA-Z0-9_$]/.test(scanSql[pos - 1]))
+      ) {
+        const wordMatch = /^[a-zA-Z_][a-zA-Z0-9_$]*/.exec(scanSql.slice(pos));
+        if (wordMatch) {
+          if (FROM_CLAUSE_STOP_KEYWORDS.has(wordMatch[0].toUpperCase())) {
+            return;
+          }
+          pos += wordMatch[0].length;
+          continue;
+        }
+      }
+    }
+    pos += 1;
+  }
+}
+
+function assertOnlyAllowlistedRelations(
+  strippedSql: string,
+  hasHrSalaryAccess: boolean
+): void {
+  const ctes = extractCteNames(strippedSql);
+  const scanSql = neutralizeExpressionFromKeywords(strippedSql);
+  // Extraer toda relación referenciada en FROM / JOIN (incluyendo comma-joins en FROM a, b)
+  const relRegex = /\b(FROM|JOIN)\s+(?:LATERAL\s+)?(?:ONLY\s+)?([^\s,();]+)/gi;
+  let m: RegExpExecArray | null;
+  while ((m = relRegex.exec(scanSql)) !== null) {
+    const keyword = m[1].toUpperCase();
+    const token = m[2];
+    if (token && token !== '(') {
+      const afterMatch = scanSql.slice(relRegex.lastIndex);
+      if (!/^\s*\(/.test(afterMatch)) {
+        assertAllowedRelationToken(token, ctes, hasHrSalaryAccess);
+      }
+    }
+    if (keyword === 'FROM') {
+      scanCommaJoinedRelationsAfterFrom(
+        scanSql,
+        relRegex.lastIndex,
+        ctes,
+        hasHrSalaryAccess
+      );
+    }
+  }
+}
 
 function stripSqlStringLiterals(sql: string): string {
   return sql.replace(/'(?:[^']|'')*'/g, "''");
@@ -396,6 +681,9 @@ export function validateAndPrepareSandboxedSql(params: {
       'RPT_CONFIDENTIAL_DATA_DENIED: Permiso HR.EMPLOYEE.SALARY_READ requerido para consultar salarios o legajos.'
     );
   }
+
+  // Barrera 3a-bis: Allowlist estricta de relaciones en FROM / JOIN
+  assertOnlyAllowlistedRelations(stripped, params.hasHrSalaryAccess);
 
   // Barrera 3c: Reescritura determinística hacia vistas seguras si no tiene permiso confidencial
   let rewritten = raw;

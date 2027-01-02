@@ -116,6 +116,9 @@ export interface SalesDocHeaderSummaryDto {
     quantity: string;
     openQuantity?: string;
     unitPrice: string;
+    discountPct?: string;
+    uomCode?: string;
+    batchNumber?: string | null;
     taxCode: string;
     lineTotalDoc: string;
     taxAmountDoc: string;
@@ -373,6 +376,7 @@ export interface PosReprintInvoiceSummaryDto {
   timbradoNumber: string | null;
   timbradoValidFrom: string | null;
   postingDate: string;
+  createdAt?: string | null;
   bpName: string;
   bpTaxId: string | null;
   currencyCode: string;
@@ -403,6 +407,7 @@ export interface PosBootstrapCatalogItemDto {
   defaultTaxCode: string;
   taxRatePct: number;
   trackingMethod: 'NONE' | 'BATCH' | 'SERIAL';
+  isInventoryItem?: boolean;
   salesPriceLc: string;
   totalInStockQty: string;
   popularityScore30d: number;

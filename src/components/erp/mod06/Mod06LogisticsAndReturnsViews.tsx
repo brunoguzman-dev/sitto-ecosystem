@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Calculator,
   PackageCheck,
@@ -36,17 +36,19 @@ export function Mod06GoodsReceiptsView() {
   const [selectedPoEntry, setSelectedPoEntry] = useState('');
   const [selectedResEntry, setSelectedResEntry] = useState('');
   const [bpCode, setBpCode] = useState('P-SUR-01');
-  const [itemCode, setItemCode] = useState('IND-001');
-  const [quantity, setQuantity] = useState('5');
-  const [unitPriceFc, setUnitPriceFc] = useState('1000');
+  const [directLines, setDirectLines] = useState<
+    Array<{ itemCode: string; quantity: string; unitPriceFc: string; batchNumber: string; expirationDate: string }>
+  >([{ itemCode: 'IND-001', quantity: '5', unitPriceFc: '1000', batchNumber: '', expirationDate: '' }]);
+  const [baseLineOverrides, setBaseLineOverrides] = useState<
+    Record<string, { quantity: string; batchNumber: string; expirationDate: string }>
+  >({});
   const [currencyCode, setCurrencyCode] = useState('USD');
   const [exchangeRate, setExchangeRate] = useState('7550');
   const [freightCapLc, setFreightCapLc] = useState('0');
   const [bpRefNum, setBpRefNum] = useState('REM-001-00981');
   const [warehouseCode, setWarehouseCode] = useState('');
-  const [batchNumber, setBatchNumber] = useState('');
-  const [expirationDate, setExpirationDate] = useState('');
   const [notice, setNotice] = useState<{ error: string | null; ok: string | null }>({ error: null, ok: null });
+  const hydratedPoQueryRef = useRef<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -58,8 +60,8 @@ export function Mod06GoodsReceiptsView() {
       ]);
       setOverview(ov);
       setGrpos(gRes.goodsReceipts);
-      if ((ov.warehouses?.length ?? 0) > 0 && !warehouseCode) {
-        setWarehouseCode(ov.warehouses![0].warehouseCode);
+      if ((ov.warehouses?.length ?? 0) > 0) {
+        setWarehouseCode((prev) => prev || ov.warehouses![0].warehouseCode);
       }
       const openPos = poRes.orders.filter((o) => String(o.doc_status) === 'OPEN');
       setOpenOrders(openPos);
@@ -67,29 +69,63 @@ export function Mod06GoodsReceiptsView() {
         typeof window !== 'undefined'
           ? new URLSearchParams(window.location.search).get('poDocEntry')
           : null;
-      if (poFromQuery && openPos.some((o) => String(o.doc_entry) === poFromQuery)) {
+      if (
+        poFromQuery &&
+        hydratedPoQueryRef.current !== poFromQuery &&
+        openPos.some((o) => String(o.doc_entry) === poFromQuery)
+      ) {
+        hydratedPoQueryRef.current = poFromQuery;
         setSourceMode('PO');
         setSelectedPoEntry(poFromQuery);
-      } else if (openPos.length && !selectedPoEntry) {
-        setSelectedPoEntry(String(openPos[0].doc_entry));
-      } else if (openPos.length === 0) {
-        setSourceMode('DIRECT');
+        const sp = new URLSearchParams(window.location.search);
+        sp.delete('poDocEntry');
+        const nextQs = sp.toString();
+        window.history.replaceState(null, '', `${window.location.pathname}${nextQs ? `?${nextQs}` : ''}`);
+      } else {
+        setSelectedPoEntry((prev) => {
+          if (prev && openPos.some((o) => String(o.doc_entry) === prev)) return prev;
+          return openPos[0] ? String(openPos[0].doc_entry) : '';
+        });
+        if (openPos.length === 0) {
+          setSourceMode((prev) => (prev === 'PO' ? 'DIRECT' : prev));
+        }
       }
       const openRes = resInv.invoices.filter((i) =>
         ((i.lines as Array<Record<string, unknown>>) ?? []).some((l) => Number(l.open_qty ?? 0) > 0)
       );
       setReserveInvoices(openRes);
-      if (openRes.length && !selectedResEntry) setSelectedResEntry(String(openRes[0].doc_entry));
-      if (ov.vendors.length && !ov.vendors.some((v) => v.bpCode === bpCode)) setBpCode(ov.vendors[0].bpCode);
-      if (ov.items.length && !ov.items.some((i) => i.itemCode === itemCode)) setItemCode(ov.items[0].itemCode);
+      setSelectedResEntry((prev) => {
+        if (prev && openRes.some((i) => String(i.doc_entry) === prev)) return prev;
+        return openRes[0] ? String(openRes[0].doc_entry) : '';
+      });
+      if (ov.vendors.length) {
+        setBpCode((prev) => (prev && ov.vendors.some((v) => v.bpCode === prev) ? prev : ov.vendors[0].bpCode));
+      }
+      if (ov.items.length) {
+        setDirectLines((prev) =>
+          prev.map((l) =>
+            ov.items.some((i) => i.itemCode === l.itemCode) ? l : { ...l, itemCode: ov.items[0].itemCode }
+          )
+        );
+      }
     } catch (e) {
       setNotice({ error: e instanceof Error ? e.message : 'Error cargando recepciones.', ok: null });
     }
-  }, [bpCode, itemCode, selectedPoEntry, selectedResEntry, warehouseCode]);
+  }, []);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  const activeBaseDoc =
+    sourceMode === 'PO'
+      ? openOrders.find((o) => String(o.doc_entry) === selectedPoEntry)
+      : sourceMode === 'RESERVE'
+        ? reserveInvoices.find((i) => String(i.doc_entry) === selectedResEntry)
+        : undefined;
+  const activeBaseOpenLines = ((activeBaseDoc?.lines as Array<Record<string, unknown>>) ?? []).filter(
+    (l) => Number(l.open_qty ?? 0) > 0
+  );
 
   const submit = async (ev: React.FormEvent) => {
     mod06StopSubmit(ev);
@@ -100,17 +136,26 @@ export function Mod06GoodsReceiptsView() {
         const po = openOrders.find((o) => String(o.doc_entry) === selectedPoEntry);
         const lines = ((po?.lines as Array<Record<string, unknown>>) ?? [])
           .filter((l) => Number(l.open_qty ?? 0) > 0)
-          .map((l) => ({
-            baseObjType: 22,
-            baseDocEntry: Number(selectedPoEntry),
-            baseLineNum: Number(l.line_num),
-            itemCode: String(l.item_code),
-            quantity: Number(quantity) > 0 && Number((po?.lines as unknown[])?.length ?? 1) === 1 ? quantity : String(l.open_qty),
-            unitPriceFc: String(l.unit_price_fc),
-            warehouseCode: warehouseCode || undefined,
-            batchNumber: batchNumber.trim() || undefined,
-            expirationDate: expirationDate.trim() || undefined,
-          }));
+          .map((l) => {
+            const ovr = baseLineOverrides[`22:${selectedPoEntry}:${String(l.line_num)}`];
+            const receiveQty = ovr ? ovr.quantity : String(l.open_qty);
+            return {
+              baseObjType: 22,
+              baseDocEntry: Number(selectedPoEntry),
+              baseLineNum: Number(l.line_num),
+              itemCode: String(l.item_code),
+              quantity: receiveQty,
+              unitPriceFc: String(l.unit_price_fc),
+              warehouseCode: warehouseCode || undefined,
+              batchNumber: ovr?.batchNumber?.trim() || undefined,
+              expirationDate: ovr?.expirationDate?.trim() || undefined,
+            };
+          })
+          .filter((l) => Number(l.quantity) > 0);
+        if (!lines.length) {
+          setNotice({ error: 'Indicá una cantidad mayor a cero en al menos una línea del pedido.', ok: null });
+          return;
+        }
         payload = {
           bpId: Number(po?.bp_id),
           bpRefNum,
@@ -126,17 +171,26 @@ export function Mod06GoodsReceiptsView() {
         const ri = reserveInvoices.find((i) => String(i.doc_entry) === selectedResEntry);
         const lines = ((ri?.lines as Array<Record<string, unknown>>) ?? [])
           .filter((l) => Number(l.open_qty ?? 0) > 0)
-          .map((l) => ({
-            baseObjType: 18,
-            baseDocEntry: Number(selectedResEntry),
-            baseLineNum: Number(l.line_num),
-            itemCode: String(l.item_code),
-            quantity: String(l.open_qty),
-            unitPriceFc: String(l.unit_price_fc),
-            warehouseCode: warehouseCode || undefined,
-            batchNumber: batchNumber.trim() || undefined,
-            expirationDate: expirationDate.trim() || undefined,
-          }));
+          .map((l) => {
+            const ovr = baseLineOverrides[`18:${selectedResEntry}:${String(l.line_num)}`];
+            const receiveQty = ovr ? ovr.quantity : String(l.open_qty);
+            return {
+              baseObjType: 18,
+              baseDocEntry: Number(selectedResEntry),
+              baseLineNum: Number(l.line_num),
+              itemCode: String(l.item_code),
+              quantity: receiveQty,
+              unitPriceFc: String(l.unit_price_fc),
+              warehouseCode: warehouseCode || undefined,
+              batchNumber: ovr?.batchNumber?.trim() || undefined,
+              expirationDate: ovr?.expirationDate?.trim() || undefined,
+            };
+          })
+          .filter((l) => Number(l.quantity) > 0);
+        if (!lines.length) {
+          setNotice({ error: 'Indicá una cantidad mayor a cero en al menos una línea a recibir.', ok: null });
+          return;
+        }
         payload = {
           bpId: Number(ri?.bp_id),
           bpRefNum,
@@ -155,16 +209,14 @@ export function Mod06GoodsReceiptsView() {
           currencyCode,
           exchangeRate,
           freightCapLc,
-          lines: [
-            {
-              itemCode,
-              quantity,
-              unitPriceFc,
-              warehouseCode: warehouseCode || undefined,
-              batchNumber: batchNumber.trim() || undefined,
-              expirationDate: expirationDate.trim() || undefined,
-            },
-          ],
+          lines: directLines.map((l) => ({
+            itemCode: l.itemCode,
+            quantity: l.quantity,
+            unitPriceFc: l.unitPriceFc,
+            warehouseCode: warehouseCode || undefined,
+            batchNumber: l.batchNumber.trim() || undefined,
+            expirationDate: l.expirationDate.trim() || undefined,
+          })),
         };
       }
 
@@ -172,8 +224,8 @@ export function Mod06GoodsReceiptsView() {
         '/api/v1/purchasing/goods-receipts',
         { method: 'POST', body: JSON.stringify(payload) }
       );
-      setBatchNumber('');
-      setExpirationDate('');
+      setBaseLineOverrides({});
+      setDirectLines((prev) => prev.map((l) => ({ ...l, batchNumber: '', expirationDate: '' })));
       setNotice({
         error: null,
         ok: `Recepción #${res.docNum} contabilizada e ingresada al inventario real (Gs. ${fmtPyg(res.totalInventoryLc)}, Asiento #${res.journalEntryId ?? '-'}).`,
@@ -221,7 +273,10 @@ export function Mod06GoodsReceiptsView() {
             <button
               key={m.id}
               type="button"
-              onClick={() => setSourceMode(m.id)}
+              onClick={() => {
+                setSourceMode(m.id);
+                setBaseLineOverrides({});
+              }}
               className={`px-3 py-1.5 rounded-[8px] text-[12px] font-semibold border cursor-pointer ${
                 sourceMode === m.id
                   ? 'bg-[#556D10] text-white border-[#556D10]'
@@ -234,10 +289,17 @@ export function Mod06GoodsReceiptsView() {
         </div>
 
         {sourceMode === 'PO' && (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <label className="space-y-1 text-[12px] font-semibold md:col-span-2">
+          <div className="space-y-3">
+            <label className="space-y-1 text-[12px] font-semibold block">
               <span>Pedido Base Abierto (PO)</span>
-              <select value={selectedPoEntry} onChange={(e) => setSelectedPoEntry(e.target.value)} className={MOD06_INPUT}>
+              <select
+                value={selectedPoEntry}
+                onChange={(e) => {
+                  setSelectedPoEntry(e.target.value);
+                  setBaseLineOverrides({});
+                }}
+                className={MOD06_INPUT}
+              >
                 {openOrders.length === 0 ? (
                   <option value="">Sin pedidos abiertos</option>
                 ) : (
@@ -249,17 +311,20 @@ export function Mod06GoodsReceiptsView() {
                 )}
               </select>
             </label>
-            <label className="space-y-1 text-[12px] font-semibold">
-              <span>Cantidad a Recibir (1ra línea si aplica)</span>
-              <input type="number" step="0.01" value={quantity} onChange={(e) => setQuantity(e.target.value)} className={MOD06_INPUT} />
-            </label>
           </div>
         )}
 
         {sourceMode === 'RESERVE' && (
           <label className="space-y-1 text-[12px] font-semibold block">
             <span>Factura de Reserva Pendiente de Recepción</span>
-            <select value={selectedResEntry} onChange={(e) => setSelectedResEntry(e.target.value)} className={MOD06_INPUT}>
+            <select
+              value={selectedResEntry}
+              onChange={(e) => {
+                setSelectedResEntry(e.target.value);
+                setBaseLineOverrides({});
+              }}
+              className={MOD06_INPUT}
+            >
               {reserveInvoices.length === 0 ? (
                 <option value="">Sin facturas de reserva pendientes</option>
               ) : (
@@ -273,47 +338,209 @@ export function Mod06GoodsReceiptsView() {
           </label>
         )}
 
-        {sourceMode === 'DIRECT' && (
-          <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
-            <label className="space-y-1 text-[12px] font-semibold md:col-span-2">
-              <span>Proveedor</span>
-              <select value={bpCode} onChange={(e) => setBpCode(e.target.value)} className={MOD06_INPUT}>
-                {(overview?.vendors ?? []).map((v) => (
-                  <option key={v.bpId} value={v.bpCode}>{v.bpCode} — {v.bpName}</option>
-                ))}
-              </select>
-            </label>
-            <label className="space-y-1 text-[12px] font-semibold md:col-span-2">
-              <span>Artículo</span>
-              <select value={itemCode} onChange={(e) => setItemCode(e.target.value)} className={MOD06_INPUT}>
-                {(overview?.items ?? []).map((it) => (
-                  <option key={it.itemId} value={it.itemCode}>{it.itemCode} — {it.name}</option>
-                ))}
-              </select>
-            </label>
-            <label className="space-y-1 text-[12px] font-semibold">
-              <span>Cantidad</span>
-              <input type="number" step="0.01" value={quantity} onChange={(e) => setQuantity(e.target.value)} className={MOD06_INPUT} />
-            </label>
-            <label className="space-y-1 text-[12px] font-semibold">
-              <span>Moneda</span>
-              <select value={currencyCode} onChange={(e) => setCurrencyCode(e.target.value)} className={MOD06_INPUT}>
-                <option value="USD">USD</option>
-                <option value="PYG">PYG</option>
-              </select>
-            </label>
-            <label className="space-y-1 text-[12px] font-semibold">
-              <span>Tipo Cambio</span>
-              <input type="number" value={exchangeRate} onChange={(e) => setExchangeRate(e.target.value)} className={MOD06_INPUT} disabled={currencyCode === 'PYG'} />
-            </label>
-            <label className="space-y-1 text-[12px] font-semibold">
-              <span>Precio Unitario</span>
-              <input type="number" step="0.01" value={unitPriceFc} onChange={(e) => setUnitPriceFc(e.target.value)} className={MOD06_INPUT} />
-            </label>
+        {(sourceMode === 'PO' || sourceMode === 'RESERVE') && activeBaseOpenLines.length > 0 && (
+          <div className="overflow-x-auto border border-[var(--studio-border)] rounded-[10px] p-2.5">
+            <table className="w-full text-[12px]">
+              <thead>
+                <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
+                  <th className="py-1.5 pr-2">Línea / SKU</th>
+                  <th className="py-1.5 pr-2 text-right">Pendiente</th>
+                  <th className="py-1.5 pr-2">Cant. a Recibir</th>
+                  <th className="py-1.5 pr-2">Lote (opcional)</th>
+                  <th className="py-1.5">Vencimiento</th>
+                </tr>
+              </thead>
+              <tbody>
+                {activeBaseOpenLines.map((l) => {
+                  const basePrefix = sourceMode === 'PO' ? `22:${selectedPoEntry}` : `18:${selectedResEntry}`;
+                  const key = `${basePrefix}:${String(l.line_num)}`;
+                  const ovr = baseLineOverrides[key] ?? {
+                    quantity: String(l.open_qty ?? '0'),
+                    batchNumber: '',
+                    expirationDate: '',
+                  };
+                  return (
+                    <tr key={key} className="border-b border-[var(--studio-border)]/40">
+                      <td className="py-1.5 pr-2 font-mono">{String(l.item_code)}</td>
+                      <td className="py-1.5 pr-2 text-right tabular-nums">{fmtNum(String(l.open_qty ?? 0), 2)}</td>
+                      <td className="py-1.5 pr-2">
+                        <input
+                          aria-label={`Cantidad a recibir línea ${String(l.line_num)}`}
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={ovr.quantity}
+                          onChange={(e) =>
+                            setBaseLineOverrides((prev) => ({
+                              ...prev,
+                              [key]: { ...ovr, quantity: e.target.value },
+                            }))
+                          }
+                          className={`${MOD06_INPUT} tabular-nums`}
+                        />
+                      </td>
+                      <td className="py-1.5 pr-2">
+                        <input
+                          aria-label={`Lote línea ${String(l.line_num)}`}
+                          value={ovr.batchNumber}
+                          onChange={(e) =>
+                            setBaseLineOverrides((prev) => ({
+                              ...prev,
+                              [key]: { ...ovr, batchNumber: e.target.value },
+                            }))
+                          }
+                          placeholder="LOT-..."
+                          className={`${MOD06_INPUT} font-mono`}
+                        />
+                      </td>
+                      <td className="py-1.5">
+                        <input
+                          aria-label={`Vencimiento lote línea ${String(l.line_num)}`}
+                          type="date"
+                          value={ovr.expirationDate}
+                          onChange={(e) =>
+                            setBaseLineOverrides((prev) => ({
+                              ...prev,
+                              [key]: { ...ovr, expirationDate: e.target.value },
+                            }))
+                          }
+                          className={`${MOD06_INPUT} tabular-nums`}
+                        />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        {sourceMode === 'DIRECT' && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <label className="space-y-1 text-[12px] font-semibold">
+                <span>Proveedor</span>
+                <select value={bpCode} onChange={(e) => setBpCode(e.target.value)} className={MOD06_INPUT}>
+                  {(overview?.vendors ?? []).map((v) => (
+                    <option key={v.bpId} value={v.bpCode}>{v.bpCode} — {v.bpName}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1 text-[12px] font-semibold">
+                <span>Moneda</span>
+                <select value={currencyCode} onChange={(e) => setCurrencyCode(e.target.value)} className={MOD06_INPUT}>
+                  <option value="USD">USD</option>
+                  <option value="PYG">PYG</option>
+                </select>
+              </label>
+              <label className="space-y-1 text-[12px] font-semibold">
+                <span>Tipo Cambio</span>
+                <input type="number" value={exchangeRate} onChange={(e) => setExchangeRate(e.target.value)} className={`${MOD06_INPUT} tabular-nums`} disabled={currencyCode === 'PYG'} />
+              </label>
+            </div>
+            <div className="space-y-2">
+              {directLines.map((ln, idx) => (
+                <div key={idx} className="grid grid-cols-1 md:grid-cols-6 gap-2 items-end">
+                  <label className="space-y-1 text-[12px] font-semibold md:col-span-2">
+                    <span>Artículo #{idx + 1}</span>
+                    <select
+                      value={ln.itemCode}
+                      onChange={(e) => {
+                        const next = [...directLines];
+                        next[idx] = { ...ln, itemCode: e.target.value };
+                        setDirectLines(next);
+                      }}
+                      className={MOD06_INPUT}
+                    >
+                      {(overview?.items ?? []).map((it) => (
+                        <option key={it.itemId} value={it.itemCode}>{it.itemCode} — {it.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="space-y-1 text-[12px] font-semibold">
+                    <span>Cantidad</span>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={ln.quantity}
+                      onChange={(e) => {
+                        const next = [...directLines];
+                        next[idx] = { ...ln, quantity: e.target.value };
+                        setDirectLines(next);
+                      }}
+                      className={`${MOD06_INPUT} tabular-nums`}
+                    />
+                  </label>
+                  <label className="space-y-1 text-[12px] font-semibold">
+                    <span>Precio Unit.</span>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={ln.unitPriceFc}
+                      onChange={(e) => {
+                        const next = [...directLines];
+                        next[idx] = { ...ln, unitPriceFc: e.target.value };
+                        setDirectLines(next);
+                      }}
+                      className={`${MOD06_INPUT} tabular-nums`}
+                    />
+                  </label>
+                  <label className="space-y-1 text-[12px] font-semibold">
+                    <span>Lote (opc.)</span>
+                    <input
+                      value={ln.batchNumber}
+                      onChange={(e) => {
+                        const next = [...directLines];
+                        next[idx] = { ...ln, batchNumber: e.target.value };
+                        setDirectLines(next);
+                      }}
+                      placeholder="LOT-..."
+                      className={`${MOD06_INPUT} font-mono`}
+                    />
+                  </label>
+                  <div className="flex items-end gap-1.5">
+                    <label className="space-y-1 text-[12px] font-semibold flex-1">
+                      <span>Venc.</span>
+                      <input
+                        type="date"
+                        value={ln.expirationDate}
+                        onChange={(e) => {
+                          const next = [...directLines];
+                          next[idx] = { ...ln, expirationDate: e.target.value };
+                          setDirectLines(next);
+                        }}
+                        className={`${MOD06_INPUT} tabular-nums`}
+                      />
+                    </label>
+                    {directLines.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setDirectLines(directLines.filter((_, i) => i !== idx))}
+                        className={MOD06_BTN_SECONDARY}
+                      >
+                        Quitar
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+              <button
+                type="button"
+                onClick={() =>
+                  setDirectLines([
+                    ...directLines,
+                    { itemCode: overview?.items[0]?.itemCode ?? 'IND-001', quantity: '1', unitPriceFc: '0', batchNumber: '', expirationDate: '' },
+                  ])
+                }
+                className={MOD06_BTN_SECONDARY}
+              >
+                + Agregar línea
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
           <label className="space-y-1 text-[12px] font-semibold">
             <span>Almacén Destino (Inventario Mod 09)</span>
             <select value={warehouseCode} onChange={(e) => setWarehouseCode(e.target.value)} className={MOD06_INPUT}>
@@ -325,33 +552,12 @@ export function Mod06GoodsReceiptsView() {
             </select>
           </label>
           <label className="space-y-1 text-[12px] font-semibold">
-            <span>Nro. de Lote (opcional)</span>
-            <input
-              value={batchNumber}
-              onChange={(e) => setBatchNumber(e.target.value)}
-              placeholder="Ej. LOT-IMP-01"
-              className={MOD06_INPUT}
-            />
-          </label>
-          <label className="space-y-1 text-[12px] font-semibold">
-            <span>Vencimiento Lote (opcional)</span>
-            <input
-              type="date"
-              value={expirationDate}
-              onChange={(e) => setExpirationDate(e.target.value)}
-              className={MOD06_INPUT}
-            />
-          </label>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
-          <label className="space-y-1 text-[12px] font-semibold">
             <span>Nro. Remisión Proveedor</span>
             <input value={bpRefNum} onChange={(e) => setBpRefNum(e.target.value)} className={MOD06_INPUT} />
           </label>
           <label className="space-y-1 text-[12px] font-semibold">
             <span>Flete Capitalizable Inicial (PYG)</span>
-            <input type="number" value={freightCapLc} onChange={(e) => setFreightCapLc(e.target.value)} className={MOD06_INPUT} />
+            <input type="number" value={freightCapLc} onChange={(e) => setFreightCapLc(e.target.value)} className={`${MOD06_INPUT} tabular-nums`} />
           </label>
           <div className="flex justify-end">
             <button type="submit" className={MOD06_BTN_PRIMARY}>
@@ -371,7 +577,7 @@ export function Mod06GoodsReceiptsView() {
                 <th className="py-2 pr-3">Recepción #</th>
                 <th className="py-2 pr-3">Proveedor</th>
                 <th className="py-2 pr-3">Estado</th>
-                <th className="py-2 pr-3 text-right">Asiento JE</th>
+                <th className="py-2 pr-3 text-right">Asiento Contable</th>
                 <th className="py-2 pr-3 text-right">Valor Inventario PYG</th>
                 <th className="py-2 text-right">Acciones</th>
               </tr>
@@ -668,7 +874,7 @@ export function Mod06GoodsReturnsView() {
                 <th className="py-2 pr-3">Dev. #</th>
                 <th className="py-2 pr-3">Proveedor</th>
                 <th className="py-2 pr-3">Reabre PO</th>
-                <th className="py-2 pr-3">Asiento JE</th>
+                <th className="py-2 pr-3">Asiento Contable</th>
                 <th className="py-2 text-right">Valor Devuelto PYG</th>
               </tr>
             </thead>
@@ -761,7 +967,7 @@ export function Mod06LandedCostsView() {
       bpId: g ? Number(g.bp_id) : overview?.vendors[0]?.bpId,
       currencyCode,
       exchangeRate,
-      postingDate: '2026-11-20',
+      postingDate: new Date().toISOString().slice(0, 10),
       actualCustomsLc: actualCustomsLc.trim() || null,
       simulate,
       baseLines: lines,

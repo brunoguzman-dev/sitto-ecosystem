@@ -74,11 +74,20 @@ export function CrmContactDetailDrawer({
     [isLocalFallback]
   );
 
+  const [vendorErr, setVendorErr] = useState<string | null>(null);
+
   useEffect(() => {
     if (!bp) return;
     setTab('datos');
+    setVendorErr(null);
     setBpName(bp.bpName);
-    setBpType(bp.bpType.toUpperCase() === 'CUSTOMER' ? 'CUSTOMER' : 'LEAD');
+    setBpType(
+      bp.bpType.toUpperCase() === 'CUSTOMER'
+        ? 'CUSTOMER'
+        : bp.bpType.toUpperCase() === 'VENDOR'
+          ? 'CUSTOMER'
+          : 'LEAD'
+    );
     setPhone(bp.phone ?? '');
     setEmail(bp.email ?? '');
     setCity(bp.pyCityName ?? '');
@@ -91,20 +100,29 @@ export function CrmContactDetailDrawer({
     setTaxId(bp.taxId ?? '');
     setRemarks(bp.remarks ?? '');
     void loadPersons(bp.bpId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bp?.bpId, loadPersons]);
 
+  useEffect(() => {
+    if (!bp) return;
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') onClose();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [bp, loadPersons, onClose]);
+  }, [bp, onClose]);
 
   if (!bp) return null;
 
+  const isVendorPartner = bp.bpType.toUpperCase() === 'VENDOR';
   const waUrl = buildWhatsAppCommercialUrl(phone || bp.phone);
 
   const handleSaveContact = async (ev: React.FormEvent) => {
     ev.preventDefault();
+    if (isVendorPartner) {
+      setVendorErr('Los Proveedores ERP solo pueden editarse desde Finanzas / Socios de Negocio.');
+      return;
+    }
     setSavingBp(true);
     const ok = await updateContact(bp.bpId, {
       bpName: bpName.trim(),
@@ -216,6 +234,7 @@ export function CrmContactDetailDrawer({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              disabled={isVendorPartner}
               onClick={() => {
                 onClose();
                 openNewOpportunityModal(bp.bpId);
@@ -387,6 +406,11 @@ export function CrmContactDetailDrawer({
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-[var(--studio-border)]">
+                {vendorErr && (
+                  <p className="text-[12px] text-red-700 dark:text-red-400 mr-auto self-center">
+                    {vendorErr}
+                  </p>
+                )}
                 <button type="button" onClick={onClose} className={CRM_BTN_SECONDARY}>
                   Cancelar
                 </button>

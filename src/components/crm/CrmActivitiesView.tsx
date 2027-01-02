@@ -1,8 +1,10 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
-import { CalendarClock, CheckCircle2, Clock, MessageCircle, Plus } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { CalendarClock, CheckCircle2, ChevronLeft, ChevronRight, Clock, MessageCircle, Plus } from 'lucide-react';
+import { sittoErpFetch } from '@/lib/sitto-http-client';
 import {
+  CRM_DEFAULT_PAGE_SIZE,
   buildWhatsAppCommercialUrl,
   classifyActivityTrafficLight,
   formatShortDateEsPy,
@@ -34,13 +36,29 @@ function actionLabel(type: CrmActivityDto['actionType']): string {
 }
 
 export function CrmActivitiesView() {
-  const { overview, loading, createActivity, closeActivity, snoozeActivity, setSelectedOppId } =
-    useCrmContext();
+  const {
+    overview,
+    loading,
+    isLocalFallback,
+    createActivity,
+    closeActivity,
+    snoozeActivity,
+    setSelectedOppId,
+  } = useCrmContext();
   const [showClosed, setShowClosed] = useState(false);
   const [formOpenMobile, setFormOpenMobile] = useState(false);
   const [mobileBucket, setMobileBucket] = useState<'ALL' | 'OVERDUE' | 'TODAY' | 'UPCOMING'>('ALL');
   const [actionType, setActionType] = useState<'PHONE_CALL' | 'MEETING' | 'TASK'>('PHONE_CALL');
   const [bpId, setBpId] = useState<string>('');
+  const [assignedUserId, setAssignedUserId] = useState<string>('');
+  const [filterUserId, setFilterUserId] = useState<string>('');
+  const [page, setPage] = useState(1);
+  const [pagedServer, setPagedServer] = useState<{
+    activities: CrmActivityDto[];
+    totalCount: number;
+    page: number;
+    totalPages: number;
+  } | null>(null);
   const [when, setWhen] = useState(() => {
     const d = new Date(Date.now() + 3600000);
     return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
@@ -48,8 +66,56 @@ export function CrmActivitiesView() {
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
 
+  useEffect(() => {
+    let active = true;
+    if (isLocalFallback || !overview) {
+      setPagedServer(null);
+      return;
+    }
+    const params = new URLSearchParams({
+      page: String(page),
+      pageSize: String(CRM_DEFAULT_PAGE_SIZE),
+    });
+    if (filterUserId) params.set('assignedUserId', filterUserId);
+    if (!showClosed) params.set('onlyOpen', 'true');
+
+    void sittoErpFetch<{
+      activities: CrmActivityDto[];
+      totalCount: number;
+      page: number;
+      totalPages: number;
+    }>(`/api/v1/crm/activities?${params.toString()}`)
+      .then((res) => {
+        if (active) setPagedServer(res);
+      })
+      .catch(() => {
+        if (active) setPagedServer(null);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [filterUserId, isLocalFallback, overview, page, showClosed]);
+
+  const bpPhoneById = useMemo(
+    () =>
+      new Map<number, string | null>(
+        (overview?.businessPartners ?? []).map((b) => [b.bpId, b.phone ?? null])
+      ),
+    [overview?.businessPartners]
+  );
+
+  const commercialPartners = useMemo(
+    () => (overview?.businessPartners ?? []).filter((b) => b.bpType.toUpperCase() !== 'VENDOR'),
+    [overview?.businessPartners]
+  );
+
   const grouped = useMemo(() => {
-    const list = overview?.activities ?? [];
+    const baseList = pagedServer?.activities ?? overview?.activities ?? [];
+    const list =
+      pagedServer || !filterUserId
+        ? baseList
+        : baseList.filter((a) => a.assignedUserId === Number(filterUserId));
     const overdue: CrmActivityDto[] = [];
     const today: CrmActivityDto[] = [];
     const upcoming: CrmActivityDto[] = [];
@@ -72,7 +138,7 @@ export function CrmActivitiesView() {
       upcoming: upcoming.sort(byDateAsc),
       closed,
     };
-  }, [overview]);
+  }, [overview, pagedServer, filterUserId]);
 
   const handleSubmit = async (ev: React.FormEvent) => {
     ev.preventDefault();
@@ -81,6 +147,7 @@ export function CrmActivitiesView() {
     const iso = new Date(when).toISOString();
     const ok = await createActivity({
       actionType,
+      assignedUserId: assignedUserId ? Number(assignedUserId) : null,
       bpId: bpId ? Number(bpId) : null,
       startDatetime: iso,
       endDatetime: iso,
@@ -124,7 +191,8 @@ export function CrmActivitiesView() {
       ) : (
         <div className="space-y-2">
           {items.map((act) => {
-            const waUrl = buildWhatsAppCommercialUrl(act.phone);
+            const rawPhone = act.phone ?? (act.bpId ? bpPhoneById.get(act.bpId) : null);
+            const waUrl = buildWhatsAppCommercialUrl(rawPhone);
             return (
             <article
               key={act.activityId}
@@ -180,7 +248,7 @@ export function CrmActivitiesView() {
                   <>
                     <button
                       type="button"
-                      onClick={() => void snoozeActivity(act.activityId)}
+                      onClick={() => void snoozeActivity(act.activityId, act)}
                       className={`${CRM_BTN_SECONDARY} min-h-[40px] sm:min-h-[34px] text-[12px]`}
                     >
                       +1 día
@@ -219,7 +287,25 @@ export function CrmActivitiesView() {
             {grouped.upcoming.length === 1 ? '' : 's'}
           </p>
         </div>
-        <div className="grid grid-cols-2 sm:flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {(overview?.teamMembers ?? []).length > 0 && (
+            <select
+              aria-label="Filtrar agenda por vendedor"
+              value={filterUserId}
+              onChange={(e) => {
+                setFilterUserId(e.target.value);
+                setPage(1);
+              }}
+              className={`${CRM_INPUT} w-auto min-h-[40px] sm:min-h-[36px] text-[12.5px]`}
+            >
+              <option value="">Todo el equipo</option>
+              {(overview?.teamMembers ?? []).map((tm) => (
+                <option key={tm.userId} value={tm.userId}>
+                  {tm.fullName}
+                </option>
+              ))}
+            </select>
+          )}
           <button
             type="button"
             onClick={() => setFormOpenMobile((v) => !v)}
@@ -245,7 +331,9 @@ export function CrmActivitiesView() {
         onSubmit={handleSubmit}
         className={`${CRM_CARD} p-4 ${
           formOpenMobile ? 'grid' : 'hidden sm:grid'
-        } grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end`}
+        } grid-cols-1 sm:grid-cols-2 ${
+          (overview?.teamMembers ?? []).length > 0 ? 'lg:grid-cols-6' : 'lg:grid-cols-5'
+        } gap-3 items-end`}
       >
         <div>
           <label htmlFor="crm-act-type" className={CRM_LABEL}>
@@ -273,13 +361,33 @@ export function CrmActivitiesView() {
             className={CRM_INPUT}
           >
             <option value="">General</option>
-            {(overview?.businessPartners ?? []).map((b) => (
+            {commercialPartners.map((b) => (
               <option key={b.bpId} value={b.bpId}>
                 {b.bpName}
               </option>
             ))}
           </select>
         </div>
+        {(overview?.teamMembers ?? []).length > 0 && (
+          <div>
+            <label htmlFor="crm-act-user" className={CRM_LABEL}>
+              Responsable
+            </label>
+            <select
+              id="crm-act-user"
+              value={assignedUserId}
+              onChange={(e) => setAssignedUserId(e.target.value)}
+              className={CRM_INPUT}
+            >
+              <option value="">Asignarme a mí</option>
+              {(overview?.teamMembers ?? []).map((tm) => (
+                <option key={tm.userId} value={tm.userId}>
+                  {tm.fullName}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <div>
           <label htmlFor="crm-act-when" className={CRM_LABEL}>
             Fecha y hora
@@ -347,6 +455,34 @@ export function CrmActivitiesView() {
           renderGroup('Próximas', 'UPCOMING', grouped.upcoming)}
         {showClosed && renderGroup('Completadas', 'CLOSED', grouped.closed)}
       </div>
+
+      {pagedServer && pagedServer.totalPages > 1 && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[12.5px] text-[var(--studio-muted)] tabular-nums">
+          <span>
+            Página {pagedServer.page} de {pagedServer.totalPages} ({pagedServer.totalCount} actividades)
+          </span>
+          <div className="grid grid-cols-2 sm:flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={pagedServer.page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className={CRM_BTN_SECONDARY}
+            >
+              <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Anterior</span>
+            </button>
+            <button
+              type="button"
+              disabled={pagedServer.page >= pagedServer.totalPages}
+              onClick={() => setPage((p) => p + 1)}
+              className={CRM_BTN_SECONDARY}
+            >
+              <span>Siguiente</span>
+              <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

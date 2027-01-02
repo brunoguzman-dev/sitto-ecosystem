@@ -56,6 +56,24 @@ export interface Mod10OverviewData {
   }>;
   resources: Array<Record<string, unknown>>;
   alerts: Array<Record<string, unknown>>;
+  warehouses?: Array<{ warehouseCode: string; name: string }>;
+  openOrders?: Array<{
+    docEntry: number;
+    docNum: number;
+    parentItemCode: string;
+    warehouseCode: string;
+    status: string;
+  }>;
+}
+
+export function mod10TodayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+export function mod10AddDaysIso(days: number): string {
+  const d = new Date();
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
 }
 
 export function fmtMod10Num(val: string | number | null | undefined, dec = 2): string {

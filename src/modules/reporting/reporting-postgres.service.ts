@@ -1,7 +1,6 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import crypto from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
+import { readBootstrapSqlOrThrow } from '@/modules/shared/runtime-schema-guard';
 import { ErpDecimal } from '@/erp/kernel/core-engines/decimal';
 import { isDemoSeedingAllowed } from '@/lib/demo-mode';
 import { evaluateTimbradoHealth, getForm120DueDate } from '@/lib/paraguay-catalog-2026';
@@ -176,11 +175,10 @@ export class Mod16ReportingPgService {
             return;
           }
 
-          const sqlPath = path.resolve(
-            process.cwd(),
-            'prisma/erp_mod16_reporting_bi_ai.sql'
+          const ddl = readBootstrapSqlOrThrow(
+            'prisma/erp_mod16_reporting_bi_ai.sql',
+            'tablas Reporting/BI (Mod 16)'
           );
-          const ddl = fs.readFileSync(sqlPath, 'utf8');
           await client.query(ddl);
           await client.query('COMMIT');
         } catch (err) {
@@ -3612,14 +3610,19 @@ Reglas:
         },
       };
 
-      // 2. Flujo de Caja Proyectado 30/60/90 Días
+      // 2. Flujo de Caja Proyectado 30/60/90 Días (solo cuentas líquidas de Caja/Bancos 1.1.01.*, excluyendo custodia/cartera/vouchers)
       const cashBalRes = await client.query(
         `SELECT COALESCE(SUM(jel.debit_lc - jel.credit_lc), 0)::NUMERIC(19,0) AS cash_lc
          FROM fin_journal_entry_lines jel
+         JOIN fin_journal_entries je ON je.trans_id = jel.trans_id AND je.company_id = jel.company_id
          JOIN fin_chart_of_accounts c ON c.account_id = jel.account_id AND c.company_id = jel.company_id
-         WHERE jel.company_id = $1 AND c.is_postable = TRUE
-           AND (c.account_code LIKE '1.1.01.%' OR c.account_code LIKE '1.1.02.%')`,
-        [ctx.companyId]
+         WHERE jel.company_id = $1
+           AND je.posting_date <= $2::DATE
+           AND c.is_postable = TRUE
+           AND c.is_cash_account = TRUE
+           AND c.account_code LIKE '1.1.01.%'
+           AND c.account_code NOT IN ('1.1.01.006', '1.1.01.050', '1.1.01.060')`,
+        [ctx.companyId, asOfDate]
       );
       const openingCashBalanceLc = Number(cashBalRes.rows[0]?.cash_lc ?? 0);
 

@@ -209,12 +209,18 @@ export function Mod09GuidedMovementModal({
       return 'Este producto lleva control por lotes: indicá el número de lote.';
     }
     if (selectedItem.trackingMethod === 'SERIAL') {
+      if (!Number.isInteger(qtyNum)) {
+        return 'Los productos con control por serie requieren una cantidad entera.';
+      }
       const serials = serialListText
-        .split(',')
+        .split(/[,\n]+/)
         .map((s) => s.trim())
         .filter(Boolean);
       if (serials.length !== Math.round(qtyNum)) {
-        return `Este producto requiere números de serie: ingresá ${Math.round(qtyNum)} serie(s) separadas por coma.`;
+        return `Este producto requiere números de serie: ingresá ${Math.round(qtyNum)} serie(s) separadas por coma o salto de línea.`;
+      }
+      if (new Set(serials).size !== serials.length) {
+        return 'Hay números de serie duplicados; cada serie debe ser única.';
       }
     }
     return null;
@@ -247,7 +253,7 @@ export function Mod09GuidedMovementModal({
       } else if (selectedItem.trackingMethod === 'SERIAL') {
         allocations.push({
           serialNumbers: serialListText
-            .split(',')
+            .split(/[,\n]+/)
             .map((s) => s.trim())
             .filter(Boolean),
           quantity: quantity.trim(),
@@ -292,7 +298,12 @@ export function Mod09GuidedMovementModal({
                 {
                   itemId: selectedItem.itemId,
                   quantity: quantity.trim(),
-                  ...(batchNumber.trim() ? { batchNumber: batchNumber.trim() } : {}),
+                  ...(batchNumber.trim()
+                    ? { batchNumber: batchNumber.trim(), expirationDate: expirationDate || null }
+                    : {}),
+                  ...(selectedItem.trackingMethod === 'SERIAL' && allocations[0]?.serialNumbers?.length
+                    ? { serialNumbers: allocations[0].serialNumbers }
+                    : {}),
                 },
               ],
             }),

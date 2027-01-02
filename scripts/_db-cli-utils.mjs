@@ -1,6 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
+import {
+  ERP_GATE00_SQL_FILES,
+  ERP_GATE_SQL_FILES,
+  ERP_MOD01_SQL_FILES,
+  ERP_MOD02_SQL_FILES,
+  IAM_SQL_FILES,
+  WORKSPACES_CONNECT_SQL_FILES,
+} from './sql-manifest.mjs';
 
 const { Client } = pg;
 
@@ -115,33 +123,7 @@ export function getAdminPostgresUrl(connectionString) {
 
 export function getDatabaseTargets(target = 'prod') {
   const isTest = target === 'test';
-  const mod02SqlFiles = [
-    'prisma/erp_mod02_finance.sql',
-    'prisma/erp_mod03_crm.sql',
-    'prisma/erp_mod05_sales.sql',
-    'prisma/erp_mod06_purchasing.sql',
-    'prisma/erp_mod07_bp.sql',
-    'prisma/erp_mod08_banking.sql',
-    'prisma/erp_mod09_inventory.sql',
-    'prisma/erp_mod10_resources.sql',
-    'prisma/erp_mod11_production.sql',
-    'prisma/erp_mod12_mrp.sql',
-    'prisma/erp_mod13_service.sql',
-    'prisma/erp_mod14_hr.sql',
-    'prisma/erp_mod15_projects.sql',
-    'prisma/erp_mod16_reporting_bi_ai.sql',
-    'prisma/erp_mod17_sifen.sql',
-    'prisma/erp_mod18_sprint6_py_hr_bi.sql',
-    'prisma/erp_mod19_py_fiscal_phase1.sql',
-    'prisma/erp_mod20_py_accounting_phase2.sql',
-    'prisma/erp_mod21_pos_commercial_v2.sql',
-    'prisma/erp_mod01_rbac_governance.sql',
-    'prisma/erp_sprint2_commercial_integrity_2026.sql',
-    'prisma/erp_sprint3_crm_commercial_2026.sql',
-    'prisma/erp_sprint4_sifen_online_2026.sql',
-    'prisma/erp_security_hardening_2026.sql',
-    'prisma/erp_sprint_b_fiscal_infra_2026.sql',
-  ];
+  const mod02SqlFiles = ERP_MOD02_SQL_FILES;
 
   if (isTest) {
     return [
@@ -151,7 +133,7 @@ export function getDatabaseTargets(target = 'prod') {
         url:
           process.env.TEST_IAM_DATABASE_URL ??
           'postgresql://postgres:postgres@127.0.0.1:54322/sitto_iam_test',
-        sqlFiles: ['prisma/sitto_iam_schema.sql', 'prisma/sitto_iam_erp_access.sql'],
+        sqlFiles: IAM_SQL_FILES,
       },
       {
         key: 'workspaces',
@@ -159,10 +141,7 @@ export function getDatabaseTargets(target = 'prod') {
         url:
           process.env.TEST_WORKSPACES_DATABASE_URL ??
           'postgresql://postgres:postgres@127.0.0.1:54322/sitto_workspaces_test',
-        sqlFiles: [
-          'prisma/sitto_workspaces_schema.sql',
-          'prisma/sitto_connect_schema.sql',
-        ],
+        sqlFiles: WORKSPACES_CONNECT_SQL_FILES,
       },
       {
         key: 'erpGate',
@@ -170,7 +149,7 @@ export function getDatabaseTargets(target = 'prod') {
         url:
           process.env.TEST_ERP_GATE_DATABASE_URL ??
           'postgresql://postgres:postgres@127.0.0.1:54322/sitto_erp_gate_test',
-        sqlFiles: ['prisma/sitto_erp_auth_gate.sql'],
+        sqlFiles: ERP_GATE_SQL_FILES,
       },
       {
         key: 'gate00',
@@ -178,7 +157,7 @@ export function getDatabaseTargets(target = 'prod') {
         url:
           process.env.TEST_GATE00_DATABASE_URL ??
           'postgresql://postgres:postgres@127.0.0.1:54322/sitto_erp_gate00_test',
-        sqlFiles: ['prisma/erp_core_gate00.sql'],
+        sqlFiles: ERP_GATE00_SQL_FILES,
       },
       {
         key: 'mod01',
@@ -186,11 +165,7 @@ export function getDatabaseTargets(target = 'prod') {
         url:
           process.env.TEST_MOD01_DATABASE_URL ??
           'postgresql://postgres:postgres@127.0.0.1:54322/sitto_erp_mod01_test',
-        sqlFiles: [
-          'prisma/erp_mod01_administration.sql',
-          'prisma/erp_mod01_rbac_governance.sql',
-          'prisma/erp_sprint_b_fiscal_infra_2026.sql',
-        ],
+        sqlFiles: ERP_MOD01_SQL_FILES,
       },
       {
         key: 'mod02',
@@ -211,7 +186,7 @@ export function getDatabaseTargets(target = 'prod') {
         process.env.IAM_DATABASE_URL ??
         process.env.DATABASE_URL ??
         'postgresql://postgres:postgres@127.0.0.1:54322/sitto_iam_db',
-      sqlFiles: ['prisma/sitto_iam_schema.sql', 'prisma/sitto_iam_erp_access.sql'],
+      sqlFiles: IAM_SQL_FILES,
     },
     {
       key: 'workspaces',
@@ -220,10 +195,7 @@ export function getDatabaseTargets(target = 'prod') {
         process.env.WORKSPACES_DATABASE_URL ??
         process.env.DATABASE_URL ??
         'postgresql://postgres:postgres@127.0.0.1:54322/sitto_workspaces_db',
-      sqlFiles: [
-        'prisma/sitto_workspaces_schema.sql',
-        'prisma/sitto_connect_schema.sql',
-      ],
+      sqlFiles: WORKSPACES_CONNECT_SQL_FILES,
     },
     {
       key: 'erpGate',
@@ -232,7 +204,7 @@ export function getDatabaseTargets(target = 'prod') {
         process.env.ERP_GATE_DATABASE_URL ??
         process.env.DATABASE_URL ??
         'postgresql://postgres:postgres@127.0.0.1:54322/sitto_erp_db',
-      sqlFiles: ['prisma/sitto_erp_auth_gate.sql'],
+      sqlFiles: ERP_GATE_SQL_FILES,
     },
     {
       key: 'gate00',
@@ -241,7 +213,7 @@ export function getDatabaseTargets(target = 'prod') {
         process.env.GATE00_DATABASE_URL ??
         process.env.DATABASE_URL ??
         'postgresql://postgres:postgres@127.0.0.1:54322/sitto_erp_gate00',
-      sqlFiles: ['prisma/erp_core_gate00.sql'],
+      sqlFiles: ERP_GATE00_SQL_FILES,
     },
     {
       key: 'mod01',
@@ -250,11 +222,7 @@ export function getDatabaseTargets(target = 'prod') {
         process.env.MOD01_DATABASE_URL ??
         process.env.DATABASE_URL ??
         'postgresql://postgres:postgres@127.0.0.1:54322/sitto_erp_mod01_db',
-      sqlFiles: [
-        'prisma/erp_mod01_administration.sql',
-        'prisma/erp_mod01_rbac_governance.sql',
-        'prisma/erp_sprint_b_fiscal_infra_2026.sql',
-      ],
+      sqlFiles: ERP_MOD01_SQL_FILES,
     },
     {
       key: 'mod02',

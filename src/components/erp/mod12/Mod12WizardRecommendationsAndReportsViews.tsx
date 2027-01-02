@@ -15,6 +15,17 @@ import {
   Mod12Notice,
   type Mod12OverviewData,
 } from './mod12-client';
+import { ErpResponsiveTable } from '@/components/erp/core/ErpResponsiveTable';
+
+function mod12WizTodayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function mod12WizAddDaysIso(days: number): string {
+  const d = new Date();
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
 
 export function Mod12WizardView() {
   const [scenarios, setScenarios] = useState<Array<Record<string, unknown>>>([]);
@@ -27,8 +38,8 @@ export function Mod12WizardView() {
   const [ok, setOk] = useState<string | null>(null);
 
   const [name, setName] = useState('Escenario MRP Mensual');
-  const [startDate, setStartDate] = useState('2026-11-15');
-  const [endDate, setEndDate] = useState('2027-01-31');
+  const [startDate, setStartDate] = useState(() => mod12WizTodayIso());
+  const [endDate, setEndDate] = useState(() => mod12WizAddDaysIso(90));
   const [runScope, setRunScope] = useState<'BY_COMPANY' | 'BY_WAREHOUSE'>('BY_COMPANY');
   const [policy, setPolicy] = useState<'MIN_LEVEL' | 'MIN_AND_MAX' | 'MAX_LEVEL' | 'NONE'>('MIN_LEVEL');
   const [forecastId, setForecastId] = useState('');
@@ -176,67 +187,51 @@ export function Mod12WizardView() {
             </h2>
             <span className="text-[12px] text-[var(--studio-muted)]">{scenarios.length} escenario(s)</span>
           </div>
-          <div className="overflow-x-auto border border-[var(--studio-border)] rounded-[10px]">
-            <table className="w-full text-left border-collapse text-[12px]">
-              <thead>
-                <tr className="border-b border-[var(--studio-border)] studio-elevated">
-                  <th className="py-2 px-2.5 font-semibold text-[var(--studio-muted)]">Artículo (LLC)</th>
-                  <th className="py-2 px-2.5 font-semibold text-[var(--studio-muted)]">Fecha</th>
-                  <th className="py-2 px-2.5 font-semibold text-[var(--studio-muted)] text-right">Inicial</th>
-                  <th className="py-2 px-2.5 font-semibold text-[var(--studio-muted)] text-right">Demanda</th>
-                  <th className="py-2 px-2.5 font-semibold text-[var(--studio-muted)] text-right">Rec.</th>
-                  <th className="py-2 px-2.5 font-semibold text-[var(--studio-muted)] text-right">Final</th>
-                </tr>
-              </thead>
-              <tbody>
-                {results.slice(0, 25).map((r) => (
-                  <tr key={String(r.result_id)} className="border-b border-[var(--studio-border)] last:border-0">
-                    <td className="py-2 px-2.5 font-bold">
-                      {String(r.item_code)} (N{String(r.low_level_code)})
-                    </td>
-                    <td className="py-2 px-2.5 tabular-nums">{String(r.bucket_date).slice(0, 10)}</td>
-                    <td className="py-2 px-2.5 text-right tabular-nums">{fmtMod12Num(r.opening_stock_qty as string)}</td>
-                    <td className="py-2 px-2.5 text-right tabular-nums">{fmtMod12Num(r.gross_demand_qty as string)}</td>
-                    <td className="py-2 px-2.5 text-right tabular-nums font-bold">
-                      {fmtMod12Num(r.recommended_receipt_qty as string)}
-                    </td>
-                    <td className="py-2 px-2.5 text-right tabular-nums">{fmtMod12Num(r.closing_stock_qty as string)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ErpResponsiveTable
+            rows={results.slice(0, 25)}
+            rowKey={(r) => String(r.result_id)}
+            emptyText="Sin resultados MRP aún."
+            mobileTitle={(r) => `${String(r.item_code)} (N${String(r.low_level_code)})`}
+            mobileSubtitle={(r) => `${String(r.bucket_date).slice(0, 10)} · Ini ${fmtMod12Num(r.opening_stock_qty as string)} · Dem ${fmtMod12Num(r.gross_demand_qty as string)}`}
+            mobileBadge={(r) => (
+              <span className="font-mono text-[11px] font-bold tabular-nums px-2 py-0.5 rounded-full border border-[var(--studio-border)]">
+                Rec. {fmtMod12Num(r.recommended_receipt_qty as string)}
+              </span>
+            )}
+            columns={[
+              { key: 'item', header: 'Artículo (LLC)', hideOnMobile: true, cellClassName: 'font-bold', render: (r) => `${String(r.item_code)} (N${String(r.low_level_code)})` },
+              { key: 'date', header: 'Fecha', hideOnMobile: true, cellClassName: 'tabular-nums', render: (r) => String(r.bucket_date).slice(0, 10) },
+              { key: 'init', header: 'Inicial', align: 'right', cellClassName: 'tabular-nums', render: (r) => fmtMod12Num(r.opening_stock_qty as string) },
+              { key: 'dem', header: 'Demanda', align: 'right', cellClassName: 'tabular-nums', render: (r) => fmtMod12Num(r.gross_demand_qty as string) },
+              { key: 'rec', header: 'Rec.', align: 'right', cellClassName: 'tabular-nums font-bold', render: (r) => fmtMod12Num(r.recommended_receipt_qty as string) },
+              { key: 'fin', header: 'Final', align: 'right', cellClassName: 'tabular-nums', render: (r) => fmtMod12Num(r.closing_stock_qty as string) },
+            ]}
+          />
         </section>
 
         <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
           <div className="flex items-center gap-2">
-            <GitBranch className="w-4 h-4 text-[#556D10]" />
+            <GitBranch className="w-4 h-4 text-[#495F08] dark:text-[#B4D927]" aria-hidden="true" />
             <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Cruce de demanda y oferta</h2>
           </div>
-          <div className="overflow-x-auto border border-[var(--studio-border)] rounded-[10px]">
-            <table className="w-full text-left border-collapse text-[12px]">
-              <thead>
-                <tr className="border-b border-[var(--studio-border)] studio-elevated">
-                  <th className="py-2 px-2.5 font-semibold text-[var(--studio-muted)]">Artículo</th>
-                  <th className="py-2 px-2.5 font-semibold text-[var(--studio-muted)]">Flujo / Origen</th>
-                  <th className="py-2 px-2.5 font-semibold text-[var(--studio-muted)]">Fecha</th>
-                  <th className="py-2 px-2.5 font-semibold text-[var(--studio-muted)] text-right">Cantidad</th>
-                </tr>
-              </thead>
-              <tbody>
-                {pegging.slice(0, 25).map((p) => (
-                  <tr key={String(p.pegging_id)} className="border-b border-[var(--studio-border)] last:border-0">
-                    <td className="py-2 px-2.5 font-bold">{String(p.item_code)}</td>
-                    <td className="py-2 px-2.5">
-                      {String(p.flow_direction)} · {String(p.source_type)}
-                    </td>
-                    <td className="py-2 px-2.5 tabular-nums">{String(p.event_date).slice(0, 10)}</td>
-                    <td className="py-2 px-2.5 text-right tabular-nums">{fmtMod12Num(p.quantity as string)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ErpResponsiveTable
+            rows={pegging.slice(0, 25)}
+            rowKey={(p) => String(p.pegging_id)}
+            emptyText="Sin registros de cruce."
+            mobileTitle={(p) => `${String(p.item_code)} · ${String(p.flow_direction)}`}
+            mobileSubtitle={(p) => `${String(p.source_type)} · ${String(p.event_date).slice(0, 10)}`}
+            mobileBadge={(p) => (
+              <span className="font-mono text-[11px] font-bold tabular-nums">
+                {fmtMod12Num(p.quantity as string)}
+              </span>
+            )}
+            columns={[
+              { key: 'item', header: 'Artículo', hideOnMobile: true, cellClassName: 'font-bold', render: (p) => String(p.item_code) },
+              { key: 'flow', header: 'Flujo / Origen', render: (p) => `${String(p.flow_direction)} · ${String(p.source_type)}` },
+              { key: 'date', header: 'Fecha', cellClassName: 'tabular-nums', render: (p) => String(p.event_date).slice(0, 10) },
+              { key: 'qty', header: 'Cantidad', align: 'right', cellClassName: 'tabular-nums', render: (p) => fmtMod12Num(p.quantity as string) },
+            ]}
+          />
         </section>
       </div>
     </div>
@@ -327,7 +322,7 @@ export function Mod12RecommendationsView() {
                     | 'ONE_DOC_PER_RECOMMENDATION'
                 )
               }
-              className="px-3 py-1.5 rounded-[8px] bg-[var(--studio-surface)] border border-[var(--studio-border)] text-[12px]"
+              className="px-3 py-1.5 rounded-[8px] bg-[var(--studio-surface)] border border-[var(--studio-border)] text-[16px] sm:text-[12px]"
             >
               <option value="CONSOLIDATE_PO_BY_VENDOR">Consolidar PO por Proveedor</option>
               <option value="CONSOLIDATE_PO_BY_VENDOR_AND_DATE">Consolidar PO por Proveedor y Fecha</option>
@@ -345,59 +340,92 @@ export function Mod12RecommendationsView() {
           </div>
         </div>
 
-        <div className="overflow-x-auto border border-[var(--studio-border)] rounded-[10px]">
-          <table className="w-full text-left border-collapse text-[12px]">
-            <thead>
-              <tr className="border-b border-[var(--studio-border)] studio-elevated">
-                <th className="py-2 px-3 font-semibold text-[var(--studio-muted)]">Sel.</th>
-                <th className="py-2 px-3 font-semibold text-[var(--studio-muted)]">Tipo Orden</th>
-                <th className="py-2 px-3 font-semibold text-[var(--studio-muted)]">Artículo</th>
-                <th className="py-2 px-3 font-semibold text-[var(--studio-muted)]">Almacén</th>
-                <th className="py-2 px-3 font-semibold text-[var(--studio-muted)] text-right">Cantidad</th>
-                <th className="py-2 px-3 font-semibold text-[var(--studio-muted)]">Emisión / Entrega</th>
-                <th className="py-2 px-3 font-semibold text-[var(--studio-muted)]">Estado</th>
-              </tr>
-            </thead>
-            <tbody>
-              {recs.map((r) => {
+        <ErpResponsiveTable
+          rows={recs}
+          rowKey={(r) => Number(r.recommendation_id)}
+          emptyText="Sin recomendaciones en esta corrida."
+          mobileTitle={(r) => `${String(r.item_code)} · ${String(r.order_type)}`}
+          mobileSubtitle={(r) =>
+            `${
+              r.from_warehouse_code
+                ? `${String(r.from_warehouse_code)} → ${String(r.warehouse_code)}`
+                : String(r.warehouse_code)
+            } · ${String(r.release_date).slice(0, 10)} / ${String(r.due_date).slice(0, 10)}`
+          }
+          mobileBadge={(r) => (
+            <span className="font-mono text-[11px] font-bold tabular-nums px-2 py-0.5 rounded-full border border-[var(--studio-border)]">
+              {fmtMod12Num(r.user_adjusted_qty as string)} · {String(r.status)}
+            </span>
+          )}
+          mobileActions={(r) => {
+            const rid = Number(r.recommendation_id);
+            const checked = selectedIds.includes(rid);
+            const canConvert = r.status === 'RECOMMENDED' || r.status === 'SELECTED';
+            return (
+              <label className="inline-flex items-center gap-2 text-[12px] font-semibold">
+                <input
+                  type="checkbox"
+                  disabled={!canConvert}
+                  checked={checked}
+                  onChange={(e) =>
+                    setSelectedIds((prev) =>
+                      e.target.checked ? [...prev, rid] : prev.filter((id) => id !== rid)
+                    )
+                  }
+                />
+                <span>{canConvert ? 'Seleccionar para convertir' : String(r.status)}</span>
+              </label>
+            );
+          }}
+          columns={[
+            {
+              key: 'sel',
+              header: 'Sel.',
+              hideOnMobile: true,
+              render: (r) => {
                 const rid = Number(r.recommendation_id);
                 const checked = selectedIds.includes(rid);
                 const canConvert = r.status === 'RECOMMENDED' || r.status === 'SELECTED';
                 return (
-                  <tr key={rid} className="border-b border-[var(--studio-border)] last:border-0">
-                    <td className="py-2 px-3">
-                      <input
-                        type="checkbox"
-                        disabled={!canConvert}
-                        checked={checked}
-                        onChange={(e) =>
-                          setSelectedIds((prev) =>
-                            e.target.checked ? [...prev, rid] : prev.filter((id) => id !== rid)
-                          )
-                        }
-                      />
-                    </td>
-                    <td className="py-2 px-3 font-semibold">{String(r.order_type)}</td>
-                    <td className="py-2 px-3 font-bold text-[var(--studio-ink)]">{String(r.item_code)}</td>
-                    <td className="py-2 px-3">
-                      {r.from_warehouse_code
-                        ? `${String(r.from_warehouse_code)} -> ${String(r.warehouse_code)}`
-                        : String(r.warehouse_code)}
-                    </td>
-                    <td className="py-2 px-3 text-right tabular-nums">{fmtMod12Num(r.user_adjusted_qty as string)}</td>
-                    <td className="py-2 px-3 tabular-nums">
-                      {String(r.release_date).slice(0, 10)} / {String(r.due_date).slice(0, 10)}
-                    </td>
-                    <td className="py-2 px-3 font-medium">
-                      {String(r.status)}
-                      {r.exception_code ? ` (${String(r.exception_code)})` : ''}
-                    </td>
-                  </tr>
+                  <input
+                    type="checkbox"
+                    aria-label={`Seleccionar recomendación ${rid}`}
+                    disabled={!canConvert}
+                    checked={checked}
+                    onChange={(e) =>
+                      setSelectedIds((prev) =>
+                        e.target.checked ? [...prev, rid] : prev.filter((id) => id !== rid)
+                      )
+                    }
+                  />
                 );
-              })}
-            </tbody>
-          </table>
-        </div>
+              },
+            },
+            { key: 'ot', header: 'Tipo Orden', hideOnMobile: true, cellClassName: 'font-semibold', render: (r) => String(r.order_type) },
+            { key: 'item', header: 'Artículo', hideOnMobile: true, cellClassName: 'font-bold text-[var(--studio-ink)]', render: (r) => String(r.item_code) },
+            {
+              key: 'wh',
+              header: 'Almacén',
+              render: (r) =>
+                r.from_warehouse_code
+                  ? `${String(r.from_warehouse_code)} -> ${String(r.warehouse_code)}`
+                  : String(r.warehouse_code),
+            },
+            { key: 'qty', header: 'Cantidad', align: 'right', cellClassName: 'tabular-nums', render: (r) => fmtMod12Num(r.user_adjusted_qty as string) },
+            {
+              key: 'dt',
+              header: 'Emisión / Entrega',
+              cellClassName: 'tabular-nums',
+              render: (r) => `${String(r.release_date).slice(0, 10)} / ${String(r.due_date).slice(0, 10)}`,
+            },
+            {
+              key: 'st',
+              header: 'Estado',
+              cellClassName: 'font-medium',
+              render: (r) => `${String(r.status)}${r.exception_code ? ` (${String(r.exception_code)})` : ''}`,
+            },
+          ]}
+        />
       </section>
     </div>
   );
@@ -463,37 +491,24 @@ export function Mod12ReportsView() {
           </div>
         </div>
 
-        <div className="overflow-x-auto border border-[var(--studio-border)] rounded-[10px]">
-          <table className="w-full text-left border-collapse text-[12px]">
-            <thead>
-              <tr className="border-b border-[var(--studio-border)] studio-elevated">
-                {cols.map((c) => (
-                  <th key={c} className="py-2 px-3 font-semibold text-[var(--studio-muted)]">
-                    {c}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r, idx) => (
-                <tr key={idx} className="border-b border-[var(--studio-border)] last:border-0">
-                  {cols.map((c) => (
-                    <td key={c} className="py-2 px-3 tabular-nums text-[var(--studio-ink)]">
-                      {r[c] === null || r[c] === undefined ? '—' : String(r[c])}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-              {rows.length === 0 && (
-                <tr>
-                  <td colSpan={Math.max(1, cols.length)} className="py-4 px-3 text-center text-[var(--studio-muted)]">
-                    Sin excepciones o registros para este informe.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+        <ErpResponsiveTable
+          rows={rows}
+          rowKey={(_r, idx) => idx}
+          emptyText="Sin excepciones o registros para este informe."
+          mobileTitle={(r) => (cols[0] && r[cols[0]] !== undefined ? String(r[cols[0]]) : 'Registro')}
+          mobileSubtitle={(r) =>
+            cols
+              .slice(1, 3)
+              .map((c) => `${c}: ${r[c] === null || r[c] === undefined ? '—' : String(r[c])}`)
+              .join(' · ')
+          }
+          columns={cols.map((c) => ({
+            key: c,
+            header: c,
+            cellClassName: 'tabular-nums text-[var(--studio-ink)]',
+            render: (r: Record<string, unknown>) => (r[c] === null || r[c] === undefined ? '—' : String(r[c])),
+          }))}
+        />
       </section>
     </div>
   );

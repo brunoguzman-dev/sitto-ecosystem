@@ -143,8 +143,8 @@ export function JournalPreviewModal({
                   <thead className="bg-[var(--studio-elevated)] text-[var(--studio-muted)]">
                     <tr>
                       <th className="px-3 py-2 font-semibold">#</th>
-                      <th className="px-3 py-2 font-semibold">Cuenta G/L</th>
-                      <th className="px-3 py-2 font-semibold">SN / ShortName</th>
+                      <th className="px-3 py-2 font-semibold">Cuenta Contable</th>
+                      <th className="px-3 py-2 font-semibold">Socio / Cuenta</th>
                       <th className="px-3 py-2 font-semibold text-right">
                         Debe ({preview.localCurrency})
                       </th>

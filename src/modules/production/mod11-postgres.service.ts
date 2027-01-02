@@ -1,7 +1,6 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import type { Pool, PoolClient } from 'pg';
 import { ErpDecimal } from '@/erp/kernel/core-engines/decimal';
+import { readBootstrapSqlOrThrow } from '@/modules/shared/runtime-schema-guard';
 import {
   getCompanyFinanceSettingsInTx,
   getMod02Pool,
@@ -11,7 +10,10 @@ import {
 } from '@/modules/finance/mod02-db';
 import { Mod02FinancePgService } from '@/modules/finance/mod02-postgres.service';
 import {
+  mirrorCommittedOrderedDeltaToMod09InTx,
   mirrorStockDeltaToMod09InTx,
+  mirrorValueRevaluationToMod09InTx,
+  resolveDefaultWarehouseCodeInTx,
   syncMod09CatalogToOperationalInTx,
 } from '@/modules/inventory/mod09-operational-sync';
 import { Mod06PurchasingPgService } from '@/modules/purchasing/mod06-postgres.service';
@@ -112,8 +114,10 @@ export class Mod11ProductionPgService {
         await this.purchasing.ensureMod06SchemaInitialized();
         await this.resources.ensureMod10SchemaInitialized();
 
-        const sqlPath = path.resolve(process.cwd(), 'prisma/erp_mod11_production.sql');
-        const ddl = fs.readFileSync(sqlPath, 'utf8');
+        const ddl = readBootstrapSqlOrThrow(
+          'prisma/erp_mod11_production.sql',
+          'tablas Producción (Mod 11)'
+        );
         await this.pool.query(ddl);
       })().catch((err) => {
         mod11SchemaInitPromise = null;
@@ -444,6 +448,7 @@ export class Mod11ProductionPgService {
       jeId: number | null;
       postingDate: string;
       decimals: number;
+      skipMod09Mirror?: boolean;
     }
   ): Promise<{ qtyAfter: string; avgCostAfter: string; transValueLc: string }> {
     const itRes = await client.query(
@@ -514,6 +519,7 @@ export class Mod11ProductionPgService {
     );
 
     if (!inQ.isZero() || !outQ.isZero() || !valDelta.isZero()) {
+      const resolvedWh = await resolveDefaultWarehouseCodeInTx(client, input.companyId, input.warehouseCode);
       await client.query(
         `INSERT INTO pur_inventory_audit_log (
            company_id, obj_type, doc_entry, doc_num, line_num,
@@ -534,7 +540,7 @@ export class Mod11ProductionPgService {
           input.lineNum,
           input.itemId,
           String(row.item_code),
-          input.warehouseCode || 'ALM-PLANTA-01',
+          resolvedWh,
           inQ.toFixed(6),
           outQ.toFixed(6),
           effectiveUnitCost.toFixed(6),
@@ -548,25 +554,52 @@ export class Mod11ProductionPgService {
         ]
       );
 
-      if (inQ.gt(0) || outQ.gt(0)) {
-        await mirrorStockDeltaToMod09InTx(client, {
-          companyId: input.companyId,
-          itemCode: String(row.item_code),
-          warehouseCode: input.warehouseCode || 'ALM-PLANTA-01',
-          deltaQty: inQ.gt(0) ? inQ.toFixed(6) : outQ.negate().toFixed(6),
-          unitCostLc: effectiveUnitCost.toFixed(6),
-          postingDate: input.postingDate,
-          moveType: inQ.gt(0) ? 'RECEIPT' : 'DELIVERY',
-          reasonCode: inQ.gt(0) ? 'PROD_RECEIPT' : 'PROD_ISSUE',
-          objType: input.objType,
-          docEntry: input.docEntry,
-          docNum: input.docNum,
-          lineNum: input.lineNum,
-          batchNumber: input.batchNumber ?? null,
-          expirationDate: input.expirationDate ?? null,
-          remarks: `Producción OP #${input.docNum}`,
-        });
+      if (!input.skipMod09Mirror) {
+        if (inQ.gt(0) || outQ.gt(0)) {
+          await mirrorStockDeltaToMod09InTx(client, {
+            companyId: input.companyId,
+            itemCode: String(row.item_code),
+            warehouseCode: resolvedWh,
+            deltaQty: inQ.gt(0) ? inQ.toFixed(6) : outQ.negate().toFixed(6),
+            unitCostLc: effectiveUnitCost.toFixed(6),
+            postingDate: input.postingDate,
+            moveType: inQ.gt(0) ? 'RECEIPT' : 'DELIVERY',
+            reasonCode: inQ.gt(0) ? 'PROD_RECEIPT' : 'PROD_ISSUE',
+            objType: input.objType,
+            docEntry: input.docEntry,
+            docNum: input.docNum,
+            lineNum: input.lineNum,
+            batchNumber: input.batchNumber ?? null,
+            expirationDate: input.expirationDate ?? null,
+            remarks: `Producción OP #${input.docNum}`,
+            jeId: input.jeId,
+          });
+        } else if (!valDelta.isZero()) {
+          await mirrorValueRevaluationToMod09InTx(client, {
+            companyId: input.companyId,
+            itemCode: String(row.item_code),
+            warehouseCode: resolvedWh,
+            valueDeltaLc: valDelta.toFixed(4),
+            postingDate: input.postingDate,
+            objType: input.objType,
+            docEntry: input.docEntry,
+            docNum: input.docNum,
+            lineNum: input.lineNum,
+            jeId: input.jeId,
+          });
+        }
       }
+    }
+
+    if (!commDelta.isZero() || !ordDelta.isZero()) {
+      const resolvedWh = await resolveDefaultWarehouseCodeInTx(client, input.companyId, input.warehouseCode);
+      await mirrorCommittedOrderedDeltaToMod09InTx(client, {
+        companyId: input.companyId,
+        itemCode: String(row.item_code),
+        warehouseCode: resolvedWh,
+        committedDelta: commDelta.toFixed(6),
+        orderedDelta: ordDelta.toFixed(6),
+      });
     }
 
     return {
@@ -798,7 +831,11 @@ export class Mod11ProductionPgService {
           String(parent.name),
           bomType,
           baseQty.toFixed(6),
-          input.defaultWarehouseCode?.trim() || String(parent.default_warehouse_code || 'ALM-PLANTA-01'),
+          await resolveDefaultWarehouseCodeInTx(
+            client,
+            ctx.companyId,
+            input.defaultWarehouseCode?.trim() || (parent.default_warehouse_code ? String(parent.default_warehouse_code) : null)
+          ),
           input.priceListCode?.trim() || 'STANDARD',
           ErpDecimal.from(input.plannedAvgProdSize ?? 1, 6).toFixed(6),
           Boolean(input.hideComponentsPrint),
@@ -1274,7 +1311,11 @@ export class Mod11ProductionPgService {
               String(itemToAdd.name),
               ErpDecimal.from(input.quantity ?? 1, 6).toFixed(6),
               String(itemToAdd.unit_measure || 'UN'),
-              String(h.default_warehouse_code || 'ALM-PLANTA-01'),
+              await resolveDefaultWarehouseCodeInTx(
+                client,
+                ctx.companyId,
+                h.default_warehouse_code ? String(h.default_warehouse_code) : null
+              ),
             ]
           );
           affected.push(String(h.parent_item_code));
@@ -1601,7 +1642,7 @@ export class Mod11ProductionPgService {
       throw new Mod11ApiError(400, 'PROD_INVALID_PLANNED_QTY', 'plannedQty debe ser > 0.');
     }
 
-    const postingDate = input.postingDate ?? '2026-11-22';
+    const postingDate = input.postingDate ?? new Date().toISOString().slice(0, 10);
     const startDate = input.startDate ?? postingDate;
     const dueDate = input.dueDate ?? startDate;
     if (startDate > dueDate) {
@@ -1615,7 +1656,11 @@ export class Mod11ProductionPgService {
         itemCode: input.parentItemCode,
       });
       const parentItemId = Number(parent.item_id);
-      const wh = input.warehouseCode?.trim() || String(parent.default_warehouse_code || 'ALM-PLANTA-01');
+      const wh = await resolveDefaultWarehouseCodeInTx(
+        client,
+        ctx.companyId,
+        input.warehouseCode?.trim() || (parent.default_warehouse_code ? String(parent.default_warehouse_code) : null)
+      );
       const docNum = await this.nextDocNumInTx(client, 'prod_orders', ctx.companyId);
 
       const hdrIns = await client.query(
@@ -2034,17 +2079,35 @@ export class Mod11ProductionPgService {
     const orderType = String(order.order_type) as ProdOrderType;
     const plannedQty = ErpDecimal.from(String(order.planned_qty), 6);
     const parentId = Number(order.parent_item_id);
+    const parentCode = String(order.parent_item_code);
+    const orderWh = await resolveDefaultWarehouseCodeInTx(
+      client,
+      ctx.companyId,
+      order.warehouse_code ? String(order.warehouse_code) : null
+    );
 
     if (orderType === 'DISASSEMBLY') {
       await client.query(
         `UPDATE demo_items SET qty_committed = qty_committed + $3 WHERE company_id = $1 AND item_id = $2`,
         [ctx.companyId, parentId, plannedQty.toFixed(6)]
       );
+      await mirrorCommittedOrderedDeltaToMod09InTx(client, {
+        companyId: ctx.companyId,
+        itemCode: parentCode,
+        warehouseCode: orderWh,
+        committedDelta: plannedQty.toFixed(6),
+      });
     } else {
       await client.query(
         `UPDATE demo_items SET qty_ordered = qty_ordered + $3 WHERE company_id = $1 AND item_id = $2`,
         [ctx.companyId, parentId, plannedQty.toFixed(6)]
       );
+      await mirrorCommittedOrderedDeltaToMod09InTx(client, {
+        companyId: ctx.companyId,
+        itemCode: parentCode,
+        warehouseCode: orderWh,
+        orderedDelta: plannedQty.toFixed(6),
+      });
     }
 
     const linesRes = await client.query(
@@ -2061,21 +2124,47 @@ export class Mod11ProductionPgService {
     for (const ln of linesRes.rows) {
       const lp = ErpDecimal.from(String(ln.planned_qty ?? 0), 6);
       if (ln.line_type === 'ITEM' && ln.item_id && lp.gt(0)) {
+        const lineWh = await resolveDefaultWarehouseCodeInTx(
+          client,
+          ctx.companyId,
+          ln.warehouse_code ? String(ln.warehouse_code) : orderWh
+        );
         if (orderType === 'DISASSEMBLY') {
           await client.query(
             `UPDATE demo_items SET qty_ordered = qty_ordered + $3 WHERE company_id = $1 AND item_id = $2`,
             [ctx.companyId, Number(ln.item_id), lp.toFixed(6)]
           );
+          if (ln.item_code) {
+            await mirrorCommittedOrderedDeltaToMod09InTx(client, {
+              companyId: ctx.companyId,
+              itemCode: String(ln.item_code),
+              warehouseCode: lineWh,
+              orderedDelta: lp.toFixed(6),
+            });
+          }
         } else {
           await client.query(
             `UPDATE demo_items SET qty_committed = qty_committed + $3 WHERE company_id = $1 AND item_id = $2`,
             [ctx.companyId, Number(ln.item_id), lp.toFixed(6)]
           );
+          if (ln.item_code) {
+            await mirrorCommittedOrderedDeltaToMod09InTx(client, {
+              companyId: ctx.companyId,
+              itemCode: String(ln.item_code),
+              warehouseCode: lineWh,
+              committedDelta: lp.toFixed(6),
+            });
+          }
         }
       } else if (ln.line_type === 'RESOURCE' && ln.resource_id && lp.gt(0)) {
+        const rscWh = await resolveDefaultWarehouseCodeInTx(
+          client,
+          ctx.companyId,
+          ln.warehouse_code ? String(ln.warehouse_code) : orderWh
+        );
         await this.resources.commitResourceCapacityInTx(client, ctx, {
           resourceId: Number(ln.resource_id),
-          warehouseCode: String(ln.warehouse_code || order.warehouse_code || 'ALM-PLANTA-01'),
+          warehouseCode: rscWh,
           requiredQty: lp.toFixed(6),
           startDate: isoDate(ln.start_date || order.start_date),
           endDate: isoDate(ln.end_date || order.due_date),
@@ -2139,11 +2228,23 @@ export class Mod11ProductionPgService {
               `UPDATE demo_items SET qty_committed = GREATEST(0, qty_committed + $3) WHERE company_id = $1 AND item_id = $2`,
               [ctx.companyId, Number(order.parent_item_id), deltaOrder.toFixed(6)]
             );
+            await mirrorCommittedOrderedDeltaToMod09InTx(client, {
+              companyId: ctx.companyId,
+              itemCode: String(order.parent_item_code),
+              warehouseCode: String(order.warehouse_code),
+              committedDelta: deltaOrder.toFixed(6),
+            });
           } else {
             await client.query(
               `UPDATE demo_items SET qty_ordered = GREATEST(0, qty_ordered + $3) WHERE company_id = $1 AND item_id = $2`,
               [ctx.companyId, Number(order.parent_item_id), deltaOrder.toFixed(6)]
             );
+            await mirrorCommittedOrderedDeltaToMod09InTx(client, {
+              companyId: ctx.companyId,
+              itemCode: String(order.parent_item_code),
+              warehouseCode: String(order.warehouse_code),
+              orderedDelta: deltaOrder.toFixed(6),
+            });
           }
         }
 
@@ -2176,6 +2277,16 @@ export class Mod11ProductionPgService {
               `UPDATE demo_items SET ${col} = GREATEST(0, ${col} + $3) WHERE company_id = $1 AND item_id = $2`,
               [ctx.companyId, Number(ln.item_id), deltaLine.toFixed(6)]
             );
+            if (ln.item_code) {
+              await mirrorCommittedOrderedDeltaToMod09InTx(client, {
+                companyId: ctx.companyId,
+                itemCode: String(ln.item_code),
+                warehouseCode: String(ln.warehouse_code || order.warehouse_code),
+                ...(orderType === 'DISASSEMBLY'
+                  ? { orderedDelta: deltaLine.toFixed(6) }
+                  : { committedDelta: deltaLine.toFixed(6) }),
+              });
+            }
           }
         }
 
@@ -2241,6 +2352,14 @@ export class Mod11ProductionPgService {
           `UPDATE demo_items SET ${parentCol} = GREATEST(0, ${parentCol} - $3) WHERE company_id = $1 AND item_id = $2`,
           [ctx.companyId, Number(order.parent_item_id), planned.toFixed(6)]
         );
+        await mirrorCommittedOrderedDeltaToMod09InTx(client, {
+          companyId: ctx.companyId,
+          itemCode: String(order.parent_item_code),
+          warehouseCode: String(order.warehouse_code),
+          ...(orderType === 'DISASSEMBLY'
+            ? { committedDelta: planned.negate().toFixed(6) }
+            : { orderedDelta: planned.negate().toFixed(6) }),
+        });
 
         const linesRes = await client.query(
           `SELECT * FROM prod_order_lines WHERE company_id = $1 AND doc_entry = $2`,
@@ -2254,6 +2373,16 @@ export class Mod11ProductionPgService {
               `UPDATE demo_items SET ${lineCol} = GREATEST(0, ${lineCol} - $3) WHERE company_id = $1 AND item_id = $2`,
               [ctx.companyId, Number(ln.item_id), lp.toFixed(6)]
             );
+            if (ln.item_code) {
+              await mirrorCommittedOrderedDeltaToMod09InTx(client, {
+                companyId: ctx.companyId,
+                itemCode: String(ln.item_code),
+                warehouseCode: String(ln.warehouse_code || order.warehouse_code),
+                ...(orderType === 'DISASSEMBLY'
+                  ? { orderedDelta: lp.negate().toFixed(6) }
+                  : { committedDelta: lp.negate().toFixed(6) }),
+              });
+            }
           }
         }
         await this.resources.releaseRemainingResourceCommitmentsInTx(client, ctx, docEntry);
@@ -2284,7 +2413,7 @@ export class Mod11ProductionPgService {
     }
   ) {
     await this.ensureCompanyProductionBootstrapped(ctx);
-    const postingDate = input.postingDate ?? '2026-11-23';
+    const postingDate = input.postingDate ?? new Date().toISOString().slice(0, 10);
 
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
       const settings = await this.getCompanySettingsProdInTx(client, ctx.companyId);
@@ -2409,6 +2538,7 @@ export class Mod11ProductionPgService {
             lineNum: i,
             sourceProdOrderId: docEntry,
             warehouseCode: wh,
+            batchNumber: reqLn.batchNumber?.trim() || null,
             jeId: lineJeId,
             postingDate,
             decimals: dec,
@@ -2543,6 +2673,7 @@ export class Mod11ProductionPgService {
             lineNum: i,
             sourceProdOrderId: docEntry,
             warehouseCode: wh,
+            batchNumber: reqLn.batchNumber?.trim() || null,
             jeId: itemJeId,
             postingDate,
             decimals: dec,
@@ -2716,7 +2847,7 @@ export class Mod11ProductionPgService {
     }
   ) {
     await this.ensureCompanyProductionBootstrapped(ctx);
-    const postingDate = input.postingDate ?? '2026-11-24';
+    const postingDate = input.postingDate ?? new Date().toISOString().slice(0, 10);
 
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
       const settings = await this.getCompanySettingsProdInTx(client, ctx.companyId);
@@ -2918,7 +3049,7 @@ export class Mod11ProductionPgService {
     }
   ) {
     await this.ensureCompanyProductionBootstrapped(ctx);
-    const postingDate = input.postingDate ?? '2026-11-24';
+    const postingDate = input.postingDate ?? new Date().toISOString().slice(0, 10);
     const receiptType = input.receiptType ?? 'COMPLETED';
     const qtyRcv = ErpDecimal.from(input.qtyReceived, 6);
     if (qtyRcv.lte(0)) {
@@ -3406,6 +3537,7 @@ export class Mod11ProductionPgService {
           lineNum: txLineCounter,
           sourceProdOrderId: docEntry,
           warehouseCode: bpWh,
+          batchNumber: bp.batchNumber ?? null,
           jeId: bpJeId,
           postingDate,
           decimals: dec,
@@ -3513,6 +3645,9 @@ export class Mod11ProductionPgService {
         mainJeId = mainJeId ?? parentJeId;
       }
 
+      const multiBatchAllocations = (input.allocations ?? []).filter((al) => Boolean(al.batchNumber?.trim()));
+      const isMultiAlloc = multiBatchAllocations.length > 1;
+
       await this.mutateItemInventoryInTx(client, {
         companyId: ctx.companyId,
         itemId: Number(parentItem.item_id),
@@ -3530,7 +3665,42 @@ export class Mod11ProductionPgService {
         jeId: parentJeId,
         postingDate,
         decimals: dec,
+        skipMod09Mirror: isMultiAlloc,
       });
+
+      if (isMultiAlloc) {
+        if (!orderedReduction.isZero()) {
+          await mirrorCommittedOrderedDeltaToMod09InTx(client, {
+            companyId: ctx.companyId,
+            itemCode: String(parentItem.item_code),
+            warehouseCode: wh,
+            orderedDelta: orderedReduction.negate().toFixed(6),
+          });
+        }
+        for (let idxAl = 0; idxAl < multiBatchAllocations.length; idxAl++) {
+          const al = multiBatchAllocations[idxAl];
+          const alQty = ErpDecimal.from(al.quantity, 6);
+          if (alQty.lte(0)) continue;
+          await mirrorStockDeltaToMod09InTx(client, {
+            companyId: ctx.companyId,
+            itemCode: String(parentItem.item_code),
+            warehouseCode: wh,
+            deltaQty: alQty.toFixed(6),
+            unitCostLc: receiptUnitCost.toFixed(6),
+            postingDate,
+            moveType: 'RECEIPT',
+            reasonCode: 'PROD_RECEIPT',
+            objType: 59,
+            docEntry: transEntry,
+            docNum: transNum,
+            lineNum: txLineCounter + idxAl,
+            batchNumber: al.batchNumber.trim(),
+            expirationDate: al.expirationDate ?? null,
+            remarks: `Producción OP #${transNum} Lote ${al.batchNumber.trim()}`,
+            jeId: parentJeId,
+          });
+        }
+      }
 
       for (const al of input.allocations ?? []) {
         if (!al.batchNumber) continue;
@@ -3659,7 +3829,7 @@ export class Mod11ProductionPgService {
   ) {
     const settings = await this.getCompanySettingsProdInTx(client, ctx.companyId);
     const dec = settings.decimalsAmounts;
-    const closingDate = input.closingDate ?? '2026-11-26';
+    const closingDate = input.closingDate ?? new Date().toISOString().slice(0, 10);
 
     const hdrRes = await client.query(
       `SELECT * FROM prod_orders WHERE company_id = $1 AND doc_entry = $2 FOR UPDATE`,
@@ -3690,6 +3860,14 @@ export class Mod11ProductionPgService {
         `UPDATE demo_items SET ${parentCol} = GREATEST(0, ${parentCol} - $3) WHERE company_id = $1 AND item_id = $2`,
         [ctx.companyId, Number(order.parent_item_id), openParent.toFixed(6)]
       );
+      await mirrorCommittedOrderedDeltaToMod09InTx(client, {
+        companyId: ctx.companyId,
+        itemCode: String(order.parent_item_code),
+        warehouseCode: String(order.warehouse_code),
+        ...(orderType === 'DISASSEMBLY'
+          ? { committedDelta: openParent.negate().toFixed(6) }
+          : { orderedDelta: openParent.negate().toFixed(6) }),
+      });
     }
 
     const linesRes = await client.query(
@@ -3707,6 +3885,16 @@ export class Mod11ProductionPgService {
             `UPDATE demo_items SET ${lineCol} = GREATEST(0, ${lineCol} - $3) WHERE company_id = $1 AND item_id = $2`,
             [ctx.companyId, Number(ln.item_id), rem.toFixed(6)]
           );
+          if (ln.item_code) {
+            await mirrorCommittedOrderedDeltaToMod09InTx(client, {
+              companyId: ctx.companyId,
+              itemCode: String(ln.item_code),
+              warehouseCode: String(ln.warehouse_code || order.warehouse_code),
+              ...(orderType === 'DISASSEMBLY'
+                ? { orderedDelta: rem.negate().toFixed(6) }
+                : { committedDelta: rem.negate().toFixed(6) }),
+            });
+          }
         }
       }
     }
@@ -3868,8 +4056,8 @@ export class Mod11ProductionPgService {
       const settings = await this.getCompanySettingsProdInTx(client, ctx.companyId);
       const item = await this.resolveItemInTx(client, ctx.companyId, { itemCode: input.itemCode }, true);
       const qty = ErpDecimal.from(input.quantity, 6);
-      const postingDate = input.postingDate ?? '2026-11-25';
-      const wh = input.warehouseCode?.trim() || 'ALM-PLANTA-01';
+      const postingDate = input.postingDate ?? new Date().toISOString().slice(0, 10);
+      const wh = await resolveDefaultWarehouseCodeInTx(client, ctx.companyId, input.warehouseCode);
 
       if (input.adjustStock) {
         const unitCost = ErpDecimal.from(String(item.avg_cost_pyg || item.standard_cost_lc || 0), 4);
@@ -3993,7 +4181,6 @@ export class Mod11ProductionPgService {
   async getOverview(ctx: Mod02Context) {
     await this.ensureCompanyProductionBootstrapped(ctx);
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
-      await syncMod09CatalogToOperationalInTx(client, ctx.companyId);
       const stages = await client.query(
         `SELECT * FROM prod_route_stages WHERE company_id = $1 ORDER BY route_stage_id ASC`,
         [ctx.companyId]
@@ -4019,6 +4206,73 @@ export class Mod11ProductionPgService {
          FROM demo_items WHERE company_id = $1 AND is_active = TRUE ORDER BY item_code ASC LIMIT 200`,
         [ctx.companyId]
       );
+      const tblRes = await client.query<{
+        has_inv_wh: boolean;
+        has_mrp_wh: boolean;
+        has_inv_items: boolean;
+        has_inv_stock: boolean;
+      }>(
+        `SELECT
+           to_regclass('public.inv_warehouses') IS NOT NULL AS has_inv_wh,
+           to_regclass('public.mrp_warehouses') IS NOT NULL AS has_mrp_wh,
+           to_regclass('public.inv_items') IS NOT NULL AS has_inv_items,
+           to_regclass('public.inv_item_warehouse_stock') IS NOT NULL AS has_inv_stock`
+      );
+      let warehouses: Array<{ warehouseCode: string; name: string }> = [];
+      if (tblRes.rows[0]?.has_inv_wh) {
+        const wRes = await client.query<{ warehouse_code: string; name: string }>(
+          `SELECT warehouse_code, name FROM inv_warehouses
+           WHERE company_id = $1 AND is_active = TRUE
+           ORDER BY warehouse_id ASC LIMIT 100`,
+          [ctx.companyId]
+        );
+        warehouses = wRes.rows.map((w) => ({
+          warehouseCode: String(w.warehouse_code),
+          name: String(w.name ?? w.warehouse_code),
+        }));
+      }
+      if (warehouses.length === 0 && tblRes.rows[0]?.has_mrp_wh) {
+        const mwRes = await client.query<{ warehouse_code: string; warehouse_name: string }>(
+          `SELECT warehouse_code, warehouse_name FROM mrp_warehouses
+           WHERE company_id = $1 AND is_active = TRUE
+           ORDER BY warehouse_code ASC LIMIT 100`,
+          [ctx.companyId]
+        );
+        warehouses = mwRes.rows.map((w) => ({
+          warehouseCode: String(w.warehouse_code),
+          name: String(w.warehouse_name ?? w.warehouse_code),
+        }));
+      }
+      let mergedItems = itemsRes.rows;
+      if (tblRes.rows[0]?.has_inv_items) {
+        const invRes = await client.query(
+          `SELECT i.item_id, i.item_code, i.item_name AS name, COALESCE(u.uom_code, 'UN') AS unit_measure,
+                  ${
+                    tblRes.rows[0]?.has_inv_stock
+                      ? `COALESCE((SELECT SUM(s.in_stock_qty) FROM inv_item_warehouse_stock s WHERE s.company_id = i.company_id AND s.item_id = i.item_id), 0)`
+                      : '0'
+                  } AS qty_on_hand,
+                  0 AS qty_committed, 0 AS qty_ordered,
+                  0 AS avg_cost_pyg, 0 AS standard_cost_lc, 0 AS unit_price_pyg,
+                  COALESCE(i.valuation_method, 'MOVING_AVERAGE') AS valuation_method,
+                  FALSE AS is_phantom_item
+           FROM inv_items i
+           LEFT JOIN inv_uoms u ON u.uom_id = i.inv_uom_id
+           WHERE i.company_id = $1 AND i.is_active = TRUE
+           ORDER BY i.item_code ASC LIMIT 200`,
+          [ctx.companyId]
+        );
+        const byCode = new Map<string, Record<string, unknown>>();
+        for (const r of itemsRes.rows) byCode.set(String(r.item_code), r);
+        for (const r of invRes.rows) {
+          if (!byCode.has(String(r.item_code))) {
+            byCode.set(String(r.item_code), r);
+          }
+        }
+        mergedItems = Array.from(byCode.values()).sort((a, b) =>
+          String(a.item_code).localeCompare(String(b.item_code))
+        );
+      }
       const rscRes = await client.query(
         `SELECT resource_id, resource_code, resource_name, resource_type, uom_text, total_std_cost_lc, issue_method
          FROM rsc_master WHERE company_id = $1 AND is_active = TRUE ORDER BY resource_code ASC LIMIT 200`,
@@ -4052,8 +4306,9 @@ export class Mod11ProductionPgService {
         routeStages: stages.rows,
         boms: boms.rows,
         orders: orders.rows,
-        items: itemsRes.rows,
+        items: mergedItems,
         resources: rscRes.rows,
+        warehouses,
         recentTransactions: txs.rows,
       };
     });

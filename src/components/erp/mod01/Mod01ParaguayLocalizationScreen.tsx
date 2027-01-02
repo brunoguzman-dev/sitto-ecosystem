@@ -547,7 +547,7 @@ export function Mod01ParaguayLocalizationScreen() {
                 value={rucPrueba}
                 onChange={(e) => setRucPrueba(e.target.value)}
                 placeholder="Ej: 80098765-9"
-                className="w-full px-3 py-2.5 rounded-[9px] studio-elevated text-[14px] font-mono font-bold text-[var(--studio-ink)] border border-[var(--studio-border)] outline-none focus:border-[#6E8B14]"
+                className="w-full px-3 py-2.5 rounded-[9px] studio-elevated text-[16px] sm:text-[14px] font-mono font-bold text-[var(--studio-ink)] border border-[var(--studio-border)] outline-none focus:border-[#6E8B14]"
               />
             </label>
 
@@ -642,7 +642,7 @@ export function Mod01ParaguayLocalizationScreen() {
                     placeholder="16842519"
                     value={formTimbrado.timbradoNumber}
                     onChange={(e) => setFormTimbrado({ ...formTimbrado, timbradoNumber: e.target.value })}
-                    className="w-full px-3 py-2 rounded-[8px] studio-elevated text-[var(--studio-ink)] border border-[var(--studio-border)] font-mono"
+                    className="w-full min-h-[40px] px-3 py-2 rounded-[8px] studio-elevated text-[16px] sm:text-[12.5px] text-[var(--studio-ink)] border border-[var(--studio-border)] font-mono"
                   />
                 </label>
 
@@ -651,7 +651,7 @@ export function Mod01ParaguayLocalizationScreen() {
                   <select
                     value={formTimbrado.timbradoType}
                     onChange={(e) => setFormTimbrado({ ...formTimbrado, timbradoType: e.target.value as PyTimbradoType })}
-                    className="w-full px-3 py-2 rounded-[8px] studio-elevated text-[var(--studio-ink)] border border-[var(--studio-border)]"
+                    className="w-full min-h-[40px] px-3 py-2 rounded-[8px] studio-elevated text-[16px] sm:text-[12.5px] text-[var(--studio-ink)] border border-[var(--studio-border)]"
                   >
                     {Object.entries(PY_TIMBRADO_TYPE_LABELS).map(([k, lbl]) => (
                       <option key={k} value={k}>{lbl}</option>
@@ -665,7 +665,7 @@ export function Mod01ParaguayLocalizationScreen() {
                 <select
                   value={formTimbrado.docTypeCode}
                   onChange={(e) => setFormTimbrado({ ...formTimbrado, docTypeCode: e.target.value as PyDocTypeCode })}
-                  className="w-full px-3 py-2 rounded-[8px] studio-elevated text-[var(--studio-ink)] border border-[var(--studio-border)]"
+                  className="w-full min-h-[40px] px-3 py-2 rounded-[8px] studio-elevated text-[16px] sm:text-[12.5px] text-[var(--studio-ink)] border border-[var(--studio-border)]"
                 >
                   {Object.entries(PY_DOC_TYPE_LABELS).map(([k, lbl]) => (
                     <option key={k} value={k}>{lbl}</option>
@@ -682,7 +682,7 @@ export function Mod01ParaguayLocalizationScreen() {
                     maxLength={3}
                     value={formTimbrado.establishmentCode}
                     onChange={(e) => setFormTimbrado({ ...formTimbrado, establishmentCode: e.target.value })}
-                    className="w-full px-3 py-2 rounded-[8px] studio-elevated text-[var(--studio-ink)] border border-[var(--studio-border)] font-mono"
+                    className="w-full min-h-[40px] px-3 py-2 rounded-[8px] studio-elevated text-[16px] sm:text-[12.5px] text-[var(--studio-ink)] border border-[var(--studio-border)] font-mono"
                   />
                 </label>
 
@@ -694,7 +694,7 @@ export function Mod01ParaguayLocalizationScreen() {
                     maxLength={3}
                     value={formTimbrado.emissionPointCode}
                     onChange={(e) => setFormTimbrado({ ...formTimbrado, emissionPointCode: e.target.value })}
-                    className="w-full px-3 py-2 rounded-[8px] studio-elevated text-[var(--studio-ink)] border border-[var(--studio-border)] font-mono"
+                    className="w-full min-h-[40px] px-3 py-2 rounded-[8px] studio-elevated text-[16px] sm:text-[12.5px] text-[var(--studio-ink)] border border-[var(--studio-border)] font-mono"
                   />
                 </label>
               </div>
@@ -707,7 +707,7 @@ export function Mod01ParaguayLocalizationScreen() {
                     required
                     value={formTimbrado.validFrom}
                     onChange={(e) => setFormTimbrado({ ...formTimbrado, validFrom: e.target.value })}
-                    className="w-full px-3 py-2 rounded-[8px] studio-elevated text-[var(--studio-ink)] border border-[var(--studio-border)] font-mono"
+                    className="w-full min-h-[40px] px-3 py-2 rounded-[8px] studio-elevated text-[16px] sm:text-[12.5px] text-[var(--studio-ink)] border border-[var(--studio-border)] font-mono"
                   />
                 </label>
 
@@ -718,7 +718,7 @@ export function Mod01ParaguayLocalizationScreen() {
                     required
                     value={formTimbrado.validTo}
                     onChange={(e) => setFormTimbrado({ ...formTimbrado, validTo: e.target.value })}
-                    className="w-full px-3 py-2 rounded-[8px] studio-elevated text-[var(--studio-ink)] border border-[var(--studio-border)] font-mono"
+                    className="w-full min-h-[40px] px-3 py-2 rounded-[8px] studio-elevated text-[16px] sm:text-[12.5px] text-[var(--studio-ink)] border border-[var(--studio-border)] font-mono"
                   />
                 </label>
               </div>
@@ -732,7 +732,7 @@ export function Mod01ParaguayLocalizationScreen() {
                     required
                     value={formTimbrado.numberFrom}
                     onChange={(e) => setFormTimbrado({ ...formTimbrado, numberFrom: Number(e.target.value) })}
-                    className="w-full px-3 py-2 rounded-[8px] studio-elevated text-[var(--studio-ink)] border border-[var(--studio-border)] font-mono tabular-nums"
+                    className="w-full min-h-[40px] px-3 py-2 rounded-[8px] studio-elevated text-[16px] sm:text-[12.5px] text-[var(--studio-ink)] border border-[var(--studio-border)] font-mono tabular-nums"
                   />
                 </label>
                 <label className="space-y-1 font-semibold text-[var(--studio-body)]">
@@ -743,7 +743,7 @@ export function Mod01ParaguayLocalizationScreen() {
                     required
                     value={formTimbrado.numberTo}
                     onChange={(e) => setFormTimbrado({ ...formTimbrado, numberTo: Number(e.target.value) })}
-                    className="w-full px-3 py-2 rounded-[8px] studio-elevated text-[var(--studio-ink)] border border-[var(--studio-border)] font-mono tabular-nums"
+                    className="w-full min-h-[40px] px-3 py-2 rounded-[8px] studio-elevated text-[16px] sm:text-[12.5px] text-[var(--studio-ink)] border border-[var(--studio-border)] font-mono tabular-nums"
                   />
                 </label>
                 <label className="space-y-1 font-semibold text-[var(--studio-body)]">
@@ -754,7 +754,7 @@ export function Mod01ParaguayLocalizationScreen() {
                     placeholder="0001"
                     value={formTimbrado.cscId}
                     onChange={(e) => setFormTimbrado({ ...formTimbrado, cscId: e.target.value })}
-                    className="w-full px-3 py-2 rounded-[8px] studio-elevated text-[var(--studio-ink)] border border-[var(--studio-border)] font-mono"
+                    className="w-full min-h-[40px] px-3 py-2 rounded-[8px] studio-elevated text-[16px] sm:text-[12.5px] text-[var(--studio-ink)] border border-[var(--studio-border)] font-mono"
                   />
                 </label>
               </div>

@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import type { Pool, PoolClient } from 'pg';
+import { readBootstrapSqlOrThrow } from '@/modules/shared/runtime-schema-guard';
 import {
   assertBranchAndPosAllowed,
   extractRbacErrorPayload,
@@ -134,8 +133,10 @@ export class Mod05SalesPgService {
            LIMIT 1`
         );
         if (chk.rows.length === 0) {
-          const sqlPath = path.resolve(process.cwd(), 'prisma/erp_mod05_sales.sql');
-          const ddl = fs.readFileSync(sqlPath, 'utf8');
+          const ddl = readBootstrapSqlOrThrow(
+            'prisma/erp_mod05_sales.sql',
+            'tablas Ventas (Mod 05)'
+          );
           await this.pool.query(ddl);
         }
         const colChk = await this.pool.query(
@@ -146,29 +147,16 @@ export class Mod05SalesPgService {
            LIMIT 1`
         );
         if (colChk.rows.length === 0) {
-          await this.pool.query(`
-            ALTER TABLE sls_quotations ADD COLUMN IF NOT EXISTS source_opportunity_id BIGINT;
-            ALTER TABLE sls_orders ADD COLUMN IF NOT EXISTS source_opportunity_id BIGINT;
-            ALTER TABLE sls_invoices ADD COLUMN IF NOT EXISTS source_opportunity_id BIGINT;
-            CREATE TABLE IF NOT EXISTS sls_pos_cash_movements (
-              movement_id BIGSERIAL PRIMARY KEY,
-              company_id BIGINT NOT NULL,
-              session_id BIGINT NOT NULL,
-              movement_type VARCHAR(16) NOT NULL CHECK (movement_type IN ('CASH_IN','CASH_OUT')),
-              amount_lc NUMERIC(18,2) NOT NULL CHECK (amount_lc > 0),
-              reason TEXT NOT NULL,
-              journal_entry_id BIGINT,
-              created_by BIGINT NOT NULL,
-              created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-            );
-            ALTER TABLE sls_pos_cash_movements ADD COLUMN IF NOT EXISTS journal_entry_id BIGINT;
-            CREATE INDEX IF NOT EXISTS idx_sls_pos_cash_mov_session
-              ON sls_pos_cash_movements(company_id, session_id);
-            DO $$ BEGIN
-              GRANT USAGE, SELECT ON SEQUENCE sls_pos_cash_movements_movement_id_seq TO erp_app_user;
-            EXCEPTION WHEN undefined_object THEN NULL;
-            END $$;
-          `);
+          const hardeningDdl = readBootstrapSqlOrThrow(
+            'prisma/erp_security_hardening_2026.sql',
+            'sls_pos_cash_movements.journal_entry_id'
+          );
+          const salesDdl = readBootstrapSqlOrThrow(
+            'prisma/erp_mod05_sales.sql',
+            'sls_pos_cash_movements'
+          );
+          await this.pool.query(salesDdl);
+          await this.pool.query(hardeningDdl);
         }
         const mod21Chk = await this.pool.query(
           `SELECT 1 FROM information_schema.columns
@@ -176,10 +164,11 @@ export class Mod05SalesPgService {
            LIMIT 1`
         );
         if (mod21Chk.rows.length === 0) {
-          const mod21Path = path.resolve(process.cwd(), 'prisma/erp_mod21_pos_commercial_v2.sql');
-          if (fs.existsSync(mod21Path)) {
-            await this.pool.query(fs.readFileSync(mod21Path, 'utf8'));
-          }
+          const mod21Ddl = readBootstrapSqlOrThrow(
+            'prisma/erp_mod21_pos_commercial_v2.sql',
+            'columnas PDV v2 (Mod 21)'
+          );
+          await this.pool.query(mod21Ddl);
         }
       })().catch((err) => {
         mod05SchemaInitPromise = null;
@@ -774,6 +763,13 @@ export class Mod05SalesPgService {
       let basePrice =
         raw.unitPrice !== undefined ? ErpDecimal.from(String(raw.unitPrice), 6) : null;
       let baseDiscount = ErpDecimal.from(String(raw.discountPct ?? '0'), 4);
+      if (baseDiscount.lt(0) || baseDiscount.gt(100)) {
+        throw new Mod05ApiError(
+          422,
+          'SLS_INVALID_DISCOUNT_PCT',
+          'El descuento por línea debe estar entre 0% y 100%.'
+        );
+      }
       let baseTaxCode = raw.taxCode?.trim() || 'IVA10';
       let baseWhse = raw.warehouseCode?.trim() || 'WH-01';
       let resolvedWarehouseId: number | null = raw.warehouseId ?? null;
@@ -1900,6 +1896,12 @@ export class Mod05SalesPgService {
         openQuantity:
           l.open_quantity !== undefined ? String(l.open_quantity) : undefined,
         unitPrice: String(l.unit_price ?? '0'),
+        discountPct:
+          l.discount_pct !== undefined && l.discount_pct !== null
+            ? String(l.discount_pct)
+            : '0',
+        uomCode: l.uom_code ? String(l.uom_code) : undefined,
+        batchNumber: l.batch_number ? String(l.batch_number) : null,
         taxCode: String(l.tax_code ?? 'IVA10'),
         lineTotalDoc: String(l.line_total_doc ?? l.line_net_doc ?? '0'),
         taxAmountDoc: String(l.tax_amount_doc ?? l.line_tax_doc ?? '0'),
@@ -2457,13 +2459,30 @@ export class Mod05SalesPgService {
         throw new Mod05ApiError(404, 'SLS_ORDER_NOT_FOUND', `Pedido #${docEntry} no encontrado.`);
       }
       const ord = ordRes.rows[0];
+      if (['CLOSED', 'CANCELLED'].includes(String(ord.doc_status))) {
+        throw new Mod05ApiError(
+          409,
+          'SLS_ORDER_ALREADY_CLOSED',
+          `El pedido #${ord.doc_num} ya está en estado '${ord.doc_status}'.`
+        );
+      }
       const lRes = await client.query(
         `SELECT * FROM sls_order_lines WHERE company_id = $1 AND doc_entry = $2 FOR UPDATE`,
         [ctx.companyId, docEntry]
       );
+      let openBalanceToRelease = ErpDecimal.zero(4);
       for (const l of lRes.rows) {
+        const qtyTot = ErpDecimal.from(String(l.quantity ?? '0'), 6);
+        const relQty = ErpDecimal.from(String(l.open_quantity ?? '0'), 6);
+        if (qtyTot.gt(0) && relQty.gt(0) && String(l.tree_type) !== 'SALES_BOM_CHILD') {
+          const grossLc = ErpDecimal.from(String(l.line_total_lc ?? '0'), 4).add(
+            String(l.tax_amount_lc ?? '0')
+          );
+          openBalanceToRelease = openBalanceToRelease.add(
+            grossLc.mul(relQty, 6).div(qtyTot, 4, 'HALF_UP')
+          );
+        }
         if (l.item_id && !Boolean(l.is_drop_ship) && String(l.tree_type) !== 'SALES_BOM_PARENT') {
-          const relQty = ErpDecimal.from(String(l.open_quantity), 6);
           if (relQty.gt(0)) {
             await client.query(
               `UPDATE demo_items SET qty_committed = GREATEST(0::NUMERIC, qty_committed - $3::NUMERIC)
@@ -2487,7 +2506,7 @@ export class Mod05SalesPgService {
       await client.query(
         `UPDATE bp_master SET orders_balance_lc = GREATEST(0::NUMERIC, orders_balance_lc - $3::NUMERIC)
          WHERE company_id = $1 AND bp_id = $2`,
-        [ctx.companyId, Number(ord.bp_id), String(ord.doc_total_lc)]
+        [ctx.companyId, Number(ord.bp_id), openBalanceToRelease.toFixed(4)]
       );
       return this.mapHeaderDocInTx(client, 17, upd.rows[0], 'sls_order_lines');
     });
@@ -8233,6 +8252,17 @@ export class Mod05SalesPgService {
   ): Promise<{ remision: Awaited<ReturnType<Mod09InventoryPgService['createRemisionNote']>>; delivery: SalesDocHeaderSummaryDto }> {
     await this.ensureCompanySalesBootstrapped(ctx);
 
+    const driverDocNumber = typeof input?.driverDocNumber === 'string' ? input.driverDocNumber.trim() : '';
+    const driverName = typeof input?.driverName === 'string' ? input.driverName.trim() : '';
+    const vehiclePlate = typeof input?.vehiclePlate === 'string' ? input.vehiclePlate.trim().toUpperCase() : '';
+    if (!driverDocNumber || !driverName || !vehiclePlate) {
+      throw new Mod05ApiError(
+        422,
+        'SLS_REMISION_TRANSPORT_REQUIRED',
+        'Debe informar CI del chofer, nombre del chofer y chapa del vehículo para emitir la remisión.'
+      );
+    }
+
     const prep = await withMod02CompanyTx(this.pool, ctx, async (client) => {
       const delRes = await client.query(
         `SELECT * FROM sls_deliveries WHERE company_id = $1 AND doc_entry = $2`,
@@ -8244,6 +8274,13 @@ export class Mod05SalesPgService {
       const del = delRes.rows[0];
       if (String(del.doc_status) === 'CANCELLED') {
         throw new Mod05ApiError(409, 'SLS_DELIVERY_CANCELLED', 'No se puede emitir remisión para una entrega anulada.');
+      }
+      if (del.linked_remision_id !== null && del.linked_remision_id !== undefined) {
+        throw new Mod05ApiError(
+          409,
+          'SLS_DELIVERY_REMISION_EXISTS',
+          `La entrega #${del.doc_num} ya tiene la remisión ${del.linked_remision_number ?? `#${del.linked_remision_id}`} vinculada.`
+        );
       }
       const dlRes = await client.query(
         `SELECT * FROM sls_delivery_lines WHERE company_id = $1 AND doc_entry = $2 ORDER BY line_num`,
@@ -8319,9 +8356,9 @@ export class Mod05SalesPgService {
       recipientBpId: prep.bpId,
       recipientTaxId: prep.bpTaxId,
       recipientName: prep.bpName,
-      driverDocNumber: input.driverDocNumber,
-      driverName: input.driverName,
-      vehiclePlate: input.vehiclePlate,
+      driverDocNumber,
+      driverName,
+      vehiclePlate,
       trailerPlate: input.trailerPlate ?? null,
       timbradoId: input.timbradoId ?? null,
       timbradoNumber: input.timbradoNumber ?? null,
@@ -9027,7 +9064,7 @@ export class Mod05SalesPgService {
         };
       }
 
-      const [whRes, uomsRes, uomGrpRes, uomLineRes, ipRes, wsRes, bsRes, itemsRes] = await Promise.all([
+      const [whRes, uomsRes, uomGrpRes, uomLineRes, itemsRes] = await Promise.all([
         client.query(
           `SELECT warehouse_id, warehouse_code, name, is_active FROM inv_warehouses WHERE company_id = $1 AND is_active = TRUE ORDER BY warehouse_id ASC LIMIT 50`,
           [ctx.companyId]
@@ -9045,30 +9082,6 @@ export class Mod05SalesPgService {
           [ctx.companyId]
         ),
         client.query(
-          `SELECT ip.price_list_id, ip.item_id, ip.uom_id, ip.price
-           FROM prc_item_prices ip
-           JOIN prc_price_lists pl ON pl.company_id = ip.company_id AND pl.price_list_id = ip.price_list_id
-           WHERE ip.company_id = $1
-           ORDER BY pl.list_num ASC, ip.price_list_id ASC LIMIT 400`,
-          [ctx.companyId]
-        ),
-        client.query(
-          `SELECT item_id, warehouse_id, in_stock_qty FROM inv_item_warehouse_stock WHERE company_id = $1 LIMIT 400`,
-          [ctx.companyId]
-        ),
-        client.query(
-          `SELECT bs.batch_id, bs.item_id, bs.warehouse_id, w.warehouse_code,
-                  b.batch_number, b.expiration_date, b.status,
-                  SUM(bs.on_hand_qty) AS on_hand_qty
-           FROM inv_batch_stock bs
-           JOIN inv_batches b ON b.company_id = bs.company_id AND b.batch_id = bs.batch_id
-           JOIN inv_warehouses w ON w.company_id = bs.company_id AND w.warehouse_id = bs.warehouse_id
-           WHERE bs.company_id = $1 AND bs.on_hand_qty > 0 AND b.status = 'RELEASED'
-           GROUP BY bs.batch_id, bs.item_id, bs.warehouse_id, w.warehouse_code, b.batch_number, b.expiration_date, b.status
-           ORDER BY b.expiration_date ASC NULLS LAST, bs.batch_id ASC LIMIT 200`,
-          [ctx.companyId]
-        ),
-        client.query(
           `WITH pop30 AS (
              SELECT il.item_code,
                     COUNT(DISTINCT il.doc_entry)::INT AS sale_hits,
@@ -9082,7 +9095,7 @@ export class Mod05SalesPgService {
            )
            SELECT i.item_id, i.item_code, i.item_name, i.default_barcode, i.brand, i.image_url,
                   g.name AS group_name, i.uom_group_id, i.inv_uom_id, i.sales_uom_id,
-                  i.default_tax_code, i.tracking_method,
+                  i.default_tax_code, i.tracking_method, i.is_inventory_item, i.item_type,
                   COALESCE(
                     (SELECT ip.price
                      FROM prc_item_prices ip
@@ -9113,6 +9126,47 @@ export class Mod05SalesPgService {
         ),
       ]);
 
+      const itemIds = itemsRes.rows
+        .map((r) => Number(r.item_id))
+        .filter((id) => Number.isFinite(id) && id > 0);
+      const [ipRes, wsRes, bsRes] = itemIds.length
+        ? await Promise.all([
+            client.query(
+              `SELECT ip.price_list_id, ip.item_id, ip.uom_id, ip.price
+               FROM prc_item_prices ip
+               JOIN prc_price_lists pl ON pl.company_id = ip.company_id AND pl.price_list_id = ip.price_list_id
+               WHERE ip.company_id = $1 AND ip.item_id = ANY($2::BIGINT[])
+               ORDER BY pl.list_num ASC, ip.price_list_id ASC`,
+              [ctx.companyId, itemIds]
+            ),
+            client.query(
+              `SELECT item_id, warehouse_id, in_stock_qty
+               FROM inv_item_warehouse_stock
+               WHERE company_id = $1 AND item_id = ANY($2::BIGINT[])`,
+              [ctx.companyId, itemIds]
+            ),
+            client.query(
+              `SELECT bs.batch_id, bs.item_id, bs.warehouse_id, w.warehouse_code,
+                      b.batch_number, b.expiration_date, b.status,
+                      SUM(bs.on_hand_qty) AS on_hand_qty
+               FROM inv_batch_stock bs
+               JOIN inv_batches b ON b.company_id = bs.company_id AND b.batch_id = bs.batch_id
+               JOIN inv_warehouses w ON w.company_id = bs.company_id AND w.warehouse_id = bs.warehouse_id
+               WHERE bs.company_id = $1
+                 AND bs.item_id = ANY($2::BIGINT[])
+                 AND bs.on_hand_qty > 0
+                 AND b.status = 'RELEASED'
+               GROUP BY bs.batch_id, bs.item_id, bs.warehouse_id, w.warehouse_code, b.batch_number, b.expiration_date, b.status
+               ORDER BY b.expiration_date ASC NULLS LAST, bs.batch_id ASC`,
+              [ctx.companyId, itemIds]
+            ),
+          ])
+        : [
+            { rows: [] as Array<Record<string, unknown>> },
+            { rows: [] as Array<Record<string, unknown>> },
+            { rows: [] as Array<Record<string, unknown>> },
+          ];
+
       const items: PosBootstrapCatalogItemDto[] = itemsRes.rows.map((r) => {
         const dTax = String(r.default_tax_code ?? 'IVA10').trim().toUpperCase();
         const taxRatePct = dTax === 'IVA5' ? 5 : dTax === 'EXENTA' || dTax === 'EXENTO' ? 0 : 10;
@@ -9130,6 +9184,9 @@ export class Mod05SalesPgService {
           defaultTaxCode: dTax || 'IVA10',
           taxRatePct,
           trackingMethod: (String(r.tracking_method ?? 'NONE') as 'NONE' | 'BATCH' | 'SERIAL'),
+          isInventoryItem:
+            r.is_inventory_item !== false &&
+            !['LABOR', 'TRAVEL'].includes(String(r.item_type ?? 'ITEMS').toUpperCase()),
           salesPriceLc: String(r.sales_price_lc ?? '0'),
           totalInStockQty: String(r.total_in_stock ?? '0'),
           popularityScore30d: Number(r.popularity_score_30d ?? 0),
@@ -9232,7 +9289,7 @@ export class Mod05SalesPgService {
          )
          SELECT i.item_id, i.item_code, i.item_name, i.default_barcode, i.brand, i.image_url,
                 g.name AS group_name, i.uom_group_id, i.inv_uom_id, i.sales_uom_id,
-                i.default_tax_code, i.tracking_method,
+                i.default_tax_code, i.tracking_method, i.is_inventory_item, i.item_type,
                 COALESCE(
                   (SELECT ip.price
                    FROM prc_item_prices ip
@@ -9328,6 +9385,9 @@ export class Mod05SalesPgService {
           defaultTaxCode: dTax || 'IVA10',
           taxRatePct,
           trackingMethod: (String(r.tracking_method ?? 'NONE') as 'NONE' | 'BATCH' | 'SERIAL'),
+          isInventoryItem:
+            r.is_inventory_item !== false &&
+            !['LABOR', 'TRAVEL'].includes(String(r.item_type ?? 'ITEMS').toUpperCase()),
           salesPriceLc: String(r.sales_price_lc ?? '0'),
           totalInStockQty: String(r.total_in_stock ?? '0'),
           popularityScore30d: Number(r.popularity_score_30d ?? 0),
@@ -9448,6 +9508,12 @@ export class Mod05SalesPgService {
             quantity: String(l.quantity),
             openQuantity: l.open_quantity !== undefined ? String(l.open_quantity) : undefined,
             unitPrice: String(l.unit_price ?? '0'),
+            discountPct:
+              l.discount_pct !== undefined && l.discount_pct !== null
+                ? String(l.discount_pct)
+                : '0',
+            uomCode: l.uom_code ? String(l.uom_code) : undefined,
+            batchNumber: l.batch_number ? String(l.batch_number) : null,
             taxCode: String(l.tax_code ?? 'IVA10'),
             lineTotalDoc: String(l.line_total_doc ?? '0'),
             taxAmountDoc: String(l.tax_amount_doc ?? '0'),
@@ -9474,6 +9540,7 @@ export class Mod05SalesPgService {
           timbradoNumber: r.timbrado_number ? String(r.timbrado_number) : null,
           timbradoValidFrom: null,
           postingDate: isoDate(r.posting_date),
+          createdAt: r.created_at ? new Date(String(r.created_at)).toISOString() : null,
           bpName: String(r.bp_name),
           bpTaxId: r.bp_tax_id ? String(r.bp_tax_id) : null,
           currencyCode: String(r.currency_code ?? 'PYG').trim(),
@@ -9584,6 +9651,7 @@ export class Mod05SalesPgService {
           timbradoNumber: inv.timbrado_number ? String(inv.timbrado_number) : null,
           timbradoValidFrom: null,
           postingDate: isoDate(inv.posting_date),
+          createdAt: inv.created_at ? new Date(String(inv.created_at)).toISOString() : null,
           bpName: String(inv.bp_name),
           bpTaxId: inv.bp_tax_id ? String(inv.bp_tax_id) : null,
           currencyCode: String(inv.currency_code ?? 'PYG').trim(),
@@ -9612,6 +9680,12 @@ export class Mod05SalesPgService {
             warehouseCode: String(l.warehouse_code ?? 'WH-01'),
             quantity: String(l.quantity),
             unitPrice: String(l.unit_price ?? '0'),
+            discountPct:
+              l.discount_pct !== undefined && l.discount_pct !== null
+                ? String(l.discount_pct)
+                : '0',
+            uomCode: l.uom_code ? String(l.uom_code) : undefined,
+            batchNumber: l.batch_number ? String(l.batch_number) : null,
             taxCode: String(l.tax_code ?? 'IVA10'),
             lineTotalDoc: String(l.line_total_doc ?? '0'),
             taxAmountDoc: String(l.tax_amount_doc ?? '0'),

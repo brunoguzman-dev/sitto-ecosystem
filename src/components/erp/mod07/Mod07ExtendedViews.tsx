@@ -408,7 +408,7 @@ export function Mod07DunningView() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <input type="date" className={MOD07_INPUT} value={runDate} onChange={(e) => setRunDate(e.target.value)} />
+          <input aria-label="Fecha de corte para intereses" type="date" className={MOD07_INPUT} value={runDate} onChange={(e) => setRunDate(e.target.value)} />
           <button type="button" onClick={() => void handleRecommend()} className={MOD07_BTN_PRIMARY}>
             Simular Cuotas Vencidas
           </button>
@@ -502,11 +502,11 @@ export function Mod07ReportsView() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <select className={MOD07_INPUT} value={bpType} onChange={(e) => setBpType(e.target.value as 'CUSTOMER' | 'VENDOR')}>
+          <select aria-label="Tipo de socio de negocio" className={MOD07_INPUT} value={bpType} onChange={(e) => setBpType(e.target.value as 'CUSTOMER' | 'VENDOR')}>
             <option value="CUSTOMER">Clientes (CxC)</option>
             <option value="VENDOR">Proveedores (CxP)</option>
           </select>
-          <input type="date" className={MOD07_INPUT} value={agingDate} onChange={(e) => setAgingDate(e.target.value)} />
+          <input aria-label="Fecha de corte de antigüedad" type="date" className={MOD07_INPUT} value={agingDate} onChange={(e) => setAgingDate(e.target.value)} />
           <button type="button" onClick={() => void load()} className={MOD07_BTN_PRIMARY}>
             Calcular Corte
           </button>
@@ -526,7 +526,7 @@ export function Mod07ReportsView() {
             </div>
             <div className="rounded-[10px] p-3 border border-[var(--studio-border)] bg-[var(--studio-surface)]">
               <div className="text-[11.5px] text-[var(--studio-muted)]">Diferencia Auditoría</div>
-              <div className="text-[18px] font-bold tabular-nums text-[#556D10]">{fmtMod07Num(report.varianceLc)}</div>
+              <div className="text-[18px] font-bold tabular-nums text-[#495F08] dark:text-[#B4D927]">{fmtMod07Num(report.varianceLc)}</div>
             </div>
           </div>
           <div className="overflow-x-auto">

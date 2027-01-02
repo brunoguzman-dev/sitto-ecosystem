@@ -395,11 +395,12 @@ export function Mod09BulkReceiptPanel({
             Pegá líneas desde Excel o CSV en orden: <span className="font-mono">SKU | DEPOSITO | CANTIDAD | COSTO_UNITARIO | LOTE | VENCIMIENTO | SERIES | UBICACION</span>
           </p>
           <textarea
+            aria-label="Pegar líneas de recepción desde Excel o CSV"
             rows={4}
             value={pasteText}
             onChange={(e) => setPasteText(e.target.value)}
             placeholder={'PROD-001\tWH-01\t12\t25000\tLOTE-A\t2027-06-30\nPROD-001\tWH-02\t8\t25500\tLOTE-B\t2027-09-15'}
-            className={`${MOD09_INPUT} font-mono text-[12px]`}
+            className={`${MOD09_INPUT} font-mono sm:text-[12px]`}
           />
           <div className="flex justify-end gap-2">
             <button
@@ -500,7 +501,7 @@ export function Mod09BulkReceiptPanel({
                             serialNumbersText: '',
                           });
                         }}
-                        className={`${MOD09_INPUT} text-[12px] py-1.5`}
+                        className={`${MOD09_INPUT} sm:text-[12px] py-1.5`}
                       >
                         {items.map((it) => (
                           <option key={it.itemId} value={it.itemId}>
@@ -524,7 +525,7 @@ export function Mod09BulkReceiptPanel({
                             binId: '',
                           })
                         }
-                        className={`${MOD09_INPUT} text-[12px] py-1.5`}
+                        className={`${MOD09_INPUT} sm:text-[12px] py-1.5`}
                       >
                         {warehouses.map((w) => (
                           <option key={w.warehouseId} value={w.warehouseId}>
@@ -541,7 +542,7 @@ export function Mod09BulkReceiptPanel({
                         aria-label={`Cantidad línea ${idx + 1}`}
                         value={l.quantity}
                         onChange={(e) => updateLine(l.rowKey, { quantity: e.target.value })}
-                        className={`${MOD09_INPUT} text-right tabular-nums text-[12px] py-1.5`}
+                        className={`${MOD09_INPUT} text-right tabular-nums sm:text-[12px] py-1.5`}
                       />
                     </td>
                     <td className="py-1.5 px-1.5">
@@ -552,7 +553,7 @@ export function Mod09BulkReceiptPanel({
                         aria-label={`Costo línea ${idx + 1}`}
                         value={l.unitCostLc}
                         onChange={(e) => updateLine(l.rowKey, { unitCostLc: e.target.value })}
-                        className={`${MOD09_INPUT} text-right tabular-nums text-[12px] py-1.5`}
+                        className={`${MOD09_INPUT} text-right tabular-nums sm:text-[12px] py-1.5`}
                       />
                     </td>
                     <td className="py-1.5 px-1.5">
@@ -564,7 +565,7 @@ export function Mod09BulkReceiptPanel({
                             updateLine(l.rowKey, { serialNumbersText: e.target.value })
                           }
                           placeholder="SN-01, SN-02"
-                          className={`${MOD09_INPUT} font-mono text-[12px] py-1.5`}
+                          className={`${MOD09_INPUT} font-mono sm:text-[12px] py-1.5`}
                         />
                       ) : item?.trackingMethod === 'BATCH' ? (
                         <>
@@ -576,7 +577,7 @@ export function Mod09BulkReceiptPanel({
                               updateLine(l.rowKey, { batchNumber: e.target.value })
                             }
                             placeholder="LOTE-2026-001 *"
-                            className={`${MOD09_INPUT} font-mono text-[12px] py-1.5`}
+                            className={`${MOD09_INPUT} font-mono sm:text-[12px] py-1.5`}
                           />
                           {itemBatches.length > 0 && (
                             <datalist id={`bulk-rcp-batches-${l.rowKey}`}>
@@ -603,7 +604,7 @@ export function Mod09BulkReceiptPanel({
                           onChange={(e) =>
                             updateLine(l.rowKey, { expirationDate: e.target.value })
                           }
-                          className={`${MOD09_INPUT} tabular-nums text-[12px] py-1.5`}
+                          className={`${MOD09_INPUT} tabular-nums sm:text-[12px] py-1.5`}
                         />
                       ) : (
                         <span className="inline-block py-2 px-1 text-[11px] text-[var(--studio-muted)]">
@@ -617,7 +618,7 @@ export function Mod09BulkReceiptPanel({
                           aria-label={`Ubicación línea ${idx + 1}`}
                           value={l.binId}
                           onChange={(e) => updateLine(l.rowKey, { binId: e.target.value })}
-                          className={`${MOD09_INPUT} text-[12px] py-1.5`}
+                          className={`${MOD09_INPUT} sm:text-[12px] py-1.5`}
                         >
                           <option value="">Predeterminada</option>
                           {lineBins.map((b) => (

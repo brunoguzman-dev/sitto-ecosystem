@@ -26,16 +26,22 @@ export async function GET(req: NextRequest) {
         service.listCompaniesUnscoped(),
         service.getOverviewSnapshot(ctx),
       ]);
-      return NextResponse.json({ activeContext: ctx, companies, overview }, { status: 200 });
+      return NextResponse.json(
+        { activeContext: ctx, companies, overview },
+        { status: 200, headers: { 'Cache-Control': 'no-store' } }
+      );
     }
     const overview = await service.getOverviewSnapshot(ctx);
     const companies = overview.company ? [overview.company] : [];
-    return NextResponse.json({ activeContext: ctx, companies, overview }, { status: 200 });
+    return NextResponse.json(
+      { activeContext: ctx, companies, overview },
+      { status: 200, headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (err) {
     if (err instanceof Mod01ApiError && err.code === 'COMPANY_NOT_PROVISIONED') {
       return NextResponse.json(
         { activeContext: null, companies: [], overview: null },
-        { status: 200 }
+        { status: 200, headers: { 'Cache-Control': 'no-store' } }
       );
     }
     return mod01ErrorResponse(err);
@@ -78,11 +84,24 @@ export async function POST(req: NextRequest) {
     }
     const body = parsedBody.data as Parameters<
       ReturnType<typeof getMod01Service>['createCompany']
-    >[0];
+    >[0] & {
+      pyLegalEntityType?: string | null;
+      pyTaxRegime?: string | null;
+    };
     const idempotencyKey = req.headers.get('idempotency-key') ?? undefined;
+    const normalizedEntityType =
+      body.legalEntityType ??
+      (body.pyLegalEntityType as Parameters<ReturnType<typeof getMod01Service>['createCompany']>[0]['legalEntityType'] | undefined) ??
+      undefined;
+    const normalizedTaxRegime =
+      body.taxRegime ??
+      (body.pyTaxRegime as Parameters<ReturnType<typeof getMod01Service>['createCompany']>[0]['taxRegime'] | undefined) ??
+      undefined;
 
     const created = await getMod01Service().createCompany({
       ...body,
+      legalEntityType: normalizedEntityType,
+      taxRegime: normalizedTaxRegime,
       founderSittoAccountId: cookieIdentity?.sittoAccountId ?? body.founderSittoAccountId ?? null,
       founderHandle: cookieIdentity?.session.account.handle ?? body.founderHandle ?? null,
       adminUserCode: cookieIdentity

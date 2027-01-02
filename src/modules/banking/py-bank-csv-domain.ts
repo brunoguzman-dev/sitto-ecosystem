@@ -31,6 +31,7 @@ export interface BankCsvMatchReport {
 
 function normalizeHeader(h: string): string {
   return h
+    .replace(/^\uFEFF/, '')
     .trim()
     .toLowerCase()
     .normalize('NFD')
@@ -40,43 +41,91 @@ function normalizeHeader(h: string): string {
 
 function parseLocalizedNumber(raw: string | undefined): number {
   if (!raw) return 0;
-  let cleaned = raw.trim().replace(/\s/g, '').replace(/gs\.?/gi, '');
-  if (!cleaned) return 0;
+  let cleaned = raw
+    .trim()
+    .replace(/\s+/g, '')
+    .replace(/gs\.?/gi, '')
+    .replace(/pyg/gi, '')
+    .replace(/usd/gi, '')
+    .replace(/\$/g, '');
+  if (!cleaned || cleaned === '-') return 0;
+
+  let isNegative = false;
+  if (cleaned.startsWith('(') && cleaned.endsWith(')')) {
+    isNegative = true;
+    cleaned = cleaned.slice(1, -1);
+  }
+  if (cleaned.endsWith('-')) {
+    isNegative = true;
+    cleaned = cleaned.slice(0, -1);
+  }
+  if (cleaned.startsWith('-')) {
+    isNegative = true;
+    cleaned = cleaned.slice(1);
+  } else if (cleaned.startsWith('+')) {
+    cleaned = cleaned.slice(1);
+  }
 
   const hasComma = cleaned.includes(',');
   const hasDot = cleaned.includes('.');
 
   if (hasComma && hasDot) {
-    // Formato es-PY: 1.450.000,50
+    // Formato es-PY: 1.450.000,50 vs en-US: 1,450,000.50
     if (cleaned.lastIndexOf(',') > cleaned.lastIndexOf('.')) {
       cleaned = cleaned.replace(/\./g, '').replace(',', '.');
     } else {
-      // Formato en-US: 1,450,000.50
       cleaned = cleaned.replace(/,/g, '');
     }
   } else if (hasComma) {
-    cleaned = cleaned.replace(',', '.');
+    // Miles en-US con coma (ej. 1,450,000 o 1,450) vs decimal es-PY (0,500 o 1450000,50)
+    if (/^[1-9]\d{0,2}(,\d{3})+$/.test(cleaned)) {
+      cleaned = cleaned.replace(/,/g, '');
+    } else {
+      cleaned = cleaned.replace(',', '.');
+    }
   } else if (hasDot) {
-    // Si tiene punto seguido de exactamente 3 dígitos al final (ej. 1.450.000), es separador de miles PY
-    if (/^-?\d{1,3}(\.\d{3})+$/.test(cleaned)) {
+    // Miles es-PY (ej. 1.450.000) vs decimal (ej. 0.500)
+    if (/^[1-9]\d{0,2}(\.\d{3})+$/.test(cleaned)) {
       cleaned = cleaned.replace(/\./g, '');
     }
   }
 
   const parsed = Number(cleaned);
-  return Number.isFinite(parsed) ? parsed : 0;
+  if (!Number.isFinite(parsed)) return 0;
+  return isNegative ? -parsed : parsed;
+}
+
+function isValidIsoCalendarDate(year: number, month: number, day: number): boolean {
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const d = new Date(Date.UTC(year, month - 1, day));
+  return (
+    d.getUTCFullYear() === year &&
+    d.getUTCMonth() === month - 1 &&
+    d.getUTCDate() === day
+  );
 }
 
 function normalizeCsvDate(raw: string | undefined): string | null {
   if (!raw) return null;
-  const val = raw.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(val)) return val;
+  const val = raw.trim().replace(/['"]/g, '');
+  if (!val) return null;
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(val);
+  if (iso) {
+    const y = Number(iso[1]);
+    const m = Number(iso[2]);
+    const d = Number(iso[3]);
+    return isValidIsoCalendarDate(y, m, d) ? `${iso[1]}-${iso[2]}-${iso[3]}` : null;
+  }
 
-  const dmy = /^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/.exec(val);
+  const dmy = /^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/.exec(val);
   if (dmy) {
-    const dd = dmy[1].padStart(2, '0');
-    const mm = dmy[2].padStart(2, '0');
-    const yyyy = dmy[3];
+    const ddNum = Number(dmy[1]);
+    const mmNum = Number(dmy[2]);
+    const yyyy = dmy[3].length === 2 ? `20${dmy[3]}` : dmy[3];
+    const yyNum = Number(yyyy);
+    if (!isValidIsoCalendarDate(yyNum, mmNum, ddNum)) return null;
+    const dd = String(ddNum).padStart(2, '0');
+    const mm = String(mmNum).padStart(2, '0');
     return `${yyyy}-${mm}-${dd}`;
   }
 
@@ -110,8 +159,73 @@ function splitCsvRow(row: string, delimiter: string): string[] {
   return out;
 }
 
-export function parseParaguayBankStatementCsv(csvText: string): ParsedBankCsvLine[] {
+const DATE_ALIASES = [
+  'date',
+  'fecha',
+  'fechamovimiento',
+  'fechavalor',
+  'fechaoperacion',
+  'fechacontable',
+  'fechatransaccion',
+];
+const REF_ALIASES = [
+  'reference',
+  'referencia',
+  'comprobante',
+  'nrocomprobante',
+  'nrodocumento',
+  'nrooperacion',
+  'documento',
+  'ref',
+  'sipap',
+];
+const MEMO_ALIASES = ['memo', 'concepto', 'descripcion', 'detalle', 'glosa', 'observacion'];
+const DEBIT_ALIASES = ['debit', 'debito', 'debe', 'egreso', 'salida', 'cargo', 'retiro', 'extraccion'];
+const CREDIT_ALIASES = ['credit', 'credito', 'haber', 'ingreso', 'entrada', 'abono', 'deposito', 'acreditacion'];
+const AMOUNT_ALIASES = ['amount', 'importe', 'monto', 'valor'];
+const OPCODE_ALIASES = ['opcode', 'codigo', 'tipo', 'operacion'];
+
+function detectDelimiterAndHeader(lines: readonly string[]): {
+  headerIndex: number;
+  delimiter: string;
+  headers: string[];
+} | null {
+  const maxScan = Math.min(lines.length - 1, 15);
+  const candidates = [';', ',', '\t', '|'];
+
+  for (let rowIdx = 0; rowIdx < maxScan; rowIdx++) {
+    const row = lines[rowIdx];
+    const rankedDelims = [...candidates].sort((a, b) => {
+      const ca = row.split(a).length;
+      const cb = row.split(b).length;
+      return cb - ca;
+    });
+
+    for (const delim of rankedDelims) {
+      const cols = splitCsvRow(row, delim);
+      if (cols.length < 3) continue;
+      const normalized = cols.map(normalizeHeader);
+      const hasDate = normalized.some((h) => DATE_ALIASES.includes(h));
+      const hasMoney = normalized.some(
+        (h) =>
+          DEBIT_ALIASES.includes(h) ||
+          CREDIT_ALIASES.includes(h) ||
+          AMOUNT_ALIASES.includes(h)
+      );
+      if (hasDate && hasMoney) {
+        return { headerIndex: rowIdx, delimiter: delim, headers: normalized };
+      }
+    }
+  }
+  return null;
+}
+
+export function parseParaguayBankStatementCsv(
+  csvText: string,
+  _fallbackDate?: string
+): ParsedBankCsvLine[] {
   const lines = csvText
+    .replace(/^\uFEFF/, '')
     .replace(/\r\n/g, '\n')
     .replace(/\r/g, '\n')
     .split('\n')
@@ -120,31 +234,39 @@ export function parseParaguayBankStatementCsv(csvText: string): ParsedBankCsvLin
 
   if (lines.length < 2) return [];
 
-  const headerLine = lines[0];
-  const delimiter =
-    (headerLine.match(/;/g)?.length ?? 0) > (headerLine.match(/,/g)?.length ?? 0)
-      ? ';'
-      : ',';
-  const headers = splitCsvRow(headerLine, delimiter).map(normalizeHeader);
+  const detected = detectDelimiterAndHeader(lines);
+  if (!detected) return [];
 
+  const { headerIndex, delimiter, headers } = detected;
   const findIdx = (aliases: string[]): number =>
     headers.findIndex((h) => aliases.includes(h));
 
-  const idxDate = findIdx(['date', 'fecha', 'fechamovimiento', 'fechavalor']);
-  const idxRef = findIdx(['reference', 'referencia', 'comprobante', 'nrocomprobante', 'ref', 'sipap']);
-  const idxMemo = findIdx(['memo', 'concepto', 'descripcion', 'detalle', 'glosa']);
-  const idxDebit = findIdx(['debit', 'debito', 'egreso', 'salida', 'cargo']);
-  const idxCredit = findIdx(['credit', 'credito', 'ingreso', 'entrada', 'abono']);
-  const idxAmount = findIdx(['amount', 'importe', 'monto', 'valor']);
-  const idxOpCode = findIdx(['opcode', 'codigo', 'tipo', 'operacion']);
+  const idxDate = findIdx(DATE_ALIASES);
+  const idxRef = findIdx(REF_ALIASES);
+  const idxMemo = findIdx(MEMO_ALIASES);
+  const idxDebit = findIdx(DEBIT_ALIASES);
+  const idxCredit = findIdx(CREDIT_ALIASES);
+  const idxAmount = findIdx(AMOUNT_ALIASES);
+  const idxOpCode = findIdx(OPCODE_ALIASES);
 
   if (idxDate < 0) return [];
 
   const out: ParsedBankCsvLine[] = [];
-  for (let i = 1; i < lines.length; i++) {
+  for (let i = headerIndex + 1; i < lines.length; i++) {
     const cols = splitCsvRow(lines[i], delimiter);
-    const date = normalizeCsvDate(cols[idxDate]);
+    const rawDateCell = (cols[idxDate] ?? '').trim();
+    if (!rawDateCell) continue;
+    const date = normalizeCsvDate(rawDateCell);
     if (!date) continue;
+
+    const memo = idxMemo >= 0 ? (cols[idxMemo] ?? '').replace(/,/g, ' ').trim() : 'Movimiento bancario';
+    if (
+      /^(total(\s+general)?|subtotal|resumen|saldo\s+(anterior|inicial|final|actual|disponible|contable))\b/i.test(
+        memo
+      )
+    ) {
+      continue;
+    }
 
     let debit = 0;
     let credit = 0;
@@ -160,7 +282,6 @@ export function parseParaguayBankStatementCsv(csvText: string): ParsedBankCsvLin
 
     if (debit === 0 && credit === 0) continue;
 
-    const memo = idxMemo >= 0 ? (cols[idxMemo] ?? '').replace(/,/g, ' ').trim() : 'Movimiento bancario';
     const reference =
       idxRef >= 0 && cols[idxRef] ? cols[idxRef].replace(/,/g, ' ').trim() : `ROW-${i}`;
     const opCode =

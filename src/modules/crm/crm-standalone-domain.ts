@@ -29,6 +29,13 @@ export interface CrmBusinessPartnerSummaryDto {
   remarks?: string | null;
 }
 
+export interface CrmTeamMemberDto {
+  userId: number;
+  userCode: string;
+  fullName: string;
+  roleCode: string;
+}
+
 export interface CrmOverviewPayload {
   companyId: number;
   catalogs: CrmSetupCatalogsDto;
@@ -37,6 +44,7 @@ export interface CrmOverviewPayload {
   targetGroups: CrmTargetGroupDto[];
   campaigns: CrmCampaignDto[];
   businessPartners: CrmBusinessPartnerSummaryDto[];
+  teamMembers?: CrmTeamMemberDto[];
 }
 
 export interface CrmQuickLeadInput {
@@ -52,6 +60,7 @@ export interface CrmQuickLeadInput {
   createOpportunity?: boolean;
   taxId?: string | null;
   infoSourceId?: number | null;
+  salespersonId?: number | null;
   allowDuplicate?: boolean;
 }
 
@@ -109,6 +118,7 @@ export interface CrmPipelineFilterState {
   status?: 'OPEN' | 'WON' | 'LOST' | 'ALL';
   currency?: 'PYG' | 'USD' | 'ALL';
   trafficLight?: 'OVERDUE' | 'TODAY' | 'ALL';
+  salespersonId?: number | 'ALL';
 }
 
 export interface CrmOpportunityNextActivity {
@@ -431,10 +441,15 @@ export function groupOpportunitiesByStage(
   const statusFilter = filters.status ?? 'OPEN';
   const currencyFilter = filters.currency ?? 'ALL';
   const lightFilter = filters.trafficLight ?? 'ALL';
+  const salespersonFilter =
+    typeof filters.salespersonId === 'number' && Number.isFinite(filters.salespersonId)
+      ? filters.salespersonId
+      : null;
 
   const filtered = opportunities.filter((opp) => {
     if (opp.oppType !== 'SALES') return false;
     if (statusFilter !== 'ALL' && opp.status !== statusFilter) return false;
+    if (salespersonFilter !== null && opp.salespersonId !== salespersonFilter) return false;
     if (currencyFilter !== 'ALL' && opp.currencyCode.toUpperCase() !== currencyFilter) {
       return false;
     }
@@ -532,6 +547,9 @@ export function normalizeParaguayPhoneToWaMe(
   if (digits.startsWith('00595')) {
     digits = digits.slice(2);
   }
+  if (digits.startsWith('5950')) {
+    digits = `595${digits.slice(4)}`;
+  }
   if (digits.startsWith('595')) {
     if (digits.length >= 11 && digits.length <= 15) return digits;
     return null;
@@ -543,8 +561,10 @@ export function normalizeParaguayPhoneToWaMe(
   if (digits.startsWith('9') && digits.length === 9) {
     return `595${digits}`;
   }
-  if (digits.startsWith('021') && digits.length >= 9 && digits.length <= 10) {
-    return `595${digits.slice(1)}`;
+  // Líneas bajas Paraguay (Asunción 021 e interior 061, 071, 02x..08x)
+  if (/^0[2-8]\d{7,9}$/.test(digits)) {
+    const normalized = `595${digits.slice(1)}`;
+    return normalized.length >= 11 && normalized.length <= 15 ? normalized : null;
   }
   return null;
 }

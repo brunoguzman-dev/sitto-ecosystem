@@ -160,7 +160,7 @@ export function ErpAccessRequestView({
         {error && (
           <div
             role="alert"
-            className="rounded-[12px] border border-red-500/40 bg-red-500/10 p-4 flex items-start gap-2.5 text-[13px] text-red-400"
+            className="rounded-[12px] border border-red-500/40 bg-red-500/10 p-4 flex items-start gap-2.5 text-[13px] text-red-700 dark:text-red-400"
           >
             <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
             <span>{error}</span>
@@ -172,15 +172,15 @@ export function ErpAccessRequestView({
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-1">
                 <h2 className="text-[16px] font-semibold text-[var(--studio-ink)] flex items-center gap-2">
-                  <Clock className="w-4 h-4 text-amber-500" aria-hidden="true" />
+                  <Clock className="w-4 h-4 text-amber-700 dark:text-amber-400" aria-hidden="true" />
                   Solicitud de acceso ERP en revisión
                 </h2>
                 <p className="text-[13px] text-[var(--studio-body)]">
                   Tu solicitud fue registrada y se encuentra pendiente de aprobación en el panel administrativo.
                 </p>
               </div>
-              <span className="px-2.5 py-1 rounded-full border border-amber-500/40 bg-amber-500/10 text-amber-500 text-[11.5px] font-semibold shrink-0">
-                PENDING
+              <span className="px-2.5 py-1 rounded-full border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400 text-[11.5px] font-semibold shrink-0">
+                Pendiente
               </span>
             </div>
 
@@ -221,7 +221,7 @@ export function ErpAccessRequestView({
             className="rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)] p-5 space-y-4"
           >
             {isRejected && activeReq && (
-              <div className="rounded-[10px] border border-red-500/30 bg-red-500/10 p-3 text-[12.5px] text-red-400">
+              <div className="rounded-[10px] border border-red-500/30 bg-red-500/10 p-3 text-[12.5px] text-red-700 dark:text-red-400">
                 Tu solicitud anterior para <strong>{activeReq.companyName}</strong> fue rechazada.
                 {activeReq.reviewedByNote ? ` Motivo: ${activeReq.reviewedByNote}` : ''} Podés enviar una nueva solicitud actualizada.
               </div>
@@ -246,7 +246,7 @@ export function ErpAccessRequestView({
                   value={companyName}
                   onChange={(e) => setCompanyName(e.target.value)}
                   placeholder="Ej: Distribuidora Central S.R.L."
-                  className="w-full min-h-[40px] px-3 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[13.5px] text-[var(--studio-ink)] focus:outline-none focus:ring-2 focus:ring-[#6E8B14]"
+                  className="w-full min-h-[40px] px-3 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[16px] sm:text-[13.5px] text-[var(--studio-ink)] focus:outline-none focus:ring-2 focus:ring-[#6E8B14]"
                 />
               </div>
 
@@ -260,7 +260,7 @@ export function ErpAccessRequestView({
                   value={taxId}
                   onChange={(e) => setTaxId(e.target.value)}
                   placeholder="80012345-0"
-                  className="w-full min-h-[40px] px-3 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] font-mono text-[13px] text-[var(--studio-ink)] focus:outline-none focus:ring-2 focus:ring-[#6E8B14]"
+                  className="w-full min-h-[40px] px-3 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] font-mono text-[16px] sm:text-[13px] text-[var(--studio-ink)] focus:outline-none focus:ring-2 focus:ring-[#6E8B14]"
                 />
               </div>
 
@@ -272,7 +272,7 @@ export function ErpAccessRequestView({
                   id="erp-req-size"
                   value={teamSize}
                   onChange={(e) => setTeamSize(e.target.value)}
-                  className="w-full min-h-[40px] px-3 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[13px] text-[var(--studio-ink)] focus:outline-none focus:ring-2 focus:ring-[#6E8B14]"
+                  className="w-full min-h-[40px] px-3 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[16px] sm:text-[13px] text-[var(--studio-ink)] focus:outline-none focus:ring-2 focus:ring-[#6E8B14]"
                 >
                   <option value="1-5">1 a 5 personas</option>
                   <option value="6-20">6 a 20 personas</option>
@@ -289,7 +289,7 @@ export function ErpAccessRequestView({
                   id="erp-req-plan"
                   value={requestedPlan}
                   onChange={(e) => setRequestedPlan(e.target.value as SittoSubscriptionPlanCode)}
-                  className="w-full min-h-[40px] px-3 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[13px] text-[var(--studio-ink)] focus:outline-none focus:ring-2 focus:ring-[#6E8B14]"
+                  className="w-full min-h-[40px] px-3 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[16px] sm:text-[13px] text-[var(--studio-ink)] focus:outline-none focus:ring-2 focus:ring-[#6E8B14]"
                 >
                   <option value="CORE">CORE — MiPyME esencial (ERP + POS + RG 90)</option>
                   <option value="PRO">PRO — Multi-sucursal y CRM conectado</option>
@@ -307,7 +307,7 @@ export function ErpAccessRequestView({
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Ej: Facturación, Caja PDV, control de stock y exportación Libro IVA RG 90."
-                  className="w-full px-3 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[13px] text-[var(--studio-ink)] focus:outline-none focus:ring-2 focus:ring-[#6E8B14]"
+                  className="w-full px-3 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[16px] sm:text-[13px] text-[var(--studio-ink)] focus:outline-none focus:ring-2 focus:ring-[#6E8B14]"
                 />
               </div>
             </div>

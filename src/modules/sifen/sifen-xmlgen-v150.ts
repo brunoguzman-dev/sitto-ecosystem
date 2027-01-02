@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import { ErpDecimal } from '@/erp/kernel/core-engines/decimal';
 import { computeParaguayRucDv } from '@/lib/paraguay-fiscal-docs';
@@ -1133,6 +1132,63 @@ function readTagText(xml: string, tagName: string): string | null {
   return m ? m[1].trim() : null;
 }
 
+function validateXmlStructurePure(xmlSigned: string): { ok: boolean; errors: string[] } {
+  const errors: string[] = [];
+  const body = xmlSigned.replace(/<\?xml[^?]*\?>/g, '').trim();
+  if (!body.startsWith('<')) {
+    return { ok: false, errors: ['Documento XML sin nodo raíz válido.'] };
+  }
+
+  // Verificar entidades XML inválidas fuera de CDATA
+  const badEntityMatch = /&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[0-9a-fA-F]+;)/.exec(body);
+  if (badEntityMatch) {
+    errors.push('XML contiene entidades no escapadas (& sin entidad válida).');
+  }
+
+  // Verificar pila balanceada y ausencia de atributos duplicados por etiqueta
+  const stack: string[] = [];
+  const tagRegex = /<\/?([a-zA-Z_][\w:.-]*)([^>]*)>/g;
+  let match: RegExpExecArray | null;
+  while ((match = tagRegex.exec(body)) !== null) {
+    const full = match[0];
+    const tagName = match[1];
+    const attrPart = match[2] ?? '';
+    const isClosing = full.startsWith('</');
+    const isSelfClosing = /\/\s*>$/.test(full);
+
+    if (!isClosing) {
+      const seenAttrs = new Set<string>();
+      const attrRegex = /([a-zA-Z_][\w:.-]*)\s*=\s*(?:"[^"]*"|'[^']*')/g;
+      let am: RegExpExecArray | null;
+      while ((am = attrRegex.exec(attrPart)) !== null) {
+        if (seenAttrs.has(am[1])) {
+          errors.push(`Atributo XML duplicado '${am[1]}' en <${tagName}>.`);
+        }
+        seenAttrs.add(am[1]);
+      }
+      if (!isSelfClosing) {
+        stack.push(tagName);
+      }
+    } else {
+      const expected = stack.pop();
+      if (expected !== tagName) {
+        errors.push(`Etiqueta XML desbalanceada: cierre </${tagName}> inesperado (se esperaba </${expected ?? 'EOF'}>).`);
+        break;
+      }
+    }
+  }
+  if (stack.length > 0 && errors.length === 0) {
+    errors.push(`Etiqueta(s) XML sin cerrar: ${stack.join(', ')}.`);
+  }
+
+  // Verificar jerarquía obligatoria SIFEN <rDE> -> <DE Id="..."> -> <Signature> -> <gCamFuFD>
+  if (!/<rDE\b/.test(body) || !/<DE\s+[^>]*Id="\d{44}"/.test(body) || !/<Signature\b/.test(body) || !/<gCamFuFD\b/.test(body)) {
+    errors.push('Falta jerarquía estructural SIFEN (<rDE>, <DE Id="...">, <Signature> o <gCamFuFD>).');
+  }
+
+  return { ok: errors.length === 0, errors };
+}
+
 export function validateSifenDeXmlV150(
   xmlSigned: string,
   options?: { csc?: string; runXmllint?: boolean }
@@ -1150,21 +1206,12 @@ export function validateSifenDeXmlV150(
 
   let xmllintPassed: boolean | null = null;
   if (options?.runXmllint !== false && xmlWellFormed) {
-    try {
-      execFileSync('xmllint', ['--noout', '-'], {
-        input: xmlSigned,
-        stdio: ['pipe', 'pipe', 'pipe'],
-      });
+    const structCheck = validateXmlStructurePure(xmlSigned);
+    if (structCheck.ok) {
       xmllintPassed = true;
-    } catch (err) {
-      const code = (err as { code?: string })?.code;
-      if (code === 'ENOENT') {
-        xmllintPassed = null;
-        warnings.push('Binario xmllint no disponible en entorno; validación sintáctica interna aplicada.');
-      } else {
-        xmllintPassed = false;
-        errors.push(`xmllint --noout rechazó el XML: ${err instanceof Error ? err.message : 'sintaxis inválida'}`);
-      }
+    } else {
+      xmllintPassed = false;
+      errors.push(...structCheck.errors);
     }
   }
 

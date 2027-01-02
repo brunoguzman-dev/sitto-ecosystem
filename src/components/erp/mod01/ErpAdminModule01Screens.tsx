@@ -1,9 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { FormModeToolbar, type FormMode } from '@/components/erp/core';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
 
 const Mod01OverviewHub = dynamic(
@@ -92,7 +91,6 @@ export function ErpAdminModule01Screens({
   pathname,
   resolved,
 }: ErpAdminModule01ScreensProps) {
-  const [formMode, setFormMode] = useState<FormMode>('VIEW_EDIT');
   const clean = pathname.replace(/\/+$/, '') || '/erp/admin';
   const normalized = clean === '/erp/admin/users' ? '/erp/admin/init/users' : clean;
   const { module: mod, submodule, parentFolder, isModuleIndex } = resolved;
@@ -165,14 +163,6 @@ export function ErpAdminModule01Screens({
             </p>
           </div>
         </div>
-
-        {!isModuleIndex && (
-          <FormModeToolbar
-            mode={formMode}
-            onModeChange={setFormMode}
-            status="Abierto"
-          />
-        )}
       </header>
 
       {renderScreenBody()}

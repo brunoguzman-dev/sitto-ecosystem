@@ -37,6 +37,7 @@ import {
 } from 'lucide-react';
 import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import { ErpAccessRequestView } from '@/components/erp/ErpAccessRequestView';
+import { ERP_INPUT } from '@/components/erp/ErpUiPrimitives';
 import type { ErpAccessRequestDto } from '@/iam/erp-access-requests-pg.service';
 import type { SittoProductEntitlementsDto } from '@/iam/sitto-id-domain';
 import {
@@ -126,6 +127,7 @@ interface PosCatalogProduct {
   basePriceGrossPyg: number;
   unitPriceGrossPyg: number;
   vatRate: 0 | 5 | 10;
+  isInventoryItem: boolean;
   trackingMethod: 'NONE' | 'BATCH' | 'SERIAL';
   popularityScore30d: number;
   stockByWarehouse: Record<number, number>;
@@ -189,10 +191,9 @@ const BTN_PRIMARY =
   'inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[13.5px] font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6E8B14]/45';
 const BTN_SECONDARY =
   'inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14]/60 text-[var(--studio-ink)] text-[12.5px] font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6E8B14]/40';
-const INPUT_CLS =
-  'w-full min-h-[42px] px-3 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[13.5px] text-[var(--studio-ink)] placeholder:text-[var(--studio-muted)] focus:outline-none focus:border-[#6E8B14]';
+const INPUT_CLS = ERP_INPUT;
 const SELECT_COMPACT_CLS =
-  'min-h-[32px] px-2 py-1 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[11.5px] text-[var(--studio-ink)] focus:outline-none focus:border-[#6E8B14]';
+  'min-h-[32px] px-2 py-1 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[16px] sm:text-[11.5px] text-[var(--studio-ink)] focus:outline-none focus:border-[#6E8B14]';
 const CARD_CLS =
   'rounded-[14px] border border-[var(--studio-border)] bg-[var(--studio-surface)]';
 
@@ -357,6 +358,7 @@ function mapPosCatalogPayload(
       basePriceGrossPyg: basePrice,
       unitPriceGrossPyg: defaultFormat.unitPriceGrossPyg,
       vatRate: it.taxRatePct === 5 ? 5 : it.taxRatePct === 0 ? 0 : 10,
+      isInventoryItem: it.isInventoryItem !== false,
       trackingMethod: it.trackingMethod ?? 'NONE',
       popularityScore30d: Number(it.popularityScore30d ?? 0),
       stockByWarehouse: whStockByItem.get(it.itemId) ?? {},
@@ -482,13 +484,30 @@ export function ErpPosTerminalPage() {
 
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<string>('Todos');
+  const [customerOptions, setCustomerOptions] = useState<
+    Array<{ bpCode: string; bpName: string; taxId?: string | null }>
+  >([]);
+  const [selectedCustomerBpCode, setSelectedCustomerBpCode] = useState<string>('CF-0001');
   const [customerLabel, setCustomerLabel] = useState('Consumidor Final / Innominado');
   const [customerDoc, setCustomerDoc] = useState('');
   const [cart, setCart] = useState<PosCartLine[]>([]);
+  const [qtyDrafts, setQtyDrafts] = useState<Record<string, string>>({});
+  const [discountDrafts, setDiscountDrafts] = useState<Record<string, string>>({});
+  const pendingSelectedLineKeyRef = useRef<string | null | undefined>(undefined);
+  const reprintingLastRef = useRef(false);
+
+  useEffect(() => {
+    if (pendingSelectedLineKeyRef.current !== undefined) {
+      const nextKey = pendingSelectedLineKeyRef.current;
+      pendingSelectedLineKeyRef.current = undefined;
+      setSelectedLineKey(nextKey);
+    }
+  }, [cart]);
 
   const [modal, setModal] = useState<ActiveModal>(null);
   const [busy, setBusy] = useState(false);
   const [ticketText, setTicketText] = useState('');
+  const [lastInvoiceDocEntry, setLastInvoiceDocEntry] = useState<number | null>(null);
   const [lastTicketTitle, setLastTicketTitle] = useState('Ticket PDV 80mm');
   const [lastTicketKude, setLastTicketKude] = useState<{
     qrUrl?: string | null;
@@ -544,7 +563,7 @@ export function ErpPosTerminalPage() {
     setRefreshingCatalog(true);
     const tokenToSend = overrideToken !== undefined ? overrideToken : operatorTokenRef.current;
     try {
-      const [accessRes, bootRes] = await Promise.all([
+      const [accessRes, bootRes, bpRes] = await Promise.all([
         fetch('/api/v1/iam/id/erp-access-request', {
           credentials: 'same-origin',
           cache: 'no-store',
@@ -561,7 +580,13 @@ export function ErpPosTerminalPage() {
         >('/api/v1/sales/pos-bootstrap', {
           headers: tokenToSend ? { 'x-pos-operator-token': tokenToSend } : undefined,
         }),
+        sittoErpFetch<{ items?: Array<{ bpCode: string; bpName: string; taxId?: string | null }> }>(
+          '/api/v1/business-partners?type=CUSTOMER'
+        ).catch(() => ({ items: [] })),
       ]);
+      if (Array.isArray(bpRes?.items)) {
+        setCustomerOptions(bpRes.items);
+      }
 
       if (accessRes && accessRes.ok) {
         const accessData = (await accessRes.json()) as {
@@ -875,7 +900,7 @@ export function ErpPosTerminalPage() {
           const next = prev.map((l, i) =>
             i === existingIdx ? { ...l, quantity: l.quantity + 1 } : l
           );
-          setSelectedLineKey(targetKey);
+          pendingSelectedLineKeyRef.current = targetKey;
           return next;
         }
 
@@ -910,11 +935,11 @@ export function ErpPosTerminalPage() {
               ? { ...l, quantity: l.quantity + 1 }
               : l
           );
-          setSelectedLineKey(finalKey);
+          pendingSelectedLineKeyRef.current = finalKey;
           return next;
         }
 
-        setSelectedLineKey(finalKey);
+        pendingSelectedLineKeyRef.current = finalKey;
         return [
           ...prev,
           {
@@ -942,77 +967,179 @@ export function ErpPosTerminalPage() {
   );
 
   const updateLineQty = useCallback((lineKey: string, delta: number) => {
+    setQtyDrafts((prev) => {
+      if (!(lineKey in prev)) return prev;
+      const next = { ...prev };
+      delete next[lineKey];
+      return next;
+    });
     setCart((prev) =>
       prev
         .map((l) =>
           (l.lineKey ?? makeLineKey(l.itemId, l.uomCode, l.batchNumber)) === lineKey
-            ? { ...l, quantity: l.quantity + delta }
+            ? { ...l, quantity: Number((l.quantity + delta).toFixed(3)) }
             : l
         )
         .filter((l) => l.quantity > 0)
     );
   }, []);
 
+  const setLineQty = useCallback((lineKey: string, rawVal: string) => {
+    const parsed = Number(rawVal);
+    if (!Number.isFinite(parsed) || parsed <= 0) return;
+    setCart((prev) =>
+      prev.map((l) =>
+        (l.lineKey ?? makeLineKey(l.itemId, l.uomCode, l.batchNumber)) === lineKey
+          ? { ...l, quantity: parsed }
+          : l
+      )
+    );
+  }, []);
+
+  const setLineDiscount = useCallback((lineKey: string, rawVal: string) => {
+    const parsed = Number(rawVal);
+    const clamped = Number.isFinite(parsed) ? Math.min(100, Math.max(0, parsed)) : 0;
+    setCart((prev) =>
+      prev.map((l) =>
+        (l.lineKey ?? makeLineKey(l.itemId, l.uomCode, l.batchNumber)) === lineKey
+          ? { ...l, discountPct: clamped }
+          : l
+      )
+    );
+  }, []);
+
   const removeLine = useCallback((lineKey: string) => {
+    setQtyDrafts((prev) => {
+      if (!(lineKey in prev)) return prev;
+      const next = { ...prev };
+      delete next[lineKey];
+      return next;
+    });
+    setDiscountDrafts((prev) => {
+      if (!(lineKey in prev)) return prev;
+      const next = { ...prev };
+      delete next[lineKey];
+      return next;
+    });
     setCart((prev) => {
       const next = prev.filter(
         (l) => (l.lineKey ?? makeLineKey(l.itemId, l.uomCode, l.batchNumber)) !== lineKey
       );
-      setSelectedLineKey((curr) =>
-        curr === lineKey ? (next[next.length - 1]?.lineKey ?? null) : curr
-      );
+      if (selectedLineKey === lineKey) {
+        pendingSelectedLineKeyRef.current = next[next.length - 1]?.lineKey ?? null;
+      }
       return next;
     });
-  }, []);
+  }, [selectedLineKey]);
 
   const updateLineFormat = useCallback(
     (lineKey: string, uomCode: string) => {
-      setCart((prev) =>
-        prev.map((l) => {
-          const currentKey = l.lineKey ?? makeLineKey(l.itemId, l.uomCode, l.batchNumber);
-          if (currentKey !== lineKey) return l;
-          const prod = productById.get(l.itemId);
-          const nextFmt = prod?.formats.find((f) => f.uomCode === uomCode);
-          if (!nextFmt) return l;
-          const nextKey = makeLineKey(l.itemId, nextFmt.uomCode, l.batchNumber);
-          setSelectedLineKey(nextKey);
-          return {
-            ...l,
-            lineKey: nextKey,
-            uomId: nextFmt.uomId,
-            uomCode: nextFmt.uomCode,
-            uomName: nextFmt.uomName,
-            uomFactor: nextFmt.factor,
-            unitPriceGrossPyg: nextFmt.unitPriceGrossPyg,
-          };
-        })
-      );
+      setQtyDrafts((prev) => {
+        if (!(lineKey in prev)) return prev;
+        const next = { ...prev };
+        delete next[lineKey];
+        return next;
+      });
+      setDiscountDrafts((prev) => {
+        if (!(lineKey in prev)) return prev;
+        const next = { ...prev };
+        delete next[lineKey];
+        return next;
+      });
+      setCart((prev) => {
+        const idx = prev.findIndex(
+          (l) => (l.lineKey ?? makeLineKey(l.itemId, l.uomCode, l.batchNumber)) === lineKey
+        );
+        if (idx < 0) return prev;
+        const target = prev[idx];
+        const prod = productById.get(target.itemId);
+        const nextFmt = prod?.formats.find((f) => f.uomCode === uomCode);
+        if (!nextFmt) return prev;
+        let nextKey = makeLineKey(target.itemId, nextFmt.uomCode, target.batchNumber);
+        const dupIdx = prev.findIndex(
+          (l, i) =>
+            i !== idx &&
+            (l.lineKey ?? makeLineKey(l.itemId, l.uomCode, l.batchNumber)) === nextKey
+        );
+        if (dupIdx >= 0 && (prev[dupIdx].discountPct ?? 0) === (target.discountPct ?? 0)) {
+          pendingSelectedLineKeyRef.current = nextKey;
+          return prev
+            .map((l, i) =>
+              i === dupIdx ? { ...l, quantity: Number((l.quantity + target.quantity).toFixed(3)) } : l
+            )
+            .filter((_, i) => i !== idx);
+        }
+        if (dupIdx >= 0) {
+          nextKey = `${nextKey}::${Date.now().toString(36)}-${idx}`;
+        }
+        pendingSelectedLineKeyRef.current = nextKey;
+        const updatedLine: PosCartLine = {
+          ...target,
+          lineKey: nextKey,
+          uomId: nextFmt.uomId,
+          uomCode: nextFmt.uomCode,
+          uomName: nextFmt.uomName,
+          uomFactor: nextFmt.factor,
+          unitPriceGrossPyg: nextFmt.unitPriceGrossPyg,
+        };
+        return prev.map((l, i) => (i === idx ? updatedLine : l));
+      });
     },
     [productById]
   );
 
   const updateLineBatch = useCallback(
     (lineKey: string, batchNumber: string) => {
-      setCart((prev) =>
-        prev.map((l) => {
-          const currentKey = l.lineKey ?? makeLineKey(l.itemId, l.uomCode, l.batchNumber);
-          if (currentKey !== lineKey) return l;
-          const prod = productById.get(l.itemId);
-          const batches = prod ? getProductBatches(prod) : [];
-          const picked = batchNumber
-            ? batches.find((b) => b.batchNumber === batchNumber) ?? null
-            : null;
-          const nextKey = makeLineKey(l.itemId, l.uomCode, picked?.batchNumber ?? null);
-          setSelectedLineKey(nextKey);
-          return {
-            ...l,
-            lineKey: nextKey,
-            batchId: picked?.batchId ?? null,
-            batchNumber: picked?.batchNumber ?? null,
-            batchExpirationDate: picked?.expirationDate ?? null,
-          };
-        })
-      );
+      setQtyDrafts((prev) => {
+        if (!(lineKey in prev)) return prev;
+        const next = { ...prev };
+        delete next[lineKey];
+        return next;
+      });
+      setDiscountDrafts((prev) => {
+        if (!(lineKey in prev)) return prev;
+        const next = { ...prev };
+        delete next[lineKey];
+        return next;
+      });
+      setCart((prev) => {
+        const idx = prev.findIndex(
+          (l) => (l.lineKey ?? makeLineKey(l.itemId, l.uomCode, l.batchNumber)) === lineKey
+        );
+        if (idx < 0) return prev;
+        const target = prev[idx];
+        const prod = productById.get(target.itemId);
+        const batches = prod ? getProductBatches(prod) : [];
+        const picked = batchNumber
+          ? batches.find((b) => b.batchNumber === batchNumber) ?? null
+          : null;
+        let nextKey = makeLineKey(target.itemId, target.uomCode, picked?.batchNumber ?? null);
+        const dupIdx = prev.findIndex(
+          (l, i) =>
+            i !== idx &&
+            (l.lineKey ?? makeLineKey(l.itemId, l.uomCode, l.batchNumber)) === nextKey
+        );
+        if (dupIdx >= 0 && (prev[dupIdx].discountPct ?? 0) === (target.discountPct ?? 0)) {
+          pendingSelectedLineKeyRef.current = nextKey;
+          return prev
+            .map((l, i) =>
+              i === dupIdx ? { ...l, quantity: Number((l.quantity + target.quantity).toFixed(3)) } : l
+            )
+            .filter((_, i) => i !== idx);
+        }
+        if (dupIdx >= 0) {
+          nextKey = `${nextKey}::${Date.now().toString(36)}-${idx}`;
+        }
+        pendingSelectedLineKeyRef.current = nextKey;
+        const updatedLine: PosCartLine = {
+          ...target,
+          lineKey: nextKey,
+          batchId: picked?.batchId ?? null,
+          batchNumber: picked?.batchNumber ?? null,
+          batchExpirationDate: picked?.expirationDate ?? null,
+        };
+        return prev.map((l, i) => (i === idx ? updatedLine : l));
+      });
     },
     [getProductBatches, productById]
   );
@@ -1021,9 +1148,9 @@ export function ErpPosTerminalPage() {
     const warnings: string[] = [];
     for (const [itemId, usedQty] of Array.from(cartUsage.byItem.entries())) {
       const prod = productById.get(itemId);
-      if (!prod) continue;
+      if (!prod || !prod.isInventoryItem) continue;
       const avail = getProductStock(prod);
-      if (avail > 0 && usedQty > avail) {
+      if (usedQty > avail) {
         warnings.push(
           `${prod.name}: requerido ${fmtQty(usedQty)} UN, disponible en depósito ${fmtQty(avail)} UN.`
         );
@@ -1032,7 +1159,7 @@ export function ErpPosTerminalPage() {
     for (const [bKey, usedQty] of Array.from(cartUsage.byBatch.entries())) {
       const [itemId, batchNum] = bKey.split('::');
       const prod = productById.get(itemId);
-      if (!prod) continue;
+      if (!prod || !prod.isInventoryItem) continue;
       const b = getProductBatches(prod).find((x) => x.batchNumber === batchNum);
       if (b && usedQty > b.onHandQty) {
         warnings.push(
@@ -1089,14 +1216,47 @@ export function ErpPosTerminalPage() {
     });
   };
 
-  const handleReprintLastTicket = useCallback(() => {
+  const handleReprintLastTicket = useCallback(async () => {
+    if (reprintingLastRef.current) return;
     if (!ticketText) {
       setModal('REPRINT');
       return;
     }
-    void printPosThermalTicket80mm(ticketText, lastTicketTitle, lastTicketKude);
-    emitSittoToast({ titulo: 'Enviando copia 80mm a impresora', nivel: 'success' });
-  }, [lastTicketKude, lastTicketTitle, ticketText]);
+    reprintingLastRef.current = true;
+    try {
+      let nextReprintNo = lastTicketKude.reprintNumber ?? null;
+      if (lastInvoiceDocEntry) {
+        try {
+          const res = await sittoErpFetch<{ reprintNumber: number }>('/api/v1/sales/pos-reprints', {
+            method: 'POST',
+            body: JSON.stringify({
+              docEntry: lastInvoiceDocEntry,
+              paperFormat: '80MM',
+              printedByUserId: activeCashier.userId,
+              printedByName: activeCashier.displayName,
+            }),
+          });
+          nextReprintNo = res.reprintNumber;
+          setLastTicketKude((prev) => ({ ...prev, reprintNumber: nextReprintNo }));
+        } catch {
+          // Offline / error de red no bloquea la reimpresión local del último comprobante
+        }
+      } else {
+        nextReprintNo = (lastTicketKude.reprintNumber ?? 0) + 1;
+        setLastTicketKude((prev) => ({ ...prev, reprintNumber: nextReprintNo }));
+      }
+      void printPosThermalTicket80mm(ticketText, lastTicketTitle, {
+        ...lastTicketKude,
+        reprintNumber: nextReprintNo,
+      });
+      emitSittoToast({
+        titulo: nextReprintNo ? `Enviando copia #${nextReprintNo} (80mm)` : 'Enviando copia 80mm a impresora',
+        nivel: 'success',
+      });
+    } finally {
+      reprintingLastRef.current = false;
+    }
+  }, [activeCashier.displayName, activeCashier.userId, lastInvoiceDocEntry, lastTicketKude, lastTicketTitle, ticketText]);
 
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
@@ -1176,7 +1336,7 @@ export function ErpPosTerminalPage() {
       if (ev.key === 'F9') {
         ev.preventDefault();
         setQuickMenuOpen(false);
-        handleReprintLastTicket();
+        void handleReprintLastTicket();
         return;
       }
 
@@ -1435,9 +1595,19 @@ export function ErpPosTerminalPage() {
     try {
       const fingerprint = JSON.stringify({
         s: session.sessionId,
+        bp: selectedCustomerBpCode || 'CF-0001',
         b: buyerValidation.buyerTaxId,
         n: buyerValidation.buyerName,
-        l: cart.map((c) => [c.code, c.quantity, c.unitPriceGrossPyg, c.batchNumber ?? '', c.uomCode ?? '']),
+        wh: activeWarehouseId,
+        sel: resolvedSeller.userId,
+        l: cart.map((c) => [
+          c.code,
+          c.quantity,
+          c.unitPriceGrossPyg,
+          c.discountPct ?? 0,
+          c.batchNumber ?? '',
+          c.uomCode ?? '',
+        ]),
         p: settlement.splits.map((sp) => [sp.method, sp.amountPyg, sp.reference ?? '']),
       });
       if (!checkoutIdempotencyRef.current || checkoutIdempotencyRef.current.fingerprint !== fingerprint) {
@@ -1456,7 +1626,7 @@ export function ErpPosTerminalPage() {
       fallbackVoucher = `001-001-${String(localVoucherSeq).padStart(7, '0')}`;
       requestBodyJson = JSON.stringify({
         invoice: {
-          bpCode: 'CF-0001',
+          bpCode: selectedCustomerBpCode || 'CF-0001',
           buyerName: buyerValidation.buyerName,
           buyerTaxId: buyerValidation.buyerTaxId,
           docType: 'ITEM',
@@ -1477,6 +1647,7 @@ export function ErpPosTerminalPage() {
             warehouseId: activeWarehouseId,
             warehouseCode: activeWarehouse?.warehouseCode,
             quantity: String(l.quantity),
+            discountPct: String(l.discountPct ?? 0),
             uomId: l.uomId ?? undefined,
             uomCode: l.uomCode ?? 'UN',
             uomFactor: String(l.uomFactor ?? 1),
@@ -1504,6 +1675,7 @@ export function ErpPosTerminalPage() {
         body: requestBodyJson,
       });
       checkoutIdempotencyRef.current = null;
+      setLastInvoiceDocEntry(res.invoice?.docEntry ?? null);
       await loadPosAccessAndData();
 
       const voucher = res.invoice?.pyVoucherNumber || `#${res.invoice?.docNum ?? fallbackVoucher}`;
@@ -1584,8 +1756,11 @@ export function ErpPosTerminalPage() {
           description: `${l.name}${l.uomCode && l.uomCode !== 'UN' ? ` (${l.uomCode})` : ''}${l.batchNumber ? ` · Lote ${l.batchNumber}` : ''}`,
           quantity: l.quantity,
           unitPrice: l.unitPriceGrossPyg,
+          discountPct: l.discountPct ?? 0,
           taxCode: l.vatRate === 10 ? 'IVA10' : l.vatRate === 5 ? 'IVA5' : 'EXENTA',
-          lineTotal: Math.round(l.unitPriceGrossPyg * l.quantity),
+          lineTotal: Math.round(
+            l.unitPriceGrossPyg * l.quantity * (1 - Math.min(100, Math.max(0, l.discountPct ?? 0)) / 100)
+          ),
         })),
         totals: {
           exentaLc: snapshotTotals.totalExentaPyg,
@@ -1599,6 +1774,11 @@ export function ErpPosTerminalPage() {
       });
       setLocalVoucherSeq((n) => n + 1);
       setCart([]);
+      setQtyDrafts({});
+      setDiscountDrafts({});
+      setSelectedCustomerBpCode('CF-0001');
+      setCustomerLabel('Consumidor Final / Innominado');
+      setCustomerDoc('');
       setSelectedLineKey(null);
       setModal('TICKET');
 
@@ -1663,10 +1843,17 @@ export function ErpPosTerminalPage() {
         });
         setTicketText(offlineTxt);
         setLastTicketTitle(`Contingencia ${offlineVoucher}`);
+        setLastInvoiceDocEntry(null);
+        setPrintableSnapshot(null);
         setLastTicketKude({ qrUrl: null, cdc44: null, reprintNumber: null });
         checkoutIdempotencyRef.current = null;
         setLocalVoucherSeq((n) => n + 1);
         setCart([]);
+        setQtyDrafts({});
+        setDiscountDrafts({});
+        setSelectedCustomerBpCode('CF-0001');
+        setCustomerLabel('Consumidor Final / Innominado');
+        setCustomerDoc('');
         setSelectedLineKey(null);
         setModal('TICKET');
         emitSittoToast({
@@ -1689,16 +1876,25 @@ export function ErpPosTerminalPage() {
   const handleOpenA4Reprint = (inv: PosReprintInvoiceSummaryDto, reprintNumber: number) => {
     const invLines: PosCartLine[] = (inv.lines ?? []).map((l) => {
       const tc = String(l.taxCode ?? 'IVA10').toUpperCase();
-      const qty = Math.max(1, Number(l.quantity || 1));
-      const lineGross =
-        Math.round(Number(l.lineTotalDoc || 0) + Number(l.taxAmountDoc || 0)) ||
-        Math.round(Number(l.unitPrice || 0) * qty);
+      const qty = Number(l.quantity) > 0 ? Number(l.quantity) : 1;
+      const persistedGross = Number(l.lineTotalDoc) + Number(l.taxAmountDoc);
+      const lineGross = Number.isFinite(persistedGross)
+        ? Math.round(persistedGross)
+        : Math.round(Number(l.unitPrice || 0) * qty);
+      const discountPct = Number(l.discountPct ?? 0);
+      const unitPriceGross =
+        persistedGross === 0 && discountPct === 0
+          ? 0
+          : Number(l.unitPrice || 0) > 0
+            ? Math.round(Number(l.unitPrice))
+            : Math.round(lineGross / qty);
       return {
         itemId: String(l.itemId ?? l.lineNum),
         code: l.itemCode ?? String(l.lineNum),
         name: l.description,
-        unitPriceGrossPyg: Math.round(lineGross / qty),
-        quantity: Number(l.quantity || 1),
+        unitPriceGrossPyg: unitPriceGross,
+        quantity: qty,
+        discountPct,
         vatRate: tc === 'IVA5' ? 5 : tc === 'EXENTA' || tc === 'EXENTO' ? 0 : 10,
       };
     });
@@ -1735,15 +1931,24 @@ export function ErpPosTerminalPage() {
         reference: s.referenceText ?? null,
       })),
       lines: inv.lines.map((l) => {
-        const qty = Math.max(1, Number(l.quantity || 1));
-        const lineGross =
-          Math.round(Number(l.lineTotalDoc || 0) + Number(l.taxAmountDoc || 0)) ||
-          Math.round(Number(l.unitPrice || 0) * qty);
+        const qty = Number(l.quantity) > 0 ? Number(l.quantity) : 1;
+        const persistedGross = Number(l.lineTotalDoc) + Number(l.taxAmountDoc);
+        const lineGross = Number.isFinite(persistedGross)
+          ? Math.round(persistedGross)
+          : Math.round(Number(l.unitPrice || 0) * qty);
+        const discountPct = Number(l.discountPct ?? 0);
+        const unitPriceGross =
+          persistedGross === 0 && discountPct === 0
+            ? 0
+            : Number(l.unitPrice || 0) > 0
+              ? Math.round(Number(l.unitPrice))
+              : Math.round(lineGross / qty);
         return {
           code: l.itemCode,
           description: l.description,
           quantity: l.quantity,
-          unitPrice: String(Math.round(lineGross / qty)),
+          unitPrice: String(unitPriceGross),
+          discountPct,
           taxCode: l.taxCode,
           lineTotal: lineGross,
         };
@@ -1781,27 +1986,63 @@ export function ErpPosTerminalPage() {
             </button>
           )}
         </div>
+        {customerOptions.length > 0 && (
+          <select
+            aria-label="Seleccionar cliente registrado"
+            value={selectedCustomerBpCode}
+            onChange={(e) => {
+              const code = e.target.value;
+              setSelectedCustomerBpCode(code);
+              if (code === 'CF-0001') {
+                setCustomerLabel('Consumidor Final / Innominado');
+                setCustomerDoc('');
+              } else {
+                const picked = customerOptions.find((c) => c.bpCode === code);
+                if (picked) {
+                  setCustomerLabel(picked.bpName);
+                  setCustomerDoc(picked.taxId ?? '');
+                }
+              }
+            }}
+            className={`${SELECT_COMPACT_CLS} w-full font-semibold`}
+          >
+            <option value="CF-0001">Consumidor Final / Innominado</option>
+            {customerOptions
+              .filter((c) => c.bpCode !== 'CF-0001')
+              .map((c) => (
+                <option key={c.bpCode} value={c.bpCode}>
+                  {c.bpName}{c.taxId ? ` · RUC ${c.taxId}` : ''}
+                </option>
+              ))}
+          </select>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <input
             id="pos-customer"
             type="text"
             placeholder="Razón social / Nombre"
             value={customerLabel}
-            onChange={(e) => setCustomerLabel(e.target.value)}
-            className={`${INPUT_CLS} min-h-[36px] text-[12.5px]`}
+            onChange={(e) => {
+              setCustomerLabel(e.target.value);
+              setSelectedCustomerBpCode('CF-0001');
+            }}
+            className={`${INPUT_CLS} min-h-[36px] sm:text-[12.5px]`}
           />
           <input
             type="text"
             placeholder="RUC o CI (opcional)"
             value={customerDoc}
-            onChange={(e) => setCustomerDoc(e.target.value)}
+            onChange={(e) => {
+              setCustomerDoc(e.target.value);
+              setSelectedCustomerBpCode('CF-0001');
+            }}
             aria-invalid={!buyerValidation.valid}
-            className={`${INPUT_CLS} min-h-[36px] text-[12.5px] font-mono ${!buyerValidation.valid ? 'border-rose-500/70' : ''}`}
+            className={`${INPUT_CLS} min-h-[36px] sm:text-[12.5px] font-mono ${!buyerValidation.valid ? 'border-rose-500/70' : ''}`}
             aria-label="Documento del cliente"
           />
         </div>
         {!buyerValidation.valid && buyerValidation.error && (
-          <p className="text-[11.5px] text-rose-500 font-medium" role="alert">
+          <p className="text-[11.5px] text-rose-600 dark:text-rose-400 font-medium" role="alert">
             {buyerValidation.error}
           </p>
         )}
@@ -1879,13 +2120,34 @@ export function ErpPosTerminalPage() {
                         e.stopPropagation();
                         updateLineQty(lineKey, -1);
                       }}
-                      className="min-w-[32px] min-h-[32px] rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] inline-flex items-center justify-center cursor-pointer"
+                      className="min-w-[30px] min-h-[30px] rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] inline-flex items-center justify-center cursor-pointer"
                     >
                       <Minus className="w-3.5 h-3.5" />
                     </button>
-                    <span className="w-6 text-center text-[13px] font-bold tabular-nums text-[var(--studio-ink)]">
-                      {line.quantity}
-                    </span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      aria-label={`Cantidad de ${line.name}`}
+                      value={qtyDrafts[lineKey] ?? String(line.quantity)}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setQtyDrafts((prev) => ({ ...prev, [lineKey]: raw }));
+                        const normalized = raw.replace(',', '.').trim();
+                        if (normalized !== '' && !normalized.endsWith('.')) {
+                          setLineQty(lineKey, normalized);
+                        }
+                      }}
+                      onBlur={() =>
+                        setQtyDrafts((prev) => {
+                          if (!(lineKey in prev)) return prev;
+                          const next = { ...prev };
+                          delete next[lineKey];
+                          return next;
+                        })
+                      }
+                      className="w-12 h-[30px] rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-center text-[16px] sm:text-[12.5px] font-bold tabular-nums text-[var(--studio-ink)] px-1"
+                    />
                     <button
                       type="button"
                       aria-label={`Sumar ${line.name}`}
@@ -1893,10 +2155,41 @@ export function ErpPosTerminalPage() {
                         e.stopPropagation();
                         updateLineQty(lineKey, 1);
                       }}
-                      className="min-w-[32px] min-h-[32px] rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] inline-flex items-center justify-center cursor-pointer"
+                      className="min-w-[30px] min-h-[30px] rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] inline-flex items-center justify-center cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                     </button>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      title="% Descuento"
+                      aria-label={`Descuento % de ${line.name}`}
+                      placeholder="%"
+                      value={discountDrafts[lineKey] ?? String(line.discountPct ?? 0)}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setDiscountDrafts((prev) => ({ ...prev, [lineKey]: raw }));
+                        const normalized = raw.replace(',', '.').trim();
+                        if (normalized === '') {
+                          setLineDiscount(lineKey, '0');
+                        } else if (!normalized.endsWith('.')) {
+                          const parsed = Number(normalized);
+                          if (Number.isFinite(parsed)) {
+                            setLineDiscount(lineKey, normalized);
+                          }
+                        }
+                      }}
+                      onBlur={() =>
+                        setDiscountDrafts((prev) => {
+                          if (!(lineKey in prev)) return prev;
+                          const next = { ...prev };
+                          delete next[lineKey];
+                          return next;
+                        })
+                      }
+                      className="w-11 h-[30px] rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-center text-[16px] sm:text-[11.5px] tabular-nums text-[var(--studio-muted)] px-1"
+                    />
                     <button
                       type="button"
                       aria-label={`Quitar ${line.name}`}
@@ -2055,7 +2348,7 @@ export function ErpPosTerminalPage() {
               {session ? `${session.registerCode} · Turno #${session.sessionId}` : 'Caja PDV'}
             </h1>
             {loadError ? (
-              <span className="text-[10.5px] text-rose-500 block leading-tight truncate max-w-[260px]">
+              <span className="text-[10.5px] text-rose-600 dark:text-rose-400 block leading-tight truncate max-w-[260px]">
                 {loadError}
               </span>
             ) : (
@@ -2070,7 +2363,7 @@ export function ErpPosTerminalPage() {
           {!isOnline && (
             <span
               role="status"
-              className="inline-flex items-center gap-1 min-h-[32px] px-2.5 rounded-[8px] border border-amber-500/40 bg-amber-500/10 text-amber-500 text-[11px] font-bold"
+              className="inline-flex items-center gap-1 min-h-[32px] px-2.5 rounded-[8px] border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400 text-[11px] font-bold"
             >
               <WifiOff className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Offline</span>
@@ -2259,7 +2552,7 @@ export function ErpPosTerminalPage() {
                   role="menuitem"
                   onClick={() => {
                     setQuickMenuOpen(false);
-                    handleReprintLastTicket();
+                    void handleReprintLastTicket();
                   }}
                   className="w-full text-left px-3 py-2.5 rounded-[9px] hover:bg-[var(--studio-elevated)] flex items-center justify-between gap-2 cursor-pointer"
                 >
@@ -2473,13 +2766,19 @@ export function ErpPosTerminalPage() {
                         ) : (
                           <Package className="w-6 h-6 text-[var(--studio-muted)]" />
                         )}
-                        <span
-                          className={`absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-[6px] text-[10.5px] font-semibold tabular-nums ${
-                            whStock > 0 ? 'bg-black/75 text-white' : 'bg-rose-600 text-white'
-                          }`}
-                        >
-                          Stock {fmtQty(whStock)}
-                        </span>
+                        {prod.isInventoryItem ? (
+                          <span
+                            className={`absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-[6px] text-[10.5px] font-semibold tabular-nums ${
+                              whStock > 0 ? 'bg-black/75 text-white' : 'bg-rose-600 text-white'
+                            }`}
+                          >
+                            Stock {fmtQty(whStock)}
+                          </span>
+                        ) : (
+                          <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-[6px] text-[10.5px] font-semibold bg-black/70 text-white">
+                            Servicio
+                          </span>
+                        )}
                         {!hasActiveCatalogFilter && prod.popularityScore30d > 0 && (
                           <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-[6px] bg-[#6E8B14] text-white text-[10px] font-semibold">
                             Popular
@@ -2576,16 +2875,23 @@ export function ErpPosTerminalPage() {
                           </div>
                           <div className="text-[11px] font-mono text-[var(--studio-muted)] truncate tabular-nums">
                             {prod.code}
-                            {prod.brand ? ` · ${prod.brand}` : ''} · IVA {prod.vatRate}% · Stock{' '}
-                            <span
-                              className={
-                                whStock > 0
-                                  ? 'text-[#495F08] dark:text-[#B4D927] font-semibold'
-                                  : 'text-rose-500 font-semibold'
-                              }
-                            >
-                              {fmtQty(whStock)}
-                            </span>
+                            {prod.brand ? ` · ${prod.brand}` : ''} · IVA {prod.vatRate}% ·{' '}
+                            {prod.isInventoryItem ? (
+                              <>
+                                Stock{' '}
+                                <span
+                                  className={
+                                      whStock > 0
+                                      ? 'text-[#495F08] dark:text-[#B4D927] font-semibold'
+                                      : 'text-rose-600 dark:text-rose-400 font-semibold'
+                                  }
+                                >
+                                  {fmtQty(whStock)}
+                                </span>
+                              </>
+                            ) : (
+                              <span>Servicio</span>
+                            )}
                             {whBatches[0] ? ` · Próx: ${whBatches[0].batchNumber}` : ''}
                           </div>
                         </div>
@@ -2746,7 +3052,7 @@ export function ErpPosTerminalPage() {
                               )
                             );
                           }}
-                          className={`${INPUT_CLS} min-h-[40px] text-[12px] font-semibold`}
+                          className={`${INPUT_CLS} min-h-[40px] sm:text-[12px] font-semibold`}
                         >
                           {POS_PAYMENT_METHODS.map((m) => (
                             <option key={m.code} value={m.code}>
@@ -2879,7 +3185,7 @@ export function ErpPosTerminalPage() {
                             )
                           );
                         }}
-                        className={`${INPUT_CLS} min-h-[34px] text-[12px]`}
+                        className={`${INPUT_CLS} min-h-[34px] sm:text-[12px]`}
                       />
                     )}
                   </div>
@@ -2945,7 +3251,7 @@ export function ErpPosTerminalPage() {
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => void printPosThermalTicket80mm(ticketText, lastTicketTitle, lastTicketKude)}
+                onClick={() => void handleReprintLastTicket()}
                 className={`${BTN_SECONDARY} flex-1`}
               >
                 <Printer className="w-4 h-4" aria-hidden="true" />

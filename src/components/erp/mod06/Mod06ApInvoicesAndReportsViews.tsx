@@ -12,6 +12,7 @@ import {
   Repeat,
   Trash2,
 } from 'lucide-react';
+import { ErpResponsiveTable } from '@/components/erp/core';
 import {
   MOD06_BTN_DANGER,
   MOD06_BTN_PRIMARY,
@@ -227,14 +228,15 @@ function Mod06ApInvoicesSharedView({ isReserveMode }: { isReserveMode: boolean }
   const [availableDps, setAvailableDps] = useState<Array<Record<string, unknown>>>([]);
   const [sourceMode, setSourceMode] = useState<'DIRECT' | 'GRPO'>(isReserveMode ? 'DIRECT' : 'GRPO');
   const [selectedGrpoEntry, setSelectedGrpoEntry] = useState('');
+  const [grpoPriceOverrideFc, setGrpoPriceOverrideFc] = useState('');
   const [bpCode, setBpCode] = useState('P-SUR-01');
   const [bpRefNum, setBpRefNum] = useState(`001-002-${Math.floor(100000 + Math.random() * 800000)}`);
   const [vendorTimbrado, setVendorTimbrado] = useState('16849201');
   const [vendorTimbradoValidTo, setVendorTimbradoValidTo] = useState('2027-12-31');
   const [docType, setDocType] = useState<'ITEM' | 'SERVICE'>('ITEM');
-  const [itemCode, setItemCode] = useState('IND-001');
-  const [quantity, setQuantity] = useState('5');
-  const [unitPriceFc, setUnitPriceFc] = useState('1080');
+  const [apDirectLines, setApDirectLines] = useState<
+    Array<{ itemCode: string; description: string; quantity: string; unitPriceFc: string; taxCode: string }>
+  >([{ itemCode: 'IND-001', description: 'Servicio Técnico Especializado', quantity: '5', unitPriceFc: '1080', taxCode: 'IVA10' }]);
   const [currencyCode, setCurrencyCode] = useState('USD');
   const [exchangeRate, setExchangeRate] = useState('7550');
   const [taxCode, setTaxCode] = useState('IVA10');
@@ -274,22 +276,43 @@ function Mod06ApInvoicesSharedView({ isReserveMode }: { isReserveMode: boolean }
       setInvoices(invRes.invoices);
       const pendingG = gRes.goodsReceipts.filter((g) => String(g.cancel_status) === 'NONE' && String(g.doc_status) === 'OPEN');
       setOpenGrpos(pendingG);
-      if (!isReserveMode && pendingG.length && !selectedGrpoEntry) {
-        setSelectedGrpoEntry(String(pendingG[0].doc_entry));
-        setSourceMode('GRPO');
+      if (!isReserveMode && pendingG.length) {
+        const stillValid = pendingG.some((g) => String(g.doc_entry) === selectedGrpoEntry);
+        const pickedGrpo = stillValid
+          ? pendingG.find((g) => String(g.doc_entry) === selectedGrpoEntry)!
+          : pendingG[0];
+        if (!stillValid) {
+          setSelectedGrpoEntry(String(pickedGrpo.doc_entry));
+          setGrpoPriceOverrideFc('');
+          setSourceMode('GRPO');
+        }
+        if (sourceMode === 'GRPO' || !stillValid) {
+          if (pickedGrpo.currency_code) setCurrencyCode(String(pickedGrpo.currency_code));
+          if (pickedGrpo.exchange_rate) setExchangeRate(String(pickedGrpo.exchange_rate));
+          if (pickedGrpo.bp_id) await loadAvailableDps(Number(pickedGrpo.bp_id));
+        }
       } else if (pendingG.length === 0) {
+        setSelectedGrpoEntry('');
         setSourceMode('DIRECT');
       }
-      const curVendor = ov.vendors.find((v) => v.bpCode === bpCode) ?? ov.vendors[0];
-      if (curVendor) {
-        setBpCode(curVendor.bpCode);
-        await loadAvailableDps(curVendor.bpId);
+      if (isReserveMode || sourceMode === 'DIRECT' || pendingG.length === 0) {
+        const curVendor = ov.vendors.find((v) => v.bpCode === bpCode) ?? ov.vendors[0];
+        if (curVendor) {
+          setBpCode(curVendor.bpCode);
+          await loadAvailableDps(curVendor.bpId);
+        }
       }
-      if (ov.items.length && !ov.items.some((i) => i.itemCode === itemCode)) setItemCode(ov.items[0].itemCode);
+      if (ov.items.length) {
+        setApDirectLines((prev) =>
+          prev.map((l) =>
+            ov.items.some((i) => i.itemCode === l.itemCode) ? l : { ...l, itemCode: ov.items[0].itemCode }
+          )
+        );
+      }
     } catch (e) {
       setNotice({ error: e instanceof Error ? e.message : 'Error cargando facturas.', ok: null });
     }
-  }, [bpCode, isReserveMode, itemCode, loadAvailableDps, selectedGrpoEntry]);
+  }, [bpCode, isReserveMode, loadAvailableDps, selectedGrpoEntry, sourceMode]);
 
   useEffect(() => {
     void load();
@@ -302,19 +325,25 @@ function Mod06ApInvoicesSharedView({ isReserveMode }: { isReserveMode: boolean }
       let body: Record<string, unknown>;
       if (!isReserveMode && sourceMode === 'GRPO' && selectedGrpoEntry) {
         const g = openGrpos.find((x) => String(x.doc_entry) === selectedGrpoEntry);
-        const lines = ((g?.lines as Array<Record<string, unknown>>) ?? [])
-          .filter((l) => Number(l.open_qty ?? 0) > 0)
-          .map((l) => ({
-            baseObjType: 20,
-            baseDocEntry: Number(selectedGrpoEntry),
-            baseLineNum: Number(l.line_num),
-            itemCode: String(l.item_code),
-            quantity: String(l.open_qty),
-            unitPriceFc: Number(unitPriceFc) > 0 && ((g?.lines as unknown[])?.length ?? 1) === 1
-              ? unitPriceFc
+        const grpoOpenLines = ((g?.lines as Array<Record<string, unknown>>) ?? []).filter(
+          (l) => Number(l.open_qty ?? 0) > 0
+        );
+        const overrideNum = Number(grpoPriceOverrideFc);
+        const lines = grpoOpenLines.map((l) => ({
+          baseObjType: 20,
+          baseDocEntry: Number(selectedGrpoEntry),
+          baseLineNum: Number(l.line_num),
+          itemCode: String(l.item_code),
+          quantity: String(l.open_qty),
+          unitPriceFc:
+            grpoPriceOverrideFc.trim() !== '' &&
+            Number.isFinite(overrideNum) &&
+            overrideNum > 0 &&
+            grpoOpenLines.length === 1
+              ? grpoPriceOverrideFc.trim()
               : String(l.unit_price_fc),
-            taxCode,
-          }));
+          taxCode,
+        }));
         body = {
           bpId: Number(g?.bp_id),
           bpRefNum,
@@ -323,7 +352,7 @@ function Mod06ApInvoicesSharedView({ isReserveMode }: { isReserveMode: boolean }
           isReserveInvoice: false,
           currencyCode,
           exchangeRate,
-          postingDate: '2026-11-20',
+          postingDate: new Date().toISOString().slice(0, 10),
           whtCodes: selectedWhts,
           downPaymentsToDraw:
             selectedDpEntry && Number(dpDrawAmountLc) > 0
@@ -343,17 +372,17 @@ function Mod06ApInvoicesSharedView({ isReserveMode }: { isReserveMode: boolean }
           isReserveInvoice: isReserveMode,
           currencyCode,
           exchangeRate,
-          postingDate: '2026-11-20',
+          postingDate: new Date().toISOString().slice(0, 10),
           whtCodes: selectedWhts,
           downPaymentsToDraw:
             selectedDpEntry && Number(dpDrawAmountLc) > 0
               ? [{ dpDocEntry: Number(selectedDpEntry), drawnGrossLc: dpDrawAmountLc }]
               : [],
-          lines: [
+          lines: apDirectLines.map((l) =>
             docType === 'ITEM'
-              ? { itemCode, quantity, unitPriceFc, taxCode }
-              : { description: 'Servicio Técnico Especializado', quantity: '1', unitPriceFc, taxCode },
-          ],
+              ? { itemCode: l.itemCode, quantity: l.quantity, unitPriceFc: l.unitPriceFc, taxCode: l.taxCode }
+              : { description: l.description || 'Servicio Técnico', quantity: l.quantity, unitPriceFc: l.unitPriceFc, taxCode: l.taxCode }
+          ),
         };
       }
 
@@ -374,6 +403,16 @@ function Mod06ApInvoicesSharedView({ isReserveMode }: { isReserveMode: boolean }
         error: null,
         ok: `${isReserveMode ? 'Factura Reserva 18R' : 'Factura Proveedor'} #${res.docNum} contabilizada. CxP Neto: Gs. ${fmtPyg(res.netPayableLc)}.`,
       });
+      setGrpoPriceOverrideFc('');
+      setApDirectLines([
+        {
+          itemCode: overview?.items[0]?.itemCode ?? 'IND-001',
+          description: 'Servicio Técnico Especializado',
+          quantity: '1',
+          unitPriceFc: '0',
+          taxCode: 'IVA10',
+        },
+      ]);
       setBpRefNum(`001-002-${Math.floor(100000 + Math.random() * 800000)}`);
       await load();
     } catch (e) {
@@ -454,7 +493,21 @@ function Mod06ApInvoicesSharedView({ isReserveMode }: { isReserveMode: boolean }
           {!isReserveMode && sourceMode === 'GRPO' ? (
             <label className="space-y-1 text-[12px] font-semibold md:col-span-2">
               <span>Recepción Base a Facturar</span>
-              <select value={selectedGrpoEntry} onChange={(e) => setSelectedGrpoEntry(e.target.value)} className={MOD06_INPUT}>
+              <select
+                value={selectedGrpoEntry}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSelectedGrpoEntry(val);
+                  setGrpoPriceOverrideFc('');
+                  const picked = openGrpos.find((x) => String(x.doc_entry) === val);
+                  if (picked) {
+                    if (picked.currency_code) setCurrencyCode(String(picked.currency_code));
+                    if (picked.exchange_rate) setExchangeRate(String(picked.exchange_rate));
+                    if (picked.bp_id) void loadAvailableDps(Number(picked.bp_id));
+                  }
+                }}
+                className={MOD06_INPUT}
+              >
                 {openGrpos.map((g) => (
                   <option key={String(g.doc_entry)} value={String(g.doc_entry)}>
                     REC-{String(g.doc_num)} — {String(g.bp_name)} (Gs. {fmtPyg(String(g.subtotal_lc))})
@@ -493,34 +546,16 @@ function Mod06ApInvoicesSharedView({ isReserveMode }: { isReserveMode: boolean }
           </label>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           {sourceMode === 'DIRECT' && (
-            <>
-              <label className="space-y-1 text-[12px] font-semibold">
-                <span>Tipo</span>
-                <select value={docType} onChange={(e) => setDocType(e.target.value as 'ITEM' | 'SERVICE')} className={MOD06_INPUT}>
-                  <option value="ITEM">Artículos / Inventario / AF</option>
-                  <option value="SERVICE">Servicios</option>
-                </select>
-              </label>
-              <label className="space-y-1 text-[12px] font-semibold">
-                <span>Artículo</span>
-                <select value={itemCode} onChange={(e) => setItemCode(e.target.value)} className={MOD06_INPUT} disabled={docType === 'SERVICE'}>
-                  {(overview?.items ?? []).map((it) => (
-                    <option key={it.itemId} value={it.itemCode}>{it.itemCode} — {it.name}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="space-y-1 text-[12px] font-semibold">
-                <span>Cantidad</span>
-                <input type="number" step="0.01" value={quantity} onChange={(e) => setQuantity(e.target.value)} className={MOD06_INPUT} />
-              </label>
-            </>
+            <label className="space-y-1 text-[12px] font-semibold">
+              <span>Tipo de Documento</span>
+              <select value={docType} onChange={(e) => setDocType(e.target.value as 'ITEM' | 'SERVICE')} className={MOD06_INPUT}>
+                <option value="ITEM">Artículos / Inventario / AF</option>
+                <option value="SERVICE">Servicios</option>
+              </select>
+            </label>
           )}
-          <label className="space-y-1 text-[12px] font-semibold">
-            <span>Precio Unit. ({currencyCode})</span>
-            <input type="number" step="0.01" value={unitPriceFc} onChange={(e) => setUnitPriceFc(e.target.value)} className={MOD06_INPUT} />
-          </label>
           <label className="space-y-1 text-[12px] font-semibold">
             <span>Moneda / TC</span>
             <div className="flex gap-1.5">
@@ -528,10 +563,134 @@ function Mod06ApInvoicesSharedView({ isReserveMode }: { isReserveMode: boolean }
                 <option value="USD">USD</option>
                 <option value="PYG">PYG</option>
               </select>
-              <input type="number" value={exchangeRate} onChange={(e) => setExchangeRate(e.target.value)} className={MOD06_INPUT} disabled={currencyCode === 'PYG'} />
+              <input aria-label="Tipo de cambio" type="number" value={exchangeRate} onChange={(e) => setExchangeRate(e.target.value)} className={`${MOD06_INPUT} tabular-nums`} disabled={currencyCode === 'PYG'} />
             </div>
           </label>
+          {!isReserveMode && sourceMode === 'GRPO' && (
+            <label className="space-y-1 text-[12px] font-semibold">
+              <span>Ajustar Precio 1ra Línea (opc., {currencyCode})</span>
+              <input
+                type="number"
+                step="0.01"
+                placeholder="Usar precio de la recepción"
+                value={grpoPriceOverrideFc}
+                onChange={(e) => setGrpoPriceOverrideFc(e.target.value)}
+                className={`${MOD06_INPUT} tabular-nums`}
+              />
+            </label>
+          )}
         </div>
+
+        {(isReserveMode || sourceMode === 'DIRECT') && (
+          <div className="space-y-2">
+            {apDirectLines.map((ln, idx) => (
+              <div key={idx} className="grid grid-cols-1 md:grid-cols-6 gap-2 items-end">
+                {docType === 'ITEM' ? (
+                  <label className="space-y-1 text-[12px] font-semibold md:col-span-2">
+                    <span>Artículo #{idx + 1}</span>
+                    <select
+                      value={ln.itemCode}
+                      onChange={(e) => {
+                        const next = [...apDirectLines];
+                        next[idx] = { ...ln, itemCode: e.target.value };
+                        setApDirectLines(next);
+                      }}
+                      className={MOD06_INPUT}
+                    >
+                      {(overview?.items ?? []).map((it) => (
+                        <option key={it.itemId} value={it.itemCode}>{it.itemCode} — {it.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                ) : (
+                  <label className="space-y-1 text-[12px] font-semibold md:col-span-2">
+                    <span>Descripción Servicio #{idx + 1}</span>
+                    <input
+                      value={ln.description}
+                      onChange={(e) => {
+                        const next = [...apDirectLines];
+                        next[idx] = { ...ln, description: e.target.value };
+                        setApDirectLines(next);
+                      }}
+                      className={MOD06_INPUT}
+                    />
+                  </label>
+                )}
+                <label className="space-y-1 text-[12px] font-semibold">
+                  <span>Cantidad</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={ln.quantity}
+                    onChange={(e) => {
+                      const next = [...apDirectLines];
+                      next[idx] = { ...ln, quantity: e.target.value };
+                      setApDirectLines(next);
+                    }}
+                    className={`${MOD06_INPUT} tabular-nums`}
+                  />
+                </label>
+                <label className="space-y-1 text-[12px] font-semibold">
+                  <span>Precio Unit. ({currencyCode})</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={ln.unitPriceFc}
+                    onChange={(e) => {
+                      const next = [...apDirectLines];
+                      next[idx] = { ...ln, unitPriceFc: e.target.value };
+                      setApDirectLines(next);
+                    }}
+                    className={`${MOD06_INPUT} tabular-nums`}
+                  />
+                </label>
+                <label className="space-y-1 text-[12px] font-semibold">
+                  <span>IVA</span>
+                  <select
+                    value={ln.taxCode}
+                    onChange={(e) => {
+                      const next = [...apDirectLines];
+                      next[idx] = { ...ln, taxCode: e.target.value };
+                      setApDirectLines(next);
+                    }}
+                    className={MOD06_INPUT}
+                  >
+                    <option value="IVA10">IVA 10%</option>
+                    <option value="IVA5">IVA 5%</option>
+                    <option value="EXENTO">Exento</option>
+                  </select>
+                </label>
+                {apDirectLines.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setApDirectLines(apDirectLines.filter((_, i) => i !== idx))}
+                    className={MOD06_BTN_SECONDARY}
+                  >
+                    Quitar
+                  </button>
+                )}
+              </div>
+            ))}
+            <button
+              type="button"
+              onClick={() =>
+                setApDirectLines([
+                  ...apDirectLines,
+                  {
+                    itemCode: overview?.items[0]?.itemCode ?? 'IND-001',
+                    description: 'Servicio / Gasto Operativo',
+                    quantity: '1',
+                    unitPriceFc: '0',
+                    taxCode,
+                  },
+                ])
+              }
+              className={MOD06_BTN_SECONDARY}
+            >
+              + Agregar línea
+            </button>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
           <div className="space-y-1 text-[12px] font-semibold">
@@ -573,27 +732,30 @@ function Mod06ApInvoicesSharedView({ isReserveMode }: { isReserveMode: boolean }
                 ))}
               </select>
               <input
+                aria-label="Monto de anticipo a aplicar"
                 type="number"
                 placeholder="Monto PYG"
                 value={dpDrawAmountLc}
                 onChange={(e) => setDpDrawAmountLc(e.target.value)}
-                className={MOD06_INPUT}
+                className={`${MOD06_INPUT} tabular-nums`}
                 disabled={!selectedDpEntry}
               />
             </div>
           </label>
 
           <div className="flex justify-end gap-2">
-            <select
-              aria-label="Código tributario"
-              value={taxCode}
-              onChange={(e) => setTaxCode(e.target.value)}
-              className={`${MOD06_INPUT} w-32`}
-            >
-              <option value="IVA10">IVA 10%</option>
-              <option value="IVA5">IVA 5%</option>
-              <option value="EXENTO">EXENTO</option>
-            </select>
+            {!isReserveMode && sourceMode === 'GRPO' && (
+              <select
+                aria-label="Código tributario"
+                value={taxCode}
+                onChange={(e) => setTaxCode(e.target.value)}
+                className={`${MOD06_INPUT} w-32`}
+              >
+                <option value="IVA10">IVA 10%</option>
+                <option value="IVA5">IVA 5%</option>
+                <option value="EXENTO">EXENTO</option>
+              </select>
+            )}
             <button type="submit" className={MOD06_BTN_PRIMARY}>
               <FileCheck2 className="w-4 h-4" />
               <span>{isReserveMode ? 'Contabilizar Reserva' : 'Contabilizar Factura'}</span>
@@ -617,59 +779,114 @@ function Mod06ApInvoicesSharedView({ isReserveMode }: { isReserveMode: boolean }
       </form>
 
       <section className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)]">
-        <div className="overflow-x-auto">
-          <table className="w-full text-[12px]">
-            <thead>
-              <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
-                <th className="py-2 pr-3">Factura #</th>
-                <th className="py-2 pr-3">Comprobante / Proveedor</th>
-                <th className="py-2 pr-3">Estado</th>
-                <th className="py-2 pr-3 text-right">WHT + Anticipo</th>
-                <th className="py-2 pr-3 text-right">CxP Neto PYG</th>
-                <th className="py-2 text-right">Acciones</th>
-              </tr>
-            </thead>
-            <tbody>
-              {invoices.map((inv) => (
-                <tr key={String(inv.doc_entry)} className="border-b border-[var(--studio-border)]/50">
-                  <td className="py-2 pr-3 font-mono font-bold">
-                    {inv.is_reserve_invoice ? '18R' : 'AP'}-{String(inv.doc_num)}
-                  </td>
-                  <td className="py-2 pr-3">
-                    <span className="font-semibold">{String(inv.bp_name)}</span>
-                    <span className="block text-[11px] font-mono text-[var(--studio-muted)]">Ref: {String(inv.bp_ref_num ?? '-')}</span>
-                  </td>
-                  <td className="py-2 pr-3">{String(inv.doc_status)}</td>
-                  <td className="py-2 pr-3 text-right tabular-nums text-[11.5px]">
-                    WHT Gs. {fmtPyg(String(inv.wht_total_lc))} / Ant. Gs. {fmtPyg(String(inv.dp_drawn_gross_lc))}
-                  </td>
-                  <td className="py-2 pr-3 text-right tabular-nums font-bold">Gs. {fmtPyg(String(inv.net_payable_lc))}</td>
-                  <td className="py-2 text-right">
-                    <div className="inline-flex items-center gap-1.5">
-                      <Mod06RelationshipMapButton objType={18} docEntry={Number(inv.doc_entry)} />
-                      {String(inv.doc_status) === 'OPEN' &&
-                        String(inv.cancel_status) === 'NONE' &&
-                        Math.max(0, Number(inv.net_payable_lc ?? 0) - Number(inv.paid_to_date_lc ?? 0)) > 0 && (
-                          <Link
-                            href={`/erp/banking/outgoing-payments?invoiceDocEntry=${String(inv.doc_entry)}&amount=${Math.round(Math.max(0, Number(inv.net_payable_lc ?? 0) - Number(inv.paid_to_date_lc ?? 0)))}`}
-                            className={MOD06_BTN_PRIMARY}
-                          >
-                            <span>Pagar</span>
-                          </Link>
-                        )}
-                      {String(inv.cancel_status) === 'NONE' && (
-                        <button type="button" onClick={() => void cancelInv(Number(inv.doc_entry))} className={MOD06_BTN_DANGER}>
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Anular</span>
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ErpResponsiveTable
+          rows={invoices}
+          rowKey={(inv) => String(inv.doc_entry)}
+          tableClassName="w-full text-[12px]"
+          emptyText="Sin facturas de proveedor registradas."
+          mobileTitle={(inv) =>
+            `${inv.is_reserve_invoice ? 'Reserva' : 'FC'}-${String(inv.doc_num)} · ${String(inv.bp_name)}`
+          }
+          mobileSubtitle={(inv) => `Comp: ${String(inv.bp_ref_num ?? '-')}`}
+          mobileBadge={(inv) => (
+            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full border border-[var(--studio-border)] bg-[var(--studio-elevated)]">
+              {String(inv.doc_status)}
+            </span>
+          )}
+          mobileActions={(inv) => (
+            <>
+              <Mod06RelationshipMapButton objType={18} docEntry={Number(inv.doc_entry)} />
+              {String(inv.doc_status) === 'OPEN' &&
+                String(inv.cancel_status) === 'NONE' &&
+                Math.max(0, Number(inv.net_payable_lc ?? 0) - Number(inv.paid_to_date_lc ?? 0)) > 0 && (
+                  <Link
+                    href={`/erp/banking/outgoing-payments?invoiceDocEntry=${String(inv.doc_entry)}&amount=${Math.round(Math.max(0, Number(inv.net_payable_lc ?? 0) - Number(inv.paid_to_date_lc ?? 0)))}`}
+                    className={MOD06_BTN_PRIMARY}
+                  >
+                    <span>Pagar</span>
+                  </Link>
+                )}
+              {String(inv.cancel_status) === 'NONE' && (
+                <button type="button" onClick={() => void cancelInv(Number(inv.doc_entry))} className={MOD06_BTN_DANGER}>
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Anular</span>
+                </button>
+              )}
+            </>
+          )}
+          columns={[
+            {
+              key: 'num',
+              header: 'Factura #',
+              hideOnMobile: true,
+              cellClassName: 'font-mono font-bold',
+              render: (inv) => `${inv.is_reserve_invoice ? 'Reserva' : 'FC'}-${String(inv.doc_num)}`,
+            },
+            {
+              key: 'vendor',
+              header: 'Comprobante / Proveedor',
+              hideOnMobile: true,
+              render: (inv) => (
+                <>
+                  <span className="font-semibold">{String(inv.bp_name)}</span>
+                  <span className="block text-[11px] font-mono text-[var(--studio-muted)]">
+                    Ref: {String(inv.bp_ref_num ?? '-')}
+                  </span>
+                </>
+              ),
+            },
+            {
+              key: 'status',
+              header: 'Estado',
+              hideOnMobile: true,
+              render: (inv) => String(inv.doc_status),
+            },
+            {
+              key: 'wht',
+              header: 'Retención + Anticipo',
+              align: 'right',
+              mobileFullWidth: true,
+              mobileNoTruncate: true,
+              cellClassName: 'tabular-nums text-[11.5px]',
+              render: (inv) =>
+                `Ret. Gs. ${fmtPyg(String(inv.wht_total_lc))} / Ant. Gs. ${fmtPyg(String(inv.dp_drawn_gross_lc))}`,
+            },
+            {
+              key: 'net',
+              header: 'CxP Neto PYG',
+              align: 'right',
+              cellClassName: 'tabular-nums font-bold',
+              render: (inv) => `Gs. ${fmtPyg(String(inv.net_payable_lc))}`,
+            },
+            {
+              key: 'actions',
+              header: 'Acciones',
+              align: 'right',
+              hideOnMobile: true,
+              render: (inv) => (
+                <div className="inline-flex items-center gap-1.5">
+                  <Mod06RelationshipMapButton objType={18} docEntry={Number(inv.doc_entry)} />
+                  {String(inv.doc_status) === 'OPEN' &&
+                    String(inv.cancel_status) === 'NONE' &&
+                    Math.max(0, Number(inv.net_payable_lc ?? 0) - Number(inv.paid_to_date_lc ?? 0)) > 0 && (
+                      <Link
+                        href={`/erp/banking/outgoing-payments?invoiceDocEntry=${String(inv.doc_entry)}&amount=${Math.round(Math.max(0, Number(inv.net_payable_lc ?? 0) - Number(inv.paid_to_date_lc ?? 0)))}`}
+                        className={MOD06_BTN_PRIMARY}
+                      >
+                        <span>Pagar</span>
+                      </Link>
+                    )}
+                  {String(inv.cancel_status) === 'NONE' && (
+                    <button type="button" onClick={() => void cancelInv(Number(inv.doc_entry))} className={MOD06_BTN_DANGER}>
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Anular</span>
+                    </button>
+                  )}
+                </div>
+              ),
+            },
+          ]}
+        />
       </section>
     </div>
   );
@@ -690,9 +907,9 @@ export function Mod06ApCreditMemosView() {
   const [overview, setOverview] = useState<Mod06OverviewData | null>(null);
   const [creditMemos, setCreditMemos] = useState<Array<Record<string, unknown>>>([]);
   const [bpCode, setBpCode] = useState('P-SUR-01');
-  const [itemCode, setItemCode] = useState('IND-001');
-  const [quantity, setQuantity] = useState('1');
-  const [unitPriceFc, setUnitPriceFc] = useState('500000');
+  const [cmLines, setCmLines] = useState<Array<{ itemCode: string; quantity: string; unitPriceFc: string }>>([
+    { itemCode: 'IND-001', quantity: '1', unitPriceFc: '500000' },
+  ]);
   const [withoutQtyPosting, setWithoutQtyPosting] = useState(true);
   const [notice, setNotice] = useState<{ error: string | null; ok: string | null }>({ error: null, ok: null });
 
@@ -705,11 +922,17 @@ export function Mod06ApCreditMemosView() {
       setOverview(ov);
       setCreditMemos(cmRes.creditMemos);
       if (ov.vendors.length && !ov.vendors.some((v) => v.bpCode === bpCode)) setBpCode(ov.vendors[0].bpCode);
-      if (ov.items.length && !ov.items.some((i) => i.itemCode === itemCode)) setItemCode(ov.items[0].itemCode);
+      if (ov.items.length) {
+        setCmLines((prev) =>
+          prev.map((l) =>
+            ov.items.some((i) => i.itemCode === l.itemCode) ? l : { ...l, itemCode: ov.items[0].itemCode }
+          )
+        );
+      }
     } catch (e) {
       setNotice({ error: e instanceof Error ? e.message : 'Error cargando NC.', ok: null });
     }
-  }, [bpCode, itemCode]);
+  }, [bpCode]);
 
   useEffect(() => {
     void load();
@@ -727,7 +950,12 @@ export function Mod06ApCreditMemosView() {
             bpCode,
             withoutQtyPosting,
             currencyCode: 'PYG',
-            lines: [{ itemCode, quantity, unitPriceFc, withoutQtyPosting }],
+            lines: cmLines.map((l) => ({
+              itemCode: l.itemCode,
+              quantity: l.quantity,
+              unitPriceFc: l.unitPriceFc,
+              withoutQtyPosting,
+            })),
           }),
         }
       );
@@ -735,6 +963,7 @@ export function Mod06ApCreditMemosView() {
         error: null,
         ok: `Nota de Crédito #${res.docNum} contabilizada por Gs. ${fmtPyg(res.totalLc)}.`,
       });
+      setCmLines([{ itemCode: overview?.items[0]?.itemCode ?? 'IND-001', quantity: '1', unitPriceFc: '0' }]);
       await load();
     } catch (e) {
       setNotice({ error: e instanceof Error ? e.message : 'Error registrando NC.', ok: null });
@@ -753,32 +982,81 @@ export function Mod06ApCreditMemosView() {
       </div>
       <Mod06Notice error={notice.error} ok={notice.ok} />
       <form onSubmit={(e) => void submit(e)} className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)] space-y-3">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-          <label className="space-y-1 text-[12px] font-semibold">
-            <span>Proveedor</span>
-            <select value={bpCode} onChange={(e) => setBpCode(e.target.value)} className={MOD06_INPUT}>
-              {(overview?.vendors ?? []).map((v) => <option key={v.bpId} value={v.bpCode}>{v.bpCode} — {v.bpName}</option>)}
-            </select>
-          </label>
-          <label className="space-y-1 text-[12px] font-semibold">
-            <span>Artículo</span>
-            <select value={itemCode} onChange={(e) => setItemCode(e.target.value)} className={MOD06_INPUT}>
-              {(overview?.items ?? []).map((it) => <option key={it.itemId} value={it.itemCode}>{it.itemCode}</option>)}
-            </select>
-          </label>
-          <label className="space-y-1 text-[12px] font-semibold">
-            <span>Cantidad</span>
-            <input type="number" step="0.01" value={quantity} onChange={(e) => setQuantity(e.target.value)} className={MOD06_INPUT} />
-          </label>
-          <label className="space-y-1 text-[12px] font-semibold">
-            <span>Monto / Precio Unit. PYG</span>
-            <input type="number" value={unitPriceFc} onChange={(e) => setUnitPriceFc(e.target.value)} className={MOD06_INPUT} />
-          </label>
+        <label className="space-y-1 text-[12px] font-semibold block max-w-md">
+          <span>Proveedor</span>
+          <select value={bpCode} onChange={(e) => setBpCode(e.target.value)} className={MOD06_INPUT}>
+            {(overview?.vendors ?? []).map((v) => <option key={v.bpId} value={v.bpCode}>{v.bpCode} — {v.bpName}</option>)}
+          </select>
+        </label>
+        <div className="space-y-2">
+          {cmLines.map((ln, idx) => (
+            <div key={idx} className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+              <label className="space-y-1 text-[12px] font-semibold">
+                <span>Artículo #{idx + 1}</span>
+                <select
+                  value={ln.itemCode}
+                  onChange={(e) => {
+                    const next = [...cmLines];
+                    next[idx] = { ...ln, itemCode: e.target.value };
+                    setCmLines(next);
+                  }}
+                  className={MOD06_INPUT}
+                >
+                  {(overview?.items ?? []).map((it) => <option key={it.itemId} value={it.itemCode}>{it.itemCode} — {it.name}</option>)}
+                </select>
+              </label>
+              <label className="space-y-1 text-[12px] font-semibold">
+                <span>Cantidad</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={ln.quantity}
+                  onChange={(e) => {
+                    const next = [...cmLines];
+                    next[idx] = { ...ln, quantity: e.target.value };
+                    setCmLines(next);
+                  }}
+                  className={`${MOD06_INPUT} tabular-nums`}
+                />
+              </label>
+              <label className="space-y-1 text-[12px] font-semibold">
+                <span>Monto / Precio Unit. PYG</span>
+                <input
+                  type="number"
+                  value={ln.unitPriceFc}
+                  onChange={(e) => {
+                    const next = [...cmLines];
+                    next[idx] = { ...ln, unitPriceFc: e.target.value };
+                    setCmLines(next);
+                  }}
+                  className={`${MOD06_INPUT} tabular-nums`}
+                />
+              </label>
+              {cmLines.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setCmLines(cmLines.filter((_, i) => i !== idx))}
+                  className={MOD06_BTN_SECONDARY}
+                >
+                  Quitar
+                </button>
+              )}
+            </div>
+          ))}
+          <button
+            type="button"
+            onClick={() =>
+              setCmLines([...cmLines, { itemCode: overview?.items[0]?.itemCode ?? 'IND-001', quantity: '1', unitPriceFc: '0' }])
+            }
+            className={MOD06_BTN_SECONDARY}
+          >
+            + Agregar línea
+          </button>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <label className="inline-flex items-center gap-2 text-[12.5px] font-semibold cursor-pointer">
             <input type="checkbox" checked={withoutQtyPosting} onChange={(e) => setWithoutQtyPosting(e.target.checked)} />
-            <span>Sin contabilización de cantidad (only price/value rebate, no reduce qty_on_hand)</span>
+            <span>Sin contabilización de cantidad (solo ajuste de valor, no reduce stock)</span>
           </label>
           <button type="submit" className={MOD06_BTN_PRIMARY}>
             <FileMinus2 className="w-4 h-4" />
@@ -795,7 +1073,7 @@ export function Mod06ApCreditMemosView() {
                 <th className="py-2 pr-3">NC #</th>
                 <th className="py-2 pr-3">Proveedor</th>
                 <th className="py-2 pr-3">Modo Cantidad</th>
-                <th className="py-2 pr-3">Asiento JE</th>
+                <th className="py-2 pr-3">Asiento Contable</th>
                 <th className="py-2 text-right">Total Crédito PYG</th>
               </tr>
             </thead>
@@ -859,7 +1137,7 @@ export function Mod06RecurringPurchasingView() {
           bpCode,
           targetObjType: 18,
           frequency: 'MONTHLY',
-          nextExecutionDate: '2026-11-20',
+          nextExecutionDate: new Date().toISOString().slice(0, 10),
           templatePayload: { currencyCode: 'PYG', amountFc, expenseAccountCode: '6.1.01.001' },
         }),
       });
@@ -996,7 +1274,7 @@ export function Mod06PurchasingReportsView() {
       <div className="flex flex-wrap gap-2">
         {([
           { id: 'purchase-analysis', label: 'Análisis de Compras' },
-          { id: 'open-items', label: 'Partidas Abiertas P2P' },
+          { id: 'open-items', label: 'Partidas Abiertas CxP' },
           { id: 'rfq-comparison', label: 'Histórico Comparativo RFQ' },
           { id: 'landed-costs', label: 'Precios de Entrega' },
           { id: 'purchase-tax-book', label: 'Libro IVA Compras y Retenciones' },

@@ -4,6 +4,8 @@ import type { ParaguayDocKind } from '@/lib/paraguay-fiscal-docs';
 import { getMod02O2cDemoService } from '@/modules/finance/mod02-o2c-demo.service';
 import { mod02ErrorResponse } from '@/modules/finance/mod02-http';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET(req: NextRequest) {
   try {
     if (process.env.VITEST !== 'true') {

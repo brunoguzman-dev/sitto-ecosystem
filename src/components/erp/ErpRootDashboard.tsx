@@ -13,6 +13,7 @@ import {
   LayoutGrid,
   List,
   Plus,
+  ShieldCheck,
   ShoppingBag,
 } from 'lucide-react';
 import { useErpShellContext } from '@/components/erp/ErpShellLayout';
@@ -27,7 +28,14 @@ import {
 } from '@/erp/navigation/erp-sidebar-tree';
 import { sittoErpFetch } from '@/lib/sitto-http-client';
 import type { Mod01ReadinessReport } from '@/modules/administration/mod01-readiness.service';
+import type { PyExecutiveAnalyticsSuite } from '@/modules/reporting/reporting-shared';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
+
+function fmtPygCompact(value: number | null | undefined): string {
+  const num = Number(value ?? 0);
+  if (!Number.isFinite(num)) return 'Gs. 0';
+  return `Gs. ${Math.round(num).toLocaleString('es-PY')}`;
+}
 
 function flattenChildrenLeaves(
   children: readonly ErpSidebarNode[]
@@ -48,25 +56,32 @@ export function ErpRootDashboard() {
     'CARDS'
   );
   const [readiness, setReadiness] = useState<Mod01ReadinessReport | null>(null);
+  const [execSuite, setExecSuite] = useState<PyExecutiveAnalyticsSuite | null>(null);
+  const [loadingExec, setLoadingExec] = useState(true);
   const empresas = useSittoOpsStore((s) => s.empresas);
   const empresaActivaId = useSittoOpsStore((s) => s.empresaActivaId);
   const activeCompany = empresas.find((e) => e.id === empresaActivaId);
-  const { experienceMode, setExperienceMode, activeSession } = useErpShellContext();
+  const { experienceMode, setExperienceMode, companyModules, activeSession } =
+    useErpShellContext();
 
   useEffect(() => {
     let active = true;
-    void sittoErpFetch<Mod01ReadinessReport>('/api/v1/admin/readiness')
-      .then((res) => {
-        if (active) setReadiness(res);
-      })
-      .catch(() => {
-        // Si la sesión aún no está activa o está en SSR, omitir sin bloquear el dashboard
-      });
+    setLoadingExec(true);
+    void Promise.allSettled([
+      sittoErpFetch<Mod01ReadinessReport>('/api/v1/admin/readiness'),
+      sittoErpFetch<PyExecutiveAnalyticsSuite>('/api/v1/reporting/executive-py'),
+    ]).then(([rRes, exRes]) => {
+      if (!active) return;
+      if (rRes.status === 'fulfilled') setReadiness(rRes.value);
+      if (exRes.status === 'fulfilled') setExecSuite(exRes.value);
+      setLoadingExec(false);
+    });
     return () => {
       active = false;
     };
   }, [activeSession?.companyId]);
 
+  const moduleStatusByCode = new Map(companyModules.map((m) => [m.moduleCode, m]));
   const visibleModules = filterErpModulesByMode(
     ERP_16_MODULES_TREE,
     experienceMode
@@ -199,6 +214,70 @@ export function ErpRootDashboard() {
         </div>
       )}
 
+      {/* Cockpit Ejecutivo Real (/api/v1/reporting/executive-py) */}
+      <section aria-label="Indicadores ejecutivos del mes" className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <Link
+          href="/erp/reports/executive-py"
+          className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] p-3.5 sm:p-4 space-y-1 transition-colors"
+        >
+          <span className="text-[12px] font-medium text-[var(--studio-muted)]">Ventas del mes</span>
+          <div className="text-[17px] sm:text-[21px] font-bold tabular-nums text-[var(--studio-ink)] leading-tight">
+            {loadingExec && !execSuite
+              ? '...'
+              : fmtPygCompact(execSuite?.pnlComparative.summary.revenueCurrentLc)}
+          </div>
+          <span className="text-[11.5px] text-[var(--studio-muted)] tabular-nums block">
+            Margen bruto: {execSuite ? `${execSuite.pnlComparative.summary.grossMarginPct}%` : '—'}
+          </span>
+        </Link>
+
+        <Link
+          href="/erp/banking"
+          className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] p-3.5 sm:p-4 space-y-1 transition-colors"
+        >
+          <span className="text-[12px] font-medium text-[var(--studio-muted)]">Caja y bancos</span>
+          <div className="text-[17px] sm:text-[21px] font-bold tabular-nums text-[var(--studio-ink)] leading-tight">
+            {loadingExec && !execSuite
+              ? '...'
+              : fmtPygCompact(execSuite?.cashflowForecast.openingCashBalanceLc)}
+          </div>
+          <span className="text-[11.5px] text-[var(--studio-muted)] tabular-nums block">
+            Proyección 90d: {execSuite ? fmtPygCompact(execSuite.cashflowForecast.summary.projectedEndCash90dLc) : '—'}
+          </span>
+        </Link>
+
+        <Link
+          href="/erp/reports/executive-py"
+          className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] p-3.5 sm:p-4 space-y-1 transition-colors"
+        >
+          <span className="text-[12px] font-medium text-[var(--studio-muted)]">Cuentas por cobrar</span>
+          <div className="text-[17px] sm:text-[21px] font-bold tabular-nums text-[var(--studio-ink)] leading-tight">
+            {loadingExec && !execSuite
+              ? '...'
+              : fmtPygCompact(execSuite?.aging.summary.totalReceivablesLc)}
+          </div>
+          <span className="text-[11.5px] text-[var(--studio-muted)] tabular-nums block">
+            Vencido: {execSuite ? fmtPygCompact(execSuite.aging.summary.overdueReceivablesLc) : '—'}
+          </span>
+        </Link>
+
+        <Link
+          href="/erp/accounting/tax-close"
+          className="rounded-[12px] border border-[var(--studio-border)] bg-[var(--studio-surface)] hover:border-[#6E8B14] p-3.5 sm:p-4 space-y-1 transition-colors"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[12px] font-medium text-[var(--studio-muted)]">Salud fiscal RG 90</span>
+            <ShieldCheck className="w-3.5 h-3.5 text-[#495F08] dark:text-[#B4D927]" aria-hidden="true" />
+          </div>
+          <div className="text-[17px] sm:text-[21px] font-bold tabular-nums text-[var(--studio-ink)] leading-tight">
+            {execSuite?.fiscalSemaphore.overallStatus ?? (loadingExec ? '...' : 'SIN DATOS')}
+          </div>
+          <span className="text-[11.5px] text-[var(--studio-muted)] tabular-nums block">
+            Vence Form. 120: {execSuite?.fiscalSemaphore.nextForm120DueDate ?? '—'}
+          </span>
+        </Link>
+      </section>
+
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         <Link
           href="/erp/sales/quotations"
@@ -285,9 +364,18 @@ export function ErpRootDashboard() {
                     <h2 className="text-[14px] font-semibold text-[var(--studio-ink)] leading-snug">
                       {mod.label}
                     </h2>
-                    <span className="px-1.5 py-0.5 rounded-[5px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[10.5px] font-[family-name:var(--font-sitto-mono)] font-semibold text-[var(--studio-muted)] tabular-nums shrink-0">
-                      {leaves.length} rutas
-                    </span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {moduleStatusByCode.get(mod.moduleCode)?.tier === 'ADVANCED_BETA' && (
+                        <span className="px-1.5 py-0.5 rounded-[5px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[10px] font-semibold text-[#495F08] dark:text-[#B4D927]">
+                          {moduleStatusByCode.get(mod.moduleCode)?.isEnabled
+                            ? 'Beta activa'
+                            : 'Beta privada'}
+                        </span>
+                      )}
+                      <span className="px-1.5 py-0.5 rounded-[5px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[10.5px] font-[family-name:var(--font-sitto-mono)] font-semibold text-[var(--studio-muted)] tabular-nums">
+                        {leaves.length} rutas
+                      </span>
+                    </div>
                   </div>
 
                   <p className="text-[12px] text-[var(--studio-body)] leading-relaxed">

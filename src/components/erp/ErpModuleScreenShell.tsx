@@ -10,17 +10,16 @@ import {
   FileSpreadsheet,
 } from 'lucide-react';
 import {
-  FormModeToolbar,
   GoldenArrowLink,
   JournalPreviewModal,
   MarketingDocumentLayout,
-  type FormMode,
 } from '@/components/erp/core';
 import {
   findErpRouteNode,
   type ErpScreenCategory,
   type ErpSidebarNode,
 } from '@/erp/navigation/erp-sidebar-tree';
+import { useErpShellContext } from '@/components/erp/ErpShellLayout';
 import { useSittoOpsStore } from '@/store/useSittoOpsStore';
 
 function ErpModuleLoadingSkeleton() {
@@ -192,8 +191,8 @@ interface ErpModuleScreenShellProps {
 }
 
 export function ErpModuleScreenShell({ pathname }: ErpModuleScreenShellProps) {
-  const [formMode, setFormMode] = useState<FormMode>('CREATE');
   const [journalPreviewOpen, setJournalPreviewOpen] = useState(false);
+  const { companyModules } = useErpShellContext();
   const empresas = useSittoOpsStore((s) => s.empresas);
   const empresaActivaId = useSittoOpsStore((s) => s.empresaActivaId);
 
@@ -221,6 +220,41 @@ export function ErpModuleScreenShell({ pathname }: ErpModuleScreenShellProps) {
           <ArrowLeft className="w-4 h-4" />
           <span>Volver al Centro General ERP</span>
         </Link>
+      </section>
+    );
+  }
+
+  const moduleGate = companyModules.find((m) => m.moduleCode === resolved.module.moduleCode);
+  if (moduleGate && !moduleGate.isEnabled && resolved.module.moduleCode !== '01') {
+    return (
+      <section className="studio-card rounded-[16px] p-6 max-w-2xl space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-[20px] font-bold text-[var(--studio-ink)]">
+            {resolved.module.label}
+          </h1>
+          <span className="px-2.5 py-0.5 rounded-full border border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[11.5px] font-semibold text-[#495F08] dark:text-[#B4D927]">
+            Beta Privada
+          </span>
+        </div>
+        <p className="text-[13.5px] text-[var(--studio-body)] leading-relaxed">
+          Este módulo avanzado está desactivado para la empresa actual. Un administrador puede habilitarlo desde Parametrizaciones Generales cuando la operación lo requiera.
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/erp/admin/init/general-settings"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[9px] bg-[#6E8B14] hover:bg-[#5B7410] text-white text-[12.5px] font-semibold transition-colors"
+          >
+            <span>Configurar módulos en Gestión</span>
+            <ArrowRight className="w-4 h-4" />
+          </Link>
+          <Link
+            href="/erp"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] text-[var(--studio-ink)] text-[12.5px] font-semibold transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Volver al Centro General</span>
+          </Link>
+        </div>
       </section>
     );
   }
@@ -354,30 +388,21 @@ export function ErpModuleScreenShell({ pathname }: ErpModuleScreenShellProps) {
               <span>{submodule.label}</span>
             </div>
           </div>
-        </div>
 
-        <FormModeToolbar
-          mode={formMode}
-          onModeChange={setFormMode}
-          status="Borrador"
-          extraActions={
-            submodule.screenCategory === 'JOURNAL_POSTING' ? (
-              <button
-                type="button"
-                onClick={() => setJournalPreviewOpen(true)}
-                className="px-2.5 py-1.5 rounded-[8px] studio-elevated hover:border-[#6E8B14] text-[11.5px] font-semibold text-[var(--studio-ink)] cursor-pointer transition-colors"
-              >
-                Vista previa de asiento
-              </button>
-            ) : undefined
-          }
-        />
+          {submodule.screenCategory === 'JOURNAL_POSTING' && (
+            <button
+              type="button"
+              onClick={() => setJournalPreviewOpen(true)}
+              className="px-2.5 py-1.5 rounded-[8px] studio-elevated hover:border-[#6E8B14] text-[11.5px] font-semibold text-[var(--studio-ink)] cursor-pointer transition-colors self-start"
+            >
+              Vista previa de asiento
+            </button>
+          )}
+        </div>
       </section>
 
       {submodule.screenCategory === 'MARKETING_DOCUMENT' ? (
         <MarketingDocumentLayout
-          mode={formMode}
-          onModeChange={setFormMode}
           header={{
             objType: submodule.objType ?? 17,
             title: submodule.label,

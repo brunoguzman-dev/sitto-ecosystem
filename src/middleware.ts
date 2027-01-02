@@ -47,6 +47,28 @@ function csrfDenied(code: string, message: string): NextResponse {
   );
 }
 
+function isPublicCacheableApiPath(method: string, pathname: string): boolean {
+  if (pathname.startsWith('/api/v1/iam/well-known/')) return true;
+  if (
+    (method === 'GET' || method === 'HEAD') &&
+    (pathname === '/api/v1/connect/listings' || pathname.startsWith('/api/v1/connect/listings/'))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function apiNext(req: NextRequest): NextResponse {
+  const res = NextResponse.next();
+  if (
+    req.nextUrl.pathname.startsWith('/api/v1/') &&
+    !isPublicCacheableApiPath(req.method, req.nextUrl.pathname)
+  ) {
+    res.headers.set('Cache-Control', 'no-store');
+  }
+  return res;
+}
+
 export function middleware(req: NextRequest) {
   const path = req.nextUrl.pathname;
   if (
@@ -66,18 +88,18 @@ export function middleware(req: NextRequest) {
   }
 
   if (!MUTABLE_METHODS.has(req.method)) {
-    return NextResponse.next();
+    return apiNext(req);
   }
 
   if (req.headers.has('x-sitto-backchannel-signature')) {
-    return NextResponse.next();
+    return apiNext(req);
   }
 
   const hasSessionCookie = SESSION_COOKIE_NAMES.some((name) =>
     req.cookies.has(name)
   );
   if (!hasSessionCookie) {
-    return NextResponse.next();
+    return apiNext(req);
   }
 
   if (req.headers.get('sec-fetch-site') === 'cross-site') {
@@ -96,7 +118,7 @@ export function middleware(req: NextRequest) {
         'El origen de la petición no coincide con el dominio autorizado.'
       );
     }
-    return NextResponse.next();
+    return apiNext(req);
   }
 
   const refererHeader = req.headers.get('referer')?.trim();
@@ -117,5 +139,5 @@ export function middleware(req: NextRequest) {
     }
   }
 
-  return NextResponse.next();
+  return apiNext(req);
 }

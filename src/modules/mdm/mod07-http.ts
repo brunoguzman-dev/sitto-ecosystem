@@ -40,6 +40,17 @@ export function resolveDefaultMod07Permissions(
       'RPT.STANDARD.READ',
     ];
   }
+  if (
+    pathname.startsWith('/api/v1/business-partners/reconciliations') ||
+    pathname.startsWith('/api/v1/business-partners/dunning') ||
+    pathname.startsWith('/api/v1/business-partners/setup') ||
+    pathname.startsWith('/api/v1/business-partners/groups') ||
+    pathname.startsWith('/api/v1/business-partners/payment-terms') ||
+    pathname.startsWith('/api/v1/business-partners/properties') ||
+    pathname.startsWith('/api/v1/business-partners/currencies')
+  ) {
+    return ['FIN.LEDGER.POST', 'PURCH.DOCS.WRITE', 'ADM.COMPANY.MANAGE'];
+  }
   return [
     'SALES.DOCS.WRITE',
     'CRM.LEADS.WRITE',

@@ -13,6 +13,7 @@ import {
   ShoppingCart,
   Trash2,
 } from 'lucide-react';
+import { ErpResponsiveTable } from '@/components/erp/core';
 import {
   MOD06_BTN_DANGER,
   MOD06_BTN_PRIMARY,
@@ -70,7 +71,7 @@ export function Mod06OverviewHub() {
       setNotice({
         error: res.isClean ? null : 'Se detectaron diferencias de conciliación.',
         ok: res.isClean
-          ? `Auditoría triple limpia: ${res.checkedJournalEntriesCount} asientos P2P conciliados.`
+          ? `Auditoría triple limpia: ${res.checkedJournalEntriesCount} asientos de compras conciliados.`
           : null,
       });
     } catch (e) {
@@ -94,7 +95,7 @@ export function Mod06OverviewHub() {
         </div>
         <button type="button" onClick={() => void runIntegrityAudit()} className={MOD06_BTN_PRIMARY}>
           <ShieldCheck className="w-4 h-4" />
-          <span>Auditoría de Integridad P2P</span>
+          <span>Auditoría de Integridad Compras</span>
         </button>
       </div>
 
@@ -137,7 +138,7 @@ export function Mod06OverviewHub() {
               className={`px-2.5 py-0.5 rounded-[6px] text-[11px] font-bold ${
                 audit.isClean
                   ? 'bg-[#556D10]/15 text-[#3B4D0B] dark:text-[#D9F99D]'
-                  : 'bg-[#B42318]/15 text-[#B42318]'
+                  : 'bg-[#B42318]/15 text-[#B42318] dark:text-[#FCA5A5]'
               }`}
             >
               {audit.isClean ? '0 Discrepancias' : `${audit.discrepancies.length} Alertas`}
@@ -160,7 +161,7 @@ export function Mod06OverviewHub() {
                       <td className="py-1.5 font-semibold">{d.check}</td>
                       <td className="py-1.5 text-right tabular-nums">{fmtPyg(d.expectedLc)}</td>
                       <td className="py-1.5 text-right tabular-nums">{fmtPyg(d.actualLc)}</td>
-                      <td className="py-1.5 text-right tabular-nums text-[#B42318]">{fmtPyg(d.diffLc)}</td>
+                      <td className="py-1.5 text-right tabular-nums text-[#B42318] dark:text-[#FCA5A5]">{fmtPyg(d.diffLc)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -222,7 +223,7 @@ export function Mod06OverviewHub() {
                 <th className="py-2 pr-3">Código</th>
                 <th className="py-2 pr-3">Artículo</th>
                 <th className="py-2 pr-3 text-right">Stock Físico</th>
-                <th className="py-2 pr-3 text-right">En Pedido (PO)</th>
+                <th className="py-2 pr-3 text-right">En pedido</th>
                 <th className="py-2 pr-3 text-right">Costo Prom. PYG</th>
                 <th className="py-2 text-right">Últ. Compra PYG</th>
               </tr>
@@ -251,16 +252,20 @@ export function Mod06OverviewHub() {
 // ----------------------------------------------------------------------------
 // 2. /erp/purchasing/requests — Solicitud de Compra (ObjType 1470000113)
 // ----------------------------------------------------------------------------
+function isoDaysFromNow(days: number): string {
+  const d = new Date(Date.now() + days * 86400000);
+  return d.toISOString().slice(0, 10);
+}
+
 export function Mod06PurchaseRequestsView() {
   const [overview, setOverview] = useState<Mod06OverviewData | null>(null);
   const [requests, setRequests] = useState<Array<Record<string, unknown>>>([]);
   const [requesterName, setRequesterName] = useState('Mantenimiento Industrial');
   const [departmentCode, setDepartmentCode] = useState('PROD');
-  const [reqDate, setReqDate] = useState('2026-11-25');
-  const [itemCode, setItemCode] = useState('IND-001');
-  const [quantity, setQuantity] = useState('5');
-  const [estUnitPriceFc, setEstUnitPriceFc] = useState('8000000');
-  const [lineVendorCode, setLineVendorCode] = useState('');
+  const [reqDate, setReqDate] = useState(() => isoDaysFromNow(5));
+  const [linesDraft, setLinesDraft] = useState<
+    Array<{ itemCode: string; quantity: string; estUnitPriceFc: string; lineVendorCode: string }>
+  >([{ itemCode: 'IND-001', quantity: '5', estUnitPriceFc: '8000000', lineVendorCode: '' }]);
   const [remarks, setRemarks] = useState('Requerimiento interno aprobado por jefatura de área');
   const [notice, setNotice] = useState<{ error: string | null; ok: string | null }>({ error: null, ok: null });
 
@@ -272,13 +277,17 @@ export function Mod06PurchaseRequestsView() {
       ]);
       setOverview(ov);
       setRequests(res.requests);
-      if (ov.items.length && !ov.items.some((i) => i.itemCode === itemCode)) {
-        setItemCode(ov.items[0].itemCode);
+      if (ov.items.length) {
+        setLinesDraft((prev) =>
+          prev.map((l) =>
+            ov.items.some((i) => i.itemCode === l.itemCode) ? l : { ...l, itemCode: ov.items[0].itemCode }
+          )
+        );
       }
     } catch (e) {
       setNotice({ error: e instanceof Error ? e.message : 'Error cargando solicitudes.', ok: null });
     }
-  }, [itemCode]);
+  }, []);
 
   useEffect(() => {
     void load();
@@ -293,21 +302,27 @@ export function Mod06PurchaseRequestsView() {
         body: JSON.stringify({
           requesterName,
           departmentCode,
-          postingDate: '2026-11-20',
+          postingDate: isoDaysFromNow(0),
           reqDate,
           currencyCode: 'PYG',
           remarks,
-          lines: [
-            {
-              itemCode,
-              quantity,
-              estUnitPriceFc,
-              lineVendorCode: lineVendorCode || null,
-            },
-          ],
+          lines: linesDraft.map((l) => ({
+            itemCode: l.itemCode,
+            quantity: l.quantity,
+            estUnitPriceFc: l.estUnitPriceFc,
+            lineVendorCode: l.lineVendorCode || null,
+          })),
         }),
       });
-      setNotice({ error: null, ok: `Solicitud de Compra PR #${res.docNum} creada correctamente.` });
+      setNotice({ error: null, ok: `Solicitud de Compra PR #${res.docNum} (${linesDraft.length} línea/s) creada correctamente.` });
+      setLinesDraft([
+        {
+          itemCode: overview?.items[0]?.itemCode ?? 'IND-001',
+          quantity: '1',
+          estUnitPriceFc: '0',
+          lineVendorCode: '',
+        },
+      ]);
       await load();
     } catch (e) {
       setNotice({ error: e instanceof Error ? e.message : 'Error creando solicitud.', ok: null });
@@ -361,40 +376,110 @@ export function Mod06PurchaseRequestsView() {
           </label>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-          <label className="space-y-1 text-[12px] font-semibold text-[var(--studio-ink)]">
-            <span>Artículo</span>
-            <select value={itemCode} onChange={(e) => setItemCode(e.target.value)} className={MOD06_INPUT}>
-              {(overview?.items ?? []).map((it) => (
-                <option key={it.itemId} value={it.itemCode}>
-                  {it.itemCode} — {it.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1 text-[12px] font-semibold text-[var(--studio-ink)]">
-            <span>Cantidad</span>
-            <input type="number" step="0.01" value={quantity} onChange={(e) => setQuantity(e.target.value)} className={MOD06_INPUT} required />
-          </label>
-          <label className="space-y-1 text-[12px] font-semibold text-[var(--studio-ink)]">
-            <span>Precio Estimado (PYG)</span>
-            <input type="number" value={estUnitPriceFc} onChange={(e) => setEstUnitPriceFc(e.target.value)} className={MOD06_INPUT} required />
-          </label>
-          <label className="space-y-1 text-[12px] font-semibold text-[var(--studio-ink)]">
-            <span>Proveedor Sugerido (Opcional)</span>
-            <select value={lineVendorCode} onChange={(e) => setLineVendorCode(e.target.value)} className={MOD06_INPUT}>
-              <option value="">Sin proveedor definido aún</option>
-              {(overview?.vendors ?? []).map((v) => (
-                <option key={v.bpId} value={v.bpCode}>
-                  {v.bpCode} — {v.bpName}
-                </option>
-              ))}
-            </select>
-          </label>
+        <div className="space-y-2">
+          {linesDraft.map((ln, idx) => (
+            <div key={idx} className="grid grid-cols-1 md:grid-cols-5 gap-3 items-end">
+              <label className="space-y-1 text-[12px] font-semibold text-[var(--studio-ink)]">
+                <span>Artículo #{idx + 1}</span>
+                <select
+                  value={ln.itemCode}
+                  onChange={(e) => {
+                    const next = [...linesDraft];
+                    next[idx] = { ...ln, itemCode: e.target.value };
+                    setLinesDraft(next);
+                  }}
+                  className={MOD06_INPUT}
+                >
+                  {(overview?.items ?? []).map((it) => (
+                    <option key={it.itemId} value={it.itemCode}>
+                      {it.itemCode} — {it.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1 text-[12px] font-semibold text-[var(--studio-ink)]">
+                <span>Cantidad</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={ln.quantity}
+                  onChange={(e) => {
+                    const next = [...linesDraft];
+                    next[idx] = { ...ln, quantity: e.target.value };
+                    setLinesDraft(next);
+                  }}
+                  className={`${MOD06_INPUT} tabular-nums`}
+                  required
+                />
+              </label>
+              <label className="space-y-1 text-[12px] font-semibold text-[var(--studio-ink)]">
+                <span>Precio Estimado (PYG)</span>
+                <input
+                  type="number"
+                  value={ln.estUnitPriceFc}
+                  onChange={(e) => {
+                    const next = [...linesDraft];
+                    next[idx] = { ...ln, estUnitPriceFc: e.target.value };
+                    setLinesDraft(next);
+                  }}
+                  className={`${MOD06_INPUT} tabular-nums`}
+                  required
+                />
+              </label>
+              <label className="space-y-1 text-[12px] font-semibold text-[var(--studio-ink)]">
+                <span>Proveedor Sugerido (Opcional)</span>
+                <select
+                  value={ln.lineVendorCode}
+                  onChange={(e) => {
+                    const next = [...linesDraft];
+                    next[idx] = { ...ln, lineVendorCode: e.target.value };
+                    setLinesDraft(next);
+                  }}
+                  className={MOD06_INPUT}
+                >
+                  <option value="">Sin proveedor definido aún</option>
+                  {(overview?.vendors ?? []).map((v) => (
+                    <option key={v.bpId} value={v.bpCode}>
+                      {v.bpCode} — {v.bpName}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {linesDraft.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setLinesDraft(linesDraft.filter((_, i) => i !== idx))}
+                  className={MOD06_BTN_SECONDARY}
+                >
+                  Quitar
+                </button>
+              )}
+            </div>
+          ))}
+          <div>
+            <button
+              type="button"
+              onClick={() =>
+                setLinesDraft([
+                  ...linesDraft,
+                  {
+                    itemCode: overview?.items[0]?.itemCode ?? 'IND-001',
+                    quantity: '1',
+                    estUnitPriceFc: '0',
+                    lineVendorCode: '',
+                  },
+                ])
+              }
+              className={MOD06_BTN_SECONDARY}
+            >
+              + Agregar línea
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <input
+            aria-label="Justificación del requerimiento"
             value={remarks}
             onChange={(e) => setRemarks(e.target.value)}
             placeholder="Justificación del requerimiento"
@@ -474,7 +559,7 @@ export function Mod06PurchaseQuotationsView() {
   const [overview, setOverview] = useState<Mod06OverviewData | null>(null);
   const [quotations, setQuotations] = useState<Array<Record<string, unknown>>>([]);
   const [bpCode, setBpCode] = useState('P-SUR-01');
-  const [rfqGroupNum, setRfqGroupNum] = useState('RFQ-2026-IND');
+  const [rfqGroupNum, setRfqGroupNum] = useState(() => `RFQ-${new Date().getFullYear()}-IND`);
   const [currencyCode, setCurrencyCode] = useState('PYG');
   const [itemCode, setItemCode] = useState('IND-001');
   const [requestedQty, setRequestedQty] = useState('4');
@@ -513,8 +598,8 @@ export function Mod06PurchaseQuotationsView() {
             bpCode,
             rfqGroupNum,
             currencyCode,
-            postingDate: '2026-11-20',
-            validUntil: '2026-12-05',
+            postingDate: isoDaysFromNow(0),
+            validUntil: isoDaysFromNow(15),
             lines: [
               {
                 itemCode,
@@ -564,7 +649,7 @@ export function Mod06PurchaseQuotationsView() {
             </select>
           </label>
           <label className="space-y-1 text-[12px] font-semibold">
-            <span>Grupo RFQ (rfq_group_num)</span>
+            <span>Grupo de cotización (RFQ)</span>
             <input value={rfqGroupNum} onChange={(e) => setRfqGroupNum(e.target.value)} className={MOD06_INPUT} required />
           </label>
           <label className="space-y-1 text-[12px] font-semibold">
@@ -675,7 +760,7 @@ export function Mod06RfqCompareWizardView() {
   }>>([]);
   const [selections, setSelections] = useState<Record<string, { quotationDocEntry: number; lineNum: number }>>({});
   const [basePrDocEntry, setBasePrDocEntry] = useState<string>('');
-  const [wizardGroupNum, setWizardGroupNum] = useState('RFQ-2026-AUTO-01');
+  const [wizardGroupNum, setWizardGroupNum] = useState(() => `RFQ-${new Date().getFullYear()}-AUTO-01`);
   const [selectedVendors, setSelectedVendors] = useState<string[]>(['P-SUR-01', 'P-SUR-02']);
   const [notice, setNotice] = useState<{ error: string | null; ok: string | null }>({ error: null, ok: null });
 
@@ -852,6 +937,7 @@ export function Mod06RfqCompareWizardView() {
               Paso 2: Comparar ofertas
             </h3>
             <select
+              aria-label="Grupo de cotizaciones RFQ a comparar"
               value={selectedGroup}
               onChange={(e) => {
                 setSelectedGroup(e.target.value);
@@ -955,10 +1041,11 @@ export function Mod06PurchaseOrdersView() {
   const [bpCode, setBpCode] = useState('P-SUR-01');
   const [currencyCode, setCurrencyCode] = useState('USD');
   const [exchangeRate, setExchangeRate] = useState('7550');
-  const [itemCode, setItemCode] = useState('IND-001');
-  const [quantity, setQuantity] = useState('10');
-  const [unitPriceFc, setUnitPriceFc] = useState('1050');
+  const [deliveryDate, setDeliveryDate] = useState(() => isoDaysFromNow(7));
   const [overReceiptTolPct, setOverReceiptTolPct] = useState('5');
+  const [poLines, setPoLines] = useState<Array<{ itemCode: string; quantity: string; unitPriceFc: string }>>([
+    { itemCode: 'IND-001', quantity: '10', unitPriceFc: '1050' },
+  ]);
   const [notice, setNotice] = useState<{ error: string | null; ok: string | null }>({ error: null, ok: null });
 
   const load = useCallback(async () => {
@@ -970,11 +1057,17 @@ export function Mod06PurchaseOrdersView() {
       setOverview(ov);
       setOrders(res.orders);
       if (ov.vendors.length && !ov.vendors.some((v) => v.bpCode === bpCode)) setBpCode(ov.vendors[0].bpCode);
-      if (ov.items.length && !ov.items.some((i) => i.itemCode === itemCode)) setItemCode(ov.items[0].itemCode);
+      if (ov.items.length) {
+        setPoLines((prev) =>
+          prev.map((l) =>
+            ov.items.some((i) => i.itemCode === l.itemCode) ? l : { ...l, itemCode: ov.items[0].itemCode }
+          )
+        );
+      }
     } catch (e) {
       setNotice({ error: e instanceof Error ? e.message : 'Error cargando pedidos.', ok: null });
     }
-  }, [bpCode, itemCode]);
+  }, [bpCode]);
 
   useEffect(() => {
     void load();
@@ -992,23 +1085,28 @@ export function Mod06PurchaseOrdersView() {
             bpCode,
             currencyCode,
             exchangeRate,
-            postingDate: '2026-11-20',
-            deliveryDate: '2026-11-28',
-            lines: [
-              {
-                itemCode,
-                quantity,
-                unitPriceFc,
-                overReceiptTolPct,
-              },
-            ],
+            postingDate: isoDaysFromNow(0),
+            deliveryDate,
+            lines: poLines.map((l) => ({
+              itemCode: l.itemCode,
+              quantity: l.quantity,
+              unitPriceFc: l.unitPriceFc,
+              overReceiptTolPct,
+            })),
           }),
         }
       );
       setNotice({
         error: null,
-        ok: `Pedido de Compra PO #${res.docNum} creado (Gs. ${fmtPyg(res.totalLc)}) incrementando Stock Ordenado.`,
+        ok: `Pedido de Compra PO #${res.docNum} (${poLines.length} línea/s) creado (Gs. ${fmtPyg(res.totalLc)}) incrementando Stock Ordenado.`,
       });
+      setPoLines([
+        {
+          itemCode: overview?.items[0]?.itemCode ?? 'IND-001',
+          quantity: '1',
+          unitPriceFc: '0',
+        },
+      ]);
       await load();
     } catch (e) {
       setNotice({ error: e instanceof Error ? e.message : 'Error creando pedido.', ok: null });
@@ -1022,7 +1120,7 @@ export function Mod06PurchaseOrdersView() {
         method: 'POST',
         body: JSON.stringify({ action: 'CANCEL' }),
       });
-      setNotice({ error: null, ok: `Pedido #${docEntry} cancelado y qty_ordered liberada.` });
+      setNotice({ error: null, ok: `Pedido #${docEntry} cancelado y cantidad ordenada liberada.` });
       await load();
     } catch (e) {
       setNotice({ error: e instanceof Error ? e.message : 'Error cancelando pedido.', ok: null });
@@ -1043,8 +1141,8 @@ export function Mod06PurchaseOrdersView() {
       <Mod06Notice error={notice.error} ok={notice.ok} />
 
       <form onSubmit={(e) => void submit(e)} className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)] space-y-3">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-          <label className="space-y-1 text-[12px] font-semibold">
+        <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
+          <label className="space-y-1 text-[12px] font-semibold md:col-span-2">
             <span>Proveedor</span>
             <select value={bpCode} onChange={(e) => setBpCode(e.target.value)} className={MOD06_INPUT}>
               {(overview?.vendors ?? []).map((v) => (
@@ -1053,46 +1151,101 @@ export function Mod06PurchaseOrdersView() {
             </select>
           </label>
           <label className="space-y-1 text-[12px] font-semibold">
-            <span>Moneda</span>
-            <select value={currencyCode} onChange={(e) => setCurrencyCode(e.target.value)} className={MOD06_INPUT}>
-              <option value="USD">USD</option>
-              <option value="PYG">PYG</option>
-            </select>
+            <span>Moneda / TC</span>
+            <div className="flex gap-1.5">
+              <select value={currencyCode} onChange={(e) => setCurrencyCode(e.target.value)} className={MOD06_INPUT}>
+                <option value="USD">USD</option>
+                <option value="PYG">PYG</option>
+              </select>
+              <input aria-label="Tipo de cambio" type="number" value={exchangeRate} onChange={(e) => setExchangeRate(e.target.value)} className={`${MOD06_INPUT} tabular-nums`} disabled={currencyCode === 'PYG'} />
+            </div>
           </label>
           <label className="space-y-1 text-[12px] font-semibold">
-            <span>Tipo Cambio</span>
-            <input type="number" value={exchangeRate} onChange={(e) => setExchangeRate(e.target.value)} className={MOD06_INPUT} disabled={currencyCode === 'PYG'} />
+            <span>Entrega Prevista</span>
+            <input type="date" value={deliveryDate} onChange={(e) => setDeliveryDate(e.target.value)} className={`${MOD06_INPUT} tabular-nums`} />
           </label>
           <label className="space-y-1 text-[12px] font-semibold">
-            <span>Tolerancia Sobrerrecepción (%)</span>
-            <input type="number" step="0.5" value={overReceiptTolPct} onChange={(e) => setOverReceiptTolPct(e.target.value)} className={MOD06_INPUT} />
+            <span>Tol. Sobrerrec. (%)</span>
+            <input type="number" step="0.5" value={overReceiptTolPct} onChange={(e) => setOverReceiptTolPct(e.target.value)} className={`${MOD06_INPUT} tabular-nums`} />
           </label>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
-          <label className="space-y-1 text-[12px] font-semibold md:col-span-2">
-            <span>Artículo</span>
-            <select value={itemCode} onChange={(e) => setItemCode(e.target.value)} className={MOD06_INPUT}>
-              {(overview?.items ?? []).map((it) => (
-                <option key={it.itemId} value={it.itemCode}>{it.itemCode} — {it.name}</option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1 text-[12px] font-semibold">
-            <span>Cantidad</span>
-            <input type="number" step="0.01" value={quantity} onChange={(e) => setQuantity(e.target.value)} className={MOD06_INPUT} />
-          </label>
-          <label className="space-y-1 text-[12px] font-semibold">
-            <span>Precio Unitario ({currencyCode})</span>
-            <input type="number" step="0.01" value={unitPriceFc} onChange={(e) => setUnitPriceFc(e.target.value)} className={MOD06_INPUT} />
-          </label>
-        </div>
-
-        <div className="flex justify-end">
-          <button type="submit" className={MOD06_BTN_PRIMARY}>
-            <ShoppingCart className="w-4 h-4" />
-            <span>Emitir Pedido de Compra</span>
-          </button>
+        <div className="space-y-2">
+          {poLines.map((ln, idx) => (
+            <div key={idx} className="grid grid-cols-1 md:grid-cols-5 gap-3 items-end">
+              <label className="space-y-1 text-[12px] font-semibold md:col-span-2">
+                <span>Artículo #{idx + 1}</span>
+                <select
+                  value={ln.itemCode}
+                  onChange={(e) => {
+                    const next = [...poLines];
+                    next[idx] = { ...ln, itemCode: e.target.value };
+                    setPoLines(next);
+                  }}
+                  className={MOD06_INPUT}
+                >
+                  {(overview?.items ?? []).map((it) => (
+                    <option key={it.itemId} value={it.itemCode}>{it.itemCode} — {it.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1 text-[12px] font-semibold">
+                <span>Cantidad</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={ln.quantity}
+                  onChange={(e) => {
+                    const next = [...poLines];
+                    next[idx] = { ...ln, quantity: e.target.value };
+                    setPoLines(next);
+                  }}
+                  className={`${MOD06_INPUT} tabular-nums`}
+                />
+              </label>
+              <label className="space-y-1 text-[12px] font-semibold">
+                <span>Precio Unitario ({currencyCode})</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={ln.unitPriceFc}
+                  onChange={(e) => {
+                    const next = [...poLines];
+                    next[idx] = { ...ln, unitPriceFc: e.target.value };
+                    setPoLines(next);
+                  }}
+                  className={`${MOD06_INPUT} tabular-nums`}
+                />
+              </label>
+              {poLines.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setPoLines(poLines.filter((_, i) => i !== idx))}
+                  className={MOD06_BTN_SECONDARY}
+                >
+                  Quitar
+                </button>
+              )}
+            </div>
+          ))}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() =>
+                setPoLines([
+                  ...poLines,
+                  { itemCode: overview?.items[0]?.itemCode ?? 'IND-001', quantity: '1', unitPriceFc: '0' },
+                ])
+              }
+              className={MOD06_BTN_SECONDARY}
+            >
+              + Agregar línea
+            </button>
+            <button type="submit" className={MOD06_BTN_PRIMARY}>
+              <ShoppingCart className="w-4 h-4" />
+              <span>Emitir Pedido de Compra</span>
+            </button>
+          </div>
         </div>
       </form>
 
@@ -1104,54 +1257,103 @@ export function Mod06PurchaseOrdersView() {
             <ArrowRight className="w-3.5 h-3.5 text-[#495F08] dark:text-[#CBE766]" />
           </Link>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-[12px]">
-            <thead>
-              <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
-                <th className="py-2 pr-3">PO #</th>
-                <th className="py-2 pr-3">Proveedor</th>
-                <th className="py-2 pr-3">Entrega Prev.</th>
-                <th className="py-2 pr-3">Estado</th>
-                <th className="py-2 pr-3 text-right">Total PYG</th>
-                <th className="py-2 text-right">Acciones</th>
-              </tr>
-            </thead>
-            <tbody>
-              {orders.map((po) => (
-                <tr key={String(po.doc_entry)} className="border-b border-[var(--studio-border)]/50">
-                  <td className="py-2 pr-3 font-mono font-bold">PO-{String(po.doc_num)}</td>
-                  <td className="py-2 pr-3 font-semibold">{String(po.bp_name)}</td>
-                  <td className="py-2 pr-3 tabular-nums">{String(po.delivery_date)}</td>
-                  <td className="py-2 pr-3">
-                    <span className="px-2 py-0.5 rounded-[6px] studio-elevated text-[11px] font-bold">
-                      {String(po.doc_status)}
-                    </span>
-                  </td>
-                  <td className="py-2 pr-3 text-right tabular-nums">Gs. {fmtPyg(String(po.total_lc))}</td>
-                  <td className="py-2 text-right">
-                    <div className="inline-flex items-center gap-1.5">
-                      <Mod06RelationshipMapButton objType={22} docEntry={Number(po.doc_entry)} />
-                      {String(po.doc_status) === 'OPEN' && (
-                        <>
-                          <Link
-                            href={`/erp/purchasing/goods-receipts?poDocEntry=${String(po.doc_entry)}`}
-                            className={MOD06_BTN_PRIMARY}
-                          >
-                            <span>Recibir</span>
-                          </Link>
-                          <button type="button" onClick={() => void cancelPo(Number(po.doc_entry))} className={MOD06_BTN_DANGER}>
-                            <Trash2 className="w-3.5 h-3.5" />
-                            <span>Cancelar</span>
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ErpResponsiveTable
+          rows={orders}
+          rowKey={(po) => String(po.doc_entry)}
+          tableClassName="w-full text-[12px]"
+          emptyText="Sin pedidos de compra emitidos."
+          mobileTitle={(po) => `OC-${String(po.doc_num)} · ${String(po.bp_name)}`}
+          mobileSubtitle={(po) => `Entrega prev. ${String(po.delivery_date)}`}
+          mobileBadge={(po) => (
+            <span className="px-2 py-0.5 rounded-[6px] studio-elevated text-[11px] font-bold">
+              {String(po.doc_status)}
+            </span>
+          )}
+          mobileActions={(po) => (
+            <>
+              <Mod06RelationshipMapButton objType={22} docEntry={Number(po.doc_entry)} />
+              {String(po.doc_status) === 'OPEN' && (
+                <>
+                  <Link
+                    href={`/erp/purchasing/goods-receipts?poDocEntry=${String(po.doc_entry)}`}
+                    className={MOD06_BTN_PRIMARY}
+                  >
+                    <span>Recibir</span>
+                  </Link>
+                  <button type="button" onClick={() => void cancelPo(Number(po.doc_entry))} className={MOD06_BTN_DANGER}>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Cancelar</span>
+                  </button>
+                </>
+              )}
+            </>
+          )}
+          columns={[
+            {
+              key: 'docNum',
+              header: 'Orden #',
+              hideOnMobile: true,
+              cellClassName: 'font-mono font-bold',
+              render: (po) => `OC-${String(po.doc_num)}`,
+            },
+            {
+              key: 'vendor',
+              header: 'Proveedor',
+              hideOnMobile: true,
+              cellClassName: 'font-semibold',
+              render: (po) => String(po.bp_name),
+            },
+            {
+              key: 'date',
+              header: 'Entrega Prev.',
+              hideOnMobile: true,
+              cellClassName: 'tabular-nums',
+              render: (po) => String(po.delivery_date),
+            },
+            {
+              key: 'status',
+              header: 'Estado',
+              hideOnMobile: true,
+              render: (po) => (
+                <span className="px-2 py-0.5 rounded-[6px] studio-elevated text-[11px] font-bold">
+                  {String(po.doc_status)}
+                </span>
+              ),
+            },
+            {
+              key: 'total',
+              header: 'Total PYG',
+              align: 'right',
+              cellClassName: 'tabular-nums font-bold',
+              render: (po) => `Gs. ${fmtPyg(String(po.total_lc))}`,
+            },
+            {
+              key: 'actions',
+              header: 'Acciones',
+              align: 'right',
+              hideOnMobile: true,
+              render: (po) => (
+                <div className="inline-flex items-center gap-1.5">
+                  <Mod06RelationshipMapButton objType={22} docEntry={Number(po.doc_entry)} />
+                  {String(po.doc_status) === 'OPEN' && (
+                    <>
+                      <Link
+                        href={`/erp/purchasing/goods-receipts?poDocEntry=${String(po.doc_entry)}`}
+                        className={MOD06_BTN_PRIMARY}
+                      >
+                        <span>Recibir</span>
+                      </Link>
+                      <button type="button" onClick={() => void cancelPo(Number(po.doc_entry))} className={MOD06_BTN_DANGER}>
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Cancelar</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              ),
+            },
+          ]}
+        />
       </section>
     </div>
   );

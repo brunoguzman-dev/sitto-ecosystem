@@ -22,6 +22,7 @@ import type { CrmActivityDto, CrmOpportunityDto } from '@/modules/crm/mod03-shar
 
 interface CreateActivityInput {
   actionType: CrmActivityDto['actionType'];
+  assignedUserId?: number | null;
   bpId?: number | null;
   linkedDocEntry?: number | null;
   startDatetime: string;
@@ -64,6 +65,7 @@ interface CrmContextValue {
     stageDefId?: number | null;
     predictedClosingDate?: string;
     infoSourceId?: number | null;
+    salespersonId?: number | null;
     remarks?: string | null;
   }) => Promise<boolean>;
   updateOpportunity: (
@@ -74,6 +76,7 @@ interface CrmContextValue {
       potentialAmtDoc?: number | string;
       currencyCode?: 'PYG' | 'USD';
       infoSourceId?: number | null;
+      salespersonId?: number | null;
       remarks?: string | null;
       expectedVersion?: number;
     }
@@ -121,7 +124,7 @@ interface CrmContextValue {
   ) => Promise<{ code: string; name: string } | null>;
   createActivity: (input: CreateActivityInput) => Promise<boolean>;
   closeActivity: (activityId: number) => Promise<boolean>;
-  snoozeActivity: (activityId: number) => Promise<boolean>;
+  snoozeActivity: (activityId: number, activity?: CrmActivityDto) => Promise<boolean>;
   createCatalogEntry: (catalog: string, payload: Record<string, unknown>) => Promise<boolean>;
 }
 
@@ -548,6 +551,7 @@ export function CrmContextProvider({ children }: { children: React.ReactNode }) 
       stageDefId?: number | null;
       predictedClosingDate?: string;
       infoSourceId?: number | null;
+      salespersonId?: number | null;
       remarks?: string | null;
     }): Promise<boolean> => {
       try {
@@ -568,6 +572,7 @@ export function CrmContextProvider({ children }: { children: React.ReactNode }) 
             currencyCode: input.currencyCode,
             predictedClosingDate: input.predictedClosingDate,
             infoSourceId: input.infoSourceId ?? null,
+            salespersonId: input.salespersonId ?? null,
             remarks: input.remarks ?? null,
             ...(input.stageDefId ? { initialStage: { stageDefId: input.stageDefId } } : {}),
           }),
@@ -600,6 +605,7 @@ export function CrmContextProvider({ children }: { children: React.ReactNode }) 
         potentialAmtDoc?: number | string;
         currencyCode?: 'PYG' | 'USD';
         infoSourceId?: number | null;
+        salespersonId?: number | null;
         remarks?: string | null;
         expectedVersion?: number;
       }
@@ -621,6 +627,9 @@ export function CrmContextProvider({ children }: { children: React.ReactNode }) 
                       ...(patch.currencyCode ? { currencyCode: patch.currencyCode } : {}),
                       ...(patch.potentialAmtDoc !== undefined
                         ? { potentialAmtDoc: String(patch.potentialAmtDoc) }
+                        : {}),
+                      ...(patch.salespersonId !== undefined
+                        ? { salespersonId: patch.salespersonId }
                         : {}),
                       ...(patch.remarks !== undefined ? { remarks: patch.remarks } : {}),
                     }
@@ -774,17 +783,26 @@ export function CrmContextProvider({ children }: { children: React.ReactNode }) 
           });
           return true;
         }
-        await sittoErpFetch(`/api/v1/crm/opportunities/${oppId}/convert-to-quotation`, {
-          method: 'POST',
-          body: JSON.stringify({
-            postingDate: new Date().toISOString().slice(0, 10),
-          }),
-        });
+        const postingDate = new Date().toISOString().slice(0, 10);
+        const res = await sittoErpFetch<{ alreadyConverted?: boolean }>(
+          `/api/v1/crm/opportunities/${oppId}/convert-to-quotation`,
+          {
+            method: 'POST',
+            headers: {
+              'Idempotency-Key': `crm-conv-opp-${oppId}-${postingDate}`,
+            },
+            body: JSON.stringify({
+              postingDate,
+            }),
+          }
+        );
         await reload();
         emitSittoToast({
-          titulo: 'Presupuesto creado en Sitto ERP',
+          titulo: res.alreadyConverted
+            ? 'Presupuesto ya generado'
+            : 'Presupuesto creado en Sitto ERP',
           mensaje: 'La oportunidad quedó vinculada con el módulo de Ventas.',
-          nivel: 'success',
+          nivel: res.alreadyConverted ? 'info' : 'success',
         });
         return true;
       } catch (err) {
@@ -1024,6 +1042,7 @@ export function CrmContextProvider({ children }: { children: React.ReactNode }) 
           method: 'POST',
           body: JSON.stringify({
             actionType: input.actionType,
+            assignedUserId: input.assignedUserId ?? null,
             bpId: input.bpId ?? null,
             linkedObjType: input.linkedDocEntry ? 97 : null,
             linkedDocEntry: input.linkedDocEntry ?? null,
@@ -1085,9 +1104,9 @@ export function CrmContextProvider({ children }: { children: React.ReactNode }) 
   );
 
   const snoozeActivity = useCallback(
-    async (activityId: number): Promise<boolean> => {
+    async (activityId: number, activity?: CrmActivityDto): Promise<boolean> => {
       try {
-        const current = overview?.activities.find((a) => a.activityId === activityId);
+        const current = activity ?? overview?.activities.find((a) => a.activityId === activityId);
         const startMs = current ? new Date(current.startDatetime).getTime() : NaN;
         const endMs = current ? new Date(current.endDatetime).getTime() : NaN;
         const durationMs =

@@ -310,7 +310,7 @@ export function Mod16DashboardsScreen() {
                     <td className="px-3 py-2 font-mono">{fmtPyg(b.apOutflowLc)} Gs.</td>
                     <td className="px-3 py-2 font-mono">{fmtPyg(b.payrollOutflowLc)} Gs.</td>
                     <td className="px-3 py-2 font-mono font-semibold">{fmtPyg(b.netCashflowLc)} Gs.</td>
-                    <td className="px-3 py-2 font-mono font-bold text-[#6E8B14]">
+                    <td className="px-3 py-2 font-mono font-bold text-[#6E8B14] dark:text-[#B4D927]">
                       {fmtPyg(b.projectedClosingCashLc)} Gs.
                     </td>
                   </tr>
@@ -344,7 +344,7 @@ export function Mod16DashboardsScreen() {
                     <td className="px-3 py-2 font-mono">{fmtPyg(p.netSalesLc)} Gs.</td>
                     <td className="px-3 py-2 font-mono">{fmtPyg(p.cogsLc)} Gs.</td>
                     <td className="px-3 py-2 font-mono font-semibold">{fmtPyg(p.grossProfitLc)} Gs.</td>
-                    <td className="px-3 py-2 font-mono font-bold text-[#6E8B14]">{p.marginPct.toFixed(2)}%</td>
+                    <td className="px-3 py-2 font-mono font-bold text-[#6E8B14] dark:text-[#B4D927]">{p.marginPct.toFixed(2)}%</td>
                   </tr>
                 ))}
                 {pySuite.grossMargin.byProduct.length === 0 && (
@@ -375,7 +375,7 @@ export function Mod16DashboardsScreen() {
             </div>
             <div className="p-3 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)]">
               <div className="text-[var(--studio-muted)]">Posición Neta Corto Plazo</div>
-              <div className="font-mono font-bold text-[#6E8B14]">
+              <div className="font-mono font-bold text-[#6E8B14] dark:text-[#B4D927]">
                 {fmtPyg(pySuite.aging.summary.netPositionLc)} Gs.
               </div>
             </div>

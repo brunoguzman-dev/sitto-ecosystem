@@ -599,7 +599,7 @@ export function Mod16StandardCatalogScreen() {
             checked={excludeClosing}
             onChange={(e) => setExcludeClosing(e.target.checked)}
           />
-          Excluir asientos de cierre de período (TransType -3)
+          Excluir asientos de cierre de período
         </label>
       </div>
 
@@ -976,7 +976,7 @@ export function Mod16QueryManagerScreen() {
                 value={sqlText}
                 onChange={(e) => setSqlText(e.target.value)}
                 aria-label="Consulta SQL de solo lectura"
-                className={`${MOD16_INPUT} font-mono text-[12.5px]`}
+                className={`${MOD16_INPUT} font-mono sm:text-[12.5px]`}
               />
               {detectedTokens.length > 0 && (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-[var(--studio-surface)] p-3 rounded-[9px] border border-[var(--studio-border)]">

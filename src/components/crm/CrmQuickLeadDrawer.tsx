@@ -21,6 +21,7 @@ export function CrmQuickLeadDrawer() {
   const [cityPreset, setCityPreset] = useState('Asunción');
   const [customCity, setCustomCity] = useState('');
   const [infoSourceId, setInfoSourceId] = useState('');
+  const [salespersonId, setSalespersonId] = useState('');
   const [amount, setAmount] = useState('');
   const [currency, setCurrency] = useState<'PYG' | 'USD'>('PYG');
   const [notes, setNotes] = useState('');
@@ -51,6 +52,7 @@ export function CrmQuickLeadDrawer() {
       email: email.trim() || null,
       city: resolvedCity,
       infoSourceId: infoSourceId ? Number(infoSourceId) : null,
+      salespersonId: salespersonId ? Number(salespersonId) : null,
       estimatedAmount: amount,
       currencyCode: currency,
       notes,
@@ -76,6 +78,7 @@ export function CrmQuickLeadDrawer() {
       setCityPreset('Asunción');
       setCustomCity('');
       setInfoSourceId('');
+      setSalespersonId('');
       setAmount('');
       setCurrency('PYG');
       setNotes('');
@@ -328,6 +331,27 @@ export function CrmQuickLeadDrawer() {
               </select>
             </div>
           </div>
+
+          {(overview?.teamMembers ?? []).length > 0 && (
+            <div>
+              <label htmlFor="crm-ql-salesperson" className={CRM_LABEL}>
+                Vendedor asignado
+              </label>
+              <select
+                id="crm-ql-salesperson"
+                value={salespersonId}
+                onChange={(e) => setSalespersonId(e.target.value)}
+                className={CRM_INPUT}
+              >
+                <option value="">Asignarme a mí</option>
+                {(overview?.teamMembers ?? []).map((tm) => (
+                  <option key={tm.userId} value={tm.userId}>
+                    {tm.fullName}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div>
             <label htmlFor="crm-ql-notes" className={CRM_LABEL}>

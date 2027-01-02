@@ -106,11 +106,16 @@ async function tryClaimKeyInTx(
     response_body: unknown;
     request_hash?: string | null;
     is_stale_in_progress: boolean;
+    is_expired: boolean;
   }>(
     `SELECT response_status,
             response_body,
             to_jsonb(adm_idempotency_keys)->>'request_hash' AS request_hash,
-            (response_status = 102 AND created_at <= NOW() - INTERVAL '60 seconds') AS is_stale_in_progress
+            (response_status = 102 AND created_at <= NOW() - INTERVAL '60 seconds') AS is_stale_in_progress,
+            (
+              (to_jsonb(adm_idempotency_keys)->>'expires_at') IS NOT NULL
+              AND (to_jsonb(adm_idempotency_keys)->>'expires_at')::timestamptz <= NOW()
+            ) AS is_expired
        FROM adm_idempotency_keys
       WHERE company_id = $1 AND idempotency_key = $2 AND endpoint = $3
       FOR UPDATE`,
@@ -121,17 +126,56 @@ async function tryClaimKeyInTx(
     return { kind: 'IN_PROGRESS' };
   }
   const existing = sel.rows[0];
+  const hasExtCols = existing.request_hash !== undefined;
+
+  if (existing.is_expired) {
+    if (hasExtCols) {
+      await client.query(
+        `UPDATE adm_idempotency_keys
+            SET response_status = 102,
+                response_body = '{"inProgress":true}'::jsonb,
+                created_at = NOW(),
+                request_hash = $4,
+                expires_at = NOW() + INTERVAL '24 hours'
+          WHERE company_id = $1 AND idempotency_key = $2 AND endpoint = $3`,
+        [params.companyId, params.key, params.endpoint, params.requestHash]
+      );
+    } else {
+      await client.query(
+        `UPDATE adm_idempotency_keys
+            SET response_status = 102,
+                response_body = '{"inProgress":true}'::jsonb,
+                created_at = NOW()
+          WHERE company_id = $1 AND idempotency_key = $2 AND endpoint = $3`,
+        [params.companyId, params.key, params.endpoint]
+      );
+    }
+    return { kind: 'ACQUIRED', hasExtendedCols: hasExtCols };
+  }
+
   if (Number(existing.response_status) === 102) {
     if (!existing.is_stale_in_progress) {
       return { kind: 'IN_PROGRESS' };
     }
-    await client.query(
-      `UPDATE adm_idempotency_keys
-          SET created_at = NOW(), response_body = '{"inProgress":true}'::jsonb
-        WHERE company_id = $1 AND idempotency_key = $2 AND endpoint = $3`,
-      [params.companyId, params.key, params.endpoint]
-    );
-    return { kind: 'ACQUIRED', hasExtendedCols: existing.request_hash !== undefined };
+    if (hasExtCols) {
+      await client.query(
+        `UPDATE adm_idempotency_keys
+            SET created_at = NOW(),
+                response_body = '{"inProgress":true}'::jsonb,
+                request_hash = $4,
+                expires_at = NOW() + INTERVAL '24 hours'
+          WHERE company_id = $1 AND idempotency_key = $2 AND endpoint = $3`,
+        [params.companyId, params.key, params.endpoint, params.requestHash]
+      );
+    } else {
+      await client.query(
+        `UPDATE adm_idempotency_keys
+            SET created_at = NOW(), response_body = '{"inProgress":true}'::jsonb
+          WHERE company_id = $1 AND idempotency_key = $2 AND endpoint = $3`,
+        [params.companyId, params.key, params.endpoint]
+      );
+    }
+    return { kind: 'ACQUIRED', hasExtendedCols: hasExtCols };
   }
 
   if (existing.request_hash && existing.request_hash !== params.requestHash) {
@@ -157,7 +201,18 @@ export async function withErpIdempotency<T>(params: {
   payload: unknown;
   execute: () => Promise<{ status: number; body: T }>;
 }): Promise<NextResponse> {
-  const key = extractIdempotencyKey(params.req);
+  const rawHeader = params.req.headers.get('idempotency-key')?.trim() ?? '';
+  if (rawHeader && !IDEMPOTENCY_KEY_RE.test(rawHeader)) {
+    return NextResponse.json(
+      {
+        error: 'Idempotency-Key inválida (use 4..120 caracteres ASCII imprimibles sin espacios).',
+        code: 'INVALID_IDEMPOTENCY_KEY',
+      },
+      { status: 400, headers: { 'Cache-Control': 'no-store' } }
+    );
+  }
+
+  const key = rawHeader || null;
   if (!key) {
     const out = await params.execute();
     return NextResponse.json(out.body, {
@@ -218,6 +273,18 @@ export async function withErpIdempotency<T>(params: {
   }
 
   if (claim.kind === 'TABLE_MISSING') {
+    const mustFailClosed =
+      process.env.VERCEL === '1' ||
+      (process.env.NODE_ENV === 'production' && process.env.VITEST !== 'true');
+    if (mustFailClosed) {
+      return NextResponse.json(
+        {
+          error: 'Servicio de idempotencia no disponible.',
+          code: 'IDEMPOTENCY_STORE_UNAVAILABLE',
+        },
+        { status: 503, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
     const out = await params.execute();
     return NextResponse.json(out.body, {
       status: out.status,

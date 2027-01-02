@@ -218,7 +218,7 @@ export function Mod02FxDifferencesScreen() {
           <input value={currencyCode} onChange={(e) => setCurrencyCode(e.target.value.toUpperCase())} className={MOD02_INPUT} />
         </label>
         <label className="space-y-1 text-[12px] font-semibold text-[var(--studio-body)]">
-          <span>Fecha Auto-Storno</span>
+          <span>Fecha reversión automática</span>
           <input type="date" value={autoStornoDate} onChange={(e) => setAutoStornoDate(e.target.value)} className={MOD02_INPUT} />
         </label>
         <div className="flex gap-2">
@@ -338,7 +338,7 @@ export function Mod02PeriodClosingScreen() {
         }),
       });
       setResult(res);
-      setOk(dryRun ? `Simulación: ${res.closedAccountsCount} cuentas de resultados a cerrar.` : `Cierre de período (TransType -3) ejecutado correctamente.`);
+      setOk(dryRun ? `Simulación: ${res.closedAccountsCount} cuentas de resultados a cerrar.` : `Cierre de período contable ejecutado correctamente.`);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error ejecutando cierre');
     }
@@ -479,8 +479,8 @@ export function Mod02CostAccountingScreen() {
       {tab === 'CENTERS' && (
         <div className="studio-card rounded-[14px] p-5 space-y-4">
           <div className="flex flex-wrap gap-2 items-end">
-            <input value={ccCode} onChange={(e) => setCcCode(e.target.value)} className={`${MOD02_INPUT} w-36`} />
-            <input value={ccName} onChange={(e) => setCcName(e.target.value)} className={`${MOD02_INPUT} w-64`} />
+            <input aria-label="Código del centro de costo" value={ccCode} onChange={(e) => setCcCode(e.target.value)} className={`${MOD02_INPUT} w-36`} />
+            <input aria-label="Nombre del centro de costo" value={ccName} onChange={(e) => setCcName(e.target.value)} className={`${MOD02_INPUT} w-64`} />
             <button type="button" onClick={handleCreateCenter} className={MOD02_BTN_PRIMARY}>Crear Centro de Costo</button>
           </div>
           <ul className="divide-y divide-[var(--studio-border)] text-[13px]">
@@ -665,11 +665,11 @@ export function Mod02ReportTemplatesScreen() {
     <div className="space-y-4">
       <Mod02Notice error={error} ok={ok} />
       <div className="studio-card rounded-[14px] p-5 flex flex-wrap gap-3 items-end">
-        <select value={reportType} onChange={(e) => setReportType(e.target.value as 'BALANCE_SHEET' | 'PROFIT_AND_LOSS')} className={`${MOD02_INPUT} w-52`}>
+        <select aria-label="Tipo de modelo financiero" value={reportType} onChange={(e) => setReportType(e.target.value as 'BALANCE_SHEET' | 'PROFIT_AND_LOSS')} className={`${MOD02_INPUT} w-52`}>
           <option value="BALANCE_SHEET">BALANCE_SHEET</option>
           <option value="PROFIT_AND_LOSS">PROFIT_AND_LOSS</option>
         </select>
-        <input value={name} onChange={(e) => setName(e.target.value)} className={`${MOD02_INPUT} w-64`} />
+        <input aria-label="Nombre del modelo de reporte" value={name} onChange={(e) => setName(e.target.value)} className={`${MOD02_INPUT} w-64`} />
         <button type="button" onClick={handleCreate} className={MOD02_BTN_PRIMARY}>
           <FileText className="w-4 h-4" />
           <span>Guardar modelo</span>

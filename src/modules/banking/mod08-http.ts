@@ -21,11 +21,20 @@ export function getMod08Service(): Mod08BankingPgService {
 }
 
 export function resolveDefaultMod08Permissions(
-  method: string
+  method: string,
+  pathname = ''
 ): readonly ErpPermissionCode[] {
   const m = method.toUpperCase();
   if (m === 'GET' || m === 'HEAD') {
     return ['FIN.LEDGER.READ', 'FIN.TAX_CLOSE.READ'];
+  }
+  if (
+    pathname.startsWith('/api/v1/banking/external-reconciliations') ||
+    pathname.startsWith('/api/v1/banking/statements') ||
+    pathname.startsWith('/api/v1/banking/bank-statements') ||
+    pathname.startsWith('/api/v1/banking/bsp-rules')
+  ) {
+    return ['FIN.LEDGER.POST', 'BNK.RECON.WRITE'];
   }
   return ['FIN.LEDGER.POST'];
 }
@@ -38,7 +47,8 @@ export async function resolveMod08RequestContext(
 }> {
   const { ctx } = await resolveMod02ContextFromRequest(req);
   const perms =
-    options?.requiredPermissions ?? resolveDefaultMod08Permissions(req.method);
+    options?.requiredPermissions ??
+    resolveDefaultMod08Permissions(req.method, req.nextUrl.pathname);
   assertErpPermissions(ctx, perms);
   return { ctx };
 }

@@ -16,9 +16,12 @@ import {
   Mod10Notice,
   fmtMod10Num,
   fmtMod10Pyg,
+  mod10AddDaysIso,
   mod10FetchJson,
+  mod10TodayIso,
   type Mod10OverviewData,
 } from './mod10-client';
+import { ErpResponsiveTable } from '@/components/erp/core/ErpResponsiveTable';
 
 // ----------------------------------------------------------------------------
 // 3. /erp/resources/capacities — Matriz Diaria, Fijar, Ajustar, Simular, WIP
@@ -27,21 +30,22 @@ export function Mod10ResourceCapacitiesView() {
   const [overview, setOverview] = useState<Mod10OverviewData | null>(null);
   const [capacities, setCapacities] = useState<Array<Record<string, unknown>>>([]);
   const [ledger, setLedger] = useState<Array<Record<string, unknown>>>([]);
-  const [resourceCode, setResourceCode] = useState('MAQ-CNC-01');
-  const [dateFrom, setDateFrom] = useState('2026-11-20');
-  const [dateTo, setDateTo] = useState('2026-11-30');
+  const [resourceCode, setResourceCode] = useState('');
+  const [warehouseCode, setWarehouseCode] = useState('');
+  const [dateFrom, setDateFrom] = useState(() => mod10TodayIso());
+  const [dateTo, setDateTo] = useState(() => mod10AddDaysIso(10));
   const [overwriteOverrides, setOverwriteOverrides] = useState(false);
 
   // Ajuste puntual / Avería
-  const [adjDate, setAdjDate] = useState('2026-11-25');
+  const [adjDate, setAdjDate] = useState(() => mod10TodayIso());
   const [adjInternalCap, setAdjInternalCap] = useState('4');
   const [adjRemarks, setAdjRemarks] = useState('Mantenimiento preventivo / calibración');
 
   // Simulador / Reserva (Commit) / Consumo WIP
   const [requiredQty, setRequiredQty] = useState('12');
   const [allocMethod, setAllocMethod] = useState<'START_DATE_FORWARD' | 'END_DATE_BACKWARD' | 'ON_START_DATE' | 'ON_END_DATE'>('START_DATE_FORWARD');
-  const [prodOrderEntry, setProdOrderEntry] = useState('2021');
-  const [consumeDate, setConsumeDate] = useState('2026-11-21');
+  const [prodOrderEntry, setProdOrderEntry] = useState('');
+  const [consumeDate, setConsumeDate] = useState(() => mod10TodayIso());
   const [consumeQty, setConsumeQty] = useState('3.5');
   const [simResult, setSimResult] = useState<{
     allocations: Array<{ capacityDate: string; allocatedQty: string; overloadQty: string }>;
@@ -62,10 +66,16 @@ export function Mod10ResourceCapacitiesView() {
       if (ov.resources.length && !ov.resources.some((r) => String(r.resource_code) === resourceCode)) {
         setResourceCode(String(ov.resources[0].resource_code));
       }
+      if (!warehouseCode && ov.warehouses?.length) {
+        setWarehouseCode(ov.warehouses[0].warehouseCode);
+      }
+      if (!prodOrderEntry && ov.openOrders?.length) {
+        setProdOrderEntry(String(ov.openOrders[0].docEntry));
+      }
     } catch (e) {
       setNotice({ error: e instanceof Error ? e.message : 'Error cargando capacidades.', ok: null });
     }
-  }, [resourceCode]);
+  }, [prodOrderEntry, resourceCode, warehouseCode]);
 
   useEffect(() => {
     void load();
@@ -80,7 +90,7 @@ export function Mod10ResourceCapacitiesView() {
           method: 'POST',
           body: JSON.stringify({
             resourceCodes: [resourceCode],
-            warehouseCode: 'ALM-PLANTA-01',
+            warehouseCode: warehouseCode || undefined,
             dateFrom,
             dateTo,
             overwriteManualOverrides: overwriteOverrides,
@@ -107,7 +117,7 @@ export function Mod10ResourceCapacitiesView() {
           method: 'POST',
           body: JSON.stringify({
             resourceCode,
-            warehouseCode: 'ALM-PLANTA-01',
+            warehouseCode: warehouseCode || undefined,
             dateFrom: adjDate,
             dateTo: adjDate,
             adjustmentMode: 'SET_ABSOLUTE',
@@ -134,18 +144,23 @@ export function Mod10ResourceCapacitiesView() {
       const endpoint = commit
         ? '/api/v1/resources/capacities/commit'
         : '/api/v1/resources/capacities/simulate-allocation';
+      const orderNum = Number(prodOrderEntry);
+      if (commit && (!Number.isFinite(orderNum) || orderNum <= 0)) {
+        setNotice({ error: 'Seleccioná una Orden de Fabricación válida para reservar.', ok: null });
+        return;
+      }
       const res = await mod10FetchJson<NonNullable<typeof simResult> & { totalAllocated: string }>(
         endpoint,
         {
           method: 'POST',
           body: JSON.stringify({
             resourceCode,
-            warehouseCode: 'ALM-PLANTA-01',
+            warehouseCode: warehouseCode || undefined,
             requiredQty,
             startDate: dateFrom,
             endDate: dateTo,
             allocMethod,
-            sourceDocEntry: Number(prodOrderEntry),
+            sourceDocEntry: orderNum > 0 ? orderNum : 1,
           }),
         }
       );
@@ -153,7 +168,7 @@ export function Mod10ResourceCapacitiesView() {
       setNotice({
         error: null,
         ok: commit
-          ? `Capacidad reservada para Orden #${prodOrderEntry} (${res.allocations.length} días asignados).`
+          ? `Capacidad reservada para Orden #${orderNum} (${res.allocations.length} días asignados).`
           : `Simulación calculada (${res.allocations.length} días).`,
       });
       if (commit) await load();
@@ -174,10 +189,10 @@ export function Mod10ResourceCapacitiesView() {
         method: 'POST',
         body: JSON.stringify({
           resourceCode,
-          warehouseCode: 'ALM-PLANTA-01',
+          warehouseCode: warehouseCode || undefined,
           postingDate: consumeDate,
           consumedQty: consumeQty,
-          prodOrderEntry: Number(prodOrderEntry),
+          prodOrderEntry: Number(prodOrderEntry) > 0 ? Number(prodOrderEntry) : null,
         }),
       });
       setNotice({
@@ -211,7 +226,7 @@ export function Mod10ResourceCapacitiesView() {
               1. Generar capacidad diaria
             </h3>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
             <label className="space-y-1 text-[12px] font-semibold">
               <span>Recurso</span>
               <select value={resourceCode} onChange={(e) => setResourceCode(e.target.value)} className={MOD10_INPUT}>
@@ -220,6 +235,19 @@ export function Mod10ResourceCapacitiesView() {
                     {String(r.resource_code)} — {String(r.resource_name)}
                   </option>
                 ))}
+              </select>
+            </label>
+            <label className="space-y-1 text-[12px] font-semibold">
+              <span>Almacén / Planta</span>
+              <select value={warehouseCode} onChange={(e) => setWarehouseCode(e.target.value)} className={MOD10_INPUT}>
+                {(overview?.warehouses ?? []).map((w) => (
+                  <option key={w.warehouseCode} value={w.warehouseCode}>
+                    {w.warehouseCode} — {w.name}
+                  </option>
+                ))}
+                {(!overview?.warehouses || overview.warehouses.length === 0) && (
+                  <option value="">Almacén principal</option>
+                )}
               </select>
             </label>
             <label className="space-y-1 text-[12px] font-semibold">
@@ -280,9 +308,20 @@ export function Mod10ResourceCapacitiesView() {
           </h3>
         </div>
         <div className="grid grid-cols-2 md:grid-cols-6 gap-2.5 items-end">
-          <label className="space-y-1 text-[12px] font-semibold">
-            <span>Orden Fab. #</span>
-            <input type="number" value={prodOrderEntry} onChange={(e) => setProdOrderEntry(e.target.value)} className={MOD10_INPUT} />
+          <label className="space-y-1 text-[12px] font-semibold col-span-2 md:col-span-1">
+            <span>Orden Fab.</span>
+            {overview?.openOrders?.length ? (
+              <select value={prodOrderEntry} onChange={(e) => setProdOrderEntry(e.target.value)} className={MOD10_INPUT}>
+                <option value="">-- Elegir orden --</option>
+                {overview.openOrders.map((o) => (
+                  <option key={o.docEntry} value={String(o.docEntry)}>
+                    OF #{o.docNum} · {o.parentItemCode}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input type="number" placeholder="Nro. interno" value={prodOrderEntry} onChange={(e) => setProdOrderEntry(e.target.value)} className={MOD10_INPUT} />
+            )}
           </label>
           <label className="space-y-1 text-[12px] font-semibold">
             <span>Cant. Reservar</span>
@@ -325,7 +364,7 @@ export function Mod10ResourceCapacitiesView() {
         {simResult && (
           <div className="rounded-[10px] studio-elevated p-3 text-[12px] space-y-1">
             {simResult.capacityOverloadWarning && (
-              <p className="text-[#B42318] font-bold">{simResult.capacityOverloadWarning}</p>
+              <p className="text-[#B42318] dark:text-[#FCA5A5] font-bold">{simResult.capacityOverloadWarning}</p>
             )}
             <div className="flex flex-wrap gap-2">
               {simResult.allocations.map((a) => (
@@ -342,40 +381,81 @@ export function Mod10ResourceCapacitiesView() {
         <h3 className="text-[15px] font-bold text-[var(--studio-ink)]">
           Matriz de capacidad
         </h3>
-        <div className="overflow-x-auto max-h-72 overflow-y-auto">
-          <table className="w-full text-[12px]">
-            <thead>
-              <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
-                <th className="py-2 pr-3">Fecha</th>
-                <th className="py-2 pr-3">Recurso</th>
-                <th className="py-2 pr-3 text-right">Interna</th>
-                <th className="py-2 pr-3 text-right">Comprometida</th>
-                <th className="py-2 pr-3 text-right">Consumida</th>
-                <th className="py-2 pr-3 text-right">Disponible</th>
-                <th className="py-2 text-right">Single Run / Estado</th>
-              </tr>
-            </thead>
-            <tbody>
-              {capacities.map((c) => {
-                const avail = Number(c.available_cap ?? 0);
-                return (
-                  <tr key={`${c.resource_id}-${c.warehouse_code}-${c.capacity_date}`} className="border-b border-[var(--studio-border)]/40">
-                    <td className="py-1.5 pr-3 tabular-nums font-mono">{String(c.capacity_date)}</td>
-                    <td className="py-1.5 pr-3 font-semibold">{String(c.resource_code)}</td>
-                    <td className="py-1.5 pr-3 text-right tabular-nums">{fmtMod10Num(String(c.internal_cap))}</td>
-                    <td className="py-1.5 pr-3 text-right tabular-nums">{fmtMod10Num(String(c.committed_cap))}</td>
-                    <td className="py-1.5 pr-3 text-right tabular-nums">{fmtMod10Num(String(c.consumed_cap))}</td>
-                    <td className={`py-1.5 pr-3 text-right tabular-nums font-bold ${avail < 0 ? 'text-[#B42318]' : 'text-[#556D10] dark:text-[#D9F99D]'}`}>
+        <div className="max-h-80 overflow-y-auto">
+          <ErpResponsiveTable
+            rows={capacities}
+            rowKey={(c) => `${String(c.resource_id)}-${String(c.warehouse_code)}-${String(c.capacity_date)}`}
+            emptyText="Sin registros de capacidad en el rango."
+            mobileTitle={(c) => `${String(c.resource_code)} · ${String(c.capacity_date)}`}
+            mobileSubtitle={(c) => `Int ${fmtMod10Num(String(c.internal_cap))} · Comp ${fmtMod10Num(String(c.committed_cap))} · Cons ${fmtMod10Num(String(c.consumed_cap))}`}
+            mobileBadge={(c) => {
+              const avail = Number(c.available_cap ?? 0);
+              return (
+                <span className={`font-mono text-[11px] font-bold tabular-nums px-2 py-0.5 rounded-full border ${avail < 0 ? 'border-[#B42318]/40 text-[#B42318] dark:text-[#FCA5A5]' : 'border-[var(--studio-border)] text-[#495F08] dark:text-[#D9F99D]'}`}>
+                  Disp. {fmtMod10Num(avail)}
+                </span>
+              );
+            }}
+            columns={[
+              {
+                key: 'date',
+                header: 'Fecha',
+                hideOnMobile: true,
+                cellClassName: 'tabular-nums font-mono',
+                render: (c) => String(c.capacity_date),
+              },
+              {
+                key: 'res',
+                header: 'Recurso',
+                hideOnMobile: true,
+                cellClassName: 'font-semibold',
+                render: (c) => String(c.resource_code),
+              },
+              {
+                key: 'int',
+                header: 'Interna',
+                align: 'right',
+                cellClassName: 'tabular-nums',
+                render: (c) => fmtMod10Num(String(c.internal_cap)),
+              },
+              {
+                key: 'com',
+                header: 'Comprometida',
+                align: 'right',
+                cellClassName: 'tabular-nums',
+                render: (c) => fmtMod10Num(String(c.committed_cap)),
+              },
+              {
+                key: 'con',
+                header: 'Consumida',
+                align: 'right',
+                cellClassName: 'tabular-nums',
+                render: (c) => fmtMod10Num(String(c.consumed_cap)),
+              },
+              {
+                key: 'avail',
+                header: 'Disponible',
+                align: 'right',
+                cellClassName: 'tabular-nums font-bold',
+                render: (c) => {
+                  const avail = Number(c.available_cap ?? 0);
+                  return (
+                    <span className={avail < 0 ? 'text-[#B42318] dark:text-[#FCA5A5]' : 'text-[#495F08] dark:text-[#D9F99D]'}>
                       {fmtMod10Num(avail)}
-                    </td>
-                    <td className="py-1.5 text-right text-[11px]">
-                      {fmtMod10Num(String(c.single_run_cap))} {Boolean(c.is_holiday) ? '· Feriado' : ''} {Boolean(c.is_manual_override) ? '· Override' : ''}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                    </span>
+                  );
+                },
+              },
+              {
+                key: 'single',
+                header: 'Single Run / Estado',
+                align: 'right',
+                cellClassName: 'text-[11px] tabular-nums',
+                render: (c) =>
+                  `${fmtMod10Num(String(c.single_run_cap))}${Boolean(c.is_holiday) ? ' · Feriado' : ''}${Boolean(c.is_manual_override) ? ' · Override' : ''}`,
+              },
+            ]}
+          />
         </div>
       </section>
 
@@ -384,33 +464,49 @@ export function Mod10ResourceCapacitiesView() {
           <Activity className="w-4 h-4 text-[#495F08] dark:text-[#CBE766]" />
           <h3 className="text-[14px] font-bold text-[var(--studio-ink)]">Historial de capacidad</h3>
         </div>
-        <div className="overflow-x-auto max-h-56 overflow-y-auto">
-          <table className="w-full text-[11.5px]">
-            <thead>
-              <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
-                <th className="py-1.5 pr-2">Fecha</th>
-                <th className="py-1.5 pr-2">Recurso</th>
-                <th className="py-1.5 pr-2">Acción</th>
-                <th className="py-1.5 pr-2 text-right">Δ Int / Comp / Cons</th>
-                <th className="py-1.5 text-right">Costo WIP PYG</th>
-              </tr>
-            </thead>
-            <tbody>
-              {ledger.slice(0, 30).map((l) => (
-                <tr key={String(l.ledger_id)} className="border-b border-[var(--studio-border)]/40">
-                  <td className="py-1.5 pr-2 font-mono">{String(l.capacity_date)}</td>
-                  <td className="py-1.5 pr-2 font-semibold">{String(l.resource_code)}</td>
-                  <td className="py-1.5 pr-2 font-mono">{String(l.action_type)}</td>
-                  <td className="py-1.5 pr-2 text-right font-mono tabular-nums">
-                    {fmtMod10Num(String(l.delta_internal))} / {fmtMod10Num(String(l.delta_committed))} / {fmtMod10Num(String(l.delta_consumed))}
-                  </td>
-                  <td className="py-1.5 text-right tabular-nums">
-                    {Number(l.total_cost_lc ?? 0) > 0 ? `Gs. ${fmtMod10Pyg(String(l.total_cost_lc))}` : '-'}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="max-h-72 overflow-y-auto">
+          <ErpResponsiveTable
+            rows={ledger.slice(0, 30)}
+            rowKey={(l) => String(l.ledger_id)}
+            emptyText="Sin movimientos en el historial."
+            mobileTitle={(l) => `${String(l.resource_code)} · ${String(l.action_type)}`}
+            mobileSubtitle={(l) => `${String(l.capacity_date)} · Δ ${fmtMod10Num(String(l.delta_internal))}/${fmtMod10Num(String(l.delta_committed))}/${fmtMod10Num(String(l.delta_consumed))}`}
+            columns={[
+              {
+                key: 'date',
+                header: 'Fecha',
+                cellClassName: 'font-mono tabular-nums',
+                render: (l) => String(l.capacity_date),
+              },
+              {
+                key: 'res',
+                header: 'Recurso',
+                cellClassName: 'font-semibold',
+                render: (l) => String(l.resource_code),
+              },
+              {
+                key: 'act',
+                header: 'Acción',
+                cellClassName: 'font-mono',
+                render: (l) => String(l.action_type),
+              },
+              {
+                key: 'delta',
+                header: 'Δ Int / Comp / Cons',
+                align: 'right',
+                cellClassName: 'font-mono tabular-nums',
+                render: (l) =>
+                  `${fmtMod10Num(String(l.delta_internal))} / ${fmtMod10Num(String(l.delta_committed))} / ${fmtMod10Num(String(l.delta_consumed))}`,
+              },
+              {
+                key: 'wip',
+                header: 'Costo WIP PYG',
+                align: 'right',
+                cellClassName: 'tabular-nums',
+                render: (l) => (Number(l.total_cost_lc ?? 0) > 0 ? `Gs. ${fmtMod10Pyg(String(l.total_cost_lc))}` : '-'),
+              },
+            ]}
+          />
         </div>
       </section>
     </div>
@@ -474,114 +570,85 @@ export function Mod10ResourceReportsView() {
         ))}
       </div>
 
-      <section className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)] overflow-x-auto">
+      <section className="studio-card rounded-[13px] p-4 border border-[var(--studio-border)]">
         {tab === 'utilization' && (
-          <table className="w-full text-[12px]">
-            <thead>
-              <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
-                <th className="py-2 pr-3">Recurso</th>
-                <th className="py-2 pr-3">Tipo</th>
-                <th className="py-2 pr-3 text-right">Cap. Interna</th>
-                <th className="py-2 pr-3 text-right">Comprometida</th>
-                <th className="py-2 pr-3 text-right">Consumida</th>
-                <th className="py-2 text-right">% Utilización</th>
-              </tr>
-            </thead>
-            <tbody>
-              {((report?.rows as Array<Record<string, unknown>>) ?? []).map((r) => (
-                <tr key={String(r.resource_code)} className="border-b border-[var(--studio-border)]/50">
-                  <td className="py-2 pr-3 font-semibold">{String(r.resource_code)} — {String(r.resource_name)}</td>
-                  <td className="py-2 pr-3">{String(r.resource_type)}</td>
-                  <td className="py-2 pr-3 text-right tabular-nums">{fmtMod10Num(String(r.internal_cap))}</td>
-                  <td className="py-2 pr-3 text-right tabular-nums">{fmtMod10Num(String(r.committed_cap))}</td>
-                  <td className="py-2 pr-3 text-right tabular-nums">{fmtMod10Num(String(r.consumed_cap))}</td>
-                  <td className="py-2 text-right tabular-nums font-bold">{String(r.utilization_pct)}%</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <ErpResponsiveTable
+            rows={(report?.rows as Array<Record<string, unknown>>) ?? []}
+            rowKey={(r) => String(r.resource_code)}
+            emptyText="Sin datos de utilización."
+            mobileTitle={(r) => `${String(r.resource_code)} — ${String(r.resource_name)}`}
+            mobileSubtitle={(r) => `${String(r.resource_type)} · Cons. ${fmtMod10Num(String(r.consumed_cap))}`}
+            mobileBadge={(r) => (
+              <span className="font-mono text-[11px] font-bold tabular-nums px-2 py-0.5 rounded-full border border-[var(--studio-border)]">
+                {String(r.utilization_pct)}%
+              </span>
+            )}
+            columns={[
+              { key: 'res', header: 'Recurso', cellClassName: 'font-semibold', render: (r) => `${String(r.resource_code)} — ${String(r.resource_name)}` },
+              { key: 'type', header: 'Tipo', render: (r) => String(r.resource_type) },
+              { key: 'int', header: 'Cap. Interna', align: 'right', cellClassName: 'tabular-nums', render: (r) => fmtMod10Num(String(r.internal_cap)) },
+              { key: 'com', header: 'Comprometida', align: 'right', cellClassName: 'tabular-nums', render: (r) => fmtMod10Num(String(r.committed_cap)) },
+              { key: 'con', header: 'Consumida', align: 'right', cellClassName: 'tabular-nums', render: (r) => fmtMod10Num(String(r.consumed_cap)) },
+              { key: 'pct', header: '% Utilización', align: 'right', cellClassName: 'tabular-nums font-bold', render: (r) => `${String(r.utilization_pct)}%` },
+            ]}
+          />
         )}
 
         {tab === 'bottlenecks' && (
           <div className="space-y-3">
             <h3 className="text-[14px] font-bold">Sobrecargas y alertas</h3>
-            <div className="overflow-x-auto">
-              <table className="w-full text-[12px]">
-                <thead>
-                  <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
-                    <th className="py-2 pr-3">Fecha</th>
-                    <th className="py-2 pr-3">Recurso</th>
-                    <th className="py-2 pr-3 text-right">Interna</th>
-                    <th className="py-2 pr-3 text-right">Comprometida</th>
-                    <th className="py-2 text-right">Déficit</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {((report?.overloadedSlots as Array<Record<string, unknown>>) ?? []).map((s, idx) => (
-                    <tr key={idx} className="border-b border-[var(--studio-border)]/50">
-                      <td className="py-2 pr-3 font-mono">{String(s.capacity_date)}</td>
-                      <td className="py-2 pr-3 font-semibold">{String(s.resource_code)}</td>
-                      <td className="py-2 pr-3 text-right tabular-nums">{fmtMod10Num(String(s.internal_cap))}</td>
-                      <td className="py-2 pr-3 text-right tabular-nums">{fmtMod10Num(String(s.committed_cap))}</td>
-                      <td className="py-2 text-right tabular-nums font-bold text-[#B42318]">{fmtMod10Num(String(s.available_cap))}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ErpResponsiveTable
+              rows={(report?.overloadedSlots as Array<Record<string, unknown>>) ?? []}
+              rowKey={(s, idx) => `${String(s.capacity_date)}-${String(s.resource_code)}-${idx}`}
+              emptyText="Sin sobrecargas registradas."
+              mobileTitle={(s) => `${String(s.resource_code)} · ${String(s.capacity_date)}`}
+              mobileBadge={(s) => (
+                <span className="font-mono text-[11px] font-bold tabular-nums text-[#B42318] dark:text-[#FCA5A5]">
+                  Déficit {fmtMod10Num(String(s.available_cap))}
+                </span>
+              )}
+              columns={[
+                { key: 'date', header: 'Fecha', cellClassName: 'font-mono tabular-nums', render: (s) => String(s.capacity_date) },
+                { key: 'res', header: 'Recurso', cellClassName: 'font-semibold', render: (s) => String(s.resource_code) },
+                { key: 'int', header: 'Interna', align: 'right', cellClassName: 'tabular-nums', render: (s) => fmtMod10Num(String(s.internal_cap)) },
+                { key: 'com', header: 'Comprometida', align: 'right', cellClassName: 'tabular-nums', render: (s) => fmtMod10Num(String(s.committed_cap)) },
+                { key: 'def', header: 'Déficit', align: 'right', cellClassName: 'tabular-nums font-bold text-[#B42318] dark:text-[#FCA5A5]', render: (s) => fmtMod10Num(String(s.available_cap)) },
+              ]}
+            />
           </div>
         )}
 
         {tab === 'cost-absorption' && (
-          <div className="overflow-x-auto">
-            <table className="w-full text-[12px]">
-              <thead>
-                <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
-                  <th className="py-2 pr-3">Recurso</th>
-                  <th className="py-2 pr-3 text-right">Emisiones</th>
-                  <th className="py-2 pr-3 text-right">Cantidad Consumida</th>
-                  <th className="py-2 text-right">Absorbido a WIP (PYG)</th>
-                </tr>
-              </thead>
-              <tbody>
-                {((report?.rows as Array<Record<string, unknown>>) ?? []).map((r) => (
-                  <tr key={String(r.resource_code)} className="border-b border-[var(--studio-border)]/50">
-                    <td className="py-2 pr-3 font-semibold">{String(r.resource_code)} — {String(r.resource_name)}</td>
-                    <td className="py-2 pr-3 text-right tabular-nums">{String(r.consume_events)}</td>
-                    <td className="py-2 pr-3 text-right tabular-nums">{fmtMod10Num(String(r.total_qty_consumed))}</td>
-                    <td className="py-2 text-right tabular-nums font-bold">Gs. {fmtMod10Pyg(String(r.total_wip_absorbed_lc))}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ErpResponsiveTable
+            rows={(report?.rows as Array<Record<string, unknown>>) ?? []}
+            rowKey={(r) => String(r.resource_code)}
+            emptyText="Sin eventos de absorción WIP."
+            mobileTitle={(r) => `${String(r.resource_code)} — ${String(r.resource_name)}`}
+            mobileSubtitle={(r) => `${String(r.consume_events)} emisiones · ${fmtMod10Num(String(r.total_qty_consumed))} u.`}
+            columns={[
+              { key: 'res', header: 'Recurso', cellClassName: 'font-semibold', render: (r) => `${String(r.resource_code)} — ${String(r.resource_name)}` },
+              { key: 'ev', header: 'Emisiones', align: 'right', cellClassName: 'tabular-nums', render: (r) => String(r.consume_events) },
+              { key: 'qty', header: 'Cantidad Consumida', align: 'right', cellClassName: 'tabular-nums', render: (r) => fmtMod10Num(String(r.total_qty_consumed)) },
+              { key: 'wip', header: 'Absorbido a WIP (PYG)', align: 'right', cellClassName: 'tabular-nums font-bold', render: (r) => `Gs. ${fmtMod10Pyg(String(r.total_wip_absorbed_lc))}` },
+            ]}
+          />
         )}
 
         {tab === 'planned-vs-actual' && (
-          <div className="overflow-x-auto">
-            <table className="w-full text-[12px]">
-              <thead>
-                <tr className="text-left text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
-                  <th className="py-2 pr-3">Orden Fab. #</th>
-                  <th className="py-2 pr-3">Recurso</th>
-                  <th className="py-2 pr-3 text-right">Planificado</th>
-                  <th className="py-2 pr-3 text-right">Consumido</th>
-                  <th className="py-2 text-right">Costo WIP PYG</th>
-                </tr>
-              </thead>
-              <tbody>
-                {((report?.rows as Array<Record<string, unknown>>) ?? []).map((r, i) => (
-                  <tr key={i} className="border-b border-[var(--studio-border)]/50">
-                    <td className="py-2 pr-3 font-mono font-bold">OF-{String(r.source_doc_entry)}</td>
-                    <td className="py-2 pr-3">{String(r.resource_code)}</td>
-                    <td className="py-2 pr-3 text-right tabular-nums">{fmtMod10Num(String(r.planned_qty))}</td>
-                    <td className="py-2 pr-3 text-right tabular-nums">{fmtMod10Num(String(r.actual_consumed_qty))}</td>
-                    <td className="py-2 text-right tabular-nums font-bold">Gs. {fmtMod10Pyg(String(r.total_cost_lc))}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ErpResponsiveTable
+            rows={(report?.rows as Array<Record<string, unknown>>) ?? []}
+            rowKey={(r, i) => `${String(r.source_doc_entry)}-${String(r.resource_code)}-${i}`}
+            emptyText="Sin comparativo planificado vs. consumido."
+            mobileTitle={(r) => `OF-${String(r.source_doc_entry)} · ${String(r.resource_code)}`}
+            mobileSubtitle={(r) => `Plan ${fmtMod10Num(String(r.planned_qty))} / Cons ${fmtMod10Num(String(r.actual_consumed_qty))}`}
+            columns={[
+              { key: 'of', header: 'Orden Fab. #', cellClassName: 'font-mono font-bold tabular-nums', render: (r) => `OF-${String(r.source_doc_entry)}` },
+              { key: 'res', header: 'Recurso', render: (r) => String(r.resource_code) },
+              { key: 'plan', header: 'Planificado', align: 'right', cellClassName: 'tabular-nums', render: (r) => fmtMod10Num(String(r.planned_qty)) },
+              { key: 'act', header: 'Consumido', align: 'right', cellClassName: 'tabular-nums', render: (r) => fmtMod10Num(String(r.actual_consumed_qty)) },
+              { key: 'wip', header: 'Costo WIP PYG', align: 'right', cellClassName: 'tabular-nums font-bold', render: (r) => `Gs. ${fmtMod10Pyg(String(r.total_cost_lc))}` },
+            ]}
+          />
         )}
       </section>
     </div>

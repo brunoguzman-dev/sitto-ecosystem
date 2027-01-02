@@ -105,6 +105,7 @@ export function ErpTaxClosePortalPage() {
           entries?: Array<{
             trans_id?: number | string;
             number?: number | string;
+            trans_num?: number | string;
             posting_date?: string;
             lines?: Array<{
               accountId?: number | string;
@@ -113,7 +114,21 @@ export function ErpTaxClosePortalPage() {
               creditLc?: string | number;
             }>;
           }>;
-        }>('/api/v1/finance/journal-entries', { method: 'GET' }).catch(() => null),
+          periodBalanceAudit?: {
+            totalEntries: number;
+            unbalancedCount: number;
+            unbalancedEntries: Array<{
+              transId: number;
+              number: number;
+              debitLc: string;
+              creditLc: string;
+              diffLc: string;
+            }>;
+          };
+        }>(
+          `/api/v1/finance/journal-entries?fromDate=${encodeURIComponent(fromDate)}&toDate=${encodeURIComponent(toDate)}&includeBalanceAudit=1`,
+          { method: 'GET' }
+        ).catch(() => null),
         sittoErpFetch<{
           invoices?: Array<{
             posting_date?: string;
@@ -152,13 +167,26 @@ export function ErpTaxClosePortalPage() {
           return !pDate || pDate === targetPeriod;
         })
         .map((je) => ({
-          entryCode: `JE-${je.number ?? je.trans_id ?? ''}`,
+          entryCode: `JE-${je.number ?? je.trans_num ?? je.trans_id ?? ''}`,
           lines: (je.lines ?? []).map((ln) => ({
             accountCode: String(ln.shortName || ln.accountId || 'GL'),
             debit: ln.debitLc ?? 0,
             credit: ln.creditLc ?? 0,
           })),
         }));
+
+      const seenCodes = new Set(mappedJournals.map((j) => j.entryCode));
+      for (const u of jeRes?.periodBalanceAudit?.unbalancedEntries ?? []) {
+        const code = `JE-${u.number ?? u.transId}`;
+        if (!seenCodes.has(code)) {
+          mappedJournals.push({
+            entryCode: code,
+            lines: [
+              { accountCode: 'AUDIT', debit: u.debitLc, credit: u.creditLc },
+            ],
+          });
+        }
+      }
 
       const unpostedCount = (purRes?.invoices ?? []).filter((inv) => {
         const pDate = String(inv.posting_date ?? '').slice(0, 7);
@@ -304,7 +332,7 @@ export function ErpTaxClosePortalPage() {
             type="month"
             value={period}
             onChange={(e) => setPeriod(e.target.value)}
-            className="min-h-[40px] px-3 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[13px] text-[var(--studio-ink)] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6E8B14]"
+            className="min-h-[40px] px-3 rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[16px] sm:text-[13px] text-[var(--studio-ink)] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6E8B14]"
           />
 
           <span
@@ -332,7 +360,7 @@ export function ErpTaxClosePortalPage() {
           className={`flex items-center justify-between gap-3 px-4 py-3 rounded-[12px] border text-[13px] ${
             notice.kind === 'ok'
               ? 'border-[var(--studio-border)] bg-[var(--studio-surface)] text-[var(--studio-ink)]'
-              : 'border-red-500/40 bg-red-500/10 text-red-400'
+              : 'border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-400'
           }`}
         >
           <span>{notice.text}</span>
@@ -392,8 +420,8 @@ export function ErpTaxClosePortalPage() {
           <span
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-semibold border ${
               checklist.readyForMarangatu
-                ? 'border-[#6E8B14]/40 bg-[#6E8B14]/10 text-[#6E8B14]'
-                : 'border-red-500/40 bg-red-500/10 text-red-500'
+                ? 'border-[#6E8B14]/40 bg-[#6E8B14]/10 text-[#495F08] dark:text-[#B4D927]'
+                : 'border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-400'
             }`}
           >
             {checklist.readyForMarangatu ? (
@@ -421,11 +449,11 @@ export function ErpTaxClosePortalPage() {
                   {item.label}
                 </span>
                 {item.status === 'OK' ? (
-                  <CheckCircle2 className="w-4 h-4 shrink-0 text-[#6E8B14]" aria-label="Correcto" />
+                  <CheckCircle2 className="w-4 h-4 shrink-0 text-[#6E8B14] dark:text-[#B4D927]" aria-label="Correcto" />
                 ) : item.status === 'WARNING' ? (
-                  <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" aria-label="Advertencia" />
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-amber-700 dark:text-amber-400" aria-label="Advertencia" />
                 ) : (
-                  <XCircle className="w-4 h-4 shrink-0 text-red-500" aria-label="Bloqueo" />
+                  <XCircle className="w-4 h-4 shrink-0 text-red-700 dark:text-red-400" aria-label="Bloqueo" />
                 )}
               </div>
               <p className="text-[12px] text-[var(--studio-muted)] leading-relaxed">
@@ -685,8 +713,8 @@ export function ErpTaxClosePortalPage() {
             <span
               className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-semibold border ${
                 fiscalRecon.summary.reconciliationStatus === 'MATCHED'
-                  ? 'border-[#6E8B14]/40 bg-[#6E8B14]/10 text-[#6E8B14]'
-                  : 'border-amber-500/40 bg-amber-500/10 text-amber-500'
+                  ? 'border-[#6E8B14]/40 bg-[#6E8B14]/10 text-[#495F08] dark:text-[#B4D927]'
+                  : 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400'
               }`}
             >
               {fiscalRecon.summary.reconciliationStatus === 'MATCHED'

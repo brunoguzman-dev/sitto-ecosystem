@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { Ban, Download, Play, RotateCcw } from 'lucide-react';
+import { ErpResponsiveTable } from '@/components/erp/core';
 import { parseParaguayBankStatementCsv } from '@/modules/banking/py-bank-csv-domain';
 import type {
   BnkBankStatementDto,
@@ -35,6 +36,20 @@ export function Mod08ChecksView({ data, reload }: { data: Mod08OverviewPayload; 
     }
   };
 
+  const clearPostdated = async (checkKey: number) => {
+    try {
+      setErr(null);
+      await mod08FetchJson(`/api/v1/banking/checks/received/${checkKey}/clear`, {
+        method: 'POST',
+        body: JSON.stringify({ postingDate: new Date().toISOString().slice(0, 10) }),
+      });
+      setMsg(`Cheque diferido #${checkKey} acreditado en banco.`);
+      await reload();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Error acreditando cheque diferido');
+    }
+  };
+
   const actIssued = async (checkKey: number, action: 'PRINT' | 'VOID' | 'REISSUE') => {
     try {
       setErr(null);
@@ -55,40 +70,83 @@ export function Mod08ChecksView({ data, reload }: { data: Mod08OverviewPayload; 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)]">
           <h2 className="text-[14px] font-bold text-[var(--studio-ink)] mb-2">Cheques Recibidos en Cartera</h2>
-          <div className="overflow-x-auto">
-            <table className="w-full text-[12.5px]">
-              <thead>
-                <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-                  <th className="py-2 pr-2">Nro.</th>
-                  <th className="py-2 pr-2">Pago / Pres. (30d)</th>
-                  <th className="py-2 pr-2">Estado Legal</th>
-                  <th className="py-2 pr-2 text-right">Monto</th>
-                  <th className="py-2 text-right">Acción</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.receivedChecks.map((c) => (
-                  <tr key={c.checkKey} className="border-b border-[var(--studio-border)]/50">
-                    <td className="py-2 pr-2 font-semibold font-mono">#{c.checkNumber}</td>
-                    <td className="py-2 pr-2 font-mono text-[11.5px] tabular-nums">
-                      {c.dueDate} · Lim. {c.presentationDeadline ?? c.dueDate}
-                    </td>
-                    <td className="py-2 pr-2 font-mono text-[11.5px]">
-                      {c.status} {c.legalStatus ? `· ${c.legalStatus}` : ''}
-                    </td>
-                    <td className="py-2 pr-2 text-right tabular-nums">{fmtMod08Num(c.checkSumLc, 0)}</td>
-                    <td className="py-2 text-right">
-                      {['IN_HAND', 'DEPOSITED', 'DEPOSITED_POSTDATED'].includes(c.status) && (
-                        <button type="button" onClick={() => void actReceived(c.checkKey)} className={MOD08_BTN_SECONDARY}>
-                          Rechazar
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ErpResponsiveTable
+            rows={data.receivedChecks}
+            rowKey={(c) => c.checkKey}
+            emptyText="Sin cheques recibidos en cartera."
+            mobileTitle={(c) => `Cheque #${c.checkNumber}`}
+            mobileSubtitle={(c) => `Vence ${c.dueDate} · Lím. ${c.presentationDeadline ?? c.dueDate}`}
+            mobileBadge={(c) => (
+              <span className="font-mono text-[11px] px-2 py-0.5 rounded-full border border-[var(--studio-border)] bg-[var(--studio-elevated)]">
+                {c.status}
+              </span>
+            )}
+            mobileActions={(c) => (
+              <>
+                {c.status === 'DEPOSITED_POSTDATED' && (
+                  <button type="button" onClick={() => void clearPostdated(c.checkKey)} className={MOD08_BTN_PRIMARY}>
+                    Acreditar
+                  </button>
+                )}
+                {['IN_HAND', 'DEPOSITED', 'DEPOSITED_POSTDATED', 'ENDORSED'].includes(c.status) && (
+                  <button type="button" onClick={() => void actReceived(c.checkKey)} className={MOD08_BTN_SECONDARY}>
+                    Rechazar
+                  </button>
+                )}
+              </>
+            )}
+            columns={[
+              {
+                key: 'num',
+                header: 'Nro.',
+                hideOnMobile: true,
+                cellClassName: 'font-semibold font-mono',
+                render: (c) => `#${c.checkNumber}`,
+              },
+              {
+                key: 'dates',
+                header: 'Pago / Pres. (30d)',
+                hideOnMobile: true,
+                cellClassName: 'font-mono text-[11.5px] tabular-nums',
+                render: (c) => `${c.dueDate} · Lim. ${c.presentationDeadline ?? c.dueDate}`,
+              },
+              {
+                key: 'status',
+                header: 'Estado Legal',
+                mobileLabel: 'Estado legal',
+                mobileNoTruncate: true,
+                cellClassName: 'font-mono text-[11.5px]',
+                render: (c) => `${c.status}${c.legalStatus ? ` · ${c.legalStatus}` : ''}`,
+              },
+              {
+                key: 'amount',
+                header: 'Monto',
+                align: 'right',
+                cellClassName: 'tabular-nums font-bold',
+                render: (c) => fmtMod08Num(c.checkSumLc, 0),
+              },
+              {
+                key: 'actions',
+                header: 'Acción',
+                align: 'right',
+                hideOnMobile: true,
+                render: (c) => (
+                  <div className="inline-flex flex-wrap justify-end gap-1.5">
+                    {c.status === 'DEPOSITED_POSTDATED' && (
+                      <button type="button" onClick={() => void clearPostdated(c.checkKey)} className={MOD08_BTN_PRIMARY}>
+                        Acreditar
+                      </button>
+                    )}
+                    {['IN_HAND', 'DEPOSITED', 'DEPOSITED_POSTDATED', 'ENDORSED'].includes(c.status) && (
+                      <button type="button" onClick={() => void actReceived(c.checkKey)} className={MOD08_BTN_SECONDARY}>
+                        Rechazar
+                      </button>
+                    )}
+                  </div>
+                ),
+              },
+            ]}
+          />
         </div>
 
         <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)]">
@@ -178,7 +236,7 @@ export function Mod08WizardView({ data, reload }: { data: Mod08OverviewPayload; 
       <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] flex flex-wrap gap-3 items-end">
         <div className="flex-1 min-w-[240px]">
           <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Nombre Corrida Asistente</label>
-          <input className={MOD08_INPUT} value={runName} onChange={(e) => setRunName(e.target.value)} />
+          <input aria-label="Nombre corrida asistente de pagos" className={MOD08_INPUT} value={runName} onChange={(e) => setRunName(e.target.value)} />
         </div>
         <button type="button" onClick={() => void recommend()} className={MOD08_BTN_PRIMARY}>
           Generar Recomendación CxP
@@ -192,7 +250,7 @@ export function Mod08WizardView({ data, reload }: { data: Mod08OverviewPayload; 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <span className="font-bold text-[13.5px]">{w.runName}</span>
-                <span className="ml-2 text-[12px] text-[var(--studio-muted)]">
+                <span className="ml-2 text-[12px] text-[var(--studio-muted)] tabular-nums">
                   #{w.runId} · {w.status} · {w.totalPaymentOrders} órdenes · Total {fmtMod08Num(w.totalAmountLc, 0)}
                 </span>
               </div>
@@ -233,9 +291,34 @@ export function Mod08WizardView({ data, reload }: { data: Mod08OverviewPayload; 
 
 export function Mod08StatementsView({ data, reload }: { data: Mod08OverviewPayload; reload: () => Promise<void> }) {
   const [houseBankId, setHouseBankId] = useState<number>(data.setup.houseBankAccounts[0]?.houseBankId ?? 1);
-  const [rawContent, setRawContent] = useState<string>('date,reference,memo,debit,credit,opCode\n2026-11-20,COM-01,COMISION MANTENIMIENTO,25000,0,BANK_FEE');
+  const [rawContent, setRawContent] = useState<string>(
+    () => `date,reference,memo,debit,credit,opCode\n${new Date().toISOString().slice(0, 10)},COM-01,COMISION MANTENIMIENTO,25000,0,BANK_FEE`
+  );
+  const [expandedIds, setExpandedIds] = useState<number[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+
+  const toggleExpand = (statementId: number) => {
+    setExpandedIds((prev) => (prev.includes(statementId) ? prev.filter((id) => id !== statementId) : [...prev, statementId]));
+  };
+
+  const patchStatementLine = async (
+    statementId: number,
+    lineId: number,
+    matchingStatus: 'UNMATCHED' | 'MATCHED'
+  ) => {
+    try {
+      setErr(null);
+      await mod08FetchJson(`/api/v1/banking/statements/${statementId}/lines/${lineId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ matchingStatus }),
+      });
+      setMsg(`Línea #${lineId} actualizada a ${matchingStatus}.`);
+      await reload();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Error actualizando línea del extracto');
+    }
+  };
 
   const previewLines = parseParaguayBankStatementCsv(rawContent);
 
@@ -315,7 +398,7 @@ export function Mod08StatementsView({ data, reload }: { data: Mod08OverviewPaylo
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <div>
             <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Cuenta Bancaria</label>
-            <select className={MOD08_INPUT} value={houseBankId} onChange={(e) => setHouseBankId(Number(e.target.value))}>
+            <select aria-label="Cuenta bancaria del extracto" className={MOD08_INPUT} value={houseBankId} onChange={(e) => setHouseBankId(Number(e.target.value))}>
               {data.setup.houseBankAccounts.map((h) => (
                 <option key={h.houseBankId} value={h.houseBankId}>
                   {h.accountName}
@@ -325,11 +408,11 @@ export function Mod08StatementsView({ data, reload }: { data: Mod08OverviewPaylo
           </div>
           <div className="md:col-span-2">
             <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Contenido CSV / MT940 (Deduplicación SHA-256)</label>
-            <textarea rows={3} className={MOD08_INPUT} value={rawContent} onChange={(e) => setRawContent(e.target.value)} />
+            <textarea rows={3} aria-label="Contenido CSV o MT940 del extracto" className={MOD08_INPUT} value={rawContent} onChange={(e) => setRawContent(e.target.value)} />
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => void doImportCsvPy()} className={MOD08_BTN_PRIMARY}>
+          <button type="button" onClick={() => void doImportCsvPy()} className={`${MOD08_BTN_PRIMARY} tabular-nums`}>
             Importar Extracto CSV PY ({previewLines.length})
           </button>
           <button type="button" onClick={() => void doImport()} className={MOD08_BTN_SECONDARY}>
@@ -353,23 +436,77 @@ export function Mod08StatementsView({ data, reload }: { data: Mod08OverviewPaylo
         )}
       </div>
 
-      {data.statements.map((st) => (
-        <div key={st.statementId} className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-2">
-          <div className="flex items-center justify-between">
-            <div className="font-bold text-[13.5px]">
-              Extracto #{st.statementNum} ({st.fileFormat}) — {st.status}
+      {data.statements.map((st) => {
+        const isExpanded = expandedIds.includes(st.statementId);
+        return (
+          <div key={st.statementId} className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-bold text-[13.5px]">
+                Extracto #{st.statementNum} ({st.fileFormat}) — {st.status}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" onClick={() => toggleExpand(st.statementId)} className={MOD08_BTN_SECONDARY}>
+                  {isExpanded ? 'Ocultar líneas' : `Ver líneas (${st.lines.length})`}
+                </button>
+                {st.status === 'DRAFT' && (
+                  <button type="button" onClick={() => void finalize(st.statementId)} className={MOD08_BTN_PRIMARY}>
+                    Finalizar y Contabilizar BSP
+                  </button>
+                )}
+              </div>
             </div>
-            {st.status === 'DRAFT' && (
-              <button type="button" onClick={() => void finalize(st.statementId)} className={MOD08_BTN_PRIMARY}>
-                Finalizar y Contabilizar BSP
-              </button>
+            <div className="text-[12px] text-[var(--studio-muted)] tabular-nums">
+              Saldo Inicial {fmtMod08Num(st.startingBalanceDoc, 0)} → Final {fmtMod08Num(st.endingBalanceDoc, 0)} · {st.lines.length} líneas
+            </div>
+            {isExpanded && st.lines.length > 0 && (
+              <div className="overflow-x-auto pt-2 border-t border-[var(--studio-border)]">
+                <table className="w-full text-[12px]">
+                  <thead>
+                    <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                      <th className="py-1.5 pr-2">Fecha</th>
+                      <th className="py-1.5 pr-2">Ref.</th>
+                      <th className="py-1.5 pr-2">Concepto</th>
+                      <th className="py-1.5 pr-2 text-right">Débito</th>
+                      <th className="py-1.5 pr-2 text-right">Crédito</th>
+                      <th className="py-1.5 pr-2">Estado</th>
+                      <th className="py-1.5 text-right">Clasificar</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {st.lines.map((ln) => (
+                      <tr key={ln.statementLineId} className="border-b border-[var(--studio-border)]/40">
+                        <td className="py-1.5 pr-2 tabular-nums">{ln.transactionDate}</td>
+                        <td className="py-1.5 pr-2 font-mono">{ln.reference ?? '—'}</td>
+                        <td className="py-1.5 pr-2">{ln.memo ?? '—'}</td>
+                        <td className="py-1.5 pr-2 text-right tabular-nums">{fmtMod08Num(ln.debitAmtDoc, 0)}</td>
+                        <td className="py-1.5 pr-2 text-right tabular-nums">{fmtMod08Num(ln.creditAmtDoc, 0)}</td>
+                        <td className="py-1.5 pr-2 font-mono text-[11px]">{ln.matchingStatus}</td>
+                        <td className="py-1.5 text-right">
+                          {ln.extReconNum === null && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void patchStatementLine(
+                                  st.statementId,
+                                  ln.statementLineId,
+                                  ln.matchingStatus === 'MATCHED' ? 'UNMATCHED' : 'MATCHED'
+                                )
+                              }
+                              className={MOD08_BTN_SECONDARY}
+                            >
+                              {ln.matchingStatus === 'MATCHED' ? 'Desmarcar' : 'Emparejar'}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </div>
-          <div className="text-[12px] text-[var(--studio-muted)]">
-            Saldo Inicial {fmtMod08Num(st.startingBalanceDoc, 0)} → Final {fmtMod08Num(st.endingBalanceDoc, 0)} · {st.lines.length} líneas
-          </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -385,6 +522,15 @@ export function Mod08ExternalReconAndBoeView({
 }) {
   const [level, setLevel] = useState<number>(5);
   const [forecast, setForecast] = useState<Record<string, unknown> | null>(null);
+  const [reconHouseBankId, setReconHouseBankId] = useState<number>(data.setup.houseBankAccounts[0]?.houseBankId ?? 1);
+  const [reconDate, setReconDate] = useState<string>(new Date().toISOString().slice(0, 10));
+  const [candidates, setCandidates] = useState<{
+    glBookLines: Array<{ transId: number; lineId: number; postingDate: string; memo: string; debitLc: string; creditLc: string }>;
+    statementLines: Array<{ statementLineId: number; transactionDate: string; reference: string | null; memo: string | null; debitAmtDoc: string; creditAmtDoc: string }>;
+  } | null>(null);
+  const [selectedGlKeys, setSelectedGlKeys] = useState<string[]>([]);
+  const [selectedStmtIds, setSelectedStmtIds] = useState<number[]>([]);
+  const [reconErr, setReconErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
   const loadForecast = useCallback(async (lv: number) => {
@@ -394,11 +540,61 @@ export function Mod08ExternalReconAndBoeView({
     setForecast(res);
   }, []);
 
+  const loadReconCandidates = useCallback(async (hbId: number) => {
+    try {
+      setReconErr(null);
+      const res = await mod08FetchJson<{
+        glBookLines: Array<{ transId: number; lineId: number; postingDate: string; memo: string; debitLc: string; creditLc: string }>;
+        statementLines: Array<{ statementLineId: number; transactionDate: string; reference: string | null; memo: string | null; debitAmtDoc: string; creditAmtDoc: string }>;
+      }>(`/api/v1/banking/external-reconciliations?houseBankId=${hbId}`);
+      setCandidates({ glBookLines: res.glBookLines ?? [], statementLines: res.statementLines ?? [] });
+      setSelectedGlKeys([]);
+      setSelectedStmtIds([]);
+    } catch (e) {
+      setReconErr(e instanceof Error ? e.message : 'Error cargando partidas pendientes');
+    }
+  }, []);
+
   useEffect(() => {
     if (mode === 'reports') {
       void loadForecast(level);
+    } else if (mode === 'recon' && data.setup.houseBankAccounts.length > 0) {
+      void loadReconCandidates(reconHouseBankId);
     }
-  }, [mode, level, loadForecast]);
+  }, [mode, level, loadForecast, loadReconCandidates, reconHouseBankId, data.setup.houseBankAccounts.length]);
+
+  const executeRecon = async () => {
+    if (!candidates) return;
+    try {
+      setReconErr(null);
+      setMsg(null);
+      const glLines = candidates.glBookLines
+        .filter((g) => selectedGlKeys.includes(`${g.transId}:${g.lineId}`))
+        .map((g) => ({
+          transId: g.transId,
+          lineId: g.lineId,
+          signedAmount: (Number(g.debitLc) - Number(g.creditLc)).toFixed(2),
+        }));
+      const res = await mod08FetchJson<{ extReconNum: number; totalReconciledDoc: string }>(
+        '/api/v1/banking/external-reconciliations',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            houseBankId: reconHouseBankId,
+            reconDate,
+            reconType: 'MANUAL',
+            glLines,
+            statementLineIds: selectedStmtIds,
+          }),
+        }
+      );
+      setMsg(`Conciliación #${res.extReconNum} ejecutada (${fmtMod08Num(res.totalReconciledDoc, 0)}).`);
+      await reload();
+      await loadReconCandidates(reconHouseBankId);
+    } catch (e) {
+      setReconErr(e instanceof Error ? e.message : 'Error ejecutando conciliación externa');
+    }
+  };
 
   if (mode === 'vouchers') {
     return (
@@ -433,51 +629,168 @@ export function Mod08ExternalReconAndBoeView({
   }
 
   if (mode === 'recon') {
+    const glNet = (candidates?.glBookLines ?? [])
+      .filter((g) => selectedGlKeys.includes(`${g.transId}:${g.lineId}`))
+      .reduce((acc, g) => acc + Number(g.debitLc) - Number(g.creditLc), 0);
+    const stmtNet = (candidates?.statementLines ?? [])
+      .filter((s) => selectedStmtIds.includes(s.statementLineId))
+      .reduce((acc, s) => acc + Number(s.creditAmtDoc) - Number(s.debitAmtDoc), 0);
+
     return (
-      <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
-        <Mod08Notice error={null} ok={msg} />
-        <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Conciliación bancaria</h2>
-        <div className="overflow-x-auto">
-          <table className="w-full text-[12.5px]">
-            <thead>
-              <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-                <th className="py-2 pr-3">Nro. Concil</th>
-                <th className="py-2 pr-3">Fecha</th>
-                <th className="py-2 pr-3">Tipo</th>
-                <th className="py-2 pr-3 text-right">Total Conciliado</th>
-                <th className="py-2 text-right">Estado</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.externalRecons.map((r) => (
-                <tr key={r.extReconNum} className="border-b border-[var(--studio-border)]/50">
-                  <td className="py-2 pr-3 font-semibold">REC-{r.extReconNum}</td>
-                  <td className="py-2 pr-3">{r.reconDate}</td>
-                  <td className="py-2 pr-3">{r.reconType}</td>
-                  <td className="py-2 pr-3 text-right tabular-nums">{fmtMod08Num(r.totalReconciledDoc, 0)}</td>
-                  <td className="py-2 text-right">
-                    {r.isCancelled ? (
-                      'Cancelada'
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await mod08FetchJson(`/api/v1/banking/external-reconciliations/${r.extReconNum}/cancel`, {
-                            method: 'POST',
-                          });
-                          setMsg(`Conciliación #${r.extReconNum} revertida.`);
-                          await reload();
-                        }}
-                        className={MOD08_BTN_SECONDARY}
-                      >
-                        Cancelar
-                      </button>
-                    )}
-                  </td>
+      <div className="space-y-4">
+        <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
+          <Mod08Notice error={reconErr} ok={msg} />
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Conciliación bancaria</h2>
+              <p className="text-[12px] text-[var(--studio-muted)]">
+                Seleccioná movimientos de libro mayor y líneas del extracto para conciliar sus saldos.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-end gap-2">
+              <select
+                aria-label="Cuenta bancaria a conciliar"
+                className={MOD08_INPUT}
+                value={reconHouseBankId}
+                onChange={(e) => setReconHouseBankId(Number(e.target.value))}
+              >
+                {data.setup.houseBankAccounts.map((h) => (
+                  <option key={h.houseBankId} value={h.houseBankId}>
+                    {h.accountName} ({h.glAccountCode})
+                  </option>
+                ))}
+              </select>
+              <input
+                aria-label="Fecha de conciliación"
+                type="date"
+                className={MOD08_INPUT}
+                value={reconDate}
+                onChange={(e) => setReconDate(e.target.value)}
+              />
+              <button
+                type="button"
+                onClick={() => void loadReconCandidates(reconHouseBankId)}
+                className={MOD08_BTN_SECONDARY}
+              >
+                Recargar partidas
+              </button>
+              <button
+                type="button"
+                disabled={selectedGlKeys.length === 0}
+                onClick={() => void executeRecon()}
+                className={MOD08_BTN_PRIMARY}
+              >
+                Ejecutar Conciliación Externa
+              </button>
+            </div>
+          </div>
+
+          <div className="text-[12px] text-[var(--studio-muted)] tabular-nums">
+            Libro seleccionado: {fmtMod08Num(glNet, 0)} · Extracto seleccionado: {fmtMod08Num(stmtNet, 0)} · Diferencia:{' '}
+            <span className="font-semibold text-[var(--studio-ink)]">{fmtMod08Num(glNet - stmtNet, 0)}</span>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            <div className="rounded-[10px] border border-[var(--studio-border)] p-3 space-y-1.5 max-h-64 overflow-y-auto">
+              <div className="text-[12px] font-semibold text-[var(--studio-ink)]">
+                Libro Mayor pendiente ({candidates?.glBookLines.length ?? 0})
+              </div>
+              {(candidates?.glBookLines ?? []).map((g) => {
+                const k = `${g.transId}:${g.lineId}`;
+                const net = Number(g.debitLc) - Number(g.creditLc);
+                return (
+                  <label key={k} className="flex items-center gap-2 text-[12px] p-1.5 rounded border border-[var(--studio-border)]/60">
+                    <input
+                      type="checkbox"
+                      checked={selectedGlKeys.includes(k)}
+                      onChange={() =>
+                        setSelectedGlKeys((prev) => (prev.includes(k) ? prev.filter((x) => x !== k) : [...prev, k]))
+                      }
+                    />
+                    <span className="tabular-nums font-mono">{g.postingDate}</span>
+                    <span className="truncate flex-1">{g.memo || `Asiento #${g.transId}`}</span>
+                    <span className="tabular-nums font-semibold">{fmtMod08Num(net, 0)}</span>
+                  </label>
+                );
+              })}
+            </div>
+
+            <div className="rounded-[10px] border border-[var(--studio-border)] p-3 space-y-1.5 max-h-64 overflow-y-auto">
+              <div className="text-[12px] font-semibold text-[var(--studio-ink)]">
+                Extracto bancario pendiente ({candidates?.statementLines.length ?? 0})
+              </div>
+              {(candidates?.statementLines ?? []).map((s) => {
+                const net = Number(s.creditAmtDoc) - Number(s.debitAmtDoc);
+                return (
+                  <label
+                    key={s.statementLineId}
+                    className="flex items-center gap-2 text-[12px] p-1.5 rounded border border-[var(--studio-border)]/60"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selectedStmtIds.includes(s.statementLineId)}
+                      onChange={() =>
+                        setSelectedStmtIds((prev) =>
+                          prev.includes(s.statementLineId)
+                            ? prev.filter((x) => x !== s.statementLineId)
+                            : [...prev, s.statementLineId]
+                        )
+                      }
+                    />
+                    <span className="tabular-nums font-mono">{s.transactionDate}</span>
+                    <span className="truncate flex-1">{s.memo || s.reference || `Línea #${s.statementLineId}`}</span>
+                    <span className="tabular-nums font-semibold">{fmtMod08Num(net, 0)}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
+          <h3 className="text-[14px] font-bold text-[var(--studio-ink)]">Historial de conciliaciones</h3>
+          <div className="overflow-x-auto">
+            <table className="w-full text-[12.5px]">
+              <thead>
+                <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
+                  <th className="py-2 pr-3">Nro. Concil</th>
+                  <th className="py-2 pr-3">Fecha</th>
+                  <th className="py-2 pr-3">Tipo</th>
+                  <th className="py-2 pr-3 text-right">Total Conciliado</th>
+                  <th className="py-2 text-right">Estado</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {data.externalRecons.map((r) => (
+                  <tr key={r.extReconNum} className="border-b border-[var(--studio-border)]/50">
+                    <td className="py-2 pr-3 font-semibold">REC-{r.extReconNum}</td>
+                    <td className="py-2 pr-3 tabular-nums">{r.reconDate}</td>
+                    <td className="py-2 pr-3">{r.reconType}</td>
+                    <td className="py-2 pr-3 text-right tabular-nums">{fmtMod08Num(r.totalReconciledDoc, 0)}</td>
+                    <td className="py-2 text-right">
+                      {r.isCancelled ? (
+                        'Cancelada'
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await mod08FetchJson(`/api/v1/banking/external-reconciliations/${r.extReconNum}/cancel`, {
+                              method: 'POST',
+                            });
+                            setMsg(`Conciliación #${r.extReconNum} revertida.`);
+                            await reload();
+                          }}
+                          className={MOD08_BTN_SECONDARY}
+                        >
+                          Cancelar
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     );
@@ -527,7 +840,7 @@ export function Mod08ExternalReconAndBoeView({
         <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Flujo de caja</h2>
         <div className="flex items-center gap-2">
           <span className="text-[12px] text-[var(--studio-muted)]">Nivel Seguridad (1..7):</span>
-          <select className={MOD08_INPUT} value={level} onChange={(e) => setLevel(Number(e.target.value))}>
+          <select aria-label="Nivel de seguridad de flujo de caja" className={MOD08_INPUT} value={level} onChange={(e) => setLevel(Number(e.target.value))}>
             {[1, 2, 3, 4, 5, 6, 7].map((l) => (
               <option key={l} value={l}>
                 Nivel {l}

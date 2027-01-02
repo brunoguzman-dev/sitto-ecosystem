@@ -4,8 +4,10 @@ import React, { useCallback, useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { Ban, PlusCircle, RefreshCw } from 'lucide-react';
+import { ErpResponsiveTable } from '@/components/erp/core';
 import { ErpModuleHeader } from '@/components/erp/core/ErpModuleHeader';
 import type { ErpResolvedRoute } from '@/erp/navigation/erp-sidebar-tree';
+import { PY_BANKS_CATALOG_2026 } from '@/lib/paraguay-catalog-2026';
 import type { BnkDepositDto, BnkPaymentDto } from '@/modules/banking/mod08-shared';
 import {
   fmtMod08Num,
@@ -132,7 +134,7 @@ function Mod08HubView({ data, reload }: { data: Mod08OverviewPayload; reload: ()
           <div className="text-[22px] font-bold tabular-nums text-[var(--studio-ink)]">
             Gs. {fmtMod08Num(data.kpis.bankCashBalanceLc, 0)}
           </div>
-          <div className="text-[11.5px] text-[var(--studio-muted)]">
+          <div className="text-[11.5px] text-[var(--studio-muted)] tabular-nums">
             {data.setup.houseBankAccounts.length} cuentas propias activas
           </div>
         </div>
@@ -141,8 +143,8 @@ function Mod08HubView({ data, reload }: { data: Mod08OverviewPayload; reload: ()
           <div className="text-[22px] font-bold tabular-nums text-[var(--studio-ink)]">
             Gs. {fmtMod08Num(data.kpis.checksInHandLc, 0)}
           </div>
-          <div className="text-[11.5px] text-[var(--studio-muted)]">
-            {data.kpis.checksInHandCount} cheques IN_HAND listos para depósito o endoso
+          <div className="text-[11.5px] text-[var(--studio-muted)] tabular-nums">
+            {data.kpis.checksInHandCount} cheques en cartera listos para depósito o endoso
           </div>
         </div>
         <div className="studio-card rounded-[12px] p-4 border border-[var(--studio-border)]">
@@ -150,7 +152,7 @@ function Mod08HubView({ data, reload }: { data: Mod08OverviewPayload; reload: ()
           <div className="text-[22px] font-bold tabular-nums text-[var(--studio-ink)]">
             Gs. {fmtMod08Num(data.kpis.vouchersOpenLc, 0)}
           </div>
-          <div className="text-[11.5px] text-[var(--studio-muted)]">
+          <div className="text-[11.5px] text-[var(--studio-muted)] tabular-nums">
             {data.kpis.vouchersOpenCount} vouchers pendientes de liquidación
           </div>
         </div>
@@ -208,14 +210,14 @@ function Mod08HubView({ data, reload }: { data: Mod08OverviewPayload; reload: ()
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-[11px] text-[var(--studio-muted)]">
-                  <span>GL <span className="font-mono">{hb.glAccountCode}</span></span>
+                  <span>Cuenta <span className="font-mono tabular-nums">{hb.glAccountCode}</span></span>
                   <span className="tabular-nums">Próx. cheque #{hb.nextCheckNum}</span>
                 </div>
                 <div className="flex flex-wrap gap-1.5 pt-1">
-                  <Link href="/erp/banking/incoming-payments" className={MOD08_BTN_SECONDARY}>
+                  <Link href="/erp/banking/incoming-payments" className={`${MOD08_BTN_SECONDARY} tabular-nums`}>
                     Cobros ({data.openReceivables.length})
                   </Link>
-                  <Link href="/erp/banking/outgoing-payments" className={MOD08_BTN_SECONDARY}>
+                  <Link href="/erp/banking/outgoing-payments" className={`${MOD08_BTN_SECONDARY} tabular-nums`}>
                     Pagos ({data.openPayables.length})
                   </Link>
                   <Link href="/erp/banking/statements" className={MOD08_BTN_SECONDARY}>
@@ -309,6 +311,9 @@ function Mod08PostgreSqlIncomingPanel({ data, reload }: { data: Mod08OverviewPay
   const [cashSum, setCashSum] = useState<string>('0');
   const [transferSum, setTransferSum] = useState<string>('0');
   const [checkNumber, setCheckNumber] = useState<string>('');
+  const [checkBankCode, setCheckBankCode] = useState<string>('ITAU-PY');
+  const [checkDueDate, setCheckDueDate] = useState<string>(new Date().toISOString().slice(0, 10));
+  const [checkIsEndorsable, setCheckIsEndorsable] = useState<boolean>(true);
   const [checkSum, setCheckSum] = useState<string>('0');
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -344,8 +349,9 @@ function Mod08PostgreSqlIncomingPanel({ data, reload }: { data: Mod08OverviewPay
                 checks: [
                   {
                     checkNumber,
-                    bankCode: 'ITAU-PY',
-                    dueDate: postingDate,
+                    bankCode: checkBankCode,
+                    dueDate: checkDueDate || postingDate,
+                    isEndorsable: checkIsEndorsable,
                     checkSumDoc: checkSum,
                   },
                 ],
@@ -366,7 +372,7 @@ function Mod08PostgreSqlIncomingPanel({ data, reload }: { data: Mod08OverviewPay
             : {}),
         }),
       });
-      setMsg(`Cobro ${res.docNumFormatted} contabilizado (JE #${res.journalEntryId ?? '-'}).`);
+      setMsg(`Cobro ${res.docNumFormatted} contabilizado (Asiento #${res.journalEntryId ?? '-'}).`);
       await reload();
     } catch (error) {
       setErr(error instanceof Error ? error.message : 'Error al registrar cobro');
@@ -393,7 +399,7 @@ function Mod08PostgreSqlIncomingPanel({ data, reload }: { data: Mod08OverviewPay
       <form onSubmit={submit} className="grid grid-cols-1 md:grid-cols-4 gap-3">
         <div>
           <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Factura CxC Abierta</label>
-          <select className={MOD08_INPUT} value={invEntry} onChange={(e) => setInvEntry(e.target.value)}>
+          <select aria-label="Factura CxC abierta" className={MOD08_INPUT} value={invEntry} onChange={(e) => setInvEntry(e.target.value)}>
             <option value="">Cobro a cuenta / directo</option>
             {data.openReceivables.map((r) => (
               <option key={r.docEntry} value={r.docEntry}>
@@ -403,78 +409,127 @@ function Mod08PostgreSqlIncomingPanel({ data, reload }: { data: Mod08OverviewPay
           </select>
         </div>
         <div>
-          <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Socio ID (opcional)</label>
-          <input className={MOD08_INPUT} value={bpId} onChange={(e) => setBpId(e.target.value)} placeholder="Ej. BP ID" />
+          <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Socio / Cliente ID (opcional)</label>
+          <input aria-label="Socio o cliente ID" className={MOD08_INPUT} value={bpId} onChange={(e) => setBpId(e.target.value)} placeholder="Código o ID cliente" />
         </div>
         <div>
           <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Fecha Contabilización</label>
-          <input type="date" className={MOD08_INPUT} value={postingDate} onChange={(e) => setPostingDate(e.target.value)} />
+          <input aria-label="Fecha de contabilización" type="date" className={MOD08_INPUT} value={postingDate} onChange={(e) => setPostingDate(e.target.value)} />
         </div>
         <div>
           <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Efectivo / Transferencia</label>
           <div className="flex gap-1.5">
-            <input className={MOD08_INPUT} value={cashSum} onChange={(e) => setCashSum(e.target.value)} placeholder="Efectivo" />
-            <input className={MOD08_INPUT} value={transferSum} onChange={(e) => setTransferSum(e.target.value)} placeholder="Transf." />
+            <input aria-label="Monto en efectivo" className={MOD08_INPUT} value={cashSum} onChange={(e) => setCashSum(e.target.value)} placeholder="Efectivo" />
+            <input aria-label="Monto por transferencia" className={MOD08_INPUT} value={transferSum} onChange={(e) => setTransferSum(e.target.value)} placeholder="Transf." />
           </div>
         </div>
         <div>
           <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Nro. Cheque Recibido</label>
-          <input className={MOD08_INPUT} value={checkNumber} onChange={(e) => setCheckNumber(e.target.value)} placeholder="Ej. 99412" />
+          <input aria-label="Número de cheque recibido" className={MOD08_INPUT} value={checkNumber} onChange={(e) => setCheckNumber(e.target.value)} placeholder="Ej. 99412" />
+        </div>
+        <div>
+          <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Banco Emisor</label>
+          <select aria-label="Banco emisor del cheque" className={MOD08_INPUT} value={checkBankCode} onChange={(e) => setCheckBankCode(e.target.value)}>
+            {PY_BANKS_CATALOG_2026.map((b) => (
+              <option key={b.bankCode} value={b.bankCode}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Vencimiento Cheque</label>
+          <input aria-label="Fecha de vencimiento del cheque" type="date" className={MOD08_INPUT} value={checkDueDate} onChange={(e) => setCheckDueDate(e.target.value)} />
         </div>
         <div>
           <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Monto Cheque</label>
-          <input className={MOD08_INPUT} value={checkSum} onChange={(e) => setCheckSum(e.target.value)} />
+          <input aria-label="Monto del cheque recibido" className={MOD08_INPUT} value={checkSum} onChange={(e) => setCheckSum(e.target.value)} />
         </div>
+        <label className="flex items-center gap-2 text-[12.5px] md:col-span-2">
+          <input type="checkbox" checked={checkIsEndorsable} onChange={(e) => setCheckIsEndorsable(e.target.checked)} />
+          <span>Cheque endosable (a la orden)</span>
+        </label>
         <div className="md:col-span-2 flex items-end">
           <button type="submit" className={MOD08_BTN_PRIMARY}>
             <PlusCircle className="w-4 h-4" /> Registrar Cobro Real
           </button>
         </div>
       </form>
-      <div className="overflow-x-auto">
-        <table className="w-full text-[12.5px]">
-          <thead>
-            <tr className="text-left border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-              <th className="py-2 pr-3">Documento</th>
-              <th className="py-2 pr-3">Socio</th>
-              <th className="py-2 pr-3">Fecha</th>
-              <th className="py-2 pr-3 text-right">Total LC</th>
-              <th className="py-2 pr-3">Estado</th>
-              <th className="py-2 text-right">Acciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.payments
-              .filter((p) => p.direction === 'INCOMING')
-              .slice(0, 10)
-              .map((p) => (
-                <tr key={p.docEntry} className="border-b border-[var(--studio-border)]/50">
-                  <td className="py-2 pr-3 font-semibold">{p.docNumFormatted}</td>
-                  <td className="py-2 pr-3">{p.bpName ?? 'Cuenta GL'}</td>
-                  <td className="py-2 pr-3 tabular-nums">{p.postingDate}</td>
-                  <td className="py-2 pr-3 text-right tabular-nums">{fmtMod08Num(p.docTotalLc, 0)}</td>
-                  <td className="py-2 pr-3">{p.docStatus}</td>
-                  <td className="py-2 text-right">
-                    {p.docStatus === 'POSTED' && (
-                      <button type="button" onClick={() => void cancelPmt(p.docEntry)} className={MOD08_BTN_SECONDARY}>
-                        <Ban className="w-3 h-3" /> Cancelar
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-          </tbody>
-        </table>
-      </div>
+      <ErpResponsiveTable
+        rows={data.payments.filter((p) => p.direction === 'INCOMING').slice(0, 10)}
+        rowKey={(p) => p.docEntry}
+        emptyText="Sin cobros registrados todavía."
+        mobileTitle={(p) => p.docNumFormatted}
+        mobileSubtitle={(p) => `${p.bpName ?? 'Cuenta Contable'} · ${p.postingDate}`}
+        mobileBadge={(p) => (
+          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full border border-[var(--studio-border)] bg-[var(--studio-elevated)]">
+            {p.docStatus}
+          </span>
+        )}
+        mobileActions={(p) =>
+          p.docStatus === 'POSTED' ? (
+            <button type="button" onClick={() => void cancelPmt(p.docEntry)} className={MOD08_BTN_SECONDARY}>
+              <Ban className="w-3 h-3" /> Cancelar
+            </button>
+          ) : null
+        }
+        columns={[
+          {
+            key: 'doc',
+            header: 'Documento',
+            hideOnMobile: true,
+            cellClassName: 'font-semibold',
+            render: (p) => p.docNumFormatted,
+          },
+          {
+            key: 'bp',
+            header: 'Cliente / Cuenta',
+            hideOnMobile: true,
+            render: (p) => p.bpName ?? 'Cuenta Contable',
+          },
+          {
+            key: 'date',
+            header: 'Fecha',
+            cellClassName: 'tabular-nums',
+            render: (p) => p.postingDate,
+          },
+          {
+            key: 'total',
+            header: 'Total LC',
+            align: 'right',
+            cellClassName: 'tabular-nums font-semibold',
+            render: (p) => fmtMod08Num(p.docTotalLc, 0),
+          },
+          {
+            key: 'status',
+            header: 'Estado',
+            hideOnMobile: true,
+            render: (p) => p.docStatus,
+          },
+          {
+            key: 'actions',
+            header: 'Acciones',
+            align: 'right',
+            hideOnMobile: true,
+            render: (p) =>
+              p.docStatus === 'POSTED' ? (
+                <button type="button" onClick={() => void cancelPmt(p.docEntry)} className={MOD08_BTN_SECONDARY}>
+                  <Ban className="w-3 h-3" /> Cancelar
+                </button>
+              ) : null,
+          },
+        ]}
+      />
     </section>
   );
 }
 
 function Mod08DepositsView({ data, reload }: { data: Mod08OverviewPayload; reload: () => Promise<void> }) {
-  const [depositType, setDepositType] = useState<'CHECKS' | 'CREDIT_VOUCHERS' | 'CASH'>('CHECKS');
+  const [depositType, setDepositType] = useState<'CHECKS' | 'POSTDATED_CHECKS' | 'CREDIT_VOUCHERS' | 'CASH'>('CHECKS');
   const [houseBankId, setHouseBankId] = useState<number>(data.setup.houseBankAccounts[0]?.houseBankId ?? 1);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [commPct, setCommPct] = useState<string>('3.5');
+  const [cashAmountDoc, setCashAmountDoc] = useState<string>('100000');
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -492,9 +547,9 @@ function Mod08DepositsView({ data, reload }: { data: Mod08OverviewPayload; reloa
           depositType,
           postingDate: new Date().toISOString().slice(0, 10),
           houseBankId,
-          ...(depositType === 'CHECKS' ? { checkKeys: selectedIds } : {}),
+          ...(depositType === 'CHECKS' || depositType === 'POSTDATED_CHECKS' ? { checkKeys: selectedIds } : {}),
           ...(depositType === 'CREDIT_VOUCHERS' ? { voucherIds: selectedIds, commissionPct: commPct } : {}),
-          ...(depositType === 'CASH' ? { cashAmountDoc: '100000' } : {}),
+          ...(depositType === 'CASH' ? { cashAmountDoc } : {}),
         }),
       });
       setMsg(`Depósito #${res.docNum} contabilizado. Neto acreditado: ${fmtMod08Num(res.netDepositedLc, 0)}.`);
@@ -513,21 +568,23 @@ function Mod08DepositsView({ data, reload }: { data: Mod08OverviewPayload; reloa
           <div>
             <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Tipo Depósito</label>
             <select
+              aria-label="Tipo de depósito"
               className={MOD08_INPUT}
               value={depositType}
               onChange={(e) => {
-                setDepositType(e.target.value as 'CHECKS' | 'CREDIT_VOUCHERS' | 'CASH');
+                setDepositType(e.target.value as 'CHECKS' | 'POSTDATED_CHECKS' | 'CREDIT_VOUCHERS' | 'CASH');
                 setSelectedIds([]);
               }}
             >
               <option value="CHECKS">Cheques en Cartera</option>
+              <option value="POSTDATED_CHECKS">Cheques Diferidos (Custodia 1.1.01.006)</option>
               <option value="CREDIT_VOUCHERS">Vouchers de Tarjeta de Crédito</option>
               <option value="CASH">Efectivo de Caja a Banco</option>
             </select>
           </div>
           <div>
             <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Cuenta Bancaria Destino</label>
-            <select className={MOD08_INPUT} value={houseBankId} onChange={(e) => setHouseBankId(Number(e.target.value))}>
+            <select aria-label="Cuenta bancaria destino" className={MOD08_INPUT} value={houseBankId} onChange={(e) => setHouseBankId(Number(e.target.value))}>
               {data.setup.houseBankAccounts.map((h) => (
                 <option key={h.houseBankId} value={h.houseBankId}>
                   {h.accountName} ({h.glAccountCode})
@@ -538,7 +595,21 @@ function Mod08DepositsView({ data, reload }: { data: Mod08OverviewPayload; reloa
           {depositType === 'CREDIT_VOUCHERS' && (
             <div>
               <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Comisión %</label>
-              <input className={MOD08_INPUT} value={commPct} onChange={(e) => setCommPct(e.target.value)} />
+              <input aria-label="Porcentaje de comisión" className={MOD08_INPUT} value={commPct} onChange={(e) => setCommPct(e.target.value)} />
+            </div>
+          )}
+          {depositType === 'CASH' && (
+            <div>
+              <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Monto Efectivo a Depositar</label>
+              <input
+                aria-label="Monto de efectivo a depositar"
+                type="number"
+                min="1"
+                step="any"
+                className={MOD08_INPUT}
+                value={cashAmountDoc}
+                onChange={(e) => setCashAmountDoc(e.target.value)}
+              />
             </div>
           )}
           <button type="button" onClick={() => void executeDeposit()} className={MOD08_BTN_PRIMARY}>
@@ -546,16 +617,20 @@ function Mod08DepositsView({ data, reload }: { data: Mod08OverviewPayload; reloa
           </button>
         </div>
 
-        {depositType === 'CHECKS' && (
+        {(depositType === 'CHECKS' || depositType === 'POSTDATED_CHECKS') && (
           <div className="space-y-1.5">
-            <div className="text-[12.5px] font-semibold text-[var(--studio-ink)]">Cheques en Cartera (IN_HAND)</div>
+            <div className="text-[12.5px] font-semibold text-[var(--studio-ink)]">
+              {depositType === 'POSTDATED_CHECKS'
+                ? 'Cheques Diferidos en Cartera (Custodia Bancaria)'
+                : 'Cheques en Cartera Listos para Depósito'}
+            </div>
             {data.receivedChecks
               .filter((c) => c.status === 'IN_HAND')
               .map((c) => (
                 <label key={c.checkKey} className="flex items-center gap-2 text-[12.5px] p-2 rounded border border-[var(--studio-border)]">
                   <input type="checkbox" checked={selectedIds.includes(c.checkKey)} onChange={() => toggleId(c.checkKey)} />
                   <span className="font-semibold">Cheque #{c.checkNumber}</span>
-                  <span>Vence {c.dueDate}</span>
+                  <span className="tabular-nums">Vence {c.dueDate}</span>
                   <span className="ml-auto tabular-nums font-bold">{fmtMod08Num(c.checkSumLc, 0)}</span>
                 </label>
               ))}
@@ -619,6 +694,7 @@ function Mod08OutgoingView({ data, reload }: { data: Mod08OverviewPayload; reloa
   const [invEntry, setInvEntry] = useState<string>('');
   const [payMode, setPayMode] = useState<'TRANSFER' | 'CHECK' | 'ENDORSE'>('TRANSFER');
   const [houseBankId, setHouseBankId] = useState<number>(data.setup.houseBankAccounts[0]?.houseBankId ?? 1);
+  const [issuedCheckDueDate, setIssuedCheckDueDate] = useState<string>(new Date().toISOString().slice(0, 10));
   const [amount, setAmount] = useState<string>('100000');
   const [endorsedKey, setEndorsedKey] = useState<string>('');
   const [applyWht, setApplyWht] = useState<boolean>(true);
@@ -655,7 +731,7 @@ function Mod08OutgoingView({ data, reload }: { data: Mod08OverviewPayload; reloa
           ...(payMode === 'CHECK'
             ? {
                 issuedChecks: [
-                  { houseBankId, dueDate: today, checkSumDoc: amount },
+                  { houseBankId, dueDate: issuedCheckDueDate || today, checkSumDoc: amount },
                 ],
               }
             : {}),
@@ -676,7 +752,7 @@ function Mod08OutgoingView({ data, reload }: { data: Mod08OverviewPayload; reloa
       <form onSubmit={submit} className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] grid grid-cols-1 md:grid-cols-4 gap-3">
         <div>
           <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Factura CxP</label>
-          <select className={MOD08_INPUT} value={invEntry} onChange={(e) => setInvEntry(e.target.value)}>
+          <select aria-label="Factura CxP" className={MOD08_INPUT} value={invEntry} onChange={(e) => setInvEntry(e.target.value)}>
             <option value="">Pago directo sin factura</option>
             {data.openPayables.map((p) => (
               <option key={p.docEntry} value={p.docEntry}>
@@ -687,11 +763,11 @@ function Mod08OutgoingView({ data, reload }: { data: Mod08OverviewPayload; reloa
         </div>
         <div>
           <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Proveedor ID</label>
-          <input className={MOD08_INPUT} value={bpId} onChange={(e) => setBpId(e.target.value)} />
+          <input aria-label="Proveedor ID" className={MOD08_INPUT} value={bpId} onChange={(e) => setBpId(e.target.value)} />
         </div>
         <div>
           <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Medio de Pago</label>
-          <select className={MOD08_INPUT} value={payMode} onChange={(e) => setPayMode(e.target.value as 'TRANSFER' | 'CHECK' | 'ENDORSE')}>
+          <select aria-label="Medio de pago" className={MOD08_INPUT} value={payMode} onChange={(e) => setPayMode(e.target.value as 'TRANSFER' | 'CHECK' | 'ENDORSE')}>
             <option value="TRANSFER">Transferencia Bancaria</option>
             <option value="CHECK">Cheque Propio</option>
             <option value="ENDORSE">Endoso Cheque en Cartera</option>
@@ -702,8 +778,8 @@ function Mod08OutgoingView({ data, reload }: { data: Mod08OverviewPayload; reloa
             {payMode === 'ENDORSE' ? 'Cheque a Endosar' : 'Monto'}
           </label>
           {payMode === 'ENDORSE' ? (
-            <select className={MOD08_INPUT} value={endorsedKey} onChange={(e) => setEndorsedKey(e.target.value)}>
-              <option value="">Seleccionar cheque IN_HAND</option>
+            <select aria-label="Cheque en cartera a endosar" className={MOD08_INPUT} value={endorsedKey} onChange={(e) => setEndorsedKey(e.target.value)}>
+              <option value="">Seleccionar cheque en cartera</option>
               {data.receivedChecks
                 .filter((c) => c.status === 'IN_HAND')
                 .map((c) => (
@@ -713,20 +789,32 @@ function Mod08OutgoingView({ data, reload }: { data: Mod08OverviewPayload; reloa
                 ))}
             </select>
           ) : (
-            <input className={MOD08_INPUT} value={amount} onChange={(e) => setAmount(e.target.value)} />
+            <input aria-label="Monto del pago" className={MOD08_INPUT} value={amount} onChange={(e) => setAmount(e.target.value)} />
           )}
         </div>
         {payMode === 'CHECK' && (
-          <div>
-            <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Cuenta Chequera</label>
-            <select className={MOD08_INPUT} value={houseBankId} onChange={(e) => setHouseBankId(Number(e.target.value))}>
-              {data.setup.houseBankAccounts.map((h) => (
-                <option key={h.houseBankId} value={h.houseBankId}>
-                  {h.accountName} (Próx #{h.nextCheckNum})
-                </option>
-              ))}
-            </select>
-          </div>
+          <>
+            <div>
+              <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Cuenta Chequera</label>
+              <select aria-label="Cuenta chequera" className={MOD08_INPUT} value={houseBankId} onChange={(e) => setHouseBankId(Number(e.target.value))}>
+                {data.setup.houseBankAccounts.map((h) => (
+                  <option key={h.houseBankId} value={h.houseBankId}>
+                    {h.accountName} (Próx #{h.nextCheckNum})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[12px] text-[var(--studio-muted)] mb-1">Fecha Vencimiento Cheque</label>
+              <input
+                aria-label="Fecha de vencimiento del cheque emitido"
+                type="date"
+                className={MOD08_INPUT}
+                value={issuedCheckDueDate}
+                onChange={(e) => setIssuedCheckDueDate(e.target.value)}
+              />
+            </div>
+          </>
         )}
         <label className="flex items-center gap-2 text-[12.5px] md:col-span-2">
           <input type="checkbox" checked={applyWht} onChange={(e) => setApplyWht(e.target.checked)} />
@@ -757,8 +845,8 @@ function Mod08OutgoingView({ data, reload }: { data: Mod08OverviewPayload; reloa
                 .filter((p) => p.direction === 'OUTGOING')
                 .map((p) => (
                   <tr key={p.docEntry} className="border-b border-[var(--studio-border)]/50">
-                    <td className="py-2 pr-3 font-semibold">{p.docNumFormatted}</td>
-                    <td className="py-2 pr-3">{p.bpName ?? 'Cuenta GL'}</td>
+                    <td className="py-2 pr-3 font-semibold tabular-nums">{p.docNumFormatted}</td>
+                    <td className="py-2 pr-3">{p.bpName ?? 'Cuenta Contable'}</td>
                     <td className="py-2 pr-3 tabular-nums">{p.postingDate}</td>
                     <td className="py-2 pr-3 text-right tabular-nums">{fmtMod08Num(p.whtTotalLc, 0)}</td>
                     <td className="py-2 text-right tabular-nums font-bold">{fmtMod08Num(p.docTotalLc, 0)}</td>

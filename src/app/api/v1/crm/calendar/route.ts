@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   getMod03CrmService,
   mod03ErrorResponse,
+  parseIsoDateParam,
+  parsePositiveIntParam,
   resolveMod03RequestContext,
 } from '@/modules/crm/mod03-http';
 
@@ -11,15 +13,15 @@ export async function GET(req: NextRequest) {
   try {
     const { ctx, viewerUserId } = await resolveMod03RequestContext(req);
     const url = new URL(req.url);
-    const fromDate = url.searchParams.get('fromDate') ?? undefined;
-    const toDate = url.searchParams.get('toDate') ?? undefined;
-    const assignedUserIdRaw = url.searchParams.get('assignedUserId');
+    const fromDate = parseIsoDateParam(url.searchParams.get('fromDate'), 'fromDate');
+    const toDate = parseIsoDateParam(url.searchParams.get('toDate'), 'toDate');
+    const assignedUserId = parsePositiveIntParam(url.searchParams.get('assignedUserId'), 'assignedUserId');
     const format = (url.searchParams.get('format')?.toUpperCase() ?? 'JSON') as 'JSON' | 'ICS';
 
     const data = await getMod03CrmService().getCalendarFeed(ctx, {
       fromDate,
       toDate,
-      assignedUserId: assignedUserIdRaw ? Number(assignedUserIdRaw) : undefined,
+      assignedUserId,
       viewerUserId,
       format,
     });

@@ -2,14 +2,14 @@
 
 import React, { useState } from 'react';
 import { KeyRound, UserCheck, UserPlus, X } from 'lucide-react';
+import { ERP_INPUT } from '@/components/erp/ErpUiPrimitives';
 import { emitSittoToast } from '@/components/common/ToastNotificacion';
 import { sittoErpFetch } from '@/lib/sitto-http-client';
 import type { PosOperatorDto } from '@/modules/sales/mod05-shared';
 
 const BTN_PRIMARY =
   'inline-flex items-center justify-center gap-1.5 min-h-[42px] px-4 py-2 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[13px] font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
-const INPUT_CLS =
-  'w-full min-h-[40px] px-3 py-2 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[13px] text-[var(--studio-ink)] placeholder:text-[var(--studio-muted)] focus:outline-none focus:border-[#6E8B14]';
+const INPUT_CLS = ERP_INPUT;
 
 export function PosOperatorPinModal({
   open,
@@ -191,7 +191,7 @@ export function PosOperatorPinModal({
                   <button
                     type="button"
                     onClick={() => setTab('MANAGE')}
-                    className="text-[12px] font-semibold text-[#6E8B14] hover:underline cursor-pointer"
+                    className="text-[12px] font-semibold text-[#6E8B14] dark:text-[#B4D927] hover:underline cursor-pointer"
                   >
                     Crear primer cajero / vendedor ATC →
                   </button>

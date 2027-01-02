@@ -262,11 +262,16 @@ export function computeRg90PeriodSummary(entries: Rg90LedgerRowInput[]): Rg90Per
   for (const row of entries) {
     const target = row.bookType === 'VENTAS' ? salesAcc : purchAcc;
     target.count += 1;
-    target.exempt = target.exempt.add(toDec(row.exemptAmount, 0)).round(0);
-    target.taxable5 = target.taxable5.add(toDec(row.taxable5Amount, 0)).round(0);
-    target.iva5 = target.iva5.add(toDec(row.iva5Amount, 0)).round(0);
-    target.taxable10 = target.taxable10.add(toDec(row.taxable10Amount, 0)).round(0);
-    target.iva10 = target.iva10.add(toDec(row.iva10Amount, 0)).round(0);
+    const isCreditNote = row.voucherType === 'NOTA_CREDITO';
+    const apply = (accVal: ErpDecimal, deltaRaw: string | number): ErpDecimal => {
+      const d = toDec(deltaRaw, 0);
+      return (isCreditNote ? accVal.sub(d) : accVal.add(d)).round(0);
+    };
+    target.exempt = apply(target.exempt, row.exemptAmount);
+    target.taxable5 = apply(target.taxable5, row.taxable5Amount);
+    target.iva5 = apply(target.iva5, row.iva5Amount);
+    target.taxable10 = apply(target.taxable10, row.taxable10Amount);
+    target.iva10 = apply(target.iva10, row.iva10Amount);
   }
 
   const sales = finalizeBookTotals(salesAcc);

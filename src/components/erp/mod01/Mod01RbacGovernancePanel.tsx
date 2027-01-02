@@ -9,6 +9,8 @@ import {
   type ErpPermissionEffect,
   type ErpRoleCode,
 } from '@/modules/administration/erp-rbac-domain';
+import { ERP_INPUT } from '@/components/erp/ErpUiPrimitives';
+import { ErpResponsiveTable } from '@/components/erp/core';
 import { mod01FetchJson, preventSubmitDefault } from './mod01-client';
 
 interface GovernanceMember {
@@ -30,12 +32,11 @@ interface GovernanceMember {
   overrides: Array<{ permissionCode: string; effect: ErpPermissionEffect }>;
 }
 
-const INPUT_CLS =
-  'w-full min-h-[38px] px-3 rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[12.5px] text-[var(--studio-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6E8B14]';
+const INPUT_CLS = ERP_INPUT;
 const BTN_PRIMARY =
-  'min-h-[38px] px-4 rounded-[9px] bg-[#6E8B14] hover:bg-[#5B7310] text-white text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50';
+  'min-h-[40px] px-4 rounded-[9px] bg-[#6E8B14] hover:bg-[#5B7310] text-white text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50';
 const BTN_SECONDARY =
-  'min-h-[34px] px-3 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-ink)] inline-flex items-center justify-center gap-1.5 transition-colors';
+  'min-h-[40px] px-3 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[#6E8B14] text-[12px] font-semibold text-[var(--studio-ink)] inline-flex items-center justify-center gap-1.5 transition-colors';
 
 export function Mod01RbacGovernancePanel() {
   const [members, setMembers] = useState<GovernanceMember[]>([]);
@@ -311,6 +312,7 @@ export function Mod01RbacGovernancePanel() {
                   <option value="COMPANY">COMPANY</option>
                 </select>
                 <input
+                  aria-label="Cajas PDV permitidas"
                   value={provPos}
                   onChange={(e) => setProvPos(e.target.value)}
                   placeholder="CAJA-01"
@@ -340,113 +342,169 @@ export function Mod01RbacGovernancePanel() {
           <span>Miembros y permisos</span>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-[12.5px]">
-            <thead>
-              <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-                <th className="py-2 pr-3">Usuario</th>
-                <th className="py-2 pr-3">Rol RBAC</th>
-                <th className="py-2 pr-3">Alcance / Cajas</th>
-                <th className="py-2 pr-3">Credencial ERP</th>
-                <th className="py-2 pr-3">Overrides</th>
-                <th className="py-2 pr-3">Epoch</th>
-                <th className="py-2 text-right">Control</th>
-              </tr>
-            </thead>
-            <tbody>
-              {members.map((m) => (
-                <tr key={m.userId} className="border-b border-[var(--studio-border)]/60">
-                  <td className="py-2.5 pr-3">
-                    <div className="font-semibold text-[var(--studio-ink)]">{m.fullName}</div>
-                    <div className="font-mono text-[11px] text-[var(--studio-muted)]">
-                      {m.sittoHandleCached ? `@${m.sittoHandleCached}` : m.userCode}
-                    </div>
-                  </td>
-                  <td className="py-2.5 pr-3">
-                    <select
-                      aria-label={`Rol de ${m.userCode}`}
-                      value={m.roleCode}
-                      onChange={(e) => void handleUpdateRole(m, e.target.value as ErpRoleCode)}
-                      className="min-h-[34px] px-2 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[12px] text-[var(--studio-ink)]"
-                    >
-                      {ERP_ROLE_LIST.map((r) => (
-                        <option key={r.code} value={r.code}>
-                          {r.label}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                  <td className="py-2.5 pr-3 font-mono text-[11.5px]">
-                    {m.dataScope}
-                    {m.allowedPosRegisters.length > 0 ? ` · ${m.allowedPosRegisters.join(',')}` : ''}
-                  </td>
-                  <td className="py-2.5 pr-3 text-[11.5px]">
-                    {rotatingUserId === m.userId ? (
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="text"
-                          value={rotatePassword}
-                          onChange={(e) => setRotatePassword(e.target.value)}
-                          placeholder="Nueva clave"
-                          className="min-h-[32px] w-28 px-2 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] font-mono text-[11.5px] text-[var(--studio-ink)]"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => void handleRotatePassword(m)}
-                          className={BTN_SECONDARY}
-                        >
-                          Guardar
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={
-                            m.hasErpCredentials
-                              ? 'text-[#495F08] dark:text-[#CBE766] font-semibold'
-                              : 'text-amber-700 dark:text-amber-300 font-semibold'
-                          }
-                        >
-                          {!m.hasErpCredentials
-                            ? 'Primer ingreso'
-                            : m.mustRotateErpCredential
-                              ? 'Rotación pendiente'
-                              : 'Asignada'}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setRotatingUserId(m.userId);
-                            setRotatePassword(generateErpPassword());
-                          }}
-                          className="text-[11px] underline text-[var(--studio-muted)] hover:text-[var(--studio-ink)]"
-                        >
-                          Rotar clave
-                        </button>
-                      </div>
-                    )}
-                  </td>
-                  <td className="py-2.5 pr-3 font-mono text-[11px]">
-                    {m.overrides.length > 0
-                      ? m.overrides.map((o) => `${o.effect}:${o.permissionCode}`).join(', ')
-                      : 'Base'}
-                  </td>
-                  <td className="py-2.5 pr-3 tabular-nums font-mono">{m.sessionEpoch}</td>
-                  <td className="py-2.5 text-right">
+        <ErpResponsiveTable
+          rows={members}
+          rowKey={(m) => m.userId}
+          emptyText="Sin miembros registrados en esta sociedad."
+          mobileTitle={(m) => m.fullName}
+          mobileSubtitle={(m) => (m.sittoHandleCached ? `@${m.sittoHandleCached}` : m.userCode)}
+          mobileBadge={(m) => (
+            <span className="font-mono text-[11px] px-2 py-0.5 rounded-full border border-[var(--studio-border)] bg-[var(--studio-elevated)] tabular-nums">
+              Epoch {m.sessionEpoch}
+            </span>
+          )}
+          mobileActions={(m) => (
+            <button
+              type="button"
+              onClick={() => void handleRevokeMember(m)}
+              className={BTN_SECONDARY}
+            >
+              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Revocar</span>
+            </button>
+          )}
+          columns={[
+            {
+              key: 'user',
+              header: 'Usuario',
+              hideOnMobile: true,
+              render: (m) => (
+                <>
+                  <div className="font-semibold text-[var(--studio-ink)]">{m.fullName}</div>
+                  <div className="font-mono text-[11px] text-[var(--studio-muted)]">
+                    {m.sittoHandleCached ? `@${m.sittoHandleCached}` : m.userCode}
+                  </div>
+                </>
+              ),
+            },
+            {
+              key: 'role',
+              header: 'Rol RBAC',
+              mobileFullWidth: true,
+              mobileNoTruncate: true,
+              render: (m) => (
+                <select
+                  aria-label={`Rol de ${m.userCode}`}
+                  value={m.roleCode}
+                  onChange={(e) => void handleUpdateRole(m, e.target.value as ErpRoleCode)}
+                  className="w-full min-h-[40px] px-2 rounded-[8px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] text-[16px] sm:text-[12px] text-[var(--studio-ink)]"
+                >
+                  {ERP_ROLE_LIST.map((r) => (
+                    <option key={r.code} value={r.code}>
+                      {r.label}
+                    </option>
+                  ))}
+                </select>
+              ),
+            },
+            {
+              key: 'scope',
+              header: 'Alcance / Cajas',
+              cellClassName: 'font-mono text-[11.5px]',
+              render: (m) => (
+                <>
+                  {m.dataScope}
+                  {m.allowedPosRegisters.length > 0 ? ` · ${m.allowedPosRegisters.join(',')}` : ''}
+                </>
+              ),
+            },
+            {
+              key: 'cred',
+              header: 'Credencial ERP',
+              mobileFullWidth: true,
+              mobileNoTruncate: true,
+              cellClassName: 'text-[11.5px]',
+              render: (m) =>
+                rotatingUserId === m.userId ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <input
+                      aria-label={`Nueva clave ERP para ${m.userCode}`}
+                      type="text"
+                      value={rotatePassword}
+                      onChange={(e) => setRotatePassword(e.target.value)}
+                      placeholder="Nueva clave"
+                      className="min-h-[40px] flex-1 min-w-[120px] px-2.5 rounded-[7px] border border-[var(--studio-border)] bg-[var(--studio-canvas)] font-mono text-[16px] sm:text-[11.5px] text-[var(--studio-ink)]"
+                    />
                     <button
                       type="button"
-                      onClick={() => void handleRevokeMember(m)}
+                      onClick={() => void handleRotatePassword(m)}
                       className={BTN_SECONDARY}
                     >
-                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Revocar</span>
+                      Guardar
                     </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRotatingUserId(null);
+                        setRotatePassword('');
+                      }}
+                      className={BTN_SECONDARY}
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={
+                        m.hasErpCredentials
+                          ? 'text-[#495F08] dark:text-[#CBE766] font-semibold'
+                          : 'text-amber-700 dark:text-amber-300 font-semibold'
+                      }
+                    >
+                      {!m.hasErpCredentials
+                        ? 'Primer ingreso'
+                        : m.mustRotateErpCredential
+                          ? 'Rotación pendiente'
+                          : 'Asignada'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRotatingUserId(m.userId);
+                        setRotatePassword(generateErpPassword());
+                      }}
+                      className="min-h-[36px] text-[11px] underline text-[var(--studio-muted)] hover:text-[var(--studio-ink)] cursor-pointer"
+                    >
+                      Rotar clave
+                    </button>
+                  </div>
+                ),
+            },
+            {
+              key: 'overrides',
+              header: 'Overrides',
+              cellClassName: 'font-mono text-[11px]',
+              render: (m) =>
+                m.overrides.length > 0
+                  ? m.overrides.map((o) => `${o.effect}:${o.permissionCode}`).join(', ')
+                  : 'Base',
+            },
+            {
+              key: 'epoch',
+              header: 'Epoch',
+              hideOnMobile: true,
+              cellClassName: 'tabular-nums font-mono',
+              render: (m) => m.sessionEpoch,
+            },
+            {
+              key: 'control',
+              header: 'Control',
+              align: 'right',
+              hideOnMobile: true,
+              render: (m) => (
+                <button
+                  type="button"
+                  onClick={() => void handleRevokeMember(m)}
+                  className={BTN_SECONDARY}
+                >
+                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Revocar</span>
+                </button>
+              ),
+            },
+          ]}
+        />
 
         <form
           onSubmit={(e) => {

@@ -13,6 +13,7 @@ export interface PosCartLine {
   unitPriceGrossPyg: number;
   baseUnitPriceGrossPyg?: number;
   quantity: number;
+  discountPct?: number;
   vatRate: PosVatRate;
   uomId?: number | null;
   uomCode?: string;
@@ -223,7 +224,12 @@ export function computeSalesLineAmounts(input: {
   decimals: number;
   priceIncludesTax: boolean;
 }): { netDoc: ErpDecimal; taxDoc: ErpDecimal; grossDoc: ErpDecimal } {
-  const discountFactor = ErpDecimal.from('1', 6).sub(input.discountPct.div('100', 8));
+  const clampedDisc = input.discountPct.lt(0)
+    ? ErpDecimal.zero(6)
+    : input.discountPct.gt(100)
+      ? ErpDecimal.from('100', 6)
+      : input.discountPct;
+  const discountFactor = ErpDecimal.from('1', 6).sub(clampedDisc.div('100', 8));
   const rawAmt = input.quantity
     .mul(input.unitPrice, 6)
     .mul(discountFactor.lt(0) ? ErpDecimal.zero(6) : discountFactor, 6);
@@ -271,8 +277,13 @@ export function computePosCartTotals(lines: readonly PosCartLine[]): PosCartTota
     if (qtyNum === 0) continue;
     itemCount += qtyNum;
 
+    const discPct = Math.min(100, Math.max(0, Number(line.discountPct ?? 0) || 0));
+    const discMult = ErpDecimal.from('1', 6).sub(
+      ErpDecimal.from(String(discPct), 4).div('100', 8)
+    );
     const lineGross = toSafePygDecimal(line.unitPriceGrossPyg)
       .mul(ErpDecimal.from(String(qtyNum), 4))
+      .mul(discMult)
       .round(0);
     totalGross = totalGross.add(lineGross);
 
@@ -507,10 +518,14 @@ export function buildPosThermalTicket80mmText(params: {
   ];
 
   for (const l of params.lines) {
-    const subtotal = Math.round(l.unitPriceGrossPyg * l.quantity);
+    const discPct = Math.min(100, Math.max(0, Number(l.discountPct ?? 0) || 0));
+    const subtotal = Math.round(l.unitPriceGrossPyg * l.quantity * (1 - discPct / 100));
     const uomSuffix = l.uomCode && l.uomCode.trim() ? ` ${l.uomCode.trim()}` : '';
     const left = `${l.name.slice(0, 18)} x${l.quantity}${uomSuffix}`;
     rows.push(padTicketRow(left, `Gs. ${fmtGsTicket(subtotal)}`));
+    if (discPct > 0) {
+      rows.push(`  Desc. aplicado: ${discPct}%`.slice(0, 42));
+    }
     if (l.batchNumber && l.batchNumber.trim()) {
       const expSuffix = l.batchExpirationDate ? ` (Vto ${l.batchExpirationDate})` : '';
       rows.push(`  Lote: ${l.batchNumber.trim()}${expSuffix}`.slice(0, 42));

@@ -15,6 +15,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  ErpResponsiveTable,
   GoldenArrowLink,
   JournalPreviewModal,
   type JournalPreviewData,
@@ -359,7 +360,7 @@ export function Mod02ChartOfAccountsScreen() {
                 <div className="py-1.5 flex justify-between"><dt className="text-[var(--studio-muted)]">Afectación IVA</dt><dd className="font-mono">{selected.ivaAffectationDefault}</dd></div>
                 <div className="py-1.5 flex justify-between"><dt className="text-[var(--studio-muted)]">Tipo</dt><dd>{selected.isPostable ? 'Activa (Imputable)' : 'Título (No imputable)'}</dd></div>
                 <div className="py-1.5 flex justify-between"><dt className="text-[var(--studio-muted)]">Moneda</dt><dd className="font-mono">{selected.currencyCode}</dd></div>
-                <div className="py-1.5 flex justify-between"><dt className="text-[var(--studio-muted)]">Saldo LC</dt><dd className="font-mono font-bold">{selected.balanceLc}</dd></div>
+                <div className="py-1.5 flex justify-between"><dt className="text-[var(--studio-muted)]">Saldo LC</dt><dd className="font-mono font-bold tabular-nums">{selected.balanceLc}</dd></div>
                 <div className="py-1.5 flex justify-between"><dt className="text-[var(--studio-muted)]">Asociada (Control)</dt><dd>{selected.isControlAccount ? 'Sí' : 'No'}</dd></div>
                 <div className="py-1.5 flex justify-between"><dt className="text-[var(--studio-muted)]">Relevante Presupuesto</dt><dd>{selected.isBudgetRelevant ? 'Sí' : 'No'}</dd></div>
               </dl>
@@ -655,10 +656,10 @@ export function Mod02JournalEntryScreen() {
           <div className="flex flex-col gap-1.5 text-[12.5px]">
             <label className="flex items-center gap-2 cursor-pointer font-semibold">
               <input type="checkbox" checked={autoStorno} onChange={(e) => setAutoStorno(e.target.checked)} />
-              <span>Auto-Storno</span>
+              <span>Reversión automática</span>
             </label>
             {autoStorno && (
-              <input type="date" value={stornoDate} onChange={(e) => setStornoDate(e.target.value)} className={`${MOD02_INPUT} py-1 text-[12px]`} />
+              <input aria-label="Fecha de reversión automática" type="date" value={stornoDate} onChange={(e) => setStornoDate(e.target.value)} className={`${MOD02_INPUT} py-1 sm:text-[12px]`} />
             )}
           </div>
         </div>
@@ -667,7 +668,7 @@ export function Mod02JournalEntryScreen() {
           <table className="w-full text-left text-[12.5px]">
             <thead>
               <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-                <th className="py-2 pr-2">Cuenta G/L</th>
+                <th className="py-2 pr-2">Cuenta Contable</th>
                 <th className="py-2 pr-2">Debe LC</th>
                 <th className="py-2 pr-2">Haber LC</th>
                 <th className="py-2 pr-2">Dim 1</th>
@@ -680,13 +681,14 @@ export function Mod02JournalEntryScreen() {
                 <tr key={idx} className="border-b border-[var(--studio-border)]/50">
                   <td className="py-2 pr-2">
                     <select
+                      aria-label={`Cuenta contable línea ${idx + 1}`}
                       value={l.accountCode}
                       onChange={(e) => {
                         const copy = [...lines];
                         copy[idx].accountCode = e.target.value;
                         setLines(copy);
                       }}
-                      className={`${MOD02_INPUT} py-1.5 text-[12px]`}
+                      className={`${MOD02_INPUT} py-1.5 sm:text-[12px]`}
                     >
                       {accounts.map((a) => (
                         <option key={a.accountCode} value={a.accountCode}>{a.accountCode} — {a.name}</option>
@@ -695,6 +697,7 @@ export function Mod02JournalEntryScreen() {
                   </td>
                   <td className="py-2 pr-2">
                     <input
+                      aria-label={`Debe LC línea ${idx + 1}`}
                       value={l.debitLC}
                       onChange={(e) => {
                         const copy = [...lines];
@@ -706,6 +709,7 @@ export function Mod02JournalEntryScreen() {
                   </td>
                   <td className="py-2 pr-2">
                     <input
+                      aria-label={`Haber LC línea ${idx + 1}`}
                       value={l.creditLC}
                       onChange={(e) => {
                         const copy = [...lines];
@@ -717,6 +721,7 @@ export function Mod02JournalEntryScreen() {
                   </td>
                   <td className="py-2 pr-2">
                     <input
+                      aria-label={`Dimensión 1 línea ${idx + 1}`}
                       value={l.dim1Code}
                       onChange={(e) => {
                         const copy = [...lines];
@@ -729,6 +734,7 @@ export function Mod02JournalEntryScreen() {
                   </td>
                   <td className="py-2 pr-2">
                     <input
+                      aria-label={`Glosa línea ${idx + 1}`}
                       value={l.lineMemo}
                       onChange={(e) => {
                         const copy = [...lines];
@@ -743,7 +749,7 @@ export function Mod02JournalEntryScreen() {
                       type="button"
                       onClick={() => setLines(lines.filter((_, i) => i !== idx))}
                       disabled={lines.length <= 2}
-                      className="p-1.5 text-[var(--studio-muted)] hover:text-[#B42318] disabled:opacity-30 cursor-pointer"
+                      className="p-1.5 text-[var(--studio-muted)] hover:text-[#B42318] dark:hover:text-[#FCA5A5] disabled:opacity-30 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -781,32 +787,56 @@ export function Mod02JournalEntryScreen() {
         </div>
       </div>
 
-      <div className="studio-card rounded-[14px] p-5 overflow-x-auto">
+      <div className="studio-card rounded-[14px] p-5">
         <h2 className="text-[15px] font-bold text-[var(--studio-ink)] mb-2">Asientos contabilizados recientes</h2>
-        <table className="w-full text-left text-[13px]">
-          <thead>
-            <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-              <th className="py-2 pr-3">Asiento</th>
-              <th className="py-2 pr-3">Fecha</th>
-              <th className="py-2 pr-3">Glosa</th>
-              <th className="py-2 pr-3 text-right">Debe LC</th>
-              <th className="py-2 text-right">Debe SC</th>
-            </tr>
-          </thead>
-          <tbody>
-            {entries.map((e) => (
-              <tr key={e.trans_id} className="border-b border-[var(--studio-border)]/60">
-                <td className="py-2 pr-3">
-                  <GoldenArrowLink code={`JDT-${e.trans_id}`} entityType="DOCUMENT" />
-                </td>
-                <td className="py-2 pr-3 font-mono">{String(e.posting_date).slice(0, 10)}</td>
-                <td className="py-2 pr-3">{e.memo} {e.is_reversed ? '(Revertido)' : ''}</td>
-                <td className="py-2 pr-3 font-mono text-right tabular-nums">{e.total_debit_lc}</td>
-                <td className="py-2 font-mono text-right tabular-nums">{e.total_debit_sc}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <ErpResponsiveTable
+          rows={entries}
+          rowKey={(e) => e.trans_id}
+          tableClassName="w-full text-left text-[13px]"
+          emptyText="Sin asientos contabilizados recientes."
+          mobileTitle={(e) => <GoldenArrowLink code={`AS-${e.trans_id}`} entityType="DOCUMENT" />}
+          mobileSubtitle={(e) => `${String(e.posting_date).slice(0, 10)} · ${e.memo}`}
+          mobileBadge={(e) =>
+            e.is_reversed ? (
+              <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">Revertido</span>
+            ) : null
+          }
+          columns={[
+            {
+              key: 'entry',
+              header: 'Asiento',
+              hideOnMobile: true,
+              render: (e) => <GoldenArrowLink code={`JDT-${e.trans_id}`} entityType="DOCUMENT" />,
+            },
+            {
+              key: 'date',
+              header: 'Fecha',
+              hideOnMobile: true,
+              cellClassName: 'font-mono tabular-nums',
+              render: (e) => String(e.posting_date).slice(0, 10),
+            },
+            {
+              key: 'memo',
+              header: 'Glosa',
+              hideOnMobile: true,
+              render: (e) => `${e.memo}${e.is_reversed ? ' (Revertido)' : ''}`,
+            },
+            {
+              key: 'debitLc',
+              header: 'Debe LC',
+              align: 'right',
+              cellClassName: 'font-mono tabular-nums',
+              render: (e) => e.total_debit_lc,
+            },
+            {
+              key: 'debitSc',
+              header: 'Debe SC',
+              align: 'right',
+              cellClassName: 'font-mono tabular-nums',
+              render: (e) => e.total_debit_sc,
+            },
+          ]}
+        />
       </div>
 
       <JournalPreviewModal open={previewOpen} onClose={() => setPreviewOpen(false)} preview={previewData} />
@@ -1066,9 +1096,9 @@ export function Mod02RecurringPostingsScreen() {
       <Mod02Notice error={error} ok={ok} />
       <div className="studio-card rounded-[14px] p-5 flex flex-wrap gap-3 items-end justify-between">
         <div className="flex flex-wrap gap-2 items-end">
-          <input value={code} onChange={(e) => setCode(e.target.value)} className={`${MOD02_INPUT} w-36`} />
-          <input value={description} onChange={(e) => setDescription(e.target.value)} className={`${MOD02_INPUT} w-64`} />
-          <input type="date" value={nextDate} onChange={(e) => setNextDate(e.target.value)} className={`${MOD02_INPUT} w-40`} />
+          <input aria-label="Código de asiento recurrente" value={code} onChange={(e) => setCode(e.target.value)} className={`${MOD02_INPUT} w-36`} />
+          <input aria-label="Descripción del asiento recurrente" value={description} onChange={(e) => setDescription(e.target.value)} className={`${MOD02_INPUT} w-64`} />
+          <input aria-label="Próxima fecha de ejecución" type="date" value={nextDate} onChange={(e) => setNextDate(e.target.value)} className={`${MOD02_INPUT} w-40`} />
           <button type="button" onClick={handleCreate} className={MOD02_BTN_PRIMARY}>Programar</button>
         </div>
         <button type="button" onClick={handleRunDue} className={MOD02_BTN_SECONDARY}>
@@ -1094,8 +1124,8 @@ export function Mod02RecurringPostingsScreen() {
                   <td className="py-2 pr-3 font-mono font-bold">{i.code}</td>
                   <td className="py-2 pr-3">{i.description}</td>
                   <td className="py-2 pr-3 font-mono">{i.frequency}</td>
-                  <td className="py-2 pr-3 font-mono">{i.next_execution_date ? String(i.next_execution_date).slice(0, 10) : 'Completado'}</td>
-                  <td className="py-2 font-mono">{i.executed_count}</td>
+                  <td className="py-2 pr-3 font-mono tabular-nums">{i.next_execution_date ? String(i.next_execution_date).slice(0, 10) : 'Completado'}</td>
+                  <td className="py-2 font-mono tabular-nums">{i.executed_count}</td>
                 </tr>
               ))}
             </tbody>
@@ -1147,10 +1177,10 @@ export function Mod02ReverseTransactionsScreen() {
         method: 'POST',
         body: JSON.stringify({ action: 'EXECUTE_AUTO_STORNOS', asOfDate: '2026-12-31' }),
       });
-      setOk(`${res.reversedCount} Auto-Storno(s) ejecutado(s).`);
+      setOk(`${res.reversedCount} reversión(es) automática(s) ejecutada(s).`);
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Error ejecutando Auto-Storno');
+      setError(e instanceof Error ? e.message : 'Error ejecutando reversión automática');
     }
   };
 
@@ -1160,7 +1190,7 @@ export function Mod02ReverseTransactionsScreen() {
       <div className="flex justify-end">
         <button type="button" onClick={handleExecuteStornos} className={MOD02_BTN_PRIMARY}>
           <RotateCcw className="w-4 h-4" />
-          <span>Ejecutar Auto-Stornos programados</span>
+          <span>Ejecutar reversiones programadas</span>
         </button>
       </div>
       <div className="studio-card rounded-[14px] p-5 overflow-x-auto">
@@ -1177,10 +1207,10 @@ export function Mod02ReverseTransactionsScreen() {
           <tbody>
             {entries.map((e) => (
               <tr key={e.trans_id} className="border-b border-[var(--studio-border)]/60">
-                <td className="py-2 pr-3 font-mono font-bold">JDT-{e.trans_id}</td>
-                <td className="py-2 pr-3 font-mono">{String(e.posting_date).slice(0, 10)}</td>
+                <td className="py-2 pr-3 font-mono font-bold">AS-{e.trans_id}</td>
+                <td className="py-2 pr-3 font-mono tabular-nums">{String(e.posting_date).slice(0, 10)}</td>
                 <td className="py-2 pr-3">{e.memo}</td>
-                <td className="py-2 pr-3 font-mono text-right">{e.total_debit_lc}</td>
+                <td className="py-2 pr-3 font-mono text-right tabular-nums">{e.total_debit_lc}</td>
                 <td className="py-2 text-right">
                   {e.is_reversed ? (
                     <span className="text-[12px] text-[var(--studio-muted)]">Ya revertido</span>

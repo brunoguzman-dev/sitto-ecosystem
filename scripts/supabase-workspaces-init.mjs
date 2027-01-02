@@ -14,44 +14,11 @@ import {
   sanitizeDbUrlForLog,
   withPgClient,
 } from './_db-cli-utils.mjs';
+import { SUPABASE_SINGLE_DB_SQL_FILES } from './sql-manifest.mjs';
 
 loadLocalEnvFiles();
 
-const SQL_FILES = [
-  'prisma/sitto_iam_schema.sql',
-  'prisma/sitto_iam_erp_access.sql',
-  'prisma/sitto_workspaces_schema.sql',
-  'prisma/sitto_connect_schema.sql',
-  'prisma/sitto_erp_auth_gate.sql',
-  'prisma/erp_mod01_administration.sql',
-  'prisma/erp_single_db_compat.sql',
-  'prisma/erp_mod02_finance.sql',
-  'prisma/erp_mod03_crm.sql',
-  'prisma/erp_mod05_sales.sql',
-  'prisma/erp_mod06_purchasing.sql',
-  'prisma/erp_mod07_bp.sql',
-  'prisma/erp_mod08_banking.sql',
-  'prisma/erp_mod09_inventory.sql',
-  'prisma/erp_mod10_resources.sql',
-  'prisma/erp_mod11_production.sql',
-  'prisma/erp_mod12_mrp.sql',
-  'prisma/erp_mod13_service.sql',
-  'prisma/erp_mod14_hr.sql',
-  'prisma/erp_mod15_projects.sql',
-  'prisma/erp_mod16_reporting_bi_ai.sql',
-  'prisma/erp_mod17_sifen.sql',
-  'prisma/erp_mod18_sprint6_py_hr_bi.sql',
-  'prisma/erp_mod19_py_fiscal_phase1.sql',
-  'prisma/erp_mod20_py_accounting_phase2.sql',
-  'prisma/erp_mod21_pos_commercial_v2.sql',
-  'prisma/erp_mod01_rbac_governance.sql',
-  'prisma/erp_single_db_post_compat.sql',
-  'prisma/erp_sprint_b_fiscal_infra_2026.sql',
-  'prisma/erp_sprint2_commercial_integrity_2026.sql',
-  'prisma/erp_sprint3_crm_commercial_2026.sql',
-  'prisma/erp_sprint4_sifen_online_2026.sql',
-  'prisma/erp_security_hardening_2026.sql',
-];
+const SQL_FILES = SUPABASE_SINGLE_DB_SQL_FILES;
 
 async function main() {
   const connectionString =
@@ -145,6 +112,10 @@ async function main() {
             SELECT sequencename
             FROM pg_sequences
             WHERE schemaname = 'public'
+              AND sequencename NOT LIKE 'iam\\_%' ESCAPE '\\'
+              AND sequencename NOT LIKE 'ws\\_%' ESCAPE '\\'
+              AND sequencename NOT LIKE 'wal\\_%' ESCAPE '\\'
+              AND sequencename NOT LIKE 'sc\\_%' ESCAPE '\\'
           LOOP
             EXECUTE format('GRANT USAGE, SELECT ON SEQUENCE public.%I TO erp_app_user', s);
           END LOOP;

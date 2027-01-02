@@ -1,6 +1,11 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { ErpResponsiveTable, type ErpResponsiveColumn } from '@/components/erp/core/ErpResponsiveTable';
+
+function mod15ReportTodayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
 import { BarChart3, Calculator, GanttChartSquare, Receipt, Scale } from 'lucide-react';
 import {
   fmtMod15Num,
@@ -172,6 +177,7 @@ export function Mod15BillingWizardView() {
   } | null>(null);
   const [selStages, setSelStages] = useState<number[]>([]);
   const [selDocs, setSelDocs] = useState<number[]>([]);
+  const [postingDate, setPostingDate] = useState(mod15ReportTodayIso);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
 
@@ -217,6 +223,7 @@ export function Mod15BillingWizardView() {
           method: 'POST',
           body: JSON.stringify({
             targetObjType: 13,
+            postingDate,
             selectedItems: {
               milestoneStageIds: selStages,
               linkedDocumentIds: selDocs,
@@ -240,25 +247,40 @@ export function Mod15BillingWizardView() {
       <Mod15Notice error={error} ok={ok} />
 
       <div className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <label htmlFor="bill-prj" className="text-[11px] font-semibold text-[var(--studio-muted)] block mb-1">
-            Proyecto Externo Facturable
-          </label>
-          <select
-            id="bill-prj"
-            value={projectId}
-            onChange={(e) => {
-              setProjectId(e.target.value);
-              void loadEligible(e.target.value);
-            }}
-            className={MOD15_INPUT + ' min-w-[260px]'}
-          >
-            {projects.map((p) => (
-              <option key={p.project_id} value={String(p.project_id)}>
-                #{p.project_id} — {p.name}
-              </option>
-            ))}
-          </select>
+        <div className="flex flex-wrap items-end gap-3">
+          <div>
+            <label htmlFor="bill-prj" className="text-[11px] font-semibold text-[var(--studio-muted)] block mb-1">
+              Proyecto Externo Facturable
+            </label>
+            <select
+              id="bill-prj"
+              value={projectId}
+              onChange={(e) => {
+                setProjectId(e.target.value);
+                void loadEligible(e.target.value);
+              }}
+              className={MOD15_INPUT + ' min-w-[260px]'}
+            >
+              {projects.map((p) => (
+                <option key={p.project_id} value={String(p.project_id)}>
+                  #{p.project_id} — {p.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="bill-date" className="text-[11px] font-semibold text-[var(--studio-muted)] block mb-1">
+              Fecha de facturación
+            </label>
+            <input
+              id="bill-date"
+              type="date"
+              aria-label="Fecha de facturación"
+              value={postingDate}
+              onChange={(e) => setPostingDate(e.target.value)}
+              className={MOD15_INPUT}
+            />
+          </div>
         </div>
 
         <button type="button" onClick={() => void handleBill()} className={MOD15_BTN_PRIMARY}>
@@ -338,7 +360,7 @@ export function Mod15RevRecView() {
   const [projects, setProjects] = useState<ProjectListRow[]>([]);
   const [projectId, setProjectId] = useState('');
   const [method, setMethod] = useState<'COST_TO_COST' | 'PHYSICAL_COMPLETION'>('COST_TO_COST');
-  const [postingDate, setPostingDate] = useState('2026-11-30');
+  const [postingDate, setPostingDate] = useState(mod15ReportTodayIso);
   const [preview, setPreview] = useState<Record<string, unknown> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
@@ -504,105 +526,128 @@ export function Mod15ReportsView() {
 
       <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
         <h2 className="text-[15px] font-bold text-[var(--studio-ink)] flex items-center gap-2">
-          <BarChart3 className="w-4 h-4 text-[#6E8B14]" />
+          <BarChart3 className="w-4 h-4 text-[#495F08] dark:text-[#B4D927]" />
           <span>Resultados ({rows.length} filas)</span>
         </h2>
 
         {reportKey === 'budget-vs-actual' ? (
-          <div className="overflow-x-auto border border-[var(--studio-border)] rounded-[10px]">
-            <table className="w-full text-left text-[12px]">
-              <thead className="bg-[var(--studio-elevated)] text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
-                <tr>
-                  <th className="px-3 py-2 font-semibold">Proyecto</th>
-                  <th className="px-3 py-2 font-semibold">Presup. Costo</th>
-                  <th className="px-3 py-2 font-semibold">Compras</th>
-                  <th className="px-3 py-2 font-semibold">Stock / Prod.</th>
-                  <th className="px-3 py-2 font-semibold">Horas HH</th>
-                  <th className="px-3 py-2 font-semibold">Costo Real Total</th>
-                  <th className="px-3 py-2 font-semibold">Desviación</th>
-                  <th className="px-3 py-2 font-semibold">Ingreso Fact.</th>
-                  <th className="px-3 py-2 font-semibold">Margen %</th>
-                  <th className="px-3 py-2 font-semibold">Estado</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--studio-border)] tabular-nums">
-                {rows.map((r) => {
-                  const health = String(r.healthStatus ?? 'ON_TRACK');
-                  const variance = Number(r.costVarianceLc ?? 0);
-                  return (
-                    <tr key={String(r.projectId)}>
-                      <td className="px-3 py-2 font-medium text-[var(--studio-ink)]">
-                        <span className="font-mono text-[11px] text-[var(--studio-muted)] mr-1.5">
-                          {String(r.financialProjectCode ?? '')}
-                        </span>
-                        {String(r.name)}
-                      </td>
-                      <td className="px-3 py-2 font-mono">{fmtMod15Pyg(r.plannedCostLc as number)} Gs.</td>
-                      <td className="px-3 py-2 font-mono">{fmtMod15Pyg(r.purchasesCostLc as number)} Gs.</td>
-                      <td className="px-3 py-2 font-mono">
-                        {fmtMod15Pyg(Number(r.stockCostLc ?? 0) + Number(r.productionCostLc ?? 0))} Gs.
-                      </td>
-                      <td className="px-3 py-2 font-mono">{fmtMod15Pyg(r.laborHoursCostLc as number)} Gs.</td>
-                      <td className="px-3 py-2 font-mono font-semibold text-[var(--studio-ink)]">
-                        {fmtMod15Pyg(r.totalActualCostLc as number)} Gs.
-                      </td>
-                      <td className="px-3 py-2 font-mono">
-                        {fmtMod15Pyg(variance)} Gs.
-                      </td>
-                      <td className="px-3 py-2 font-mono">{fmtMod15Pyg(r.invoicedRevenueLc as number)} Gs.</td>
-                      <td className="px-3 py-2 font-mono font-bold text-[#6E8B14]">
-                        {fmtMod15Num(r.grossMarginPct as number)}%
-                      </td>
-                      <td className="px-3 py-2">
-                        <span className="inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold border border-[var(--studio-border)]">
-                          {health}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
-                {rows.length === 0 && (
-                  <tr>
-                    <td colSpan={10} className="px-3 py-6 text-center text-[var(--studio-muted)]">
-                      Sin proyectos registrados para analizar presupuesto vs costo real.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+          <ErpResponsiveTable
+            rows={rows}
+            rowKey={(r, i) => String(r.projectId ?? i)}
+            emptyText="Sin proyectos registrados para analizar presupuesto vs costo real."
+            mobileTitle={(r) => (
+              <span className="font-medium text-[var(--studio-ink)]">
+                {String(r.name ?? '')}
+              </span>
+            )}
+            mobileSubtitle={(r) => (
+              <span className="font-mono text-[11px] tabular-nums">
+                {String(r.financialProjectCode ?? '—')} · Costo real: {fmtMod15Pyg(r.totalActualCostLc as number)} Gs.
+              </span>
+            )}
+            mobileBadge={(r) => (
+              <span className="inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold border border-[var(--studio-border)]">
+                {String(r.healthStatus ?? 'ON_TRACK')}
+              </span>
+            )}
+            columns={[
+              {
+                key: 'project',
+                header: 'Proyecto',
+                cellClassName: 'font-medium text-[var(--studio-ink)]',
+                render: (r) => (
+                  <>
+                    <span className="font-mono text-[11px] text-[var(--studio-muted)] mr-1.5">
+                      {String(r.financialProjectCode ?? '')}
+                    </span>
+                    {String(r.name ?? '')}
+                  </>
+                ),
+              },
+              {
+                key: 'plannedCost',
+                header: 'Presup. Costo',
+                cellClassName: 'font-mono tabular-nums',
+                render: (r) => `${fmtMod15Pyg(r.plannedCostLc as number)} Gs.`,
+              },
+              {
+                key: 'purchasesCost',
+                header: 'Compras',
+                hideOnMobile: true,
+                cellClassName: 'font-mono tabular-nums',
+                render: (r) => `${fmtMod15Pyg(r.purchasesCostLc as number)} Gs.`,
+              },
+              {
+                key: 'stockProd',
+                header: 'Stock / Prod.',
+                hideOnMobile: true,
+                cellClassName: 'font-mono tabular-nums',
+                render: (r) =>
+                  `${fmtMod15Pyg(Number(r.stockCostLc ?? 0) + Number(r.productionCostLc ?? 0))} Gs.`,
+              },
+              {
+                key: 'laborHours',
+                header: 'Horas HH',
+                hideOnMobile: true,
+                cellClassName: 'font-mono tabular-nums',
+                render: (r) => `${fmtMod15Pyg(r.laborHoursCostLc as number)} Gs.`,
+              },
+              {
+                key: 'totalActual',
+                header: 'Costo Real Total',
+                cellClassName: 'font-mono tabular-nums font-semibold text-[var(--studio-ink)]',
+                render: (r) => `${fmtMod15Pyg(r.totalActualCostLc as number)} Gs.`,
+              },
+              {
+                key: 'variance',
+                header: 'Desviación',
+                cellClassName: 'font-mono tabular-nums',
+                render: (r) => `${fmtMod15Pyg(Number(r.costVarianceLc ?? 0))} Gs.`,
+              },
+              {
+                key: 'invoicedRev',
+                header: 'Ingreso Fact.',
+                cellClassName: 'font-mono tabular-nums',
+                render: (r) => `${fmtMod15Pyg(r.invoicedRevenueLc as number)} Gs.`,
+              },
+              {
+                key: 'margin',
+                header: 'Margen %',
+                cellClassName: 'font-mono font-bold text-[#495F08] dark:text-[#B4D927] tabular-nums',
+                render: (r) => `${fmtMod15Num(r.grossMarginPct as number)}%`,
+              },
+              {
+                key: 'status',
+                header: 'Estado',
+                render: (r) => (
+                  <span className="inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold border border-[var(--studio-border)]">
+                    {String(r.healthStatus ?? 'ON_TRACK')}
+                  </span>
+                ),
+              },
+            ]}
+          />
         ) : (
-          <div className="overflow-x-auto border border-[var(--studio-border)] rounded-[10px]">
-            <table className="w-full text-left text-[12px]">
-              <thead className="bg-[var(--studio-elevated)] text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
-                <tr>
-                  {cols.map((c) => (
-                    <th key={c} className="px-3 py-2 font-semibold whitespace-nowrap">
-                      {c}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--studio-border)]">
-                {rows.map((r, i) => (
-                  <tr key={i}>
-                    {cols.map((c) => (
-                      <td key={c} className="px-3 py-2 font-mono text-[11.5px] whitespace-nowrap">
-                        {r[c] === null || r[c] === undefined ? '—' : String(r[c])}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-                {rows.length === 0 && (
-                  <tr>
-                    <td className="px-3 py-6 text-center text-[var(--studio-muted)]">
-                      Sin datos registrados para este informe.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+          <ErpResponsiveTable
+            rows={rows}
+            rowKey={(_, i) => i}
+            emptyText="Sin datos registrados para este informe."
+            mobileTitle={(r) => (
+              <span className="font-mono text-[12px] text-[var(--studio-ink)]">
+                {cols.length > 0 && r[cols[0]] !== undefined && r[cols[0]] !== null
+                  ? String(r[cols[0]])
+                  : 'Registro'}
+              </span>
+            )}
+            columns={cols.map(
+              (c): ErpResponsiveColumn<Record<string, unknown>> => ({
+                key: c,
+                header: c,
+                cellClassName: 'font-mono text-[11.5px] whitespace-nowrap tabular-nums',
+                render: (r) => (r[c] === null || r[c] === undefined ? '—' : String(r[c])),
+              })
+            )}
+          />
         )}
       </section>
     </div>

@@ -1,8 +1,7 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { NextResponse } from 'next/server';
 import type { Pool } from 'pg';
 import { getSharedPgPool } from '@/lib/pg-pool-registry';
+import { readBootstrapSqlOrThrow } from '@/modules/shared/runtime-schema-guard';
 import { getWorkspacesPgPool } from '@/modules/workspaces/workspaces-pg';
 
 export class ConnectPgError extends Error {
@@ -65,11 +64,10 @@ export async function ensureConnectPgSchema(): Promise<void> {
          ) AS exists`
       );
       if (!check.rows[0]?.exists) {
-        const schemaPath = path.resolve(
-          process.cwd(),
-          'prisma/sitto_connect_schema.sql'
+        const ddl = readBootstrapSqlOrThrow(
+          'prisma/sitto_connect_schema.sql',
+          'tablas Sitto Connect (sc_*)'
         );
-        const ddl = fs.readFileSync(schemaPath, 'utf8');
         await pool.query(ddl);
       } else if (process.env.NODE_ENV !== 'production') {
         await pool.query(

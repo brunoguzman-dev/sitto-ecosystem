@@ -1,7 +1,6 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import type { Pool, PoolClient } from 'pg';
 import { ErpDecimal } from '@/erp/kernel/core-engines/decimal';
+import { readBootstrapSqlOrThrow } from '@/modules/shared/runtime-schema-guard';
 import { isDemoSeedingAllowed } from '@/lib/demo-mode';
 import {
   computeParaguayFinalSettlement2026,
@@ -328,13 +327,16 @@ export class Mod14HrPgService {
             return;
           }
 
-          const sqlPath = path.join(process.cwd(), 'prisma', 'erp_mod14_hr.sql');
-          const sql = fs.readFileSync(sqlPath, 'utf8');
+          const sql = readBootstrapSqlOrThrow(
+            'prisma/erp_mod14_hr.sql',
+            'tablas RRHH (Mod 14)'
+          );
           await client.query(sql);
-          const s6Path = path.join(process.cwd(), 'prisma', 'erp_mod18_sprint6_py_hr_bi.sql');
-          if (fs.existsSync(s6Path)) {
-            await client.query(fs.readFileSync(s6Path, 'utf8'));
-          }
+          const s6Sql = readBootstrapSqlOrThrow(
+            'prisma/erp_mod18_sprint6_py_hr_bi.sql',
+            'esquema RRHH Paraguay (Mod 18)'
+          );
+          await client.query(s6Sql);
           await client.query('COMMIT');
         } catch (err) {
           await client.query('ROLLBACK').catch(() => {});
@@ -361,7 +363,12 @@ export class Mod14HrPgService {
       [companyId, userId]
     );
     const isSuperuser = userRes.rows.length > 0 && Boolean(userRes.rows[0].is_superuser);
-    if (isSuperuser && opts?.simulatePermissions && opts.simulatePermissions.length > 0) {
+    if (
+      process.env.VITEST === 'true' &&
+      isSuperuser &&
+      opts?.simulatePermissions &&
+      opts.simulatePermissions.length > 0
+    ) {
       return {
         isSuperuser: false,
         permissions: new Set(opts.simulatePermissions),
@@ -498,6 +505,13 @@ export class Mod14HrPgService {
       {
         code: '2.1.03.004',
         name: 'Provisión Aguinaldo por Pagar',
+        drawer: 'LIABILITIES',
+        type: 'OTHER',
+        parentId: liabParent,
+      },
+      {
+        code: '2.1.03.005',
+        name: 'Otras Retenciones y Descuentos a Pagar',
         drawer: 'LIABILITIES',
         type: 'OTHER',
         parentId: liabParent,
@@ -3018,12 +3032,23 @@ export class Mod14HrPgService {
       }
 
       const settingsRes = await client.query(
-        `SELECT local_currency, decimals_amounts FROM adm_company_settings WHERE company_id = $1`,
+        `SELECT local_currency, system_currency, decimals_amounts FROM adm_company_settings WHERE company_id = $1`,
         [ctx.companyId]
       );
       const localCurrency = String(settingsRes.rows[0]?.local_currency ?? 'PYG').trim();
+      const sysCurrency = String(settingsRes.rows[0]?.system_currency ?? 'USD').trim();
       const dec = Number(settingsRes.rows[0]?.decimals_amounts ?? 2);
       const postDate = input?.postingDate ?? new Date().toISOString().slice(0, 10);
+      let scRate = ErpDecimal.from('7550', 8);
+      if (sysCurrency === localCurrency) {
+        scRate = ErpDecimal.from('1', 8);
+      } else {
+        try {
+          scRate = await lookupExchangeRateInTx(client, ctx.companyId, sysCurrency, postDate, localCurrency);
+        } catch {
+          // Fallback controlado solo si no existe cotización cargada para la fecha
+        }
+      }
 
       const byBp = new Map<string, Array<Record<string, unknown>>>();
       for (const r of linesRes.rows) {
@@ -3054,7 +3079,7 @@ export class Mod14HrPgService {
 
       for (const [bpCode, rows] of Array.from(byBp.entries())) {
         const bpRes = await client.query(
-          `SELECT bp_id, bp_code, bp_name FROM bp_master WHERE company_id = $1 AND bp_code = $2 LIMIT 1`,
+          `SELECT bp_id, bp_code, bp_name, tax_id FROM bp_master WHERE company_id = $1 AND bp_code = $2 LIMIT 1`,
           [ctx.companyId, bpCode]
         );
         if (!bpRes.rows.length) {
@@ -3066,7 +3091,17 @@ export class Mod14HrPgService {
         }
         const bp = bpRes.rows[0];
 
-        const invLinesJson: Array<Record<string, unknown>> = [];
+        const invLines: Array<{
+          itemId: number | null;
+          itemCode: string;
+          description: string;
+          qtyHours: ErpDecimal;
+          unitPrice: ErpDecimal;
+          taxCode: string;
+          taxPct: ErpDecimal;
+          lineSub: ErpDecimal;
+          lineTax: ErpDecimal;
+        }> = [];
         let subtotalLc = ErpDecimal.zero(dec);
         let taxLc = ErpDecimal.zero(dec);
         let bpMinutes = 0;
@@ -3082,69 +3117,186 @@ export class Mod14HrPgService {
           );
 
           const itemCode = r.labor_item_code ? String(r.labor_item_code) : 'SRV-MANO-OBRA-HR';
-          const itemRes = await client.query(
-            `SELECT item_code, name, unit_price_pyg, tax_rate_pct
-             FROM demo_items WHERE company_id = $1 AND item_code = $2 LIMIT 1`,
-            [ctx.companyId, itemCode]
+          let itemId: number | null = null;
+          let itemName = `Servicios profesionales (${itemCode})`;
+          let itemPrice = ErpDecimal.from(
+            String(input?.hourlyBillingFallbackRateLc ?? r.hourly_cost_rate_lc ?? '150'),
+            dec
+          ).mul(ErpDecimal.from('1.5', 4), dec, 'HALF_UP');
+          let itemTaxCode = 'IVA10';
+          let itemTaxPct = ErpDecimal.from('10', 4);
+
+          const hasInvItemsRes = await client.query(
+            `SELECT to_regclass('public.inv_items') IS NOT NULL AS has_tbl`
           );
-          const itemRow = itemRes.rows[0];
-          const unitPrice = itemRow
-            ? ErpDecimal.from(String(itemRow.unit_price_pyg || 0), dec)
-            : ErpDecimal.from(
-                String(input?.hourlyBillingFallbackRateLc ?? r.hourly_cost_rate_lc ?? '150'),
-                dec
-              ).mul(ErpDecimal.from('1.5', 4), dec, 'HALF_UP');
-          const taxPct = itemRow ? ErpDecimal.from(String(itemRow.tax_rate_pct ?? '10'), 4) : ErpDecimal.from('10', 4);
-          const lineSub = qtyHours.mul(unitPrice, dec, 'HALF_UP');
-          const lineTax = lineSub.mul(taxPct.div(ErpDecimal.from('100', 4), 6, 'HALF_UP'), dec, 'HALF_UP');
+          if (hasInvItemsRes.rows[0]?.has_tbl) {
+            await client.query('SAVEPOINT sp_bill_inv_item');
+            try {
+              const realItemRes = await client.query(
+                `SELECT i.item_id, i.item_name, i.default_tax_code,
+                        COALESCE((
+                          SELECT p.price FROM prc_item_prices p
+                          JOIN prc_price_lists pl ON pl.price_list_id = p.price_list_id AND pl.company_id = p.company_id
+                          WHERE p.company_id = i.company_id AND p.item_id = i.item_id AND p.uom_id = i.sales_uom_id AND pl.is_active = TRUE
+                          ORDER BY pl.list_num ASC LIMIT 1
+                        ), 0) AS list_price
+                 FROM inv_items i
+                 WHERE i.company_id = $1 AND i.item_code = $2
+                 LIMIT 1`,
+                [ctx.companyId, itemCode]
+              );
+              await client.query('RELEASE SAVEPOINT sp_bill_inv_item');
+
+              if (realItemRes.rows.length > 0) {
+                const ri = realItemRes.rows[0];
+                itemId = Number(ri.item_id);
+                itemName = String(ri.item_name ?? itemName);
+                itemTaxCode = String(ri.default_tax_code ?? 'IVA10').toUpperCase();
+                itemTaxPct =
+                  itemTaxCode === 'IVA5'
+                    ? ErpDecimal.from('5', 4)
+                    : itemTaxCode === 'EXENTA' || itemTaxCode === 'EXENTO'
+                      ? ErpDecimal.zero(4)
+                      : ErpDecimal.from('10', 4);
+                if (Number(ri.list_price || 0) > 0) {
+                  itemPrice = ErpDecimal.from(String(ri.list_price), dec);
+                }
+              }
+            } catch {
+              await client.query('ROLLBACK TO SAVEPOINT sp_bill_inv_item');
+              await client.query('RELEASE SAVEPOINT sp_bill_inv_item');
+            }
+          }
+
+          if (itemId === null) {
+            const hasDemoItemsRes = await client.query(
+              `SELECT to_regclass('public.demo_items') IS NOT NULL AS has_tbl`
+            );
+            if (hasDemoItemsRes.rows[0]?.has_tbl) {
+              await client.query('SAVEPOINT sp_bill_demo_item');
+              try {
+                const demoItemRes = await client.query(
+                  `SELECT item_code, name, unit_price_pyg, tax_rate_pct
+                   FROM demo_items WHERE company_id = $1 AND item_code = $2 LIMIT 1`,
+                  [ctx.companyId, itemCode]
+                );
+                await client.query('RELEASE SAVEPOINT sp_bill_demo_item');
+                const demoRow = demoItemRes.rows[0];
+                if (demoRow) {
+                  itemName = String(demoRow.name ?? itemName);
+                  if (Number(demoRow.unit_price_pyg || 0) > 0) {
+                    itemPrice = ErpDecimal.from(String(demoRow.unit_price_pyg), dec);
+                  }
+                  const pctVal = Number(demoRow.tax_rate_pct ?? 10);
+                  itemTaxPct = ErpDecimal.from(String(pctVal), 4);
+                  itemTaxCode = pctVal === 5 ? 'IVA5' : pctVal === 0 ? 'EXENTA' : 'IVA10';
+                }
+              } catch {
+                await client.query('ROLLBACK TO SAVEPOINT sp_bill_demo_item');
+                await client.query('RELEASE SAVEPOINT sp_bill_demo_item');
+              }
+            }
+          }
+
+          const lineSub = qtyHours.mul(itemPrice, dec, 'HALF_UP');
+          const lineTax = lineSub.mul(
+            itemTaxPct.div(ErpDecimal.from('100', 4), 6, 'HALF_UP'),
+            dec,
+            'HALF_UP'
+          );
 
           subtotalLc = subtotalLc.add(lineSub);
           taxLc = taxLc.add(lineTax);
 
-          invLinesJson.push({
-            tsEntry: Number(r.ts_entry),
-            lineNum: Number(r.line_num),
+          invLines.push({
+            itemId,
             itemCode,
-            itemName: itemRow ? String(itemRow.name) : `Servicios profesionales (${itemCode})`,
-            quantityHours: qtyHours.toFixed(4),
-            unitPriceLc: unitPrice.toFixed(dec),
-            lineSubtotalLc: lineSub.toFixed(dec),
-            lineTaxLc: lineTax.toFixed(dec),
+            description: itemName,
+            qtyHours,
+            unitPrice: itemPrice,
+            taxCode: itemTaxCode,
+            taxPct: itemTaxPct,
+            lineSub,
+            lineTax,
           });
         }
 
         const totalLc = subtotalLc.add(taxLc);
-        const scRate = ErpDecimal.from('7550', 8);
         const totalSc = totalLc.div(scRate, 2, 'HALF_UP');
-        const invNum = `TS-FAC-${Date.now().toString(36).toUpperCase()}-${createdInvoices.length + 1}`;
+        const nextDocNum = await nextAtomicDocNumInTx(client, {
+          companyId: ctx.companyId,
+          scopeKey: 'sls_invoices',
+          fallbackTable: 'sls_invoices',
+        });
+        const invNum = `TS-FAC-${String(nextDocNum).padStart(6, '0')}`;
 
         const invIns = await client.query(
-          `INSERT INTO demo_sales_invoices (
-             company_id, invoice_number, posting_date, due_date, bp_id, bp_code, bp_name,
-             currency_code, exchange_rate, subtotal_fc, tax_fc, total_fc,
-             subtotal_lc, tax_lc, total_lc, total_sc, status, remarks, lines_json
+          `INSERT INTO sls_invoices (
+             company_id, series_id, doc_num, doc_type, doc_status, cancel_status,
+             bp_id, bp_code, bp_name, bp_tax_id,
+             posting_date, due_date, tax_date,
+             currency_code, exchange_rate,
+             subtotal_doc, tax_total_doc, doc_total_doc, doc_total_lc, doc_total_sc,
+             open_amount_lc, gross_profit_total_lc, remarks, created_by
            ) VALUES (
-             $1, $2, $3::DATE, $3::DATE, $4, $5, $6,
-             $7, 1, $8, $9, $10, $8, $9, $10, $11, 'POSTED',
-             $12, $13::JSONB
-           ) RETURNING invoice_id`,
+             $1, 13, $2, 'SERVICE', 'OPEN', 'NONE',
+             $3, $4, $5, $6,
+             $7::DATE, $7::DATE, $7::DATE,
+             $8, 1,
+             $9, $10, $11, $11, $12,
+             $11, $9, $13, $14
+           ) RETURNING doc_entry`,
           [
             ctx.companyId,
-            invNum,
-            postDate,
+            nextDocNum,
             Number(bp.bp_id),
             String(bp.bp_code),
             String(bp.bp_name),
+            bp.tax_id ? String(bp.tax_id) : null,
+            postDate,
             localCurrency,
             subtotalLc.toFixed(dec),
             taxLc.toFixed(dec),
             totalLc.toFixed(dec),
             totalSc.toFixed(2),
-            `Facturación de Time Sheets (${invLinesJson.length} líneas)`,
-            JSON.stringify(invLinesJson),
+            `Facturación de Time Sheets ${invNum} (${invLines.length} líneas)`,
+            ctx.userId,
           ]
         );
-        const invoiceId = Number(invIns.rows[0].invoice_id);
+        const invoiceId = Number(invIns.rows[0].doc_entry);
+
+        for (let li = 0; li < invLines.length; li += 1) {
+          const ln = invLines[li];
+          await client.query(
+            `INSERT INTO sls_invoice_lines (
+               doc_entry, line_num, company_id, line_status,
+               item_id, item_code, description, account_code,
+               quantity, open_quantity, uom_code, unit_price,
+               tax_code, tax_rate_pct, line_total_doc, line_total_lc,
+               tax_amount_doc, tax_amount_lc, gross_profit_lc
+             ) VALUES (
+               $1, $2, $3, 'OPEN',
+               $4, $5, $6, '4.1.01.001',
+               $7, $7, 'HR', $8,
+               $9, $10, $11, $11,
+               $12, $12, $11
+             )`,
+            [
+              invoiceId,
+              li,
+              ctx.companyId,
+              ln.itemId,
+              ln.itemCode,
+              ln.description.slice(0, 255),
+              ln.qtyHours.toFixed(4),
+              ln.unitPrice.toFixed(dec),
+              ln.taxCode,
+              ln.taxPct.toFixed(2),
+              ln.lineSub.toFixed(dec),
+              ln.lineTax.toFixed(dec),
+            ]
+          );
+        }
 
         let journalTransId: number | null = null;
         if (totalLc.gt(0)) {
@@ -3156,11 +3308,24 @@ export class Mod14HrPgService {
           );
           const coaChk = await client.query(
             `SELECT account_code FROM fin_chart_of_accounts
-             WHERE company_id = $1 AND account_code IN ('1.1.02.001', '4.1.01.001', '2.1.04.001')`,
+             WHERE company_id = $1 AND account_code IN ('1.1.02.001', '4.1.01.001', '2.1.05.001', '2.1.05.002')`,
             [ctx.companyId]
           );
           const accts = new Set(coaChk.rows.map((a) => String(a.account_code)));
           if (perChk.rows.length > 0 && accts.has('1.1.02.001') && accts.has('4.1.01.001')) {
+            const hasVat10Acct = accts.has('2.1.05.001');
+            const hasVat5Acct = accts.has('2.1.05.002');
+            const hasAnyVatAcct = hasVat10Acct || hasVat5Acct;
+            let vat10Lc = ErpDecimal.zero(dec);
+            let vat5Lc = ErpDecimal.zero(dec);
+            for (const il of invLines) {
+              if (!il.lineTax.gt(0)) continue;
+              if (il.taxCode === 'IVA5' && hasVat5Acct) {
+                vat5Lc = vat5Lc.add(il.lineTax);
+              } else {
+                vat10Lc = vat10Lc.add(il.lineTax);
+              }
+            }
             const jeLines: JournalEntryLineInput[] = [
               {
                 accountCode: '1.1.02.001',
@@ -3174,26 +3339,39 @@ export class Mod14HrPgService {
               {
                 accountCode: '4.1.01.001',
                 debitLC: '0',
-                creditLC: (accts.has('2.1.04.001') ? subtotalLc : totalLc).toFixed(dec),
+                creditLC: (hasAnyVatAcct ? subtotalLc : totalLc).toFixed(dec),
                 debitSC: '0',
-                creditSC: (accts.has('2.1.04.001')
+                creditSC: (hasAnyVatAcct
                   ? subtotalLc.div(scRate, 2, 'HALF_UP')
                   : totalSc
                 ).toFixed(2),
                 lineMemo: 'Ingresos por horas facturables aprobadas',
               },
             ];
-            if (accts.has('2.1.04.001') && taxLc.gt(0)) {
-              const subSc = subtotalLc.div(scRate, 2, 'HALF_UP');
-              const taxSc = totalSc.sub(subSc);
-              jeLines.push({
-                accountCode: '2.1.04.001',
-                debitLC: '0',
-                creditLC: taxLc.toFixed(dec),
-                debitSC: '0',
-                creditSC: taxSc.toFixed(2),
-                lineMemo: 'IVA Débito facturación Time Sheets',
-              });
+            if (hasAnyVatAcct && taxLc.gt(0)) {
+              if (vat10Lc.gt(0)) {
+                const vat10TargetAcct = hasVat10Acct ? '2.1.05.001' : '2.1.05.002';
+                const vat10Sc = vat10Lc.div(scRate, 2, 'HALF_UP');
+                jeLines.push({
+                  accountCode: vat10TargetAcct,
+                  debitLC: '0',
+                  creditLC: vat10Lc.toFixed(dec),
+                  debitSC: '0',
+                  creditSC: vat10Sc.toFixed(2),
+                  lineMemo: 'IVA Débito Fiscal 10% facturación Time Sheets',
+                });
+              }
+              if (vat5Lc.gt(0)) {
+                const vat5Sc = vat5Lc.div(scRate, 2, 'HALF_UP');
+                jeLines.push({
+                  accountCode: '2.1.05.002',
+                  debitLC: '0',
+                  creditLC: vat5Lc.toFixed(dec),
+                  debitSC: '0',
+                  creditSC: vat5Sc.toFixed(2),
+                  lineMemo: 'IVA Débito Fiscal 5% facturación Time Sheets',
+                });
+              }
             }
             const je = await this.finance.postJournalEntryInTx(
               client,
@@ -3211,7 +3389,7 @@ export class Mod14HrPgService {
             );
             journalTransId = je.transId;
             await client.query(
-              `UPDATE demo_sales_invoices SET journal_trans_id = $3 WHERE company_id = $1 AND invoice_id = $2`,
+              `UPDATE sls_invoices SET journal_entry_id = $3 WHERE company_id = $1 AND doc_entry = $2`,
               [ctx.companyId, invoiceId, journalTransId]
             );
           }
@@ -4396,6 +4574,14 @@ export class Mod14HrPgService {
 
         const ipsMov = ov?.ipsMovementCode ?? String(emp.ips_movement_code ?? '0');
 
+        if (calc.otherDeductionsPyg + calc.ipsEmployee9Pyg > calc.totalEarningsPyg) {
+          throw new Mod14ApiError(
+            422,
+            'HR_PAYROLL_DEDUCTIONS_EXCEED_EARNINGS',
+            `Descuentos (${calc.otherDeductionsPyg + calc.ipsEmployee9Pyg} Gs.) superan los haberes (${calc.totalEarningsPyg} Gs.) para ${String(emp.emp_code)}.`
+          );
+        }
+
         if (input.payrollType === 'BONUS_AGUINALDO') {
           if (calc.totalEarningsPyg > 0) {
             batchLines.push({
@@ -4403,7 +4589,7 @@ export class Mod14HrPgService {
               conceptCode: 'AGUINALDO_LEGAL',
               conceptName: 'Aguinaldo Legal Paraguay (Art. 243 CT)',
               conceptType: 'EARNING',
-              glAccountCode: '5.1.02.003',
+              glAccountCode: '2.1.03.004',
               amountLc: calc.totalEarningsPyg,
               dim1Code: dim1,
               branchId,
@@ -4480,7 +4666,7 @@ export class Mod14HrPgService {
             conceptCode: 'OTROS_DESCUENTOS',
             conceptName: 'Anticipos y Otros Descuentos',
             conceptType: 'DEDUCTION',
-            glAccountCode: '2.1.03.002',
+            glAccountCode: '2.1.03.005',
             amountLc: calc.otherDeductionsPyg,
             dim1Code: dim1,
             branchId,
@@ -4556,7 +4742,7 @@ export class Mod14HrPgService {
         postingDate,
         currencyCode: 'PYG',
         isConfidentialPosting: true,
-        externalSourceRef: `SITTO-PY2026-${periodYyyymm}`,
+        externalSourceRef: `SITTO-PY${input.periodYear}-${periodYyyymm}`,
         lines: batchLines,
       })) as Record<string, unknown>;
 
@@ -4959,7 +5145,7 @@ export class Mod14HrPgService {
             conceptCode: 'LIQ_OTROS_DESC',
             conceptName: 'Otros Descuentos en Finiquito',
             conceptType: 'DEDUCTION',
-            glAccountCode: '2.1.03.002',
+            glAccountCode: '2.1.03.005',
             amountLc: calc.otherDeductionsPyg,
             dim1Code: dim1,
             branchId: brId,

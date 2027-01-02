@@ -1,9 +1,9 @@
-import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import zlib from 'node:zlib';
+import {
+  extractPkcs12Pure,
+  generateSelfSignedX509Pure,
+} from './sifen-pure-crypto';
 import { SifenApiError } from './sifen-shared';
 
 const XMLNS_SIFEN = 'http://ekuatia.set.gov.py/sifen/xsd';
@@ -181,43 +181,9 @@ export function extractPkcs12ToPem(
   p12Buffer: Buffer,
   passphrase: string
 ): { certPem: string; keyPem: string; meta: X509CertMetadata } {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sitto-p12-'));
-  const p12Path = path.join(tmpDir, 'cert.p12');
   try {
-    fs.writeFileSync(p12Path, p12Buffer, { mode: 0o600 });
-    let stdout = '';
-    try {
-      stdout = execFileSync(
-        'openssl',
-        ['pkcs12', '-in', p12Path, '-nodes', '-passin', 'stdin'],
-        {
-          input: `${passphrase}\n`,
-          encoding: 'utf8',
-          maxBuffer: 4 * 1024 * 1024,
-          stdio: ['pipe', 'pipe', 'pipe'],
-        }
-      );
-    } catch {
-      // OpenSSL 3 suele requerir -legacy para .p12 emitidos con PBE-SHA1-RC2-40 (ej. firmas PY antiguas)
-      stdout = execFileSync(
-        'openssl',
-        ['pkcs12', '-in', p12Path, '-nodes', '-passin', 'stdin', '-legacy'],
-        {
-          input: `${passphrase}\n`,
-          encoding: 'utf8',
-          maxBuffer: 4 * 1024 * 1024,
-          stdio: ['pipe', 'pipe', 'pipe'],
-        }
-      );
-    }
-
-    const certMatches = stdout.match(
-      /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g
-    );
-    const keyMatch = stdout.match(
-      /-----BEGIN (?:RSA |EC )?PRIVATE KEY-----[\s\S]+?-----END (?:RSA |EC )?PRIVATE KEY-----/
-    );
-    if (!certMatches?.length || !keyMatch) {
+    const { certPems, keyPems } = extractPkcs12Pure(p12Buffer, passphrase);
+    if (!certPems.length || !keyPems.length) {
       throw new SifenApiError(
         422,
         'SIFEN_P12_EXTRACT_FAILED',
@@ -225,15 +191,14 @@ export function extractPkcs12ToPem(
       );
     }
 
-    // Buscar el certificado hoja que empareje con la clave privada
-    const keyPem = `${keyMatch[0].trim()}\n`;
-    for (const candidateCert of certMatches) {
-      const certPem = `${candidateCert.trim()}\n`;
-      try {
-        const meta = validateCertAndKeyPair(certPem, keyPem);
-        return { certPem, keyPem, meta };
-      } catch {
-        // probar siguiente certificado de la cadena
+    for (const keyPem of keyPems) {
+      for (const certPem of certPems) {
+        try {
+          const meta = validateCertAndKeyPair(certPem, keyPem);
+          return { certPem, keyPem, meta };
+        } catch {
+          // probar siguiente par certificado/clave de la cadena
+        }
       }
     }
     throw new SifenApiError(
@@ -246,10 +211,8 @@ export function extractPkcs12ToPem(
     throw new SifenApiError(
       422,
       'SIFEN_P12_INVALID',
-      `No se pudo abrir el archivo PKCS#12 (.p12): verifique la contraseña o formato (${err instanceof Error ? err.message : 'error openssl'}).`
+      `No se pudo abrir el archivo PKCS#12 (.p12): verifique la contraseña o formato (${err instanceof Error ? err.message : 'error PKCS#12'}).`
     );
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 }
 
@@ -257,37 +220,8 @@ export function generateOfflineSelfSignedCert(input: {
   commonName: string;
   ruc: string;
 }): { certPem: string; keyPem: string; meta: X509CertMetadata } {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sitto-cert-'));
-  const keyPath = path.join(tmpDir, 'key.pem');
-  const certPath = path.join(tmpDir, 'cert.pem');
   try {
-    const cleanCn = input.commonName
-      .replace(/[/=,\n\r]/g, ' ')
-      .trim()
-      .slice(0, 60) || 'Sitto Offline Emisor';
-    const cleanRuc = input.ruc.replace(/[^A-Z0-9-]/gi, '').slice(0, 20) || '80000001-9';
-    execFileSync(
-      'openssl',
-      [
-        'req',
-        '-x509',
-        '-newkey',
-        'rsa:2048',
-        '-nodes',
-        '-days',
-        '365',
-        '-sha256',
-        '-keyout',
-        keyPath,
-        '-out',
-        certPath,
-        '-subj',
-        `/C=PY/O=${cleanCn}/CN=${cleanCn}/serialNumber=RUC ${cleanRuc}`,
-      ],
-      { stdio: ['pipe', 'pipe', 'pipe'] }
-    );
-    const certPem = fs.readFileSync(certPath, 'utf8');
-    const keyPem = fs.readFileSync(keyPath, 'utf8');
+    const { certPem, keyPem } = generateSelfSignedX509Pure(input);
     const meta = validateCertAndKeyPair(certPem, keyPem);
     return { certPem, keyPem, meta };
   } catch (err) {
@@ -295,10 +229,8 @@ export function generateOfflineSelfSignedCert(input: {
     throw new SifenApiError(
       500,
       'SIFEN_CERT_GEN_FAILED',
-      `Error generando certificado X.509 local de pruebas: ${err instanceof Error ? err.message : 'error openssl'}.`
+      `Error generando certificado X.509 local de pruebas: ${err instanceof Error ? err.message : 'error criptográfico'}.`
     );
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 }
 

@@ -99,9 +99,9 @@ export function formatRg90MarangatuRow(r: Rg90MarangatuRowInput): string {
   const noImputa = !imputaIva && !imputaIre && !imputaIrp;
 
   const compAsociado = sanitizeSpreadsheetCell(String(r.associatedVoucher ?? '')).replace(/\t/g, ' ');
-  const timbAsociadoOCdc = sanitizeSpreadsheetCell(
-    String(r.associatedTimbrado ?? r.cdc44 ?? '')
-  ).replace(/\t/g, ' ');
+  const rawAssocTimbrado = String(r.associatedTimbrado ?? '').replace(/\D+/g, '').slice(0, 8);
+  const timbAsociado =
+    tipoComprobante === '110' || tipoComprobante === '111' ? rawAssocTimbrado : '';
 
   return [
     tipoRegistro,
@@ -123,8 +123,113 @@ export function formatRg90MarangatuRow(r: Rg90MarangatuRowInput): string {
     imputaIrp ? 'S' : 'N',
     noImputa ? 'S' : 'N',
     compAsociado,
-    timbAsociadoOCdc,
+    timbAsociado,
   ].join('\t');
+}
+
+function readXmlTagText(xml: string, tagName: string): string | null {
+  const m = new RegExp(`<${tagName}>([^<]*)</${tagName}>`, 'i').exec(xml);
+  return m ? m[1].trim() : null;
+}
+
+function readXmlTagDec(xml: string, tagName: string): ErpDecimal | null {
+  const cleaned = readXmlTagText(xml, tagName);
+  if (!cleaned || !/^-?\d+(?:\.\d+)?$/.test(cleaned)) return null;
+  return ErpDecimal.from(cleaned, 0).round(0);
+}
+
+/**
+ * Desglosa importes reales (gravado 10%, IVA 10%, gravado 5%, IVA 5%, exento y total)
+ * desde XML SIFEN v150 para evitar clasificar ventas 5% o exentas en gravado 10%.
+ * Si la operación está en moneda extranjera (<cMoneOpe> != PYG) convierte con <dTiCam>.
+ */
+export function extractRg90AmountsFromSifenXml(
+  xmlRaw: string,
+  fallbackTotalLc: string | number = 0,
+  fallbackIvaLc: string | number = 0
+): {
+  gravado10Lc: string;
+  iva10Lc: string;
+  gravado5Lc: string;
+  iva5Lc: string;
+  exentoLc: string;
+  totalLc: string;
+} {
+  const zero = ErpDecimal.zero(0);
+  const dIva10 = readXmlTagDec(xmlRaw, 'dIVA10');
+  const dIva5 = readXmlTagDec(xmlRaw, 'dIVA5');
+  const dBase10 = readXmlTagDec(xmlRaw, 'dBaseGrav10');
+  const dBase5 = readXmlTagDec(xmlRaw, 'dBaseGrav5');
+  const dSub10 = readXmlTagDec(xmlRaw, 'dSub10');
+  const dSub5 = readXmlTagDec(xmlRaw, 'dSub5');
+  const dSubExe = readXmlTagDec(xmlRaw, 'dSubExe');
+  const dSubExo = readXmlTagDec(xmlRaw, 'dSubExo');
+  const dTotGral = readXmlTagDec(xmlRaw, 'dTotGralOpe') ?? readXmlTagDec(xmlRaw, 'dTotOpe');
+  const dTotalGs = readXmlTagDec(xmlRaw, 'dTotalGs');
+  const currency = (readXmlTagText(xmlRaw, 'cMoneOpe') ?? 'PYG').toUpperCase();
+  const rawRate = readXmlTagText(xmlRaw, 'dTiCam');
+  const fxRate =
+    currency !== 'PYG' && rawRate && /^\d+(?:\.\d+)?$/.test(rawRate) && Number(rawRate) > 0
+      ? ErpDecimal.from(rawRate, 6)
+      : null;
+  const toLc = (val: ErpDecimal): ErpDecimal =>
+    fxRate ? val.mul(fxRate, 4).round(0) : val.round(0);
+
+  const hasTaxTags =
+    dIva10 !== null ||
+    dIva5 !== null ||
+    dBase10 !== null ||
+    dBase5 !== null ||
+    dSubExe !== null ||
+    dSubExo !== null ||
+    dSub10 !== null ||
+    dSub5 !== null;
+
+  if (!hasTaxTags) {
+    const fbTot = ErpDecimal.from(String(fallbackTotalLc || 0), 0).round(0);
+    const fbIva = ErpDecimal.from(String(fallbackIvaLc || 0), 0).round(0);
+    const grav10 = fbTot.gt(fbIva) ? fbTot.sub(fbIva).round(0) : zero;
+    return {
+      gravado10Lc: grav10.toFixed(0),
+      iva10Lc: fbIva.toFixed(0),
+      gravado5Lc: '0',
+      iva5Lc: '0',
+      exentoLc: '0',
+      totalLc: fbTot.toFixed(0),
+    };
+  }
+
+  const rawIva10 = dIva10 ?? zero;
+  const rawIva5 = dIva5 ?? zero;
+  const rawGrav10 =
+    dBase10 ??
+    (dSub10 && dSub10.gt(rawIva10) ? dSub10.sub(rawIva10) : zero);
+  const rawGrav5 =
+    dBase5 ??
+    (dSub5 && dSub5.gt(rawIva5) ? dSub5.sub(rawIva5) : zero);
+  const rawExento = (dSubExe ?? zero).add(dSubExo ?? zero);
+
+  const iva10 = toLc(rawIva10);
+  const iva5 = toLc(rawIva5);
+  const grav10 = toLc(rawGrav10);
+  const grav5 = toLc(rawGrav5);
+  const exento = toLc(rawExento);
+  const computedTotal = grav10.add(iva10).add(grav5).add(iva5).add(exento).round(0);
+  const total =
+    dTotalGs && dTotalGs.gt(zero)
+      ? dTotalGs
+      : !fxRate && dTotGral && dTotGral.gt(zero)
+        ? dTotGral
+        : computedTotal;
+
+  return {
+    gravado10Lc: grav10.toFixed(0),
+    iva10Lc: iva10.toFixed(0),
+    gravado5Lc: grav5.toFixed(0),
+    iva5Lc: iva5.toFixed(0),
+    exentoLc: exento.toFixed(0),
+    totalLc: total.toFixed(0),
+  };
 }
 
 export interface TesakaExportRecordInput {
@@ -560,9 +665,9 @@ export class Mod02PyTaxPgService {
           `SELECT i.doc_entry, i.doc_num, i.py_doc_type_code, i.timbrado_number, i.py_voucher_number,
                   i.bp_tax_id, i.bp_name, i.bp_ref_num, i.posting_date,
                   i.due_date, i.edocument_uuid, i.doc_total_lc,
-                  COALESCE(SUM(CASE WHEN l.tax_rate_pct = 10 THEN l.line_total_lc - l.tax_amount_lc ELSE 0 END), 0) AS grav10,
+                  COALESCE(SUM(CASE WHEN l.tax_rate_pct = 10 THEN l.line_total_lc ELSE 0 END), 0) AS grav10,
                   COALESCE(SUM(CASE WHEN l.tax_rate_pct = 10 THEN l.tax_amount_lc ELSE 0 END), 0) AS iva10,
-                  COALESCE(SUM(CASE WHEN l.tax_rate_pct = 5 THEN l.line_total_lc - l.tax_amount_lc ELSE 0 END), 0) AS grav5,
+                  COALESCE(SUM(CASE WHEN l.tax_rate_pct = 5 THEN l.line_total_lc ELSE 0 END), 0) AS grav5,
                   COALESCE(SUM(CASE WHEN l.tax_rate_pct = 5 THEN l.tax_amount_lc ELSE 0 END), 0) AS iva5,
                   COALESCE(SUM(CASE WHEN l.tax_rate_pct = 0 THEN l.line_total_lc ELSE 0 END), 0) AS exento
            FROM sls_invoices i
@@ -598,7 +703,15 @@ export class Mod02PyTaxPgService {
                $19, TRUE, TRUE, FALSE, 'ERP', $20, 'VALIDATED'
              )
              ON CONFLICT (company_id, book_type, timbrado_number, voucher_number, counterparty_tax_id)
-             DO UPDATE SET cdc_44 = COALESCE(fin_py_rg90_ledger.cdc_44, EXCLUDED.cdc_44)`,
+             DO UPDATE SET
+               gravado_10_lc = EXCLUDED.gravado_10_lc,
+               iva_10_lc = EXCLUDED.iva_10_lc,
+               gravado_5_lc = EXCLUDED.gravado_5_lc,
+               iva_5_lc = EXCLUDED.iva_5_lc,
+               exento_lc = EXCLUDED.exento_lc,
+               total_lc = EXCLUDED.total_lc,
+               cdc_44 = COALESCE(fin_py_rg90_ledger.cdc_44, EXCLUDED.cdc_44)
+             WHERE fin_py_rg90_ledger.source_origin = 'ERP'`,
             [
               ctx.companyId,
               params.year,
@@ -634,11 +747,11 @@ export class Mod02PyTaxPgService {
           `SELECT c.doc_entry, c.doc_num, c.timbrado_number, c.py_voucher_number,
                   c.bp_name, c.posting_date, c.edocument_uuid, c.doc_total_lc,
                   COALESCE(bp.tax_id, '44444401-7') AS bp_tax_id,
-                  COALESCE(SUM(CASE WHEN l.tax_rate_pct = 10 THEN l.line_total_doc ELSE 0 END), 0) AS grav10,
-                  COALESCE(SUM(CASE WHEN l.tax_rate_pct = 10 THEN l.tax_amount_doc ELSE 0 END), 0) AS iva10,
-                  COALESCE(SUM(CASE WHEN l.tax_rate_pct = 5 THEN l.line_total_doc ELSE 0 END), 0) AS grav5,
-                  COALESCE(SUM(CASE WHEN l.tax_rate_pct = 5 THEN l.tax_amount_doc ELSE 0 END), 0) AS iva5,
-                  COALESCE(SUM(CASE WHEN l.tax_rate_pct = 0 THEN l.line_total_doc ELSE 0 END), 0) AS exento
+                  COALESCE(SUM(CASE WHEN l.tax_rate_pct = 10 THEN l.line_total_doc * COALESCE(c.exchange_rate, 1) ELSE 0 END), 0) AS grav10,
+                  COALESCE(SUM(CASE WHEN l.tax_rate_pct = 10 THEN l.tax_amount_doc * COALESCE(c.exchange_rate, 1) ELSE 0 END), 0) AS iva10,
+                  COALESCE(SUM(CASE WHEN l.tax_rate_pct = 5 THEN l.line_total_doc * COALESCE(c.exchange_rate, 1) ELSE 0 END), 0) AS grav5,
+                  COALESCE(SUM(CASE WHEN l.tax_rate_pct = 5 THEN l.tax_amount_doc * COALESCE(c.exchange_rate, 1) ELSE 0 END), 0) AS iva5,
+                  COALESCE(SUM(CASE WHEN l.tax_rate_pct = 0 THEN l.line_total_doc * COALESCE(c.exchange_rate, 1) ELSE 0 END), 0) AS exento
            FROM sls_credit_memos c
            LEFT JOIN bp_master bp ON bp.company_id = c.company_id AND bp.bp_id = c.bp_id
            LEFT JOIN sls_credit_memo_lines l ON l.doc_entry = c.doc_entry AND l.company_id = c.company_id
@@ -671,7 +784,15 @@ export class Mod02PyTaxPgService {
                'CONTADO', TRUE, TRUE, FALSE, 'ERP', $17, 'VALIDATED'
              )
              ON CONFLICT (company_id, book_type, timbrado_number, voucher_number, counterparty_tax_id)
-             DO NOTHING`,
+             DO UPDATE SET
+               gravado_10_lc = EXCLUDED.gravado_10_lc,
+               iva_10_lc = EXCLUDED.iva_10_lc,
+               gravado_5_lc = EXCLUDED.gravado_5_lc,
+               iva_5_lc = EXCLUDED.iva_5_lc,
+               exento_lc = EXCLUDED.exento_lc,
+               total_lc = EXCLUDED.total_lc,
+               cdc_44 = COALESCE(fin_py_rg90_ledger.cdc_44, EXCLUDED.cdc_44)
+             WHERE fin_py_rg90_ledger.source_origin = 'ERP'`,
             [
               ctx.companyId,
               params.year,
@@ -731,6 +852,7 @@ export class Mod02PyTaxPgService {
                 : vTypeRaw === 'DESPACHO_IMPORTACION'
                   ? '106'
                   : '109';
+          const imputaIva = voucherCode !== '101' && voucherCode !== '211';
           const ins = await client.query(
             `INSERT INTO fin_py_rg90_ledger (
                company_id, period_year, period_month, book_type, source_type, source_doc_entry,
@@ -743,10 +865,11 @@ export class Mod02PyTaxPgService {
                $5, $6, $7, $8,
                $9::DATE, $10, $11,
                $12, $13, $14, $15, $16, $17,
-               $18, TRUE, TRUE, FALSE, 'ERP', $19, 'VALIDATED'
+               $18, $19, TRUE, FALSE, 'ERP', $20, 'VALIDATED'
              )
              ON CONFLICT (company_id, book_type, timbrado_number, voucher_number, counterparty_tax_id)
-             DO NOTHING`,
+             DO UPDATE SET imputa_iva = EXCLUDED.imputa_iva
+             WHERE fin_py_rg90_ledger.source_origin = 'ERP'`,
             [
               ctx.companyId,
               params.year,
@@ -766,6 +889,7 @@ export class Mod02PyTaxPgService {
               ErpDecimal.from(String(r.exento), 0).toFixed(0),
               ErpDecimal.from(String(r.total_lc), 0).toFixed(0),
               isoDate(r.due_date) > isoDate(r.posting_date) ? 'CREDITO' : 'CONTADO',
+              imputaIva,
               r.edocument_uuid ? String(r.edocument_uuid) : null,
             ]
           );
@@ -856,9 +980,11 @@ export class Mod02PyTaxPgService {
           const docType = String(r.doc_type_code);
           const vCode = docType === 'NCE' ? '110' : docType === 'NDE' ? '111' : '109';
           const issueDt = isoDate(r.issue_timestamp);
-          const totalGsVal = ErpDecimal.from(String(r.total_gs ?? r.total_ope_lc ?? '0'), 0);
-          const ivaVal = ErpDecimal.from(String(r.total_iva_lc ?? '0'), 0);
-          const grav10 = totalGsVal.gt(ivaVal) ? totalGsVal.sub(ivaVal) : ErpDecimal.zero(0);
+          const amounts = extractRg90AmountsFromSifenXml(
+            String(r.xml_raw ?? ''),
+            String(r.total_gs ?? r.total_ope_lc ?? '0'),
+            String(r.total_iva_lc ?? '0')
+          );
 
           const ins = await client.query(
             `INSERT INTO fin_py_rg90_ledger (
@@ -871,8 +997,8 @@ export class Mod02PyTaxPgService {
                $1, $2, $3, 'COMPRAS', 'SIFEN_INBOX',
                '11', $4, $5, $6,
                $7::DATE, $8, $9,
-               $10, $11, 0, 0, 0, $12,
-               'CONTADO', TRUE, TRUE, FALSE, 'SIFEN_INBOX', $13, 'VALIDATED'
+               $10, $11, $12, $13, $14, $15,
+               'CONTADO', TRUE, TRUE, FALSE, 'SIFEN_INBOX', $16, 'VALIDATED'
              )
              ON CONFLICT (company_id, book_type, timbrado_number, voucher_number, counterparty_tax_id)
              DO NOTHING`,
@@ -886,9 +1012,12 @@ export class Mod02PyTaxPgService {
               issueDt,
               String(r.timbrado_number),
               String(r.voucher_number),
-              grav10.toFixed(0),
-              ivaVal.toFixed(0),
-              totalGsVal.toFixed(0),
+              amounts.gravado10Lc,
+              amounts.iva10Lc,
+              amounts.gravado5Lc,
+              amounts.iva5Lc,
+              amounts.exentoLc,
+              amounts.totalLc,
               cdc,
             ]
           );
@@ -946,12 +1075,17 @@ export class Mod02PyTaxPgService {
       let tot = ErpDecimal.zero(0);
 
       const rows = res.rows.map((r) => {
-        g10 = g10.add(ErpDecimal.from(String(r.gravado_10_lc), 0));
-        i10 = i10.add(ErpDecimal.from(String(r.iva_10_lc), 0));
-        g5 = g5.add(ErpDecimal.from(String(r.gravado_5_lc), 0));
-        i5 = i5.add(ErpDecimal.from(String(r.iva_5_lc), 0));
-        ex = ex.add(ErpDecimal.from(String(r.exento_lc), 0));
-        tot = tot.add(ErpDecimal.from(String(r.total_lc), 0));
+        const isCreditNote = String(r.voucher_type_code) === '110';
+        const acc = (cur: ErpDecimal, raw: unknown): ErpDecimal => {
+          const val = ErpDecimal.from(String(raw), 0);
+          return isCreditNote ? cur.sub(val) : cur.add(val);
+        };
+        g10 = acc(g10, r.gravado_10_lc);
+        i10 = acc(i10, r.iva_10_lc);
+        g5 = acc(g5, r.gravado_5_lc);
+        i5 = acc(i5, r.iva_5_lc);
+        ex = acc(ex, r.exento_lc);
+        tot = acc(tot, r.total_lc);
         return {
           rg90Id: Number(r.rg90_id),
           bookType: String(r.book_type),

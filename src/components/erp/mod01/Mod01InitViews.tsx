@@ -19,13 +19,14 @@ import {
   Upload,
   Users,
 } from 'lucide-react';
-import { GoldenArrowLink, JournalPreviewModal, type JournalPreviewData } from '@/components/erp/core';
+import { ErpResponsiveTable, GoldenArrowLink, JournalPreviewModal, type JournalPreviewData } from '@/components/erp/core';
+import { ERP_INPUT } from '@/components/erp/ErpUiPrimitives';
+import { useErpShellContext } from '@/components/erp/ErpShellLayout';
 import { getErpDocumentTypeLabel } from '@/erp/navigation/erp-document-labels';
+import type { CompanyModuleStatusDto } from '@/modules/administration/erp-tenant-modules-pg.service';
 import {
   MOD01_DOCUMENT_TYPES,
   type DataOwnershipPermission,
-  type LicenseType,
-  type Mod01BranchDto,
   type Mod01CompanyDto,
   type Mod01CompanySettingsDto,
   type Mod01DocumentSeriesDto,
@@ -55,8 +56,7 @@ const BTN_PRIMARY =
   'inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-2 rounded-[10px] bg-[#6E8B14] hover:bg-[#556D10] text-white text-[12.5px] font-bold transition-colors cursor-pointer disabled:opacity-50';
 const BTN_SECONDARY =
   'inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1.5 rounded-[9px] studio-elevated hover:border-[#6E8B14] text-[var(--studio-ink)] text-[12px] font-semibold transition-colors cursor-pointer';
-const INPUT_CLS =
-  'w-full px-3 py-2 rounded-[9px] bg-[var(--studio-surface)] border border-[var(--studio-border)] text-[13px] text-[var(--studio-ink)] focus:outline-none focus:border-[#6E8B14]';
+const INPUT_CLS = ERP_INPUT;
 
 function NoticeBanner({
   error,
@@ -214,7 +214,7 @@ export function Mod01OverviewHub() {
                   </span>
                   <CheckCircle2
                     className={`w-4 h-4 shrink-0 ${
-                      st.completed ? 'text-[#6E8B14]' : 'text-[var(--studio-muted)]/40'
+                      st.completed ? 'text-[#495F08] dark:text-[#B4D927]' : 'text-[var(--studio-muted)]/40'
                     }`}
                   />
                 </div>
@@ -259,7 +259,7 @@ export function Mod01OverviewHub() {
           <p className="text-[18px] font-bold text-[var(--studio-ink)] tabular-nums">
             {ov?.usersCount ?? 0} usuarios · {ov?.alertsCount ?? 0} alertas
           </p>
-          <p className="text-[12px] text-[var(--studio-muted)]">RLS forzado por empresa</p>
+          <p className="text-[12px] text-[var(--studio-muted)]">Control de acceso aislado por empresa</p>
         </div>
       </div>
 
@@ -348,7 +348,11 @@ export function Mod01CompaniesScreen() {
       return;
     }
     try {
-      const created = await mod01FetchJson<{ company: Mod01CompanyDto }>('/api/v1/admin/companies', {
+      const created = await mod01FetchJson<{
+        company: Mod01CompanyDto;
+        requiresFirstLoginSetup?: boolean;
+        message?: string;
+      }>('/api/v1/admin/companies', {
         method: 'POST',
         body: JSON.stringify({
           companyCode,
@@ -365,13 +369,20 @@ export function Mod01CompaniesScreen() {
           syncToMod02: true,
         }),
       });
-      setActiveMod01CompanyId(created.company.companyId);
+      if (!created.requiresFirstLoginSetup) {
+        setActiveMod01CompanyId(created.company.companyId);
+      }
       setCompanyCode('');
       setLegalName('');
       setTaxId('');
       setEconomicActivityCode('');
       setEconomicActivityDesc('');
-      setOk(`Sociedad ${created.company.companyCode} creada y activada en PostgreSQL.`);
+      setOk(
+        created.requiresFirstLoginSetup
+          ? created.message ??
+              `Sociedad ${created.company.companyCode} creada. Ingresá desde /erp/gate con su Código de Empresa para activar tu sesión en esa sociedad.`
+          : `Sociedad ${created.company.companyCode} creada y activada en PostgreSQL.`
+      );
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error al crear sociedad');
@@ -404,50 +415,89 @@ export function Mod01CompaniesScreen() {
               </p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-[13px]">
-                <thead>
-                  <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-                    <th className="py-2 pr-3">Código</th>
-                    <th className="py-2 pr-3">Razón Social</th>
-                    <th className="py-2 pr-3">RUC</th>
-                    <th className="py-2 pr-3">Régimen PY</th>
-                    <th className="py-2 pr-3">Estado</th>
-                    <th className="py-2 text-right">Acción</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {companies.map((c) => {
-                    const selected = c.companyId === activeId;
-                    return (
-                      <tr key={c.companyId} className="border-b border-[var(--studio-border)]/60">
-                        <td className="py-2.5 pr-3 font-mono font-bold text-[var(--studio-ink)]">{c.companyCode}</td>
-                        <td className="py-2.5 pr-3 text-[var(--studio-ink)]">
-                          <div className="font-semibold">{c.legalName}</div>
-                          <div className="text-[11px] text-[var(--studio-muted)]">{c.legalEntityType} · {c.pyCityName ?? 'Paraguay'}</div>
-                        </td>
-                        <td className="py-2.5 pr-3 font-mono text-[var(--studio-muted)]">{c.taxId}</td>
-                        <td className="py-2.5 pr-3 font-mono text-[11.5px] text-[var(--studio-body)]">{c.taxRegime}</td>
-                        <td className="py-2.5 pr-3">
-                          <span className="text-[12px] font-semibold">
-                            {c.hasPostedTransactions ? 'Transaccional' : 'Pre-Transaccional'}
-                          </span>
-                        </td>
-                        <td className="py-2.5 text-right">
-                          <button
-                            type="button"
-                            onClick={() => handleSelect(c.companyId)}
-                            className={selected ? BTN_PRIMARY : BTN_SECONDARY}
-                          >
-                            {selected ? 'Activa' : 'Seleccionar'}
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <ErpResponsiveTable
+              rows={companies}
+              rowKey={(c) => c.companyId}
+              tableClassName="w-full text-left text-[13px]"
+              emptyText="Sin sociedades registradas."
+              mobileTitle={(c) => c.legalName}
+              mobileSubtitle={(c) => `${c.companyCode} · RUC ${c.taxId}`}
+              mobileBadge={(c) => (
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full border border-[var(--studio-border)] bg-[var(--studio-elevated)]">
+                  {c.hasPostedTransactions ? 'Transaccional' : 'Pre-Transaccional'}
+                </span>
+              )}
+              mobileActions={(c) => (
+                <button
+                  type="button"
+                  onClick={() => handleSelect(c.companyId)}
+                  className={c.companyId === activeId ? BTN_PRIMARY : BTN_SECONDARY}
+                >
+                  {c.companyId === activeId ? 'Activa' : 'Seleccionar'}
+                </button>
+              )}
+              columns={[
+                {
+                  key: 'code',
+                  header: 'Código',
+                  hideOnMobile: true,
+                  cellClassName: 'font-mono font-bold text-[var(--studio-ink)]',
+                  render: (c) => c.companyCode,
+                },
+                {
+                  key: 'name',
+                  header: 'Razón Social',
+                  hideOnMobile: true,
+                  cellClassName: 'text-[var(--studio-ink)]',
+                  render: (c) => (
+                    <>
+                      <div className="font-semibold">{c.legalName}</div>
+                      <div className="text-[11px] text-[var(--studio-muted)]">
+                        {c.legalEntityType} · {c.pyCityName ?? 'Paraguay'}
+                      </div>
+                    </>
+                  ),
+                },
+                {
+                  key: 'taxId',
+                  header: 'RUC',
+                  hideOnMobile: true,
+                  cellClassName: 'font-mono tabular-nums text-[var(--studio-muted)]',
+                  render: (c) => c.taxId,
+                },
+                {
+                  key: 'regime',
+                  header: 'Régimen PY',
+                  cellClassName: 'font-mono text-[11.5px] text-[var(--studio-body)]',
+                  render: (c) => c.taxRegime,
+                },
+                {
+                  key: 'status',
+                  header: 'Estado',
+                  hideOnMobile: true,
+                  render: (c) => (
+                    <span className="text-[12px] font-semibold">
+                      {c.hasPostedTransactions ? 'Transaccional' : 'Pre-Transaccional'}
+                    </span>
+                  ),
+                },
+                {
+                  key: 'action',
+                  header: 'Acción',
+                  align: 'right',
+                  hideOnMobile: true,
+                  render: (c) => (
+                    <button
+                      type="button"
+                      onClick={() => handleSelect(c.companyId)}
+                      className={c.companyId === activeId ? BTN_PRIMARY : BTN_SECONDARY}
+                    >
+                      {c.companyId === activeId ? 'Activa' : 'Seleccionar'}
+                    </button>
+                  ),
+                },
+              ]}
+            />
           )}
         </div>
 
@@ -1087,9 +1137,9 @@ export function Mod01CompanyDetailsScreen() {
               <div className="py-2 flex justify-between"><dt className="text-[var(--studio-muted)]">Moneda Local (LC)</dt><dd className="font-mono font-bold text-[var(--studio-ink)]">{settings?.localCurrency ?? 'PYG'}</dd></div>
               <div className="py-2 flex justify-between"><dt className="text-[var(--studio-muted)]">Moneda Sistema (SC)</dt><dd className="font-mono font-bold text-[var(--studio-ink)]">{settings?.systemCurrency ?? 'USD'}</dd></div>
               <div className="py-2 flex justify-between"><dt className="text-[var(--studio-muted)]">Visualización Tasa Cambio</dt><dd className="font-mono font-bold text-[var(--studio-ink)]">{settings?.exchangeRateDisplayMode ?? 'DIRECT'}</dd></div>
-              <div className="py-2 flex justify-between"><dt className="text-[var(--studio-muted)]">Inventario Perpetuo</dt><dd className="font-semibold text-[var(--studio-ink)]">{settings?.usePerpetualInventory ? 'Sí (En línea G/L)' : 'No'}</dd></div>
+              <div className="py-2 flex justify-between"><dt className="text-[var(--studio-muted)]">Inventario Perpetuo</dt><dd className="font-semibold text-[var(--studio-ink)]">{settings?.usePerpetualInventory ? 'Sí (En línea contable)' : 'No'}</dd></div>
               <div className="py-2 flex justify-between"><dt className="text-[var(--studio-muted)]">Valoración por Defecto</dt><dd className="font-mono font-bold text-[var(--studio-ink)]">{settings?.defaultValuationMethod ?? 'MOVING_AVERAGE'}</dd></div>
-              <div className="py-2 flex justify-between"><dt className="text-[var(--studio-muted)]">Determinación Cuentas G/L</dt><dd className="font-mono font-bold text-[var(--studio-ink)]">{settings?.glDeterminationMode ?? 'ADVANCED'}</dd></div>
+              <div className="py-2 flex justify-between"><dt className="text-[var(--studio-muted)]">Determinación Cuentas Contables</dt><dd className="font-mono font-bold text-[var(--studio-ink)]">{settings?.glDeterminationMode ?? 'ADVANCED'}</dd></div>
               <div className="py-2 flex justify-between"><dt className="text-[var(--studio-muted)]">Primera transacción contabilizada</dt><dd className="font-bold text-[var(--studio-ink)]">{company?.hasPostedTransactions ? 'BLOQUEO ACTIVO' : 'Aún editable'}</dd></div>
             </dl>
           </div>
@@ -1102,21 +1152,52 @@ export function Mod01CompanyDetailsScreen() {
 export function Mod01GeneralSettingsScreen() {
   const [company, setCompany] = useState<Mod01CompanyDto | null>(null);
   const [settings, setSettings] = useState<Mod01CompanySettingsDto | null>(null);
-  const [tab, setTab] = useState<'CONTABLE' | 'INVENTARIO' | 'SOCIOS' | 'SEGURIDAD'>('CONTABLE');
+  const [companyMods, setCompanyMods] = useState<CompanyModuleStatusDto[]>([]);
+  const [togglingCode, setTogglingCode] = useState<string | null>(null);
+  const [tab, setTab] = useState<'CONTABLE' | 'INVENTARIO' | 'SOCIOS' | 'SEGURIDAD' | 'MODULOS'>('CONTABLE');
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
+  const { reloadCompanyModules } = useErpShellContext();
 
   const load = useCallback(async () => {
     try {
-      const res = await mod01FetchJson<{ company: Mod01CompanyDto; settings: Mod01CompanySettingsDto }>(
-        '/api/v1/admin/company-settings'
-      );
+      const [res, modsRes] = await Promise.all([
+        mod01FetchJson<{ company: Mod01CompanyDto; settings: Mod01CompanySettingsDto }>(
+          '/api/v1/admin/company-settings'
+        ),
+        mod01FetchJson<{ modules: CompanyModuleStatusDto[] }>('/api/v1/admin/modules').catch(
+          () => ({ modules: [] as CompanyModuleStatusDto[] })
+        ),
+      ]);
       setCompany(res.company);
       setSettings(res.settings);
+      setCompanyMods(modsRes.modules ?? []);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error cargando parametrizaciones');
     }
   }, []);
+
+  const handleToggleModule = async (moduleCode: string, nextEnabled: boolean) => {
+    setError(null);
+    setOk(null);
+    setTogglingCode(moduleCode);
+    try {
+      const res = await mod01FetchJson<{ modules: CompanyModuleStatusDto[] }>(
+        '/api/v1/admin/modules',
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ moduleCode, isEnabled: nextEnabled }),
+        }
+      );
+      setCompanyMods(res.modules ?? []);
+      await reloadCompanyModules();
+      setOk(`Módulo ${moduleCode} ${nextEnabled ? 'activado' : 'desactivado'}.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Error actualizando módulo');
+    } finally {
+      setTogglingCode(null);
+    }
+  };
 
   useEffect(() => {
     load();
@@ -1152,7 +1233,7 @@ export function Mod01GeneralSettingsScreen() {
       <NoticeBanner error={error} ok={ok} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-1.5">
-          {(['CONTABLE', 'INVENTARIO', 'SOCIOS', 'SEGURIDAD'] as const).map((t) => (
+          {(['CONTABLE', 'INVENTARIO', 'SOCIOS', 'SEGURIDAD', 'MODULOS'] as const).map((t) => (
             <button
               key={t}
               type="button"
@@ -1165,7 +1246,9 @@ export function Mod01GeneralSettingsScreen() {
                 ? 'Inventario y Costos'
                 : t === 'SOCIOS'
                 ? 'Socios y Crédito'
-                : 'Aprobaciones y Seguridad'}
+                : t === 'SEGURIDAD'
+                ? 'Aprobaciones y Seguridad'
+                : 'Módulos Core / Beta'}
             </button>
           ))}
         </div>
@@ -1176,7 +1259,7 @@ export function Mod01GeneralSettingsScreen() {
         {locked && (
           <div className="rounded-[9px] bg-[#B54708]/10 border border-[#B54708]/30 px-3.5 py-2 text-[12.5px] font-semibold text-[#B54708] dark:text-[#FDBA74] flex items-center gap-2">
             <Lock className="w-4 h-4 shrink-0" />
-            <span>La sociedad ya posee transacciones contabilizadas: Moneda Local, Sistema, Inventario Perpetuo y Método de Valoración son inmutables (HTTP 409).</span>
+            <span>La sociedad ya posee transacciones contabilizadas: Moneda Local, Sistema, Inventario Perpetuo y Método de Valoración son inmutables.</span>
           </div>
         )}
 
@@ -1263,6 +1346,51 @@ export function Mod01GeneralSettingsScreen() {
             </label>
           </div>
         )}
+
+        {tab === 'MODULOS' && (
+          <div className="space-y-3">
+            <p className="text-[12.5px] text-[var(--studio-muted)]">
+              Los 10 módulos Core operan activos por defecto. Los módulos avanzados (10–15) se habilitan bajo modalidad Beta Privada por empresa.
+            </p>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {companyMods.map((mod) => (
+                <div
+                  key={mod.moduleCode}
+                  className="rounded-[10px] border border-[var(--studio-border)] bg-[var(--studio-elevated)]/40 p-3.5 flex items-start justify-between gap-3"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[13px] font-bold text-[var(--studio-ink)]">
+                        {mod.label}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded-[5px] border border-[var(--studio-border)] bg-[var(--studio-surface)] text-[10px] font-semibold text-[#495F08] dark:text-[#B4D927]">
+                        {mod.tier === 'CORE' ? 'Core' : 'Beta Privada'}
+                      </span>
+                    </div>
+                    <p className="text-[11.5px] text-[var(--studio-muted)] leading-snug">
+                      {mod.summary}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={mod.isCoreLocked || togglingCode === mod.moduleCode}
+                    onClick={() => void handleToggleModule(mod.moduleCode, !mod.isEnabled)}
+                    aria-label={`${mod.isEnabled ? 'Desactivar' : 'Activar'} ${mod.label}`}
+                    className={mod.isEnabled ? BTN_PRIMARY : BTN_SECONDARY}
+                  >
+                    {mod.isCoreLocked
+                      ? 'Fijo'
+                      : togglingCode === mod.moduleCode
+                        ? '...'
+                        : mod.isEnabled
+                          ? 'Activo'
+                          : 'Activar'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -1343,7 +1471,7 @@ export function Mod01PostingPeriodsScreen() {
             <span>Generar ejercicio fiscal</span>
           </button>
         </div>
-        <span className="text-[12px] text-[var(--studio-muted)] font-mono">{periods.length} subperíodos registrados</span>
+        <span className="text-[12px] text-[var(--studio-muted)] font-mono tabular-nums">{periods.length} subperíodos registrados</span>
       </div>
 
       <div className="studio-card rounded-[14px] p-5 overflow-x-auto">
@@ -1367,7 +1495,7 @@ export function Mod01PostingPeriodsScreen() {
                     aria-label={`Estado período ${p.periodCode}`}
                     value={p.periodStatus}
                     onChange={(e) => handleStatusChange(p.periodId, e.target.value as PeriodStatus)}
-                    className={`${INPUT_CLS} max-w-[240px] py-1 text-[12px]`}
+                    className={`${INPUT_CLS} max-w-[240px] py-1 sm:text-[12px]`}
                   >
                     <option value="UNLOCKED">UNLOCKED — Desbloqueado</option>
                     <option value="UNLOCKED_EXCEPT_SALES">UNLOCKED_EXCEPT_SALES — Ventas bloqueadas</option>
@@ -1585,131 +1713,9 @@ export function Mod01DocumentSettingsScreen() {
 }
 
 export function Mod01UsersScreen() {
-  const [users, setUsers] = useState<Mod01UserDto[]>([]);
-  const [branches, setBranches] = useState<Mod01BranchDto[]>([]);
-  const [userCode, setUserCode] = useState('');
-  const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
-  const [licenseType, setLicenseType] = useState<LicenseType>('PROFESSIONAL');
-  const [error, setError] = useState<string | null>(null);
-  const [ok, setOk] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    try {
-      const res = await mod01FetchJson<{ users: Mod01UserDto[]; branches: Mod01BranchDto[] }>('/api/v1/admin/users');
-      setUsers(res.users);
-      setBranches(res.branches);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Error cargando usuarios');
-    }
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  const handleCreate = async () => {
-    setError(null);
-    setOk(null);
-    try {
-      await mod01FetchJson('/api/v1/admin/users', {
-        method: 'POST',
-        body: JSON.stringify({
-          userCode,
-          fullName,
-          email,
-          licenseType,
-          defaultBranchId: branches[0]?.branchId ?? null,
-        }),
-      });
-      setUserCode('');
-      setFullName('');
-      setEmail('');
-      setOk('Usuario creado y asignado a sucursal.');
-      await load();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Error creando usuario');
-    }
-  };
-
-  const handleToggleActive = async (u: Mod01UserDto) => {
-    setError(null);
-    setOk(null);
-    try {
-      await mod01FetchJson('/api/v1/admin/users', {
-        method: 'PATCH',
-        body: JSON.stringify({ userId: u.userId, isActive: !u.isActive }),
-      });
-      setOk(`Usuario ${u.userCode} actualizado.`);
-      await load();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Protección último superusuario activa');
-    }
-  };
-
   return (
     <div className="space-y-4">
       <Mod01RbacGovernancePanel />
-      <NoticeBanner error={error} ok={ok} />
-      <form onSubmit={(e) => { preventSubmitDefault(e); handleCreate(); }} className="studio-card rounded-[14px] p-5 grid grid-cols-1 md:grid-cols-5 gap-3 items-end">
-        <label className="space-y-1 text-[12px] font-semibold text-[var(--studio-body)]">
-          <span>Código</span>
-          <input value={userCode} onChange={(e) => setUserCode(e.target.value)} placeholder="vend02" required className={INPUT_CLS} />
-        </label>
-        <label className="space-y-1 text-[12px] font-semibold text-[var(--studio-body)]">
-          <span>Nombre completo</span>
-          <input value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Lucía Benítez" required className={INPUT_CLS} />
-        </label>
-        <label className="space-y-1 text-[12px] font-semibold text-[var(--studio-body)]">
-          <span>Correo Sitto ID</span>
-          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="lucia@empresa.py" required className={INPUT_CLS} />
-        </label>
-        <label className="space-y-1 text-[12px] font-semibold text-[var(--studio-body)]">
-          <span>Licencia nominativa</span>
-          <select value={licenseType} onChange={(e) => setLicenseType(e.target.value as LicenseType)} className={INPUT_CLS}>
-            <option value="PROFESSIONAL">PROFESSIONAL</option>
-            <option value="LIMITED_FINANCIALS">LIMITED_FINANCIALS</option>
-            <option value="LIMITED_LOGISTICS">LIMITED_LOGISTICS</option>
-            <option value="LIMITED_CRM">LIMITED_CRM</option>
-            <option value="INDIRECT_ACCESS">INDIRECT_ACCESS</option>
-          </select>
-        </label>
-        <button type="submit" className={BTN_PRIMARY}>
-          <Users className="w-4 h-4" />
-          <span>Crear usuario</span>
-        </button>
-      </form>
-
-      <div className="studio-card rounded-[14px] p-5 overflow-x-auto">
-        <table className="w-full text-left text-[13px]">
-          <thead>
-            <tr className="border-b border-[var(--studio-border)] text-[var(--studio-muted)]">
-              <th className="py-2 pr-3">Código</th>
-              <th className="py-2 pr-3">Nombre</th>
-              <th className="py-2 pr-3">Licencia</th>
-              <th className="py-2 pr-3">Rol</th>
-              <th className="py-2 pr-3">Estado</th>
-              <th className="py-2 text-right">Control</th>
-            </tr>
-          </thead>
-          <tbody>
-            {users.map((u) => (
-              <tr key={u.userId} className="border-b border-[var(--studio-border)]/60">
-                <td className="py-2.5 pr-3 font-mono font-bold text-[var(--studio-ink)]">{u.userCode}</td>
-                <td className="py-2.5 pr-3 text-[var(--studio-ink)]">{u.fullName}</td>
-                <td className="py-2.5 pr-3 font-mono text-[12px]">{u.licenseType}</td>
-                <td className="py-2.5 pr-3">{u.isSuperuser ? 'Superusuario' : 'Operativo'}</td>
-                <td className="py-2.5 pr-3">{u.isActive ? 'Activo' : 'Inactivo'}</td>
-                <td className="py-2.5 text-right">
-                  <button type="button" onClick={() => handleToggleActive(u)} className={BTN_SECONDARY}>
-                    {u.isActive ? 'Desactivar' : 'Reactivar'}
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
     </div>
   );
 }
@@ -1963,7 +1969,7 @@ export function Mod01OpeningBalancesScreen() {
     try {
       const payload =
         obTab === 'gl-accounts'
-          ? { postingDate, offsetAccountId, remarks: 'Apertura Cuentas G/L', lines: [{ accountId: targetAccountId, debitLc, creditLc: '0' }] }
+          ? { postingDate, offsetAccountId, remarks: 'Apertura Cuentas Contables', lines: [{ accountId: targetAccountId, debitLc, creditLc: '0' }] }
           : obTab === 'bp'
           ? { postingDate, offsetAccountId, remarks: 'Apertura Socios de Negocio', lines: [{ bpId, debitLc, creditLc: '0' }] }
           : {
@@ -2026,7 +2032,7 @@ export function Mod01OpeningBalancesScreen() {
       <NoticeBanner error={error} ok={ok} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-1.5">
-          <button type="button" onClick={() => setObTab('gl-accounts')} className={obTab === 'gl-accounts' ? BTN_PRIMARY : BTN_SECONDARY}>Cuentas G/L</button>
+          <button type="button" onClick={() => setObTab('gl-accounts')} className={obTab === 'gl-accounts' ? BTN_PRIMARY : BTN_SECONDARY}>Cuentas Contables</button>
           <button type="button" onClick={() => setObTab('bp')} className={obTab === 'bp' ? BTN_PRIMARY : BTN_SECONDARY}>Socios de Negocio</button>
           <button type="button" onClick={() => setObTab('inventory')} className={obTab === 'inventory' ? BTN_PRIMARY : BTN_SECONDARY}>Inventario (FIFO / Promedio)</button>
         </div>
@@ -2096,7 +2102,7 @@ export function Mod01OpeningBalancesScreen() {
                     <option key={w.warehouse_id} value={w.warehouse_id}>{w.warehouse_code} — {w.name}</option>
                   ))}
                 </select>
-                <input type="number" value={itemId} onChange={(e) => setItemId(Number(e.target.value))} className={`${INPUT_CLS} w-20`} />
+                <input aria-label="ID del artículo" type="number" value={itemId} onChange={(e) => setItemId(Number(e.target.value))} className={`${INPUT_CLS} w-20`} />
               </div>
             </label>
             <label className="space-y-1 text-[12px] font-semibold text-[var(--studio-body)]">
@@ -2111,7 +2117,7 @@ export function Mod01OpeningBalancesScreen() {
       </div>
 
       <div className="flex justify-end">
-        <button type="button" onClick={handlePost} className={BTN_PRIMARY}>Contabilizar saldo inicial (TransType -2)</button>
+        <button type="button" onClick={handlePost} className={BTN_PRIMARY}>Contabilizar saldo inicial</button>
       </div>
 
       <div className="studio-card rounded-[14px] p-5 space-y-2">

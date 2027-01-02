@@ -1,6 +1,17 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { ErpResponsiveTable } from '@/components/erp/core/ErpResponsiveTable';
+
+function mod15TodayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function mod15AddDaysIso(days: number): string {
+  const dt = new Date();
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return dt.toISOString().slice(0, 10);
+}
 import { FolderPlus, Plus, RefreshCw } from 'lucide-react';
 import {
   fmtMod15Num,
@@ -163,24 +174,27 @@ export function Mod15OverviewHub() {
           </div>
         </form>
 
-        <div className="overflow-x-auto border border-[var(--studio-border)] rounded-[10px]">
-          <table className="w-full text-left text-[12.5px]">
-            <thead className="bg-[var(--studio-elevated)] text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
-              <tr>
-                <th className="px-3 py-2 font-semibold">Código</th>
-                <th className="px-3 py-2 font-semibold">Nombre</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--studio-border)]">
-              {rows.map((r, i) => (
-                <tr key={i}>
-                  <td className="px-3 py-2 font-mono text-[12px]">{String(r.code)}</td>
-                  <td className="px-3 py-2 font-medium text-[var(--studio-ink)]">{String(r.name)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ErpResponsiveTable
+          rows={rows}
+          rowKey={(r, i) => `${String(r.code ?? i)}-${i}`}
+          emptyText="No hay registros en este catálogo."
+          mobileTitle={(r) => <span className="font-medium text-[var(--studio-ink)]">{String(r.name ?? '')}</span>}
+          mobileSubtitle={(r) => <span className="font-mono text-[11px]">{String(r.code ?? '')}</span>}
+          columns={[
+            {
+              key: 'code',
+              header: 'Código',
+              cellClassName: 'font-mono text-[12px]',
+              render: (r) => String(r.code ?? ''),
+            },
+            {
+              key: 'name',
+              header: 'Nombre',
+              cellClassName: 'font-medium text-[var(--studio-ink)]',
+              render: (r) => String(r.name ?? ''),
+            },
+          ]}
+        />
       </section>
     </div>
   );
@@ -188,10 +202,10 @@ export function Mod15OverviewHub() {
 
 export function Mod15FinancialProjectsView() {
   const [rows, setRows] = useState<Mod15OverviewData['financialProjects']>([]);
-  const [projectCode, setProjectCode] = useState('PRJ-IND-2026');
-  const [name, setName] = useState('Proyecto Industrial Centro Logístico');
-  const [validFrom, setValidFrom] = useState('2026-01-01');
-  const [validTo, setValidTo] = useState('2027-12-31');
+  const [projectCode, setProjectCode] = useState('');
+  const [name, setName] = useState('');
+  const [validFrom, setValidFrom] = useState(mod15TodayIso);
+  const [validTo, setValidTo] = useState(() => mod15AddDaysIso(365));
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
 
@@ -273,34 +287,51 @@ export function Mod15FinancialProjectsView() {
           <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
             Catálogo de Proyectos Financieros ({rows.length})
           </h2>
-          <div className="overflow-x-auto border border-[var(--studio-border)] rounded-[10px]">
-            <table className="w-full text-left text-[12.5px]">
-              <thead className="bg-[var(--studio-elevated)] text-[var(--studio-muted)] border-b border-[var(--studio-border)]">
-                <tr>
-                  <th className="px-3 py-2 font-semibold">Código</th>
-                  <th className="px-3 py-2 font-semibold">Nombre</th>
-                  <th className="px-3 py-2 font-semibold">Vigencia</th>
-                  <th className="px-3 py-2 font-semibold">Estado</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--studio-border)]">
-                {rows.map((r) => (
-                  <tr key={r.project_code}>
-                    <td className="px-3 py-2 font-mono font-semibold text-[var(--studio-ink)]">{r.project_code}</td>
-                    <td className="px-3 py-2 font-medium">{r.name}</td>
-                    <td className="px-3 py-2 font-mono text-[12px]">
-                      {r.valid_from ?? '—'} .. {r.valid_to ?? '—'}
-                    </td>
-                    <td className="px-3 py-2">
-                      <span className="px-2 py-0.5 rounded-[6px] border border-[var(--studio-border)] text-[11px] font-semibold">
-                        {r.is_active ? 'Activo' : 'Inactivo'}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ErpResponsiveTable
+            rows={rows}
+            rowKey={(r) => r.project_code}
+            emptyText="Sin códigos de proyecto financiero registrados."
+            mobileTitle={(r) => <span className="font-medium text-[var(--studio-ink)]">{r.name}</span>}
+            mobileSubtitle={(r) => (
+              <span className="font-mono text-[11px] tabular-nums">
+                {r.project_code} · {r.valid_from ?? '—'} .. {r.valid_to ?? '—'}
+              </span>
+            )}
+            mobileBadge={(r) => (
+              <span className="px-2 py-0.5 rounded-[6px] border border-[var(--studio-border)] text-[11px] font-semibold">
+                {r.is_active ? 'Activo' : 'Inactivo'}
+              </span>
+            )}
+            columns={[
+              {
+                key: 'code',
+                header: 'Código',
+                cellClassName: 'font-mono font-semibold text-[var(--studio-ink)]',
+                render: (r) => r.project_code,
+              },
+              {
+                key: 'name',
+                header: 'Nombre',
+                cellClassName: 'font-medium',
+                render: (r) => r.name,
+              },
+              {
+                key: 'validity',
+                header: 'Vigencia',
+                cellClassName: 'font-mono text-[12px] tabular-nums',
+                render: (r) => `${r.valid_from ?? '—'} .. ${r.valid_to ?? '—'}`,
+              },
+              {
+                key: 'status',
+                header: 'Estado',
+                render: (r) => (
+                  <span className="px-2 py-0.5 rounded-[6px] border border-[var(--studio-border)] text-[11px] font-semibold">
+                    {r.is_active ? 'Activo' : 'Inactivo'}
+                  </span>
+                ),
+              },
+            ]}
+          />
         </section>
       </div>
     </div>
@@ -320,14 +351,14 @@ export function Mod15ManageProjectsView() {
     evm: Record<string, unknown>;
   } | null>(null);
 
-  const [name, setName] = useState('Proyecto Implementación Automática');
-  const [finCode, setFinCode] = useState('PRJ-AUTO-01');
+  const [name, setName] = useState('');
+  const [finCode, setFinCode] = useState('');
   const [projectType, setProjectType] = useState<'EXTERNAL' | 'INTERNAL'>('EXTERNAL');
   const [bpCode, setBpCode] = useState('');
-  const [plannedRev, setPlannedRev] = useState('250000000');
-  const [plannedCost, setPlannedCost] = useState('160000000');
-  const [stageDesc, setStageDesc] = useState('Nueva Etapa Ejecutiva');
-  const [issueRemarks, setIssueRemarks] = useState('Pendiente aprobación de planos eléctricos');
+  const [plannedRev, setPlannedRev] = useState('');
+  const [plannedCost, setPlannedCost] = useState('');
+  const [stageDesc, setStageDesc] = useState('');
+  const [issueRemarks, setIssueRemarks] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
 
@@ -360,35 +391,41 @@ export function Mod15ManageProjectsView() {
     ev.preventDefault();
     setError(null);
     setOk(null);
+    const startIso = mod15TodayIso();
+    const midStartIso = mod15AddDaysIso(31);
+    const midCloseIso = mod15AddDaysIso(30);
+    const dueIso = mod15AddDaysIso(120);
+    const revNum = Number(plannedRev || 0);
+    const costNum = Number(plannedCost || 0);
     try {
       const res = await mod15FetchJson<{ project: { project_id: number; name: string } }>('/api/v1/projects', {
         method: 'POST',
         body: JSON.stringify({
           name,
-          financialProjectCode: finCode,
+          financialProjectCode: finCode || undefined,
           projectType,
           bpCode: projectType === 'EXTERNAL' ? bpCode : null,
-          startDate: '2026-11-20',
-          dueDate: '2027-03-30',
-          plannedRevenueLc: plannedRev,
-          plannedCostLc: plannedCost,
+          startDate: startIso,
+          dueDate: dueIso,
+          plannedRevenueLc: String(revNum),
+          plannedCostLc: String(costNum),
           stages: [
             {
               stageOrder: 1,
-              description: 'Ingeniería Inicial',
-              startDate: '2026-11-20',
-              closeDate: '2026-12-10',
-              plannedCostLc: String(Math.round(Number(plannedCost) * 0.4)),
-              plannedRevenueLc: String(Math.round(Number(plannedRev) * 0.4)),
+              description: 'Etapa Inicial',
+              startDate: startIso,
+              closeDate: midCloseIso,
+              plannedCostLc: String(Math.round(costNum * 0.4)),
+              plannedRevenueLc: String(Math.round(revNum * 0.4)),
               isMilestone: true,
             },
             {
               stageOrder: 2,
-              description: 'Implementación y Cierre',
-              startDate: '2026-12-11',
-              closeDate: '2027-03-30',
-              plannedCostLc: String(Math.round(Number(plannedCost) * 0.6)),
-              plannedRevenueLc: String(Math.round(Number(plannedRev) * 0.6)),
+              description: 'Ejecución y Cierre',
+              startDate: midStartIso,
+              closeDate: dueIso,
+              plannedCostLc: String(Math.round(costNum * 0.6)),
+              plannedRevenueLc: String(Math.round(revNum * 0.6)),
               isMilestone: true,
             },
           ],
@@ -406,19 +443,20 @@ export function Mod15ManageProjectsView() {
     if (!selectedId) return;
     setError(null);
     setOk(null);
+    const desc = stageDesc.trim() || 'Nueva Etapa';
     try {
       await mod15FetchJson(`/api/v1/projects/${selectedId}/stages`, {
         method: 'POST',
         body: JSON.stringify({
-          description: stageDesc,
-          startDate: '2026-12-01',
-          closeDate: '2026-12-20',
-          plannedCostLc: '25000000',
-          plannedRevenueLc: '40000000',
+          description: desc,
+          startDate: mod15TodayIso(),
+          closeDate: mod15AddDaysIso(30),
+          plannedCostLc: '0',
+          plannedRevenueLc: '0',
           isMilestone: true,
         }),
       });
-      setOk(`Etapa '${stageDesc}' agregada al proyecto #${selectedId}.`);
+      setOk(`Etapa '${desc}' agregada al proyecto #${selectedId}.`);
       await loadAll();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error creando etapa');

@@ -4,6 +4,7 @@ import {
   mod02ErrorResponse,
   resolveMod02ContextFromRequest,
 } from '@/modules/finance/mod02-http';
+import { withErpIdempotency } from '@/modules/shared/erp-idempotency';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,12 +14,24 @@ export async function POST(
 ) {
   try {
     const { batchId } = await params;
+    const id = Number(batchId);
+    if (!Number.isInteger(id) || id <= 0) {
+      return NextResponse.json(
+        { error: 'Identificador de lote contable inválido.', code: 'FIN_INVALID_BATCH_ID' },
+        { status: 400, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
     const { ctx } = await resolveMod02ContextFromRequest(req);
-    const result = await getMod02FinanceService().postVoucherBatchAtomic(
+    return await withErpIdempotency({
+      req,
       ctx,
-      Number(batchId)
-    );
-    return NextResponse.json(result, { status: 200 });
+      endpoint: `POST:/api/v1/finance/journal-vouchers/${id}/post`,
+      payload: { batchId: id },
+      execute: async () => {
+        const result = await getMod02FinanceService().postVoucherBatchAtomic(ctx, id);
+        return { status: 200, body: result };
+      },
+    });
   } catch (err) {
     return mod02ErrorResponse(err);
   }

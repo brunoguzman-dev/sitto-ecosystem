@@ -78,6 +78,7 @@ export function ErpEnterpriseSearchModal({
           <input
             ref={inputRef}
             type="text"
+            aria-label="Buscar módulo o pantalla del ERP"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -104,7 +105,7 @@ export function ErpEnterpriseSearchModal({
               }
             }}
             placeholder="Buscar módulo, documento o pantalla (/erp/...)..."
-            className="flex-1 bg-transparent text-[13.5px] text-[var(--studio-ink)] placeholder:text-[var(--studio-muted)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6E8B14] rounded-[6px] px-1"
+            className="flex-1 bg-transparent text-[16px] sm:text-[13.5px] text-[var(--studio-ink)] placeholder:text-[var(--studio-muted)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6E8B14] rounded-[6px] px-1"
           />
           <button
             type="button"
@@ -152,9 +153,6 @@ export function ErpEnterpriseSearchModal({
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className="px-1.5 py-0.5 rounded-[5px] bg-[var(--studio-rail)] border border-[var(--studio-border)] text-[10.5px] font-[family-name:var(--font-sitto-mono)] tabular-nums font-bold text-[var(--studio-muted)]">
-                      {entry.targetSprint}
-                    </span>
                     {active && <CornerDownLeft className="w-3.5 h-3.5 text-[#495F08] dark:text-[#CBE766]" aria-hidden="true" />}
                   </div>
                 </Link>

@@ -31,3 +31,8 @@ export {
   type PrintableDocumentTotals,
   type PrintableRemisionMeta,
 } from './ErpPrintableDocumentModal';
+export {
+  ErpResponsiveTable,
+  type ErpResponsiveColumn,
+  type ErpResponsiveTableProps,
+} from './ErpResponsiveTable';

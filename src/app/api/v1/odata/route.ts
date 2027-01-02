@@ -12,6 +12,7 @@ import {
 } from '@/modules/administration/mod01-http';
 
 const SECURITY_HEADERS = {
+  'Cache-Control': 'no-store',
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
@@ -32,6 +33,8 @@ const DEFAULT_ALLOWED_FIELDS = [
   'createdAtUtc',
   'updatedAtUtc',
 ] as const;
+
+export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
   try {

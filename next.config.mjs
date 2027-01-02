@@ -2,6 +2,12 @@
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  experimental: {
+    outputFileTracingIncludes: {
+      '/docs/**': ['./docs/guides/**'],
+      '/api/**': ['./docs/guides/**'],
+    },
+  },
   async redirects() {
     return [
       { source: '/lider', destination: '/workspaces', permanent: false },

@@ -503,7 +503,7 @@ export function Mod04OpportunityManageScreen() {
       );
       setNotice({
         error: null,
-        ok: `Documento ObjType ${linkObjType} vinculado (estado actual: ${res.opportunity.status}).`,
+        ok: `Documento tipo ${linkObjType} vinculado (estado actual: ${res.opportunity.status}).`,
       });
       await load();
     } catch (e) {
@@ -1199,9 +1199,10 @@ export function Mod04OpportunityManageScreen() {
                       )}
                     </select>
                     <input
+                      aria-label="Nro. interno de documento"
                       value={linkDocEntry}
                       onChange={(e) => setLinkDocEntry(e.target.value)}
-                      placeholder="DocEntry"
+                      placeholder="Nro. documento"
                       className={`${MOD04_INPUT} font-mono`}
                     />
                   </div>

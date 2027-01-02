@@ -1,7 +1,6 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import type { Pool, PoolClient } from 'pg';
 import { ErpDecimal } from '@/erp/kernel/core-engines/decimal';
+import { readBootstrapSqlOrThrow } from '@/modules/shared/runtime-schema-guard';
 import { isDemoSeedingAllowed } from '@/lib/demo-mode';
 import {
   assertPeriodOpenInTx,
@@ -53,6 +52,7 @@ import {
   type PrcPriceListDto,
   type ResolvedPriceResult,
 } from './mod09-shared';
+import { syncMod09CatalogToOperationalInTx } from './mod09-operational-sync';
 
 let mod09SchemaInitPromise: Promise<void> | null = null;
 
@@ -87,8 +87,10 @@ export class Mod09InventoryPgService {
            LIMIT 1`
         );
         if (chk.rows.length > 0) return;
-        const sqlPath = path.resolve(process.cwd(), 'prisma/erp_mod09_inventory.sql');
-        const ddl = fs.readFileSync(sqlPath, 'utf8');
+        const ddl = readBootstrapSqlOrThrow(
+          'prisma/erp_mod09_inventory.sql',
+          'tablas Inventario (Mod 09)'
+        );
         await this.pool.query(ddl);
       })().catch((err) => {
         mod09SchemaInitPromise = null;
@@ -441,14 +443,18 @@ export class Mod09InventoryPgService {
         `SELECT * FROM inv_countings WHERE company_id = $1 ORDER BY doc_entry DESC LIMIT 40`,
         [ctx.companyId]
       );
-      const cntLinesRes = await client.query(
-        `SELECT cl.*, i.item_code, w.warehouse_code
-         FROM inv_counting_lines cl
-         JOIN inv_items i ON i.item_id = cl.item_id
-         JOIN inv_warehouses w ON w.warehouse_id = cl.warehouse_id
-         WHERE cl.company_id = $1 ORDER BY cl.doc_entry DESC, cl.line_num`,
-        [ctx.companyId]
-      );
+      const cntIds = cntRes.rows.map((r) => Number(r.doc_entry)).filter((id) => Number.isFinite(id));
+      const cntLinesRes = cntIds.length
+        ? await client.query(
+            `SELECT cl.*, i.item_code, w.warehouse_code
+             FROM inv_counting_lines cl
+             JOIN inv_items i ON i.item_id = cl.item_id
+             JOIN inv_warehouses w ON w.warehouse_id = cl.warehouse_id
+             WHERE cl.company_id = $1 AND cl.doc_entry = ANY($2::BIGINT[])
+             ORDER BY cl.doc_entry DESC, cl.line_num`,
+            [ctx.companyId, cntIds]
+          )
+        : { rows: [] as Array<Record<string, unknown>> };
       const pstRes = await client.query(
         `SELECT * FROM inv_stock_postings WHERE company_id = $1 ORDER BY doc_entry DESC LIMIT 40`,
         [ctx.companyId]
@@ -466,24 +472,39 @@ export class Mod09InventoryPgService {
          FROM prc_item_prices ip
          JOIN inv_items i ON i.item_id = ip.item_id
          JOIN inv_uoms u ON u.uom_id = ip.uom_id
-         WHERE ip.company_id = $1 ORDER BY ip.price_list_id, i.item_code`,
+         WHERE ip.company_id = $1 ORDER BY ip.price_list_id, i.item_code LIMIT 500`,
         [ctx.companyId]
       );
       const pkRes = await client.query(
         `SELECT * FROM inv_pick_lists WHERE company_id = $1 ORDER BY pick_entry DESC LIMIT 40`,
         [ctx.companyId]
       );
-      const pklRes = await client.query(
-        `SELECT pl.*, i.item_code FROM inv_pick_list_lines pl JOIN inv_items i ON i.item_id = pl.item_id
-         WHERE pl.company_id = $1 ORDER BY pl.pick_entry DESC, pl.line_num`,
-        [ctx.companyId]
-      );
-      const whStockRes = await client.query(
-        `SELECT s.*, i.item_code, i.item_name, w.warehouse_code
-         FROM inv_item_warehouse_stock s
-         JOIN inv_items i ON i.item_id = s.item_id
-         JOIN inv_warehouses w ON w.warehouse_id = s.warehouse_id
-         WHERE s.company_id = $1 ORDER BY i.item_code, w.warehouse_code`,
+      const pickIds = pkRes.rows.map((r) => Number(r.pick_entry)).filter((id) => Number.isFinite(id));
+      const pklRes = pickIds.length
+        ? await client.query(
+            `SELECT pl.*, i.item_code FROM inv_pick_list_lines pl JOIN inv_items i ON i.item_id = pl.item_id
+             WHERE pl.company_id = $1 AND pl.pick_entry = ANY($2::BIGINT[])
+             ORDER BY pl.pick_entry DESC, pl.line_num`,
+            [ctx.companyId, pickIds]
+          )
+        : { rows: [] as Array<Record<string, unknown>> };
+      const itemIdsForOverview = itemsRes.rows
+        .map((r) => Number(r.item_id))
+        .filter((id) => Number.isFinite(id) && id > 0);
+      const whStockRes = itemIdsForOverview.length
+        ? await client.query(
+            `SELECT s.*, i.item_code, i.item_name, w.warehouse_code
+             FROM inv_item_warehouse_stock s
+             JOIN inv_items i ON i.item_id = s.item_id
+             JOIN inv_warehouses w ON w.warehouse_id = s.warehouse_id
+             WHERE s.company_id = $1 AND s.item_id = ANY($2::BIGINT[])
+             ORDER BY i.item_code, w.warehouse_code`,
+            [ctx.companyId, itemIdsForOverview]
+          )
+        : { rows: [] as Array<Record<string, unknown>> };
+      const totValRes = await client.query(
+        `SELECT COALESCE(SUM(stock_value_lc), 0)::TEXT AS total_val
+         FROM inv_item_warehouse_stock WHERE company_id = $1`,
         [ctx.companyId]
       );
       const remRes = await client.query(
@@ -521,10 +542,7 @@ export class Mod09InventoryPgService {
         [ctx.companyId]
       );
 
-      let totalStockValueLc = ErpDecimal.zero(2);
-      for (const s of whStockRes.rows) {
-        totalStockValueLc = totalStockValueLc.add(ErpDecimal.from(String(s.stock_value_lc), 2));
-      }
+      const totalStockValueLc = ErpDecimal.from(String(totValRes.rows[0]?.total_val ?? '0'), 2);
       const mappedItems = itemsRes.rows.map((r) => this.mapItem(r));
       const lowStockItems = mappedItems.filter((it) => it.stockSemaphore === 'YELLOW').length;
       const criticalStockItems = mappedItems.filter((it) => it.stockSemaphore === 'RED').length;
@@ -1284,7 +1302,9 @@ export class Mod09InventoryPgService {
   ): Promise<InvItemDto> {
     await this.ensureSeedData(ctx);
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
-      return this.createItemInTx(client, ctx, input);
+      const created = await this.createItemInTx(client, ctx, input);
+      await syncMod09CatalogToOperationalInTx(client, ctx.companyId);
+      return created;
     });
   }
 
@@ -1415,6 +1435,10 @@ export class Mod09InventoryPgService {
           valuationMethod: val,
         });
         created.push(item);
+      }
+
+      if (created.length > 0) {
+        await syncMod09CatalogToOperationalInTx(client, ctx.companyId);
       }
 
       return {
@@ -1597,6 +1621,7 @@ export class Mod09InventoryPgService {
         defaultTaxCode: String(upd.rows[0].default_tax_code ?? 'IVA10'),
         isActive: Boolean(upd.rows[0].is_active),
       });
+      await syncMod09CatalogToOperationalInTx(client, ctx.companyId);
       return this.mapItem(upd.rows[0]);
     });
   }
@@ -1988,6 +2013,7 @@ export class Mod09InventoryPgService {
         wh.default_bin_id = Number(sysBin.rows[0].bin_id);
       }
       await this.ensureDefaultLocationsInTx(client, ctx);
+      await syncMod09CatalogToOperationalInTx(client, ctx.companyId);
       return this.mapWarehouse(wh);
     });
   }
@@ -2879,6 +2905,7 @@ export class Mod09InventoryPgService {
     totalValueLc: ErpDecimal;
     glInventoryAcctCode: string;
     consumedFifoSlices: Array<{ origPostingDate: string; qty: ErpDecimal; unitCostLc: ErpDecimal }>;
+    consumedBatches: Array<{ batchId: number; batchNumber: string; qty: ErpDecimal }>;
   }> {
     const itRes = await client.query(
       `SELECT * FROM inv_items WHERE company_id = $1 AND item_id = $2 FOR UPDATE`,
@@ -2920,6 +2947,7 @@ export class Mod09InventoryPgService {
     let remFifo = params.invQty;
     let fifoCostTotal = ErpDecimal.zero(4);
     const consumedSlices: Array<{ origPostingDate: string; qty: ErpDecimal; unitCostLc: ErpDecimal }> = [];
+    const consumedBatches: Array<{ batchId: number; batchNumber: string; qty: ErpDecimal }> = [];
 
     for (const fl of fifoRes.rows) {
       if (!remFifo.gt(ErpDecimal.zero(6))) break;
@@ -3089,6 +3117,11 @@ export class Mod09InventoryPgService {
               q.toFixed(6),
             ]
           );
+          consumedBatches.push({
+            batchId: Number(b.batch_id),
+            batchNumber: String(b.batch_number),
+            qty: q,
+          });
         }
       } else {
         // Auto-allocate RELEASED batches via FEFO
@@ -3132,6 +3165,11 @@ export class Mod09InventoryPgService {
               take.toFixed(6),
             ]
           );
+          consumedBatches.push({
+            batchId: Number(row.batch_id),
+            batchNumber: String(row.batch_number),
+            qty: take,
+          });
           remFefo = remFefo.sub(take);
         }
         if (remFefo.gt(ErpDecimal.zero(6))) {
@@ -3151,9 +3189,10 @@ export class Mod09InventoryPgService {
         for (const sn of serNums) {
           const sr = await client.query(
             `UPDATE inv_serials SET status = 'UNAVAILABLE', current_warehouse_id = NULL, current_bin_id = NULL
-             WHERE company_id = $1 AND item_id = $2 AND serial_number = $3 AND status IN ('AVAILABLE', 'ALLOCATED')
+             WHERE company_id = $1 AND item_id = $2 AND serial_number = $3
+               AND current_warehouse_id = $4 AND status IN ('AVAILABLE', 'ALLOCATED')
              RETURNING serial_id`,
-            [ctx.companyId, params.itemId, sn.trim()]
+            [ctx.companyId, params.itemId, sn.trim(), params.warehouseId]
           );
           if (!sr.rows.length) {
             throw new Mod09ApiError(422, 'INV_SERIAL_UNAVAILABLE', `Serie '${sn}' no disponible en inventario.`);
@@ -3236,6 +3275,7 @@ export class Mod09InventoryPgService {
       totalValueLc: totalOutVal,
       glInventoryAcctCode: glAcctCode,
       consumedFifoSlices: consumedSlices,
+      consumedBatches,
     };
   }
 
@@ -3427,6 +3467,7 @@ export class Mod09InventoryPgService {
         `UPDATE inv_stock_moves SET journal_entry_id = $3 WHERE company_id = $1 AND obj_type = 59 AND doc_entry = $2`,
         [ctx.companyId, docEntry, je.transId]
       );
+      await syncMod09CatalogToOperationalInTx(client, ctx.companyId);
 
       return { docEntry, objType: 59, docNum, docNumFormatted: formatted, lineCount: lines.length, totalValueLc: totalVal.toFixed(2), journalEntryId: je.transId };
     });
@@ -3587,6 +3628,7 @@ export class Mod09InventoryPgService {
         `UPDATE inv_stock_moves SET journal_entry_id = $3 WHERE company_id = $1 AND obj_type = 60 AND doc_entry = $2`,
         [ctx.companyId, docEntry, je.transId]
       );
+      await syncMod09CatalogToOperationalInTx(client, ctx.companyId);
 
       return { docEntry, objType: 60, docNum, docNumFormatted: formatted, totalValueLc: totalVal.toFixed(2), journalEntryId: je.transId };
     });
@@ -3612,6 +3654,7 @@ export class Mod09InventoryPgService {
         batchId?: number | null;
         batchNumber?: string;
         expirationDate?: string | null;
+        serialNumbers?: string[];
       }>;
     }
   ): Promise<Record<string, unknown>> {
@@ -3692,6 +3735,9 @@ export class Mod09InventoryPgService {
             if (!l.fromBinId || !l.toBinId) {
               throw new Mod09ApiError(422, 'INV_BIN_REQUIRED', 'Transferencia intra-almacén exige ubicación origen y destino.');
             }
+            if (l.fromBinId === l.toBinId) {
+              throw new Mod09ApiError(422, 'INV_SAME_BIN_TRANSFER', 'La ubicación origen y destino deben ser diferentes.');
+            }
             await this.validateBinForMoveInTx(client, ctx.companyId, input.fromWarehouseId, l.fromBinId, l.itemId, uomId, 'OUT', invQty);
             await this.validateBinForMoveInTx(client, ctx.companyId, input.toWarehouseId, l.toBinId, l.itemId, uomId, 'IN', invQty);
 
@@ -3716,19 +3762,82 @@ export class Mod09InventoryPgService {
                DO UPDATE SET on_hand_qty = inv_bin_stock.on_hand_qty + EXCLUDED.on_hand_qty, last_receipt_at = NOW()`,
               [ctx.companyId, l.itemId, input.toWarehouseId, l.toBinId, invQty.toFixed(6)]
             );
-            if (l.batchId) {
+            let effectiveBatchId = l.batchId ?? null;
+            if (!effectiveBatchId && l.batchNumber?.trim()) {
+              const bLook = await client.query(
+                `SELECT batch_id FROM inv_batches
+                 WHERE company_id = $1 AND item_id = $2 AND batch_number = $3 LIMIT 1`,
+                [ctx.companyId, l.itemId, l.batchNumber.trim()]
+              );
+              if (bLook.rows.length) {
+                effectiveBatchId = Number(bLook.rows[0].batch_id);
+              }
+            }
+            if (String(item.tracking_method) === 'BATCH' && !effectiveBatchId) {
+              throw new Mod09ApiError(
+                422,
+                'INV_BATCH_REQUIRED',
+                `Transferencia intra-almacén para '${item.item_code}' exige número de lote válido.`
+              );
+            }
+            if (effectiveBatchId) {
+              const bsSrc = await client.query(
+                `SELECT on_hand_qty FROM inv_batch_stock
+                 WHERE company_id = $1 AND batch_id = $2 AND warehouse_id = $3 AND bin_id = $4 FOR UPDATE`,
+                [ctx.companyId, effectiveBatchId, input.fromWarehouseId, l.fromBinId]
+              );
+              const curBatchQ = bsSrc.rows.length
+                ? ErpDecimal.from(String(bsSrc.rows[0].on_hand_qty ?? '0'), 6)
+                : ErpDecimal.zero(6);
+              if (curBatchQ.lt(invQty)) {
+                throw new Mod09ApiError(
+                  422,
+                  'INV_INSUFFICIENT_BATCH_STOCK',
+                  `Stock de lote insuficiente en ubicación origen #${l.fromBinId} (disponible ${curBatchQ.toFixed(2)}, requerido ${invQty.toFixed(2)}).`
+                );
+              }
               await client.query(
-                `UPDATE inv_batch_stock SET on_hand_qty = GREATEST(0, on_hand_qty - $5::NUMERIC)
+                `UPDATE inv_batch_stock SET on_hand_qty = on_hand_qty - $5::NUMERIC
                  WHERE company_id = $1 AND batch_id = $2 AND warehouse_id = $3 AND bin_id = $4`,
-                [ctx.companyId, l.batchId, input.fromWarehouseId, l.fromBinId, invQty.toFixed(6)]
+                [ctx.companyId, effectiveBatchId, input.fromWarehouseId, l.fromBinId, invQty.toFixed(6)]
               );
               await client.query(
                 `INSERT INTO inv_batch_stock (company_id, batch_id, item_id, warehouse_id, bin_id, on_hand_qty)
                  VALUES ($1, $2, $3, $4, $5, $6)
                  ON CONFLICT (company_id, batch_id, warehouse_id, bin_id)
                  DO UPDATE SET on_hand_qty = inv_batch_stock.on_hand_qty + EXCLUDED.on_hand_qty`,
-                [ctx.companyId, l.batchId, l.itemId, input.toWarehouseId, l.toBinId, invQty.toFixed(6)]
+                [ctx.companyId, effectiveBatchId, l.itemId, input.toWarehouseId, l.toBinId, invQty.toFixed(6)]
               );
+            }
+            if (String(item.tracking_method) === 'SERIAL') {
+              const serList = (l.serialNumbers ?? []).map((s) => s.trim()).filter(Boolean);
+              const expectedCount = Math.round(Number(invQty.toFixed(6)));
+              if (serList.length !== expectedCount) {
+                throw new Mod09ApiError(
+                  422,
+                  'INV_SERIAL_COUNT_MISMATCH',
+                  `Artículo '${item.item_code}' requiere ${expectedCount} serie(s) para transferir entre ubicaciones.`
+                );
+              }
+              for (const sn of serList) {
+                const sUpd = await client.query(
+                  `UPDATE inv_serials
+                   SET current_bin_id = $4
+                   WHERE company_id = $1 AND item_id = $2 AND serial_number = $3
+                     AND current_warehouse_id = $5
+                     AND status IN ('AVAILABLE', 'ALLOCATED')
+                     AND (current_bin_id IS NULL OR current_bin_id = $6)
+                   RETURNING serial_id`,
+                  [ctx.companyId, l.itemId, sn, l.toBinId, input.fromWarehouseId, l.fromBinId]
+                );
+                if (!sUpd.rows.length) {
+                  throw new Mod09ApiError(
+                    422,
+                    'INV_SERIAL_UNAVAILABLE',
+                    `Serie '${sn}' no disponible en la ubicación origen #${l.fromBinId}.`
+                  );
+                }
+              }
             }
           } else {
             // Scenario B / C: Inter-warehouse transfer preserving FIFO layer dates & costs
@@ -3742,11 +3851,69 @@ export class Mod09InventoryPgService {
               warehouseId: input.fromWarehouseId,
               uomId,
               invQty,
-              allocations: [{ binId: l.fromBinId ?? null, batchId: l.batchId ?? null, batchNumber: l.batchNumber, quantity: invQty.toFixed(6) }],
+              allocations: [
+                {
+                  binId: l.fromBinId ?? null,
+                  batchId: l.batchId ?? null,
+                  batchNumber: l.batchNumber,
+                  serialNumbers: l.serialNumbers,
+                  quantity: invQty.toFixed(6),
+                },
+              ],
             });
 
+            const hasExplicitBatch = Boolean(l.batchId || l.batchNumber?.trim());
+            const buildInBatchAllocs = (
+              sliceQty: ErpDecimal,
+              serials?: string[]
+            ): InvAllocationInput[] => {
+              if (!hasExplicitBatch && outMove.consumedBatches.length > 0) {
+                if (outMove.consumedBatches.length === 1 || sliceQty.eq(invQty)) {
+                  return outMove.consumedBatches.map((cb, cbIdx) => ({
+                    binId: l.toBinId ?? null,
+                    batchId: cb.batchId,
+                    batchNumber: cb.batchNumber,
+                    expirationDate: l.expirationDate,
+                    ...(cbIdx === 0 && serials?.length ? { serialNumbers: serials } : {}),
+                    quantity: cb.qty.toFixed(6),
+                  }));
+                }
+                // Si FIFO partió en múltiples slices, distribuir el primer lote proporcionalmente
+                const firstB = outMove.consumedBatches[0];
+                return [
+                  {
+                    binId: l.toBinId ?? null,
+                    batchId: firstB.batchId,
+                    batchNumber: firstB.batchNumber,
+                    expirationDate: l.expirationDate,
+                    ...(serials?.length ? { serialNumbers: serials } : {}),
+                    quantity: sliceQty.toFixed(6),
+                  },
+                ];
+              }
+              return [
+                {
+                  binId: l.toBinId ?? null,
+                  batchId: l.batchId ?? null,
+                  batchNumber: l.batchNumber,
+                  expirationDate: l.expirationDate,
+                  ...(serials?.length ? { serialNumbers: serials } : {}),
+                  quantity: sliceQty.toFixed(6),
+                },
+              ];
+            };
+
             if (outMove.consumedFifoSlices.length && String(item.valuation_method) === 'FIFO') {
-              for (const slice of outMove.consumedFifoSlices) {
+              let serialCursor = 0;
+              const serialList = l.serialNumbers ?? [];
+              for (let sIdx = 0; sIdx < outMove.consumedFifoSlices.length; sIdx++) {
+                const slice = outMove.consumedFifoSlices[sIdx];
+                const sliceTakeCount =
+                  sIdx === outMove.consumedFifoSlices.length - 1
+                    ? serialList.length - serialCursor
+                    : Math.max(0, Math.min(serialList.length - serialCursor, Math.round(Number(slice.qty.toFixed(6)))));
+                const sliceSerials = sliceTakeCount > 0 ? serialList.slice(serialCursor, serialCursor + sliceTakeCount) : undefined;
+                serialCursor += sliceTakeCount;
                 await this.applyStockInInTx(client, ctx, {
                   objType: 67,
                   docEntry,
@@ -3759,7 +3926,7 @@ export class Mod09InventoryPgService {
                   uomId,
                   invQty: slice.qty,
                   unitCostLc: slice.unitCostLc,
-                  allocations: [{ binId: l.toBinId ?? null, batchId: l.batchId ?? null, batchNumber: l.batchNumber, expirationDate: l.expirationDate, quantity: slice.qty.toFixed(6) }],
+                  allocations: buildInBatchAllocs(slice.qty, sliceSerials),
                 });
               }
             } else {
@@ -3774,7 +3941,7 @@ export class Mod09InventoryPgService {
                 uomId,
                 invQty,
                 unitCostLc: outMove.unitCostLc,
-                allocations: [{ binId: l.toBinId ?? null, batchId: l.batchId ?? null, batchNumber: l.batchNumber, expirationDate: l.expirationDate, quantity: invQty.toFixed(6) }],
+                allocations: buildInBatchAllocs(invQty, l.serialNumbers),
               });
             }
 
@@ -3863,6 +4030,10 @@ export class Mod09InventoryPgService {
           `UPDATE inv_stock_moves SET journal_entry_id = $3 WHERE company_id = $1 AND obj_type = 67 AND doc_entry = $2`,
           [ctx.companyId, docEntry, jeId]
         );
+      }
+
+      if (objType === 67) {
+        await syncMod09CatalogToOperationalInTx(client, ctx.companyId);
       }
 
       return { docEntry, objType, docNum, docNumFormatted: formatted, totalValueLc: totalVal.toFixed(2), journalEntryId: jeId };
@@ -4062,6 +4233,31 @@ export class Mod09InventoryPgService {
             [ctx.companyId, itemId, whId]
           );
           varUnitCost = ErpDecimal.from(String(stkCur.rows[0]?.avg_unit_cost_lc ?? 0), 4);
+          const itemTrkRes = await client.query(
+            `SELECT tracking_method FROM inv_items WHERE company_id = $1 AND item_id = $2 LIMIT 1`,
+            [ctx.companyId, itemId]
+          );
+          const trkMethod = String(itemTrkRes.rows[0]?.tracking_method ?? 'NONE');
+          const isBatchTracked = trkMethod === 'BATCH';
+          const isSerialTracked = trkMethod === 'SERIAL';
+          const countBatchNumber = isBatchTracked ? `LOTE-CONTEO-${cnt.doc_num}-${cl.line_num}` : undefined;
+          const countSerialNumbers = isSerialTracked
+            ? Array.from(
+                { length: Math.max(1, Math.round(Number(varQty.toFixed(6)))) },
+                (_, idx) => `SER-CONTEO-${cnt.doc_num}-${cl.line_num}-${idx + 1}`
+              )
+            : undefined;
+          const sobranteAlloc =
+            cl.bin_id || countBatchNumber || countSerialNumbers?.length
+              ? [
+                  {
+                    ...(cl.bin_id ? { binId: Number(cl.bin_id) } : {}),
+                    ...(countBatchNumber ? { batchNumber: countBatchNumber } : {}),
+                    ...(countSerialNumbers?.length ? { serialNumbers: countSerialNumbers } : {}),
+                    quantity: varQty.toFixed(6),
+                  },
+                ]
+              : undefined;
           const mv = await this.applyStockInInTx(client, ctx, {
             objType: 10000071,
             docEntry,
@@ -4073,7 +4269,7 @@ export class Mod09InventoryPgService {
             uomId: Number(cl.uom_id),
             invQty: varQty,
             unitCostLc: varUnitCost,
-            allocations: cl.bin_id ? [{ binId: Number(cl.bin_id), quantity: varQty.toFixed(6) }] : undefined,
+            allocations: sobranteAlloc,
             isCounting: true,
           });
           varValLc = mv.totalValueLc;
@@ -4219,6 +4415,7 @@ export class Mod09InventoryPgService {
         `UPDATE inv_counting_lines SET line_status = 'CLOSED' WHERE company_id = $1 AND doc_entry = $2`,
         [ctx.companyId, input.countingDocEntry]
       );
+      await syncMod09CatalogToOperationalInTx(client, ctx.companyId);
 
       return { docEntry, docNum, totalVarianceValLc: totalVarVal.toFixed(2), journalEntryId: jeId };
     });
@@ -4421,6 +4618,7 @@ export class Mod09InventoryPgService {
         `UPDATE inv_revaluations SET journal_entry_id = $3, total_reval_value_lc = $4 WHERE company_id = $1 AND doc_entry = $2`,
         [ctx.companyId, docEntry, jeId, totalReval.toFixed(4)]
       );
+      await syncMod09CatalogToOperationalInTx(client, ctx.companyId);
 
       return { docEntry, docNum, totalRevalValueLc: totalReval.toFixed(2), journalEntryId: jeId };
     });
@@ -4622,6 +4820,7 @@ export class Mod09InventoryPgService {
         [ctx.companyId, input.priceListId, input.itemId, uomId, cur, ErpDecimal.from(input.price, 4).toFixed(4), Boolean(input.isManualOverride)]
       );
       await this.cascadeDerivedPricesForItemOrListInTx(client, ctx.companyId, input.priceListId, input.itemId);
+      await syncMod09CatalogToOperationalInTx(client, ctx.companyId);
       return res.rows[0];
     });
   }
@@ -4650,6 +4849,7 @@ export class Mod09InventoryPgService {
         );
       }
       await this.cascadeDerivedPricesForItemOrListInTx(client, ctx.companyId, input.priceListId, null);
+      await syncMod09CatalogToOperationalInTx(client, ctx.companyId);
       return { updatedCount: rows.rows.length };
     });
   }
@@ -5306,6 +5506,7 @@ export class Mod09InventoryPgService {
       }
 
       await client.query(`UPDATE inv_pick_lists SET status = 'CLOSED', updated_at = NOW() WHERE company_id = $1 AND pick_entry = $2`, [ctx.companyId, pickEntry]);
+      await syncMod09CatalogToOperationalInTx(client, ctx.companyId);
       return { pickEntry, generatedDeliveries, journalEntryIds };
     });
   }

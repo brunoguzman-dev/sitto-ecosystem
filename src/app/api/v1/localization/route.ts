@@ -7,6 +7,8 @@ const SECURITY_HEADERS = {
   'Referrer-Policy': 'strict-origin-when-cross-origin',
 };
 
+export const dynamic = 'force-dynamic';
+
 export async function GET(req: NextRequest) {
   const rucParam = req.nextUrl.searchParams.get('ruc');
   if (rucParam) {

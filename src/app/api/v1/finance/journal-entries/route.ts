@@ -11,8 +11,20 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: NextRequest) {
   try {
     const { ctx } = await resolveMod02ContextFromRequest(req);
-    const entries = await getMod02FinanceService().listJournalEntries(ctx);
-    return NextResponse.json({ entries }, { status: 200 });
+    const sp = req.nextUrl.searchParams;
+    const fromDate = sp.get('fromDate') ?? undefined;
+    const toDate = sp.get('toDate') ?? undefined;
+    const includeBalanceAudit = sp.get('includeBalanceAudit') === '1';
+    const service = getMod02FinanceService();
+    const entries = await service.listJournalEntries(ctx, { fromDate, toDate });
+    const periodBalanceAudit =
+      includeBalanceAudit && fromDate && toDate
+        ? await service.auditPeriodJournalBalance(ctx, { fromDate, toDate })
+        : undefined;
+    return NextResponse.json(
+      { entries, ...(periodBalanceAudit ? { periodBalanceAudit } : {}) },
+      { status: 200, headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (err) {
     return mod02ErrorResponse(err);
   }

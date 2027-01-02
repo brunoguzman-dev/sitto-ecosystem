@@ -46,6 +46,8 @@ export const createCompanyBodySchema = z
     legalName: z.string().trim().min(2).max(160),
     tradeName: z.string().trim().max(160).nullable().optional(),
     taxId: z.string().trim().max(32).nullable().optional(),
+    legalEntityType: z.string().trim().max(40).nullable().optional(),
+    taxRegime: z.string().trim().max(40).nullable().optional(),
     pyLegalEntityType: z.string().trim().max(40).nullable().optional(),
     pyTaxRegime: z.string().trim().max(40).nullable().optional(),
     branchCode: z.string().trim().max(10).nullable().optional(),
@@ -59,11 +61,14 @@ const posLineSchema = z
   .object({
     itemCode: z.string().trim().min(1).max(60).optional(),
     itemId: z.number().int().positive().optional(),
-    description: z.string().trim().min(1).max(200),
+    description: z.string().trim().max(200).optional(),
     quantity: z.union([z.string().trim().min(1), z.number().positive()]),
     unitPrice: z.union([z.string().trim().min(1), z.number().nonnegative()]),
   })
-  .passthrough();
+  .passthrough()
+  .refine((l) => Boolean((l.description && l.description.length > 0) || l.itemCode || l.itemId), {
+    message: 'Cada línea debe informar descripción o código/ID de artículo.',
+  });
 
 export const posInvoiceWithPaymentBodySchema = z
   .object({
@@ -92,8 +97,8 @@ export const posInvoiceWithPaymentBodySchema = z
 
 export const createQuickLeadBodySchema = z
   .object({
-    contactOrCompanyName: z.string().trim().min(2).max(160).optional(),
-    fullName: z.string().trim().min(2).max(160).optional(),
+    contactOrCompanyName: z.string().trim().max(160).optional(),
+    fullName: z.string().trim().max(160).optional(),
     companyName: z.string().trim().max(160).nullable().optional(),
     phone: z.string().trim().max(40).nullable().optional(),
     email: z.string().trim().max(180).nullable().optional(),
@@ -106,6 +111,7 @@ export const createQuickLeadBodySchema = z
     createOpportunity: z.boolean().optional(),
     taxId: z.string().trim().max(40).nullable().optional(),
     infoSourceId: z.number().int().positive().nullable().optional(),
+    salespersonId: z.number().int().positive().nullable().optional(),
     allowDuplicate: z.boolean().optional(),
   })
   .passthrough()

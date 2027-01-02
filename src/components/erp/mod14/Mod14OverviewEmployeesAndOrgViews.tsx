@@ -95,7 +95,7 @@ export function Mod14OverviewHub() {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [costMultiplier, setCostMultiplier] = useState('1.50');
-  const [holidayDate, setHolidayDate] = useState('2026-12-08');
+  const [holidayDate, setHolidayDate] = useState(() => `${new Date().getFullYear()}-12-08`);
   const [holidayDesc, setHolidayDesc] = useState('Día de la Virgen de Caacupé');
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
@@ -478,7 +478,7 @@ export function Mod14EmployeesView() {
           jobTitle,
           departmentId: overview?.departments[0]?.department_id ?? null,
           managerEmpId: managerEmpId ? Number(managerEmpId) : null,
-          startDate: '2026-03-01',
+          startDate: new Date().toISOString().slice(0, 10),
           dim1Code,
           roleCodes: ['TECHNICIAN'],
           personalData: { nationalId, citizenshipCountry: 'PY' },
@@ -517,7 +517,7 @@ export function Mod14EmployeesView() {
         {
           method: 'POST',
           body: JSON.stringify({
-            terminationDate: '2026-11-30',
+            terminationDate: new Date().toISOString().slice(0, 10),
             terminationReasonCode: 'VOLUNTARY_RESIGN',
             deactivateLinkedUser: true,
             reassignSubordinatesToEmpId: offboardReassignId ? Number(offboardReassignId) : null,
@@ -779,7 +779,7 @@ export function Mod14EmployeesView() {
                     aria-label="Reasignar subordinados al desvincular"
                     value={offboardReassignId}
                     onChange={(e) => setOffboardReassignId(e.target.value)}
-                    className="px-2.5 py-1.5 rounded-[8px] bg-[var(--studio-surface)] border border-[var(--studio-border)] text-[12px] text-[var(--studio-ink)]"
+                    className="px-2.5 py-1.5 rounded-[8px] bg-[var(--studio-surface)] border border-[var(--studio-border)] text-[16px] sm:text-[12px] text-[var(--studio-ink)]"
                   >
                     <option value="">Sin reasignar subordinados</option>
                     {employees

@@ -5,6 +5,8 @@ import {
 } from '@/modules/finance/mod02-demo-commercial.service';
 import { mod02ErrorResponse, resolveMod02ContextFromRequest } from '@/modules/finance/mod02-http';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET(req: NextRequest) {
   try {
     if (process.env.VITEST !== 'true') {

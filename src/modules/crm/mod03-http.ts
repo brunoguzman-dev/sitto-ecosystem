@@ -67,6 +67,45 @@ export async function resolveMod03RequestContext(
   return { ctx, viewerUserId };
 }
 
+export function parsePositiveIntParam(
+  raw: string | null | undefined,
+  label: string
+): number | undefined {
+  if (raw === null || raw === undefined) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const parsed = Number(trimmed);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    throw new Mod03ApiError(400, 'CRM_INVALID_QUERY_PARAM', `Parámetro '${label}' inválido.`);
+  }
+  return parsed;
+}
+
+export function parseIsoDateParam(
+  raw: string | null | undefined,
+  label: string
+): string | undefined {
+  if (raw === null || raw === undefined) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (!m) {
+    throw new Mod03ApiError(
+      400,
+      'CRM_INVALID_QUERY_PARAM',
+      `Fecha '${label}' inválida (use YYYY-MM-DD).`
+    );
+  }
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) {
+    throw new Mod03ApiError(400, 'CRM_INVALID_QUERY_PARAM', `Fecha '${label}' fuera de calendario.`);
+  }
+  return trimmed;
+}
+
 export function mod03ErrorResponse(err: unknown): NextResponse {
   if (err instanceof Mod03ApiError) {
     return NextResponse.json(

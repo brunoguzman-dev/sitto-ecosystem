@@ -7,6 +7,7 @@ import {
 import {
   getMod03CrmService,
   mod03ErrorResponse,
+  parsePositiveIntParam,
   resolveMod03RequestContext,
 } from '@/modules/crm/mod03-http';
 import type { CrmQuickLeadInput } from '@/modules/crm/crm-standalone-domain';
@@ -16,7 +17,18 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: NextRequest) {
   try {
     const { ctx } = await resolveMod03RequestContext(req);
-    const data = await getMod03CrmService().listLeads(ctx);
+    const url = new URL(req.url);
+    const salespersonId = parsePositiveIntParam(url.searchParams.get('salespersonId'), 'salespersonId');
+    const search = url.searchParams.get('search') ?? undefined;
+    const page = parsePositiveIntParam(url.searchParams.get('page'), 'page') ?? 1;
+    const pageSize = parsePositiveIntParam(url.searchParams.get('pageSize'), 'pageSize') ?? 20;
+
+    const data = await getMod03CrmService().listLeads(ctx, {
+      salespersonId,
+      search,
+      page,
+      pageSize,
+    });
     return NextResponse.json(data, {
       status: 200,
       headers: { 'Cache-Control': 'no-store' },

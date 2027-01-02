@@ -5,7 +5,10 @@ import {
   reportingErrorResponse,
   resolveMod16RequestContext,
 } from '@/modules/reporting/reporting-http';
-import type { QueryParamDef } from '@/modules/reporting/reporting-shared';
+import {
+  ReportingApiError,
+  type QueryParamDef,
+} from '@/modules/reporting/reporting-shared';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,6 +16,17 @@ export async function POST(req: NextRequest) {
   try {
     const { ctx, rights } = await resolveMod16RequestContext(req);
     assertErpPermissions(ctx, ['RPT.STANDARD.READ']);
+    if (
+      ctx.roleCode &&
+      ctx.roleCode !== 'OWNER_ADMIN' &&
+      ctx.roleCode !== 'GENERAL_MANAGER'
+    ) {
+      throw new ReportingApiError(
+        403,
+        'RPT_ADHOC_ROLE_FORBIDDEN',
+        'Solo Propietario/Admin o Gerente General pueden ejecutar consultas SQL ad-hoc.'
+      );
+    }
     const body = (await req.json().catch(() => ({}))) as {
       sqlText?: string;
       parametersSchema?: QueryParamDef[];
@@ -35,6 +49,7 @@ export async function POST(req: NextRequest) {
       return new NextResponse(new Uint8Array(exported.buffer), {
         status: 200,
         headers: {
+          'Cache-Control': 'no-store',
           'Content-Type': exported.contentType,
           'Content-Disposition': `attachment; filename="${exported.filename}"`,
           'X-Row-Count': String(exported.rowCount),
@@ -50,7 +65,10 @@ export async function POST(req: NextRequest) {
       timeoutMs: body.timeoutMs,
       rights,
     });
-    return NextResponse.json(result, { status: 200 });
+    return NextResponse.json(result, {
+      status: 200,
+      headers: { 'Cache-Control': 'no-store' },
+    });
   } catch (err) {
     return reportingErrorResponse(err);
   }

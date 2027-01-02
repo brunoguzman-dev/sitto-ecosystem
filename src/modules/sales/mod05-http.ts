@@ -32,7 +32,14 @@ export function resolveDefaultMod05Permissions(
   if (m === 'GET' || m === 'HEAD' || pathname.startsWith('/api/v1/sales/reports/')) {
     return ['SALES.DOCS.READ', 'POS.OPERATE', 'FIN.LEDGER.READ', 'RPT.STANDARD.READ'];
   }
-  return ['SALES.DOCS.WRITE', 'POS.OPERATE'];
+  if (
+    pathname.startsWith('/api/v1/sales/pos') ||
+    pathname === '/api/v1/sales/invoices-with-payment' ||
+    pathname === '/api/v1/sales/invoices/with-payment'
+  ) {
+    return ['SALES.DOCS.WRITE', 'POS.OPERATE'];
+  }
+  return ['SALES.DOCS.WRITE'];
 }
 
 export async function resolveMod05RequestContext(

@@ -1,16 +1,19 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import type { Pool, PoolClient } from 'pg';
 import { ErpDecimal } from '@/erp/kernel/core-engines/decimal';
+import { readBootstrapSqlOrThrow } from '@/modules/shared/runtime-schema-guard';
 import {
   getMod02Pool,
   isoDate,
+  lookupExchangeRateInTx,
   withMod02CompanyTx,
   type Mod02Context,
 } from '@/modules/finance/mod02-db';
 import { Mod02FinancePgService } from '@/modules/finance/mod02-postgres.service';
 import {
+  ensureInvWarehouseInTx,
   mirrorStockDeltaToMod09InTx,
+  mirrorWarehouseTransferToMod09InTx,
+  resolveDefaultWarehouseCodeInTx,
   syncMod09CatalogToOperationalInTx,
 } from '@/modules/inventory/mod09-operational-sync';
 import { Mod12MrpPgService } from '@/modules/mrp/mod12-postgres.service';
@@ -122,8 +125,10 @@ export class Mod13ServicePgService {
         if (chkTbl.rows.length > 0 && chkCol.rows.length > 0) return;
 
         await this.mrp.ensureMod12SchemaInitialized();
-        const sqlPath = path.join(process.cwd(), 'prisma', 'erp_mod13_service.sql');
-        const ddl = fs.readFileSync(sqlPath, 'utf8');
+        const ddl = readBootstrapSqlOrThrow(
+          'prisma/erp_mod13_service.sql',
+          'tablas Servicio Postventa (Mod 13)'
+        );
         await this.pool.query(ddl);
       })().catch((err) => {
         mod13SchemaInitPromise = null;
@@ -323,7 +328,7 @@ export class Mod13ServicePgService {
         );
       }
 
-      // Almacenes base para Van Stock si aún no existen
+      // Almacenes base para Van Stock en mrp_warehouses + inv_warehouses
       await client.query(
         `INSERT INTO mrp_warehouses (company_id, warehouse_code, name, is_nettable)
          SELECT $1, wc::erp_code, wn, TRUE
@@ -331,6 +336,8 @@ export class Mod13ServicePgService {
          ON CONFLICT (company_id, warehouse_code) DO NOTHING`,
         [ctx.companyId, ['ALM-CENTRAL', 'ALM-VAN-TEC18'], ['Almacén Central Repuestos', 'Furgoneta Móvil Técnico #18']]
       );
+      await ensureInvWarehouseInTx(client, ctx.companyId, 'ALM-CENTRAL', 'Almacén Central Repuestos');
+      await ensureInvWarehouseInTx(client, ctx.companyId, 'ALM-VAN-TEC18', 'Furgoneta Móvil Técnico #18');
     });
     this.bootstrappedCompanies.add(ctx.companyId);
   }
@@ -342,7 +349,6 @@ export class Mod13ServicePgService {
   async getOverview(ctx: Mod02Context) {
     await this.ensureCompanyServiceBootstrapped(ctx);
     return withMod02CompanyTx(this.pool, ctx, async (client) => {
-      await syncMod09CatalogToOperationalInTx(client, ctx.companyId);
       const queues = await client.query(`SELECT * FROM svc_queues WHERE company_id = $1 ORDER BY queue_id ASC`, [ctx.companyId]);
       const origins = await client.query(`SELECT * FROM svc_origins WHERE company_id = $1 ORDER BY origin_id ASC`, [ctx.companyId]);
       const problemTypes = await client.query(`SELECT * FROM svc_problem_types WHERE company_id = $1 ORDER BY problem_type_id ASC`, [ctx.companyId]);
@@ -366,6 +372,45 @@ export class Mod13ServicePgService {
       const bps = await client.query(`SELECT bp_id, bp_code, bp_name, bp_type FROM bp_master WHERE company_id = $1 ORDER BY bp_code ASC LIMIT 100`, [ctx.companyId]);
       const items = await client.query(`SELECT item_id, item_code, name, tracking_method, item_group_id, item_group_code, unit_price_pyg, avg_cost_pyg FROM demo_items WHERE company_id = $1 AND is_active = TRUE ORDER BY item_code ASC LIMIT 100`, [ctx.companyId]);
       const warehouses = await client.query(`SELECT warehouse_id, warehouse_code, name, is_nettable FROM mrp_warehouses WHERE company_id = $1 ORDER BY warehouse_code ASC`, [ctx.companyId]);
+      const invChk = await client.query<{ has_inv_items: boolean; has_inv_wh: boolean }>(
+        `SELECT
+           to_regclass('public.inv_items') IS NOT NULL AS has_inv_items,
+           to_regclass('public.inv_warehouses') IS NOT NULL AS has_inv_wh`
+      );
+      let mergedItems = items.rows;
+      if (invChk.rows[0]?.has_inv_items) {
+        const invItRes = await client.query(
+          `SELECT item_id, item_code, item_name AS name, tracking_method,
+                  1 AS item_group_id, 'GRP-GENERAL' AS item_group_code,
+                  0 AS unit_price_pyg, 0 AS avg_cost_pyg
+           FROM inv_items WHERE company_id = $1 AND is_active = TRUE ORDER BY item_code ASC LIMIT 100`,
+          [ctx.companyId]
+        );
+        const byCode = new Map<string, Record<string, unknown>>();
+        for (const r of items.rows) byCode.set(String(r.item_code), r);
+        for (const r of invItRes.rows) {
+          if (!byCode.has(String(r.item_code))) byCode.set(String(r.item_code), r);
+        }
+        mergedItems = Array.from(byCode.values()).sort((a, b) =>
+          String(a.item_code).localeCompare(String(b.item_code))
+        );
+      }
+      let mergedWarehouses = warehouses.rows;
+      if (invChk.rows[0]?.has_inv_wh) {
+        const invWhRes = await client.query(
+          `SELECT warehouse_id, warehouse_code, name, is_nettable FROM inv_warehouses
+           WHERE company_id = $1 AND is_active = TRUE ORDER BY warehouse_code ASC`,
+          [ctx.companyId]
+        );
+        const byWh = new Map<string, Record<string, unknown>>();
+        for (const w of warehouses.rows) byWh.set(String(w.warehouse_code), w);
+        for (const w of invWhRes.rows) {
+          if (!byWh.has(String(w.warehouse_code))) byWh.set(String(w.warehouse_code), w);
+        }
+        mergedWarehouses = Array.from(byWh.values()).sort((a, b) =>
+          String(a.warehouse_code).localeCompare(String(b.warehouse_code))
+        );
+      }
       const outbox = await client.query(`SELECT * FROM svc_monitor_outbox WHERE company_id = $1 ORDER BY outbox_id DESC LIMIT 20`, [ctx.companyId]);
 
       const cs = callsSummary.rows[0] ?? {};
@@ -388,8 +433,8 @@ export class Mod13ServicePgService {
         statuses: statuses.rows,
         contractTemplates: contractTemplates.rows,
         businessPartners: bps.rows,
-        items: items.rows,
-        warehouses: warehouses.rows,
+        items: mergedItems,
+        warehouses: mergedWarehouses,
         recentAlerts: outbox.rows,
       };
     });
@@ -934,7 +979,7 @@ export class Mod13ServicePgService {
 
       const tplCode = input.warrantyTemplateCode ?? item.warranty_template_code;
       if (cardType === 'SALES' && tplCode && !eq.warranty_contract_id) {
-        const wStart = input.deliveryDate?.slice(0, 10) ?? '2026-11-20';
+        const wStart = input.deliveryDate?.slice(0, 10) ?? new Date().toISOString().slice(0, 10);
         const w = await this.createWarrantyContractForEquipmentInTx(client, ctx, {
           bp,
           equipmentId: Number(eq.equipment_id),
@@ -1664,7 +1709,10 @@ export class Mod13ServicePgService {
 
       const nextStatus: SvcContractStatus =
         action === 'approve' ? 'APPROVED' : action === 'hold' ? 'ON_HOLD' : 'TERMINATED';
-      const termDate = action === 'terminate' ? (options.terminationDate?.slice(0, 10) ?? '2026-11-22') : null;
+      const termDate =
+        action === 'terminate'
+          ? (options.terminationDate?.slice(0, 10) ?? new Date().toISOString().slice(0, 10))
+          : null;
       const upd = await client.query(
         `UPDATE svc_contracts
          SET status = $3,
@@ -1874,7 +1922,7 @@ export class Mod13ServicePgService {
         itemId: item?.item_id ?? null,
         itemGroupId: input.itemGroupId ?? item?.item_group_id ?? null,
         internalSerialNum: input.internalSerialNum ?? null,
-        targetDate: input.targetDate?.slice(0, 10) ?? '2026-11-22',
+        targetDate: input.targetDate?.slice(0, 10) ?? new Date().toISOString().slice(0, 10),
       });
     });
   }
@@ -3038,6 +3086,7 @@ export class Mod13ServicePgService {
            VALUES ($1, $2, $3, TRUE) ON CONFLICT (company_id, warehouse_code) DO NOTHING`,
           [ctx.companyId, wc, wc]
         );
+        await ensureInvWarehouseInTx(client, ctx.companyId, wc, wc);
       };
 
       const mutateWhStock = async (itemId: number, itemCode: string, wc: string, delta: ErpDecimal) => {
@@ -3074,10 +3123,27 @@ export class Mod13ServicePgService {
         if (!transferDir) {
           transferDir = toWh.includes('VAN') || toWh.includes('TEC') ? 'TO_TECHNICIAN' : 'FROM_TECHNICIAN';
         }
-        for (const r of resolvedItems) {
+        for (let idx = 0; idx < resolvedItems.length; idx++) {
+          const r = resolvedItems[idx];
           const q = ErpDecimal.from(r.quantity, 6);
           await mutateWhStock(r.itemId, r.itemCode, fromWh, q.negate());
           await mutateWhStock(r.itemId, r.itemCode, toWh, q);
+          await mirrorWarehouseTransferToMod09InTx(client, {
+            companyId: ctx.companyId,
+            itemCode: r.itemCode,
+            fromWarehouseCode: fromWh,
+            toWarehouseCode: toWh,
+            quantity: q.toFixed(6),
+            unitCostLc: r.avgCostLc,
+            postingDate: postDate,
+            reasonCode: transferDir === 'TO_TECHNICIAN' ? 'SVC_VAN_OUT' : 'SVC_VAN_RET',
+            objType: 67,
+            docEntry,
+            docNum,
+            lineNum: idx + 1,
+            remarks: `Transferencia Van Stock Ticket #${call.call_num} (${fromWh} → ${toWh})`,
+            userId: ctx.userId,
+          });
         }
       } else if (input.targetObjType === 15 || input.targetObjType === 60 || input.targetObjType === 13) {
         for (let idx = 0; idx < resolvedItems.length; idx++) {
@@ -3207,11 +3273,19 @@ export class Mod13ServicePgService {
         const revAcct = availAccts.has('4.1.02.001') ? '4.1.02.001' : availAccts.has('4.1.01.001') ? '4.1.01.001' : null;
         if (perChk.rows.length > 0 && availAccts.has('1.1.02.001') && revAcct) {
           const settingsRes = await client.query(
-            `SELECT decimals_amounts FROM adm_company_settings WHERE company_id = $1`,
+            `SELECT local_currency, system_currency, decimals_amounts FROM adm_company_settings WHERE company_id = $1`,
             [ctx.companyId]
           );
+          const localCurrency = String(settingsRes.rows[0]?.local_currency ?? 'PYG').trim();
+          const sysCurrency = String(settingsRes.rows[0]?.system_currency ?? 'USD').trim();
           const dec = Number(settingsRes.rows[0]?.decimals_amounts ?? 0);
-          const scAmt = netAmt.div(ErpDecimal.from('7550'), 2, 'HALF_UP').toFixed(2);
+          let scRate = ErpDecimal.from('7550', 8);
+          try {
+            scRate = await lookupExchangeRateInTx(client, ctx.companyId, sysCurrency, postDate, localCurrency);
+          } catch {
+            scRate = ErpDecimal.from('7550', 8);
+          }
+          const scAmt = netAmt.div(scRate, 2, 'HALF_UP').toFixed(2);
           const amtStr = netAmt.toFixed(dec);
           const je = await this.finance.postJournalEntryInTx(
             client,
@@ -3645,25 +3719,56 @@ export class Mod13ServicePgService {
         const trimmedCode = l.itemCode?.trim() || '';
         let catalogItem: Awaited<ReturnType<Mod13ServicePgService['resolveItemInTx']>> | null = null;
         if (trimmedCode) {
-          const itemChk = await client.query(
-            `SELECT item_id, item_code, name, tracking_method, item_group_id, item_group_code, warranty_template_code, unit_price_pyg, avg_cost_pyg
-             FROM demo_items WHERE company_id = $1 AND item_code = $2`,
-            [ctx.companyId, trimmedCode]
+          const invChk = await client.query<{ has_inv: boolean; has_prc: boolean }>(
+            `SELECT
+               to_regclass('public.inv_items') IS NOT NULL AS has_inv,
+               to_regclass('public.prc_item_prices') IS NOT NULL AS has_prc`
           );
-          if (itemChk.rows.length) {
-            const row = itemChk.rows[0];
-            catalogItem = {
-              item_id: Number(row.item_id),
-              item_code: String(row.item_code),
-              name: String(row.name),
-              tracking_method: String(row.tracking_method || 'NONE'),
-              item_group_id: Number(row.item_group_id ?? 1),
-              item_group_code: String(row.item_group_code || 'GRP-GENERAL'),
-              warranty_template_code: row.warranty_template_code ? String(row.warranty_template_code) : null,
-              unit_price_pyg: String(row.unit_price_pyg ?? 0),
-              avg_cost_pyg: String(row.avg_cost_pyg ?? 0),
-            };
-          } else if (l.expenseCategory === 'PARTS' && l.unitPriceLc === undefined) {
+          if (invChk.rows[0]?.has_inv) {
+            const invRes = await client.query(
+              `SELECT i.item_id, i.item_code, i.item_name AS name, COALESCE(i.tracking_method, 'NONE') AS tracking_method,
+                      ${invChk.rows[0].has_prc ? `COALESCE((SELECT p.price_amount FROM prc_item_prices p WHERE p.company_id = i.company_id AND p.item_id = i.item_id ORDER BY p.price_list_id ASC LIMIT 1), 0)` : '0'} AS unit_price_pyg
+               FROM inv_items i
+               WHERE i.company_id = $1 AND i.item_code = $2 LIMIT 1`,
+              [ctx.companyId, trimmedCode]
+            );
+            if (invRes.rows.length) {
+              const ir = invRes.rows[0];
+              catalogItem = {
+                item_id: Number(ir.item_id),
+                item_code: String(ir.item_code),
+                name: String(ir.name),
+                tracking_method: String(ir.tracking_method || 'NONE'),
+                item_group_id: 1,
+                item_group_code: 'GRP-GENERAL',
+                warranty_template_code: null,
+                unit_price_pyg: String(ir.unit_price_pyg ?? 0),
+                avg_cost_pyg: '0',
+              };
+            }
+          }
+          if (!catalogItem) {
+            const itemChk = await client.query(
+              `SELECT item_id, item_code, name, tracking_method, item_group_id, item_group_code, warranty_template_code, unit_price_pyg, avg_cost_pyg
+               FROM demo_items WHERE company_id = $1 AND item_code = $2`,
+              [ctx.companyId, trimmedCode]
+            );
+            if (itemChk.rows.length) {
+              const row = itemChk.rows[0];
+              catalogItem = {
+                item_id: Number(row.item_id),
+                item_code: String(row.item_code),
+                name: String(row.name),
+                tracking_method: String(row.tracking_method || 'NONE'),
+                item_group_id: Number(row.item_group_id ?? 1),
+                item_group_code: String(row.item_group_code || 'GRP-GENERAL'),
+                warranty_template_code: row.warranty_template_code ? String(row.warranty_template_code) : null,
+                unit_price_pyg: String(row.unit_price_pyg ?? 0),
+                avg_cost_pyg: String(row.avg_cost_pyg ?? 0),
+              };
+            }
+          }
+          if (!catalogItem && l.expenseCategory === 'PARTS' && l.unitPriceLc === undefined) {
             throw new Mod13ApiError(404, 'SVC_ITEM_NOT_FOUND', `Artículo '${trimmedCode}' no encontrado.`);
           }
         }
@@ -3730,12 +3835,18 @@ export class Mod13ServicePgService {
       .filter((pair) => ErpDecimal.from(pair.cl.netBillableLc, 4).gt(0));
 
     const allCatalogItems = billableIndices.every((p) => p.src.hasCatalogItem);
+    const fallbackWarehouseCode = allCatalogItems
+      ? await withMod02CompanyTx(this.pool, ctx, (client) =>
+          resolveDefaultWarehouseCodeInTx(client, ctx.companyId, null)
+        )
+      : '';
+
     const invoiceLines: SalesLineInput[] = billableIndices.map(({ cl, src }) =>
       allCatalogItems
         ? {
             itemCode: src.itemCode,
             description: src.description,
-            warehouseCode: src.warehouseCode ?? 'WH-01',
+            warehouseCode: src.warehouseCode ?? fallbackWarehouseCode,
             quantity: src.quantity,
             unitPrice: src.unitPriceLc,
             discountPct: cl.discountPctApplied,

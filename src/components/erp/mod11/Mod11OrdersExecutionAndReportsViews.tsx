@@ -20,21 +20,26 @@ import {
   MOD11_INPUT,
   mod11FetchJson,
   Mod11Notice,
+  mod11TodayIso,
   type Mod11OverviewData,
 } from './mod11-client';
+import { ErpResponsiveTable } from '@/components/erp/core/ErpResponsiveTable';
 
 export function Mod11ProductionOrdersView() {
   const [orders, setOrders] = useState<Array<Record<string, unknown>>>([]);
   const [selected, setSelected] = useState<Record<string, unknown> | null>(null);
   const [items, setItems] = useState<Mod11OverviewData['items']>([]);
+  const [warehouses, setWarehouses] = useState<NonNullable<Mod11OverviewData['warehouses']>>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
 
   const [orderType, setOrderType] = useState<'STANDARD' | 'SPECIAL' | 'DISASSEMBLY'>('STANDARD');
-  const [parentItemCode, setParentItemCode] = useState('IND-001');
-  const [plannedQty, setPlannedQty] = useState('2');
-  const [startDate, setStartDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [parentItemCode, setParentItemCode] = useState('');
+  const [warehouseCode, setWarehouseCode] = useState('');
+  const [plannedQty, setPlannedQty] = useState('1');
+  const [postingDate, setPostingDate] = useState(() => mod11TodayIso());
+  const [startDate, setStartDate] = useState(() => mod11TodayIso());
   const [dueDate, setDueDate] = useState(() => new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10));
   const [autoRelease, setAutoRelease] = useState(true);
   const [quickQty, setQuickQty] = useState('');
@@ -50,6 +55,13 @@ export function Mod11ProductionOrdersView() {
       ]);
       setOrders(ordRes.orders);
       setItems(ov.items);
+      setWarehouses(ov.warehouses ?? []);
+      if (ov.items.length > 0) {
+        setParentItemCode((prev) => prev || ov.items[0].item_code);
+      }
+      if (ov.warehouses?.length) {
+        setWarehouseCode((prev) => prev || ov.warehouses![0].warehouseCode);
+      }
       if (ordRes.orders.length > 0 && !selected) {
         setSelected(ordRes.orders[0]);
       }
@@ -72,7 +84,9 @@ export function Mod11ProductionOrdersView() {
         body: JSON.stringify({
           orderType,
           parentItemCode,
+          warehouseCode: warehouseCode || undefined,
           plannedQty,
+          postingDate,
           startDate,
           dueDate,
           autoRelease,
@@ -159,22 +173,42 @@ export function Mod11ProductionOrdersView() {
               <option value="DISASSEMBLY">Desmontaje</option>
             </select>
           </div>
-          <div className="sm:col-span-2">
+          <div>
             <label className="text-[11.5px] font-semibold text-[var(--studio-muted)] block mb-1">Producto</label>
             <input
               value={parentItemCode}
               onChange={(e) => setParentItemCode(e.target.value)}
               list="mod11-orders-items"
+              placeholder="Seleccionar artículo"
               className={MOD11_INPUT}
             />
+          </div>
+          <div>
+            <label className="text-[11.5px] font-semibold text-[var(--studio-muted)] block mb-1">Almacén</label>
+            <select aria-label="Almacén de producción" value={warehouseCode} onChange={(e) => setWarehouseCode(e.target.value)} className={MOD11_INPUT}>
+              {warehouses.map((w) => (
+                <option key={w.warehouseCode} value={w.warehouseCode}>
+                  {w.warehouseCode} — {w.name}
+                </option>
+              ))}
+              {warehouses.length === 0 && <option value="">Principal</option>}
+            </select>
           </div>
           <div>
             <label className="text-[11.5px] font-semibold text-[var(--studio-muted)] block mb-1">Cantidad Planificada</label>
             <input value={plannedQty} onChange={(e) => setPlannedQty(e.target.value)} className={MOD11_INPUT} />
           </div>
           <div>
-            <label className="text-[11.5px] font-semibold text-[var(--studio-muted)] block mb-1">Inicio</label>
-            <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className={MOD11_INPUT} />
+            <label className="text-[11.5px] font-semibold text-[var(--studio-muted)] block mb-1">Inicio / Contab.</label>
+            <input
+              type="date"
+              value={startDate}
+              onChange={(e) => {
+                setStartDate(e.target.value);
+                setPostingDate(e.target.value);
+              }}
+              className={MOD11_INPUT}
+            />
           </div>
           <div>
             <label className="text-[11.5px] font-semibold text-[var(--studio-muted)] block mb-1">Vencimiento</label>
@@ -203,84 +237,127 @@ export function Mod11ProductionOrdersView() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <section className="lg:col-span-2 studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
           <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">Órdenes Registradas</h2>
-          <div className="overflow-x-auto border border-[var(--studio-border)] rounded-[10px]">
-            <table className="w-full text-left border-collapse text-[12.5px]">
-              <thead>
-                <tr className="border-b border-[var(--studio-border)] studio-elevated">
-                  <th className="py-2 px-3 font-semibold text-[var(--studio-muted)]">Orden</th>
-                  <th className="py-2 px-3 font-semibold text-[var(--studio-muted)]">Producto</th>
-                  <th className="py-2 px-3 font-semibold text-[var(--studio-muted)]">Estado</th>
-                  <th className="py-2 px-3 font-semibold text-[var(--studio-muted)] text-right">Plan / Comp.</th>
-                  <th className="py-2 px-3 font-semibold text-[var(--studio-muted)] text-right">Acciones</th>
-                </tr>
-              </thead>
-              <tbody>
-                {orders.map((o) => {
-                  const de = Number(o.doc_entry);
-                  const st = String(o.status);
+          <ErpResponsiveTable
+            rows={orders}
+            rowKey={(o) => String(o.doc_entry)}
+            emptyText="Sin órdenes de fabricación registradas."
+            mobileTitle={(o) => `${String(o.doc_num_formatted)} · ${String(o.parent_item_code)}`}
+            mobileSubtitle={(o) => `Completado: ${fmtMod11Num(o.completed_qty as string)} / ${fmtMod11Num(o.planned_qty as string)}`}
+            mobileBadge={(o) => (
+              <span className="font-mono text-[11px] font-semibold px-2 py-0.5 rounded-full border border-[var(--studio-border)] bg-[var(--studio-elevated)]">
+                {String(o.status)}
+              </span>
+            )}
+            mobileActions={(o) => {
+              const de = Number(o.doc_entry);
+              const st = String(o.status);
+              return (
+                <>
+                  <button type="button" onClick={() => setSelected(o)} className={MOD11_BTN_SECONDARY}>
+                    <span>Costos WIP</span>
+                  </button>
+                  {(st === 'PLANNED' || st === 'RELEASED') && (
+                    <button type="button" disabled={busy} onClick={() => onQuickProduce(de, false)} className={MOD11_BTN_PRIMARY}>
+                      <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                      <span>Producir</span>
+                    </button>
+                  )}
+                  {st === 'PLANNED' && (
+                    <button type="button" disabled={busy} onClick={() => onTransition(de, 'release')} className={MOD11_BTN_SECONDARY}>
+                      <Play className="w-3 h-3" aria-hidden="true" />
+                      <span>Liberar</span>
+                    </button>
+                  )}
+                  {st === 'RELEASED' && (
+                    <button type="button" disabled={busy} onClick={() => onTransition(de, 'close')} className={MOD11_BTN_SECONDARY}>
+                      <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                      <span>Cerrar</span>
+                    </button>
+                  )}
+                  {(st === 'PLANNED' || st === 'RELEASED') && (
+                    <button type="button" disabled={busy} onClick={() => onTransition(de, 'cancel')} className={MOD11_BTN_DANGER}>
+                      <XCircle className="w-3 h-3" aria-hidden="true" />
+                      <span>Cancelar</span>
+                    </button>
+                  )}
+                </>
+              );
+            }}
+            columns={[
+              {
+                key: 'doc',
+                header: 'Orden',
+                hideOnMobile: true,
+                cellClassName: 'font-bold font-mono text-[var(--studio-ink)]',
+                render: (o) => (
+                  <button type="button" onClick={() => setSelected(o)} className="hover:underline cursor-pointer text-left">
+                    {String(o.doc_num_formatted)}
+                  </button>
+                ),
+              },
+              { key: 'prod', header: 'Producto', hideOnMobile: true, render: (o) => String(o.parent_item_code) },
+              { key: 'st', header: 'Estado', hideOnMobile: true, cellClassName: 'text-[12px] font-semibold', render: (o) => String(o.status) },
+              {
+                key: 'pct',
+                header: 'Plan / Comp.',
+                align: 'right',
+                cellClassName: 'tabular-nums min-w-[130px]',
+                render: (o) => {
                   const planN = Number(o.planned_qty ?? 0);
                   const compN = Number(o.completed_qty ?? 0);
                   const pct = planN > 0 ? Math.min(100, Math.round((compN / planN) * 100)) : 0;
                   return (
-                    <tr
-                      key={de}
-                      tabIndex={0}
-                      role="button"
-                      onClick={() => setSelected(o)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          setSelected(o);
-                        }
-                      }}
-                      className="border-b border-[var(--studio-border)] last:border-0 hover:bg-[var(--studio-elevated)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#6E8B14]"
-                    >
-                      <td className="py-2 px-3 font-bold font-mono text-[var(--studio-ink)]">{String(o.doc_num_formatted)}</td>
-                      <td className="py-2 px-3">{String(o.parent_item_code)}</td>
-                      <td className="py-2 px-3 text-[12px] font-semibold">{st}</td>
-                      <td className="py-2 px-3 text-right tabular-nums min-w-[130px]">
-                        <div>
-                          {fmtMod11Num(o.completed_qty as string)} / {fmtMod11Num(o.planned_qty as string)}
-                        </div>
-                        <div className="w-full h-1.5 rounded-full bg-[var(--studio-border)] mt-1 overflow-hidden">
-                          <div
-                            className="h-full bg-[#6E8B14] transition-all"
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                      </td>
-                      <td className="py-2 px-3 text-right space-x-1 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                        {(st === 'PLANNED' || st === 'RELEASED') && (
-                          <button type="button" disabled={busy} onClick={() => onQuickProduce(de, false)} className={MOD11_BTN_PRIMARY}>
-                            <CheckCircle2 className="w-3 h-3" />
-                            <span>Producir</span>
-                          </button>
-                        )}
-                        {st === 'PLANNED' && (
-                          <button type="button" disabled={busy} onClick={() => onTransition(de, 'release')} className={MOD11_BTN_SECONDARY}>
-                            <Play className="w-3 h-3" />
-                            <span>Liberar</span>
-                          </button>
-                        )}
-                        {st === 'RELEASED' && (
-                          <button type="button" disabled={busy} onClick={() => onTransition(de, 'close')} className={MOD11_BTN_SECONDARY}>
-                            <CheckCircle2 className="w-3 h-3" />
-                            <span>Cerrar</span>
-                          </button>
-                        )}
-                        {(st === 'PLANNED' || st === 'RELEASED') && (
-                          <button type="button" disabled={busy} onClick={() => onTransition(de, 'cancel')} className={MOD11_BTN_DANGER}>
-                            <XCircle className="w-3 h-3" />
-                            <span>Cancelar</span>
-                          </button>
-                        )}
-                      </td>
-                    </tr>
+                    <div>
+                      <div>
+                        {fmtMod11Num(o.completed_qty as string)} / {fmtMod11Num(o.planned_qty as string)}
+                      </div>
+                      <div className="w-full h-1.5 rounded-full bg-[var(--studio-border)] mt-1 overflow-hidden">
+                        <div className="h-full bg-[#6E8B14] transition-all" style={{ width: `${pct}%` }} />
+                      </div>
+                    </div>
                   );
-                })}
-              </tbody>
-            </table>
-          </div>
+                },
+              },
+              {
+                key: 'act',
+                header: 'Acciones',
+                align: 'right',
+                hideOnMobile: true,
+                render: (o) => {
+                  const de = Number(o.doc_entry);
+                  const st = String(o.status);
+                  return (
+                    <div className="inline-flex flex-wrap justify-end gap-1">
+                      {(st === 'PLANNED' || st === 'RELEASED') && (
+                        <button type="button" disabled={busy} onClick={() => onQuickProduce(de, false)} className={MOD11_BTN_PRIMARY}>
+                          <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                          <span>Producir</span>
+                        </button>
+                      )}
+                      {st === 'PLANNED' && (
+                        <button type="button" disabled={busy} onClick={() => onTransition(de, 'release')} className={MOD11_BTN_SECONDARY}>
+                          <Play className="w-3 h-3" aria-hidden="true" />
+                          <span>Liberar</span>
+                        </button>
+                      )}
+                      {st === 'RELEASED' && (
+                        <button type="button" disabled={busy} onClick={() => onTransition(de, 'close')} className={MOD11_BTN_SECONDARY}>
+                          <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                          <span>Cerrar</span>
+                        </button>
+                      )}
+                      {(st === 'PLANNED' || st === 'RELEASED') && (
+                        <button type="button" disabled={busy} onClick={() => onTransition(de, 'cancel')} className={MOD11_BTN_DANGER}>
+                          <XCircle className="w-3 h-3" aria-hidden="true" />
+                          <span>Cancelar</span>
+                        </button>
+                      )}
+                    </div>
+                  );
+                },
+              },
+            ]}
+          />
         </section>
 
         <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
@@ -386,30 +463,82 @@ export function Mod11ProductionOrdersView() {
   );
 }
 
+interface IssueDraftRow {
+  orderLineNum?: number;
+  lineType: 'ITEM' | 'RESOURCE' | 'PARENT_ITEM';
+  code: string;
+  warehouseCode: string;
+  quantity: string;
+  batchNumber: string;
+}
+
 export function Mod11IssueForProductionView() {
   const [orders, setOrders] = useState<Array<Record<string, unknown>>>([]);
+  const [items, setItems] = useState<Mod11OverviewData['items']>([]);
+  const [resources, setResources] = useState<Mod11OverviewData['resources']>([]);
+  const [warehouses, setWarehouses] = useState<NonNullable<Mod11OverviewData['warehouses']>>([]);
   const [docEntry, setDocEntry] = useState('');
-  const [lineType, setLineType] = useState<'ITEM' | 'RESOURCE' | 'PARENT_ITEM'>('ITEM');
-  const [code, setCode] = useState('');
-  const [qty, setQty] = useState('1');
-  const [batchNumber, setBatchNumber] = useState('');
+  const [postingDate, setPostingDate] = useState(() => mod11TodayIso());
   const [mode, setMode] = useState<'ISSUE' | 'RETURN'>('ISSUE');
+  const [draftLines, setDraftLines] = useState<IssueDraftRow[]>([
+    { lineType: 'ITEM', code: '', warehouseCode: '', quantity: '1', batchNumber: '' },
+  ]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
 
   useEffect(() => {
-    void mod11FetchJson<{ orders: Array<Record<string, unknown>> }>('/api/v1/production/orders')
-      .then((res) => {
-        const rel = res.orders.filter((o) => String(o.status) === 'RELEASED');
+    void mod11FetchJson<Mod11OverviewData>('/api/v1/production/overview')
+      .then((ov) => {
+        const rel = ov.orders.filter((o) => String(o.status) === 'RELEASED');
         setOrders(rel);
+        setItems(ov.items);
+        setResources(ov.resources);
+        setWarehouses(ov.warehouses ?? []);
         if (rel.length > 0) setDocEntry(String(rel[0].doc_entry));
+        if (ov.warehouses?.length) {
+          setDraftLines((prev) =>
+            prev.map((p) => (p.warehouseCode ? p : { ...p, warehouseCode: ov.warehouses![0].warehouseCode }))
+          );
+        }
       })
       .catch(() => undefined);
   }, []);
 
+  const loadOrderLines = async (targetEntry: string) => {
+    if (!targetEntry) return;
+    try {
+      const detail = await mod11FetchJson<{ order: Record<string, unknown> }>(
+        `/api/v1/production/orders/${targetEntry}`
+      );
+      const ordLines = (detail.order?.lines as Array<Record<string, unknown>> | undefined) ?? [];
+      const orderWh = String(detail.order?.warehouse_code || warehouses[0]?.warehouseCode || '');
+      const candidates = ordLines.filter(
+        (ln) => (ln.line_type === 'ITEM' || ln.line_type === 'RESOURCE') && Number(ln.planned_qty ?? 0) > 0
+      );
+      if (candidates.length > 0) {
+        setDraftLines(
+          candidates.map((ln) => {
+            const openQ = Math.max(0, Number(ln.planned_qty ?? 0) - Number(ln.issued_qty ?? 0));
+            return {
+              orderLineNum: Number(ln.line_num),
+              lineType: ln.line_type === 'RESOURCE' ? 'RESOURCE' : 'ITEM',
+              code: String(ln.line_type === 'RESOURCE' ? ln.resource_code ?? '' : ln.item_code ?? ''),
+              warehouseCode: String(ln.warehouse_code || orderWh),
+              quantity: String(openQ > 0 ? openQ : Number(ln.planned_qty ?? 1)),
+              batchNumber: '',
+            };
+          })
+        );
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Error cargando líneas de la orden.');
+    }
+  };
+
   const onSubmit = async () => {
-    if (!docEntry) return;
+    const validLines = draftLines.filter((l) => l.code.trim() && Number(l.quantity) > 0);
+    if (!docEntry || validLines.length === 0) return;
     setBusy(true);
     setError(null);
     setOk(null);
@@ -420,26 +549,35 @@ export function Mod11IssueForProductionView() {
           {
             method: 'POST',
             body: JSON.stringify({
-              lines: [
-                {
-                  lineType,
-                  itemCode: lineType !== 'RESOURCE' ? code : undefined,
-                  resourceCode: lineType === 'RESOURCE' ? code : undefined,
-                  quantity: qty,
-                  batchNumber: batchNumber || undefined,
-                },
-              ],
+              postingDate,
+              lines: validLines.map((l) => ({
+                orderLineNum: l.orderLineNum,
+                lineType: l.lineType,
+                itemCode: l.lineType !== 'RESOURCE' ? l.code.trim() : undefined,
+                resourceCode: l.lineType === 'RESOURCE' ? l.code.trim() : undefined,
+                warehouseCode: l.warehouseCode || undefined,
+                quantity: l.quantity,
+                batchNumber: l.batchNumber.trim() || undefined,
+              })),
             }),
           }
         );
-        setOk(`Consumo de insumos contabilizado. Delta WIP: ${fmtMod11Pyg(res.wipDeltaLc)} PYG.`);
+        setOk(`Consumo de ${validLines.length} línea(s) contabilizado. Delta WIP: ${fmtMod11Pyg(res.wipDeltaLc)} PYG.`);
       } else {
         const res = await mod11FetchJson<{ returnedValueLc: string }>(
           `/api/v1/production/orders/${docEntry}/return-components`,
           {
             method: 'POST',
             body: JSON.stringify({
-              lines: [{ itemCode: code, quantity: qty }],
+              postingDate,
+              lines: validLines
+                .filter((l) => l.lineType !== 'RESOURCE')
+                .map((l) => ({
+                  orderLineNum: l.orderLineNum,
+                  itemCode: l.code.trim(),
+                  warehouseCode: l.warehouseCode || undefined,
+                  quantity: l.quantity,
+                })),
             }),
           }
         );
@@ -456,24 +594,24 @@ export function Mod11IssueForProductionView() {
     <div className="space-y-4">
       <Mod11Notice error={error} ok={ok} />
 
-      <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3 max-w-3xl">
-        <div className="flex items-center justify-between gap-2">
+      <section className="studio-card rounded-[14px] p-4 border border-[var(--studio-border)] space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
-            {mode === 'ISSUE' ? 'Consumo de Insumos para Producción' : 'Devolución de Insumos a Almacén'}
+            {mode === 'ISSUE' ? 'Consumo Multilínea de Insumos y Recursos' : 'Devolución Multilínea de Insumos a Almacén'}
           </h2>
-          <div className="flex gap-1.5">
+          <div className="flex flex-wrap gap-1.5">
             <button type="button" onClick={() => setMode('ISSUE')} className={mode === 'ISSUE' ? MOD11_BTN_PRIMARY : MOD11_BTN_SECONDARY}>
-              <ArrowUpFromLine className="w-3.5 h-3.5" />
+              <ArrowUpFromLine className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Emisión</span>
             </button>
             <button type="button" onClick={() => setMode('RETURN')} className={mode === 'RETURN' ? MOD11_BTN_PRIMARY : MOD11_BTN_SECONDARY}>
-              <RotateCcw className="w-3.5 h-3.5" />
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Devolución</span>
             </button>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
           <div>
             <label className="text-[11.5px] font-semibold text-[var(--studio-muted)] block mb-1">Orden Liberada</label>
             <select value={docEntry} onChange={(e) => setDocEntry(e.target.value)} className={MOD11_INPUT}>
@@ -484,37 +622,132 @@ export function Mod11IssueForProductionView() {
               ))}
             </select>
           </div>
-          {mode === 'ISSUE' && (
-            <div>
-              <label className="text-[11.5px] font-semibold text-[var(--studio-muted)] block mb-1">Tipo de consumo</label>
-              <select
-                value={lineType}
-                onChange={(e) => setLineType(e.target.value as 'ITEM' | 'RESOURCE' | 'PARENT_ITEM')}
-                className={MOD11_INPUT}
-              >
-                <option value="ITEM">Materia Prima / Componente</option>
-                <option value="RESOURCE">Recurso / Hora Máquina</option>
-                <option value="PARENT_ITEM">Producto Padre (Desmontaje)</option>
-              </select>
-            </div>
-          )}
           <div>
-            <label className="text-[11.5px] font-semibold text-[var(--studio-muted)] block mb-1">Código Artículo / Recurso</label>
-            <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Ej. MP-CARCASA-01" className={MOD11_INPUT} />
+            <label className="text-[11.5px] font-semibold text-[var(--studio-muted)] block mb-1">Fecha Contable</label>
+            <input type="date" value={postingDate} onChange={(e) => setPostingDate(e.target.value)} className={MOD11_INPUT} />
           </div>
-          <div>
-            <label className="text-[11.5px] font-semibold text-[var(--studio-muted)] block mb-1">Cantidad</label>
-            <input value={qty} onChange={(e) => setQty(e.target.value)} className={MOD11_INPUT} />
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={!docEntry}
+              onClick={() => void loadOrderLines(docEntry)}
+              className={MOD11_BTN_SECONDARY}
+            >
+              <span>Cargar líneas de orden</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setDraftLines((prev) => [
+                  ...prev,
+                  { lineType: 'ITEM', code: '', warehouseCode: warehouses[0]?.warehouseCode ?? '', quantity: '1', batchNumber: '' },
+                ])
+              }
+              className={MOD11_BTN_SECONDARY}
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Agregar línea</span>
+            </button>
           </div>
-          {mode === 'ISSUE' && lineType !== 'RESOURCE' && (
-            <div>
-              <label className="text-[11.5px] font-semibold text-[var(--studio-muted)] block mb-1">Lote consumido (opcional)</label>
-              <input value={batchNumber} onChange={(e) => setBatchNumber(e.target.value)} placeholder="Ej. MP-LOT-9" className={MOD11_INPUT} />
-            </div>
-          )}
         </div>
 
-        <button type="button" disabled={busy || !docEntry || !code.trim()} onClick={onSubmit} className={MOD11_BTN_PRIMARY}>
+        <div className="space-y-2">
+          {draftLines.map((ln, idx) => (
+            <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center rounded-[10px] border border-[var(--studio-border)] p-2.5">
+              {mode === 'ISSUE' && (
+                <select
+                  aria-label={`Tipo de consumo línea ${idx + 1}`}
+                  value={ln.lineType}
+                  onChange={(e) =>
+                    setDraftLines((prev) =>
+                      prev.map((p, i) => (i === idx ? { ...p, lineType: e.target.value as IssueDraftRow['lineType'] } : p))
+                    )
+                  }
+                  className={`${MOD11_INPUT} sm:col-span-2`}
+                >
+                  <option value="ITEM">Componente</option>
+                  <option value="RESOURCE">Recurso</option>
+                  <option value="PARENT_ITEM">Padre (Desm.)</option>
+                </select>
+              )}
+              <input
+                aria-label={`Código de artículo o recurso línea ${idx + 1}`}
+                value={ln.code}
+                onChange={(e) =>
+                  setDraftLines((prev) => prev.map((p, i) => (i === idx ? { ...p, code: e.target.value } : p)))
+                }
+                list={ln.lineType === 'RESOURCE' ? 'mod11-issue-rsc' : 'mod11-issue-items'}
+                placeholder="Artículo / Recurso"
+                className={`${MOD11_INPUT} ${mode === 'ISSUE' ? 'sm:col-span-3' : 'sm:col-span-4'}`}
+              />
+              <select
+                aria-label={`Almacén línea ${idx + 1}`}
+                value={ln.warehouseCode}
+                onChange={(e) =>
+                  setDraftLines((prev) => prev.map((p, i) => (i === idx ? { ...p, warehouseCode: e.target.value } : p)))
+                }
+                className={`${MOD11_INPUT} sm:col-span-3`}
+              >
+                {warehouses.map((w) => (
+                  <option key={w.warehouseCode} value={w.warehouseCode}>
+                    {w.warehouseCode}
+                  </option>
+                ))}
+                {warehouses.length === 0 && <option value="">Almacén orden</option>}
+              </select>
+              <input
+                aria-label={`Cantidad línea ${idx + 1}`}
+                value={ln.quantity}
+                onChange={(e) =>
+                  setDraftLines((prev) => prev.map((p, i) => (i === idx ? { ...p, quantity: e.target.value } : p)))
+                }
+                placeholder="Cant."
+                className={`${MOD11_INPUT} sm:col-span-2`}
+              />
+              {mode === 'ISSUE' && (
+                <input
+                  aria-label={`Lote línea ${idx + 1}`}
+                  value={ln.batchNumber}
+                  onChange={(e) =>
+                    setDraftLines((prev) => prev.map((p, i) => (i === idx ? { ...p, batchNumber: e.target.value } : p)))
+                  }
+                  placeholder="Lote (opcional)"
+                  className={`${MOD11_INPUT} sm:col-span-1`}
+                />
+              )}
+              <button
+                type="button"
+                onClick={() => setDraftLines((prev) => (prev.length > 1 ? prev.filter((_, i) => i !== idx) : prev))}
+                className={`${MOD11_BTN_SECONDARY} sm:col-span-1 justify-center`}
+                aria-label={`Quitar línea ${idx + 1}`}
+              >
+                <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          ))}
+        </div>
+
+        <datalist id="mod11-issue-items">
+          {items.map((it) => (
+            <option key={it.item_id} value={it.item_code}>
+              {it.name}
+            </option>
+          ))}
+        </datalist>
+        <datalist id="mod11-issue-rsc">
+          {resources.map((r) => (
+            <option key={r.resource_id} value={r.resource_code}>
+              {r.resource_name}
+            </option>
+          ))}
+        </datalist>
+
+        <button
+          type="button"
+          disabled={busy || !docEntry || draftLines.every((l) => !l.code.trim())}
+          onClick={onSubmit}
+          className={MOD11_BTN_PRIMARY}
+        >
           <span>{mode === 'ISSUE' ? 'Registrar Emisión WIP' : 'Registrar Devolución a Almacén'}</span>
         </button>
       </section>
@@ -522,23 +755,36 @@ export function Mod11IssueForProductionView() {
   );
 }
 
+interface ReceiptLotDraft {
+  batchNumber: string;
+  quantity: string;
+  expirationDate: string;
+}
+
 export function Mod11ReceiptFromProductionView() {
   const [orders, setOrders] = useState<Array<Record<string, unknown>>>([]);
+  const [warehouses, setWarehouses] = useState<NonNullable<Mod11OverviewData['warehouses']>>([]);
   const [docEntry, setDocEntry] = useState('');
+  const [warehouseCode, setWarehouseCode] = useState('');
+  const [postingDate, setPostingDate] = useState(() => mod11TodayIso());
   const [receiptType, setReceiptType] = useState<'COMPLETED' | 'REJECTED'>('COMPLETED');
   const [qtyReceived, setQtyReceived] = useState('1');
-  const [batchNumber, setBatchNumber] = useState('');
+  const [allocations, setAllocations] = useState<ReceiptLotDraft[]>([
+    { batchNumber: '', quantity: '1', expirationDate: '' },
+  ]);
   const [autoClose, setAutoClose] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
 
   useEffect(() => {
-    void mod11FetchJson<{ orders: Array<Record<string, unknown>> }>('/api/v1/production/orders')
-      .then((res) => {
-        const rel = res.orders.filter((o) => String(o.status) === 'RELEASED');
+    void mod11FetchJson<Mod11OverviewData>('/api/v1/production/overview')
+      .then((ov) => {
+        const rel = ov.orders.filter((o) => String(o.status) === 'RELEASED');
         setOrders(rel);
+        setWarehouses(ov.warehouses ?? []);
         if (rel.length > 0) setDocEntry(String(rel[0].doc_entry));
+        if (ov.warehouses?.length) setWarehouseCode(ov.warehouses[0].warehouseCode);
       })
       .catch(() => undefined);
   }, []);
@@ -549,6 +795,13 @@ export function Mod11ReceiptFromProductionView() {
     setError(null);
     setOk(null);
     try {
+      const validAllocs = allocations
+        .filter((a) => a.batchNumber.trim() && Number(a.quantity) > 0)
+        .map((a) => ({
+          batchNumber: a.batchNumber.trim(),
+          quantity: a.quantity,
+          expirationDate: a.expirationDate.trim() || null,
+        }));
       const res = await mod11FetchJson<{
         receivedTotalValueLc: string;
         backflushItemCostLc: string;
@@ -556,9 +809,11 @@ export function Mod11ReceiptFromProductionView() {
       }>(`/api/v1/production/orders/${docEntry}/receipt`, {
         method: 'POST',
         body: JSON.stringify({
+          postingDate,
+          warehouseCode: warehouseCode || undefined,
           receiptType,
           qtyReceived,
-          allocations: batchNumber.trim() ? [{ batchNumber: batchNumber.trim(), quantity: qtyReceived }] : [],
+          allocations: validAllocs,
           autoCloseIfFullyReceived: autoClose,
         }),
       });
@@ -580,7 +835,7 @@ export function Mod11ReceiptFromProductionView() {
         <h2 className="text-[15px] font-bold text-[var(--studio-ink)]">
           Ingreso de producto terminado
         </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
             <label className="text-[11.5px] font-semibold text-[var(--studio-muted)] block mb-1">Orden Liberada</label>
             <select value={docEntry} onChange={(e) => setDocEntry(e.target.value)} className={MOD11_INPUT}>
@@ -590,6 +845,21 @@ export function Mod11ReceiptFromProductionView() {
                 </option>
               ))}
             </select>
+          </div>
+          <div>
+            <label className="text-[11.5px] font-semibold text-[var(--studio-muted)] block mb-1">Almacén Destino</label>
+            <select aria-label="Almacén de ingreso" value={warehouseCode} onChange={(e) => setWarehouseCode(e.target.value)} className={MOD11_INPUT}>
+              {warehouses.map((w) => (
+                <option key={w.warehouseCode} value={w.warehouseCode}>
+                  {w.warehouseCode} — {w.name}
+                </option>
+              ))}
+              {warehouses.length === 0 && <option value="">Almacén de orden</option>}
+            </select>
+          </div>
+          <div>
+            <label className="text-[11.5px] font-semibold text-[var(--studio-muted)] block mb-1">Fecha Contable</label>
+            <input type="date" value={postingDate} onChange={(e) => setPostingDate(e.target.value)} className={MOD11_INPUT} />
           </div>
           <div>
             <label className="text-[11.5px] font-semibold text-[var(--studio-muted)] block mb-1">Tipo de Recibo</label>
@@ -606,18 +876,68 @@ export function Mod11ReceiptFromProductionView() {
             <label className="text-[11.5px] font-semibold text-[var(--studio-muted)] block mb-1">Cantidad Recibida</label>
             <input value={qtyReceived} onChange={(e) => setQtyReceived(e.target.value)} className={MOD11_INPUT} />
           </div>
-          <div>
-            <label className="text-[11.5px] font-semibold text-[var(--studio-muted)] block mb-1">Lote Producto Terminado (opcional)</label>
-            <input value={batchNumber} onChange={(e) => setBatchNumber(e.target.value)} placeholder="Ej. PT-LOT-1" className={MOD11_INPUT} />
-          </div>
         </div>
+
+        <div className="space-y-2 border-t border-[var(--studio-border)] pt-3">
+          <div className="flex items-center justify-between">
+            <span className="text-[12px] font-semibold text-[var(--studio-ink)]">Desglose de Lotes (opcional / multi-lote)</span>
+            <button
+              type="button"
+              onClick={() => setAllocations((prev) => [...prev, { batchNumber: '', quantity: '1', expirationDate: '' }])}
+              className={MOD11_BTN_SECONDARY}
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Lote</span>
+            </button>
+          </div>
+          {allocations.map((al, idx) => (
+            <div key={idx} className="grid grid-cols-1 sm:grid-cols-10 gap-2 items-center">
+              <input
+                aria-label={`Número de lote ${idx + 1}`}
+                value={al.batchNumber}
+                onChange={(e) =>
+                  setAllocations((prev) => prev.map((p, i) => (i === idx ? { ...p, batchNumber: e.target.value } : p)))
+                }
+                placeholder="Lote PT (opcional)"
+                className={`${MOD11_INPUT} sm:col-span-4`}
+              />
+              <input
+                aria-label={`Cantidad lote ${idx + 1}`}
+                value={al.quantity}
+                onChange={(e) =>
+                  setAllocations((prev) => prev.map((p, i) => (i === idx ? { ...p, quantity: e.target.value } : p)))
+                }
+                placeholder="Cant."
+                className={`${MOD11_INPUT} sm:col-span-2`}
+              />
+              <input
+                type="date"
+                aria-label={`Vencimiento lote ${idx + 1}`}
+                value={al.expirationDate}
+                onChange={(e) =>
+                  setAllocations((prev) => prev.map((p, i) => (i === idx ? { ...p, expirationDate: e.target.value } : p)))
+                }
+                className={`${MOD11_INPUT} sm:col-span-3`}
+              />
+              <button
+                type="button"
+                onClick={() => setAllocations((prev) => (prev.length > 1 ? prev.filter((_, i) => i !== idx) : prev))}
+                className={`${MOD11_BTN_SECONDARY} sm:col-span-1 justify-center`}
+                aria-label={`Quitar lote ${idx + 1}`}
+              >
+                <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          ))}
+        </div>
+
         <label className="inline-flex items-center gap-2 text-[12.5px] font-medium text-[var(--studio-ink)] cursor-pointer">
           <input type="checkbox" checked={autoClose} onChange={(e) => setAutoClose(e.target.checked)} />
           <span>Cerrar orden y liquidar varianza WIP al completar cantidad planificada</span>
         </label>
         <div>
           <button type="button" disabled={busy || !docEntry} onClick={onReceive} className={MOD11_BTN_PRIMARY}>
-            <ArrowDownToLine className="w-4 h-4" />
+            <ArrowDownToLine className="w-4 h-4" aria-hidden="true" />
             <span>Contabilizar Ingreso</span>
           </button>
         </div>
@@ -630,11 +950,21 @@ export function Mod11ProductionReportsView() {
   const [reportType, setReportType] = useState<
     'open-orders' | 'variance-analysis' | 'component-shortage' | 'bom-explosion' | 'batch-genealogy'
   >('open-orders');
+  const [items, setItems] = useState<Mod11OverviewData['items']>([]);
   const [batchNumber, setBatchNumber] = useState('');
-  const [parentItemCode, setParentItemCode] = useState('IND-001');
+  const [parentItemCode, setParentItemCode] = useState('');
   const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
   const [genealogy, setGenealogy] = useState<Record<string, unknown> | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    void mod11FetchJson<Mod11OverviewData>('/api/v1/production/overview')
+      .then((ov) => {
+        setItems(ov.items);
+        if (ov.items.length > 0) setParentItemCode((prev) => prev || ov.items[0].item_code);
+      })
+      .catch(() => undefined);
+  }, []);
 
   const runReport = useCallback(async () => {
     setError(null);
@@ -690,18 +1020,31 @@ export function Mod11ProductionReportsView() {
           {reportType === 'bom-explosion' && (
             <div>
               <label className="text-[11.5px] font-semibold text-[var(--studio-muted)] block mb-1">Artículo Padre</label>
-              <input value={parentItemCode} onChange={(e) => setParentItemCode(e.target.value)} className={MOD11_INPUT} />
+              <input
+                value={parentItemCode}
+                onChange={(e) => setParentItemCode(e.target.value)}
+                list="mod11-rpt-items"
+                placeholder="Seleccionar artículo"
+                className={MOD11_INPUT}
+              />
+              <datalist id="mod11-rpt-items">
+                {items.map((it) => (
+                  <option key={it.item_id} value={it.item_code}>
+                    {it.name}
+                  </option>
+                ))}
+              </datalist>
             </div>
           )}
           {reportType === 'batch-genealogy' && (
             <div>
               <label className="text-[11.5px] font-semibold text-[var(--studio-muted)] block mb-1">Número de Lote</label>
-              <input value={batchNumber} onChange={(e) => setBatchNumber(e.target.value)} placeholder="Ej. MP-LOT-9" className={MOD11_INPUT} />
+              <input value={batchNumber} onChange={(e) => setBatchNumber(e.target.value)} placeholder="Ingresar número de lote" className={MOD11_INPUT} />
             </div>
           )}
           <div>
             <button type="button" onClick={runReport} className={MOD11_BTN_PRIMARY}>
-              <BarChart3 className="w-4 h-4" />
+              <BarChart3 className="w-4 h-4" aria-hidden="true" />
               <span>Ejecutar Consulta</span>
             </button>
           </div>
@@ -720,37 +1063,24 @@ export function Mod11ProductionReportsView() {
           </div>
         )}
 
-        <div className="overflow-x-auto border border-[var(--studio-border)] rounded-[10px]">
-          <table className="w-full text-left border-collapse text-[12px]">
-            <thead>
-              <tr className="border-b border-[var(--studio-border)] studio-elevated">
-                {cols.map((c) => (
-                  <th key={c} className="py-2 px-3 font-semibold text-[var(--studio-muted)]">
-                    {c}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r, idx) => (
-                <tr key={idx} className="border-b border-[var(--studio-border)] last:border-0">
-                  {cols.map((c) => (
-                    <td key={c} className="py-2 px-3 tabular-nums text-[var(--studio-ink)]">
-                      {r[c] === null || r[c] === undefined ? '—' : String(r[c])}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-              {rows.length === 0 && (
-                <tr>
-                  <td colSpan={Math.max(1, cols.length)} className="py-4 px-3 text-center text-[var(--studio-muted)]">
-                    Sin resultados para el filtro seleccionado.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+        <ErpResponsiveTable
+          rows={rows}
+          rowKey={(_r, idx) => idx}
+          emptyText="Sin resultados para el filtro seleccionado."
+          mobileTitle={(r) => (cols[0] && r[cols[0]] !== undefined ? String(r[cols[0]]) : 'Registro')}
+          mobileSubtitle={(r) =>
+            cols
+              .slice(1, 3)
+              .map((c) => `${c}: ${r[c] === null || r[c] === undefined ? '—' : String(r[c])}`)
+              .join(' · ')
+          }
+          columns={cols.map((c) => ({
+            key: c,
+            header: c,
+            cellClassName: 'tabular-nums text-[var(--studio-ink)]',
+            render: (r: Record<string, unknown>) => (r[c] === null || r[c] === undefined ? '—' : String(r[c])),
+          }))}
+        />
       </section>
     </div>
   );
